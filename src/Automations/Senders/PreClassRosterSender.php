@@ -1,0 +1,267 @@
+<?php
+/**
+ * Sender for pre_class_roster automations.
+ *
+ * Audience: instructor (the active instructor for the session — sub if
+ * is_substitute=1, else the class instructor).
+ *
+ * Scheduled by AutomationDailySweepJob for upcoming sessions in the next
+ * 26 hours that don't already have a pending roster row. Schedule time:
+ * session.start_datetime - delay_minutes (default 60).
+ *
+ * Skipped at dispatch when:
+ *   - the session has been deleted or moved out of 'scheduled' status
+ *   - no active instructor can be resolved (no email on file, no linked WP user)
+ *
+ * The roster itself is queried at dispatch time (not at schedule time),
+ * so late bookings or last-minute cancellations are reflected.
+ */
+
+declare( strict_types=1 );
+
+namespace GatherGrove\Booking\Automations\Senders;
+
+defined( 'ABSPATH' ) || exit;
+
+use GatherGrove\Booking\Models\DbTables;
+use GatherGrove\Booking\Admin\Settings\SettingsManager;
+use GatherGrove\Booking\Utilities\DateTimeHelper;
+
+final class PreClassRosterSender extends AutomationSender {
+
+	private string $recipient_email = '';
+	private ?int   $user_id         = null;
+	private string $instructor_name = '';
+	private string $studio_name     = '';
+	private string $class_name      = '';
+	private string $session_when    = '';
+	private string $location_name   = '';
+	private int    $session_id      = 0;
+	private int    $capacity        = 0;
+
+	/**
+	 * @var array<int, array{label:string, value:string}>
+	 */
+	private array $details = [];
+
+	/**
+	 * @var array<int, array{name:string, is_first_time:bool, notes:string}>
+	 */
+	private array $attendees = [];
+
+	protected function load_context(): bool {
+		global $wpdb;
+
+		$session_id = (int) ( $this->row->related_id ?? 0 );
+		if ( $session_id <= 0 ) {
+			return false;
+		}
+		$this->session_id = $session_id;
+
+		$session = $wpdb->get_row(
+			$wpdb->prepare(
+				"SELECT id, class_id, location_id, instructor_id, sub_instructor_id,
+				        is_substitute, start_datetime, status, capacity
+				 FROM %i
+				 WHERE id = %d",
+				DbTables::sessions(),
+				$session_id
+			)
+		);
+
+		if ( ! $session || 'scheduled' !== ( $session->status ?? '' ) ) {
+			return false;
+		}
+
+		$active_instructor_id = (int) $session->is_substitute === 1 && ! empty( $session->sub_instructor_id )
+			? (int) $session->sub_instructor_id
+			: (int) $session->instructor_id;
+
+		$instructor = $this->resolve_instructor( $active_instructor_id );
+		if ( null === $instructor ) {
+			return false;
+		}
+
+		$this->recipient_email = $instructor['email'];
+		$this->user_id         = $instructor['user_id'];
+		$this->instructor_name = $instructor['name'];
+		$this->capacity        = (int) ( $session->capacity ?? 0 );
+
+		$class_post          = $session->class_id    ? get_post( (int) $session->class_id )    : null;
+		$location_post       = $session->location_id ? get_post( (int) $session->location_id ) : null;
+		$this->class_name    = $class_post    ? (string) $class_post->post_title    : '';
+		$this->location_name = $location_post ? (string) $location_post->post_title : '';
+
+		// Format session date/time.
+		try {
+			$tz = DateTimeHelper::get_site_timezone();
+			if ( $location_post ) {
+				$loc_tz = (string) get_post_meta( (int) $session->location_id, 'gg_location_timezone', true );
+				if ( '' !== $loc_tz ) {
+					$tz = $loc_tz;
+				}
+			}
+			$dt = DateTimeHelper::to_local( DateTimeHelper::from_db( (string) $session->start_datetime ), $tz );
+			$this->session_when = $dt->format(
+				(string) SettingsManager::get( 'general.date_format', 'F j, Y' )
+				. ' · '
+				. (string) SettingsManager::get( 'general.time_format', 'g:i a' )
+			);
+		} catch ( \Throwable ) {
+			$this->session_when = '';
+		}
+
+		// Build attendee list — confirmed bookings only.
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT b.id, b.client_id, b.guest_name, b.notes
+				 FROM %i b
+				 WHERE b.session_id = %d
+				   AND b.status = 'confirmed'
+				 ORDER BY b.created_at ASC",
+				DbTables::bookings(),
+				$session_id
+			)
+		);
+
+		foreach ( (array) $rows as $row ) {
+			$client_id = (int) ( $row->client_id ?? 0 );
+			$name      = (string) ( $row->guest_name ?? '' );
+			$is_first  = false;
+
+			if ( $client_id > 0 ) {
+				$client = $this->resolve_client( $client_id );
+				if ( null !== $client && '' !== $client['name'] ) {
+					$name = $client['name'];
+				}
+
+				// First-time flag: this is the client's first ever booking
+				// at this studio (not just first attended). Useful for
+				// instructors to say hello.
+				$booking_count = (int) $wpdb->get_var(
+					$wpdb->prepare(
+						"SELECT COUNT(*)
+						 FROM %i
+						 WHERE client_id = %d
+						   AND status = 'confirmed'",
+						DbTables::bookings(),
+						$client_id
+					)
+				);
+				$is_first = ( 1 === $booking_count );
+			}
+
+			if ( '' === $name ) {
+				$name = __( '(name not provided)', 'gather-grove-booking' );
+			}
+
+			$this->attendees[] = [
+				'name'          => $name,
+				'is_first_time' => $is_first,
+				'notes'         => (string) ( $row->notes ?? '' ),
+			];
+		}
+
+		$this->studio_name = (string) SettingsManager::get( 'branding.studio_name', (string) get_bloginfo( 'name' ) );
+
+		return true;
+	}
+
+	public function get_recipient(): string {
+		return $this->recipient_email;
+	}
+
+	protected function get_recipient_user_id(): ?int {
+		return $this->user_id;
+	}
+
+	protected function get_related_id(): int {
+		return $this->session_id;
+	}
+
+	protected function get_related_type(): string {
+		return 'session';
+	}
+
+	protected function get_subject(): string {
+		return $this->template_subject(
+			'pre_class_roster',
+			sprintf(
+				/* translators: 1: class name 2: session when */
+				__( 'Roster for %1$s on %2$s', 'gather-grove-booking' ),
+				$this->class_name,
+				$this->session_when
+			),
+			$this->tokens()
+		);
+	}
+
+	protected function get_content(): string {
+		$tokens   = $this->tokens();
+		$intro    = $this->template_intro( 'pre_class_roster', $tokens );
+		$count    = count( $this->attendees );
+		$fallback = sprintf(
+			/* translators: 1: instructor name 2: count 3: class name */
+			_n(
+				'Hi %1$s — %2$d person is signed up for %3$s. Here is the roster.',
+				'Hi %1$s — %2$d people are signed up for %3$s. Here is the roster.',
+				$count,
+				'gather-grove-booking'
+			),
+			$this->instructor_name,
+			$count,
+			$this->class_name
+		);
+
+		$details = [
+			[ 'label' => __( 'Class', 'gather-grove-booking' ),    'value' => $this->class_name ],
+			[ 'label' => __( 'When', 'gather-grove-booking' ),     'value' => $this->session_when ],
+			[ 'label' => __( 'Location', 'gather-grove-booking' ), 'value' => $this->location_name ],
+			[ 'label' => __( 'Booked', 'gather-grove-booking' ),   'value' => sprintf( '%d / %d', $count, $this->capacity ) ],
+		];
+
+		// Roster lines — added as additional details rows. Keeps the email
+		// flat and readable in every client. First-timers prefixed with an
+		// asterisk.
+		if ( $count > 0 ) {
+			$details[] = [ 'label' => '', 'value' => str_repeat( '─', 18 ) ];
+			foreach ( $this->attendees as $a ) {
+				$prefix = $a['is_first_time'] ? '★ ' : '';
+				$value  = $prefix . $a['name'];
+				if ( '' !== $a['notes'] ) {
+					$value .= ' — ' . $a['notes'];
+				}
+				$details[] = [ 'label' => __( 'Attendee', 'gather-grove-booking' ), 'value' => $value ];
+			}
+		}
+
+		$default_signoff = $count > 0
+			? __( '★ marks first-time attendees — say hi.', 'gather-grove-booking' )
+			: __( 'No one is signed up yet.', 'gather-grove-booking' );
+
+		return $this->get_template( 'automation-generic.php', [
+			'heading'   => $this->template_heading( 'pre_class_roster', __( 'Your roster for today', 'gather-grove-booking' ), $tokens ),
+			'intro'     => '' !== $intro ? $intro : $fallback,
+			'details'   => $details,
+			'cta_label' => $this->template_cta_label( 'pre_class_roster', '', $tokens ),
+			'cta_url'   => $this->template_cta_url( 'pre_class_roster', '' ),
+			'extra_info' => $this->template_extra_info( 'pre_class_roster', '', $tokens ),
+			'signoff'   => $this->template_signoff( 'pre_class_roster', $default_signoff, $tokens ),
+		] );
+	}
+
+	/**
+	 * @return array<string, string>
+	 */
+	private function tokens(): array {
+		return [
+			'{instructor_name}' => $this->instructor_name,
+			'{class_name}'      => $this->class_name,
+			'{session_when}'    => $this->session_when,
+			'{location_name}'   => $this->location_name,
+			'{count}'           => (string) count( $this->attendees ),
+			'{capacity}'        => (string) $this->capacity,
+			'{studio_name}'     => $this->studio_name,
+		];
+	}
+}

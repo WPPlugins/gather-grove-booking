@@ -1,0 +1,1435 @@
+<?php
+/**
+ * Outgoing notification dispatcher.
+ *
+ * Wires plugin action hooks to the appropriate email notification classes.
+ * All callbacks execute AFTER the DB transaction has committed — this class
+ * never calls BookingService or touches the booking critical section.
+ *
+ * Hook registrations live in init() so they are not added inside the
+ * constructor, per CLAUDE.md § "Do not register hooks inside constructors".
+ *
+ * The gather_grove_send_reminders cron hook is registered by ReminderDispatcher;
+ * this service provides the callback that runs when that hook fires.
+ */
+
+declare( strict_types=1 );
+
+namespace GatherGrove\Booking\Services;
+
+defined( 'ABSPATH' ) || exit;
+
+use GatherGrove\Booking\Admin\Settings\EmailSettings;
+use GatherGrove\Booking\Admin\Settings\SettingsManager;
+use GatherGrove\Booking\Models\DbTables;
+use GatherGrove\Booking\Models\Invoice;
+use GatherGrove\Booking\Utilities\DateTimeHelper;
+use GatherGrove\Booking\Notifications\InvoiceReceiptEmail;
+use GatherGrove\Booking\Notifications\BookingApprovalRequestEmail;
+use GatherGrove\Booking\Notifications\BookingCancelledEmail;
+use GatherGrove\Booking\Notifications\AppointmentConfirmedEmail;
+use GatherGrove\Booking\Notifications\BookingConfirmedEmail;
+use GatherGrove\Booking\Notifications\GiftCardEmail;
+use GatherGrove\Booking\Notifications\PurchaseReceiptEmail;
+use GatherGrove\Booking\Notifications\BookingRejectedEmail;
+use GatherGrove\Booking\Notifications\BookingReminderEmail;
+use GatherGrove\Booking\Notifications\MembershipRequestedEmail;
+use GatherGrove\Booking\Notifications\MembershipApprovedEmail;
+use GatherGrove\Booking\Notifications\MembershipRejectedEmail;
+use GatherGrove\Booking\Notifications\EnrollmentApprovalRequestEmail;
+use GatherGrove\Booking\Notifications\EnrollmentRejectedEmail;
+use GatherGrove\Booking\Notifications\EnrollmentRequestReceivedEmail;
+use GatherGrove\Booking\Notifications\EmailVerificationEmail;
+use GatherGrove\Booking\Notifications\GuestAccountWelcomeEmail;
+use GatherGrove\Booking\Notifications\GuestSeatEmail;
+use GatherGrove\Booking\Notifications\InstructorBookingEmail;
+use GatherGrove\Booking\Notifications\MailThrottle;
+use GatherGrove\Booking\Notifications\SessionCancelledEmail;
+use GatherGrove\Booking\Notifications\SubstituteAssignedEmail;
+use GatherGrove\Booking\Notifications\SubstituteClearedEmail;
+use GatherGrove\Booking\Notifications\WaitlistJoinedEmail;
+use GatherGrove\Booking\Notifications\WaitlistNotifiedEmail;
+use GatherGrove\Booking\Utilities\Logger;
+
+final class NotificationService {
+
+	/**
+	 * Registers all notification hooks.
+	 *
+	 * Called by Plugin::boot_notifications() during plugins_loaded.
+	 */
+	public function init(): void {
+		// Client-facing booking confirmation email fires on the payment-confirmed
+		// action — NOT on booking_confirmed — so pending Stripe bookings do not
+		// trigger a "you're confirmed" email before the card has actually been
+		// charged. Settled bookings (free/comp/paid/package) fire both actions
+		// in sequence from BookingService post-commit.
+		add_action( 'gather_grove_booking_payment_confirmed', [ $this, 'on_booking_payment_confirmed' ], 10, 4 );
+		add_action( 'gather_grove_booking_cancelled',  [ $this, 'on_booking_cancelled'  ], 10, 2 );
+		// Every other way of paying already receipts the payer; paying an
+		// invoice sent nothing at all until 1.90.0. The hook was fired from
+		// InvoiceService all along — it simply had no listener.
+		add_action( 'gather_grove_invoice_paid',       [ $this, 'on_invoice_paid' ], 10, 1 );
+		add_action( 'gather_grove_waitlist_joined',    [ $this, 'on_waitlist_joined'   ], 10, 3 );
+		add_action( 'gather_grove_waitlist_promoted', [ $this, 'on_waitlist_promoted' ], 10, 1 );
+		add_action( 'gather_grove_session_cancelled',  [ $this, 'on_session_cancelled'  ], 10, 1 );
+		add_action( 'gather_grove_send_reminders',     [ $this, 'send_upcoming_reminders' ] );
+		// Instructor notification also waits for payment to settle — no point
+		// pinging the instructor about a pending booking that might be swept.
+		add_action( 'gather_grove_booking_payment_confirmed',  [ $this, 'handle_instructor_notification' ], 20, 3 );
+		add_action( 'gather_grove_membership_cancelled',      [ $this, 'send_membership_cancelled' ], 10, 2 );
+		add_action( 'gather_grove_membership_payment_failed', [ $this, 'send_membership_payment_failed' ], 10, 2 );
+		// Payment-plan installment receipt ("Payment k of N"). The action only
+		
+		// so this registration is inert in the free build.
+		add_action( 'gather_grove_plan_installment_paid',     [ $this, 'send_plan_installment_receipt' ], 10, 4 );
+		// Unpaid first checkout expired (never activated, never charged) — the
+		// buyer gets a "didn't complete, you were not charged" note instead of
+		// the alarming membership-cancelled email.
+		add_action( 'gather_grove_membership_checkout_expired', [ $this, 'send_membership_checkout_expired' ], 10, 2 );
+		// Gift welcome email is queued at account creation (meta flag) and
+		// flushed only after the associated payment settles — so a failed
+		// gift checkout never leaves the recipient with a phantom
+		// "you've been gifted…" email.
+		add_action( 'gather_grove_client_created_for',        [ $this, 'mark_gift_welcome_pending' ], 10, 5 );
+		// Email verification (v0.7.64). Setting-gated — when enabled, every
+		// new account creation triggers a verification email immediately.
+		// Doesn't conflict with rule 39's "no user-visible emails pre-payment"
+		// constraint: verification is account-integrity (like WP's password-
+		// setup email), not gift-related.
+		add_action( 'gather_grove_client_created_for',        [ $this, 'on_client_created_send_verification' ], 10, 5 );
+		add_action( 'gather_grove_package_gifted',            [ $this, 'on_package_gifted' ], 10, 3 );
+		add_action( 'gather_grove_membership_gifted',         [ $this, 'on_membership_gifted' ], 10, 3 );
+		// Buyer purchase receipts (every commerce purchase). package_purchased
+		// fires for self AND gift purchases; on_package_purchased sends the
+		// SELF receipt (gift receipts come from on_package_gifted/_membership_gifted,
+		// which know the buyer). enrollment_created covers course purchases. The
+		
+		// so these registrations strip from the free build with their senders.
+		
+		add_action( 'gather_grove_substitute_assigned',       [ $this, 'on_substitute_assigned' ], 10, 3 );
+		add_action( 'gather_grove_substitute_cleared',        [ $this, 'on_substitute_cleared' ], 10, 2 );
+		add_action( 'gather_grove_client_created_for',        [ $this, 'on_client_created_send_welcome' ], 10, 5 );
+		// Approval workflow (rule 125). pending_approval sends the
+		// approve/reject request email to the class instructor + admins.
+		// rejected fires after Stripe refund completes (or is skipped for
+		// non-Stripe bookings); we already short-circuit the standard
+		// booking_cancelled email via a suppress transient set in
+		// ApprovalService::reject().
+		add_action( 'gather_grove_booking_pending_approval',  [ $this, 'on_booking_pending_approval' ], 10, 4 );
+		add_action( 'gather_grove_booking_rejected',          [ $this, 'on_booking_rejected' ], 10, 5 );
+		// Approval-gated course enrollments (rule 125, enrollment flavour).
+		// pending → approve/reject request to instructor + staff AND a
+		// request-received acknowledgement to the buyer (their card was
+		// charged, so silence is not an option). rejected → dedicated
+		// rejection email; the per-child cancel emails are suppressed by
+		// EnrollmentApprovalService::reject(). Approval fires the deferred
+		
+		// enrollment email classes strip from the free build.
+		
+		// Me + Guests (rule 130 extension): each named guest seat announces
+		// itself post-commit; guests who came with an email get a "you've
+		// been added" notice carrying the waiver signing link when one is
+		// outstanding. Email-less guests get nothing (door collection).
+		add_action( 'gather_grove_guest_seat_created', [ $this, 'on_guest_seat_created' ], 10, 4 );
+		// Approval-gated memberships (request first, pay on approval). Requested
+		// → studio admins; approved/rejected → the buyer. No money moves at
+		// request or rejection time, so there is no refund email here.
+		
+		// the free build, so these registrations strip with them.
+		
+		
+		// 'gather_grove_gift_card_activated' is dispatched by
+		// GiftCardService::activate(), reached only via the (stripped) purchase +
+		// webhook paths. activate() runs post-settle, so the email never goes out
+		
+		
+
+		// Studio-brand the sender on every WordPress-core / third-party email
+		// that doesn't set its own From: header (the WP new-user notification,
+		// the lost-password email, etc.) so a studio's clients never receive
+		// mail that appears to come from "WordPress". Our own EmailNotification
+		// subclasses always pass an explicit From: header, which overrides
+		// these filters — so this governs only the otherwise-unbranded paths.
+		// Registered early (priority 5) and upgrades ONLY WordPress's hardcoded
+		// defaults, so an SMTP / mail-branding plugin that sets its own sender
+		// (typically at priority 10) is never stomped.
+		add_filter( 'wp_mail_from_name', [ $this, 'filter_default_mail_from_name' ], 5 );
+		add_filter( 'wp_mail_from',      [ $this, 'filter_default_mail_from' ],      5 );
+	}
+
+	/**
+	 * Upgrades WordPress's default mail-sender NAME ("WordPress") to the
+	 * studio's configured From name. Only the literal WP default is replaced —
+	 * any other value means the site owner or another plugin has already
+	 * customised the sender, and we leave it untouched. The plugin's own
+	 * EmailNotification subclasses pass an explicit From: header, which
+	 * overrides this filter entirely.
+	 *
+	 * @param string $from_name Incoming sender name (WP default: "WordPress").
+	 * @return string
+	 */
+	public function filter_default_mail_from_name( $from_name ): string {
+		$from_name = (string) $from_name;
+
+		if ( 'WordPress' !== $from_name ) {
+			return $from_name;
+		}
+
+		$studio     = (string) SettingsManager::get( 'branding.studio_name', (string) get_bloginfo( 'name' ) );
+		$configured = (string) SettingsManager::get( 'notifications.from_name', $studio );
+
+		return '' !== $configured ? $configured : $from_name;
+	}
+
+	/**
+	 * Upgrades WordPress's default mail-sender ADDRESS ("wordpress@<sitedomain>")
+	 * to the studio's configured From email. Mirrors
+	 * filter_default_mail_from_name(): only the computed WP default is
+	 * replaced, so existing customisation (including SMTP plugins) wins.
+	 *
+	 * @param string $from_email Incoming sender address (WP default: "wordpress@<host>").
+	 * @return string
+	 */
+	public function filter_default_mail_from( $from_email ): string {
+		$from_email = (string) $from_email;
+
+		// Reconstruct WP core's default exactly (see wp_mail() in
+		// pluggable.php): the site host with any leading "www." stripped,
+		// prefixed with "wordpress@".
+		$sitename = strtolower( (string) wp_parse_url( network_home_url(), PHP_URL_HOST ) );
+		if ( str_starts_with( $sitename, 'www.' ) ) {
+			$sitename = substr( $sitename, 4 );
+		}
+		$wp_default = 'wordpress@' . $sitename;
+
+		if ( strtolower( $from_email ) !== $wp_default ) {
+			return $from_email;
+		}
+
+		$configured = (string) SettingsManager::get( 'notifications.from_email', '' );
+
+		return ( '' !== $configured && is_email( $configured ) ) ? $configured : $from_email;
+	}
+
+	/**
+	 * Meta key used to queue a pending gift-welcome email for a recipient
+	 * whose account was created during a for-someone purchase or booking.
+	 * Consumed and deleted when the associated payment settles.
+	 */
+	private const WELCOME_PENDING_META = '_gather_grove_gift_welcome_pending';
+
+	/**
+	 * Fires on gather_grove_client_created_for.
+	 *
+	 * Queues a pending welcome email for genuine gift recipients (is_gift=true).
+	 * The actual send happens from the settle hooks below once payment clears.
+	 * Self-purchases and self-bookings are no-ops here.
+	 *
+	 * @param int    $user_id  Newly created WP user ID.
+	 * @param string $email    Recipient email (unused here — looked up at flush time).
+	 * @param string $name     Recipient display name (unused here — looked up at flush time).
+	 * @param string $context  'package' or 'booking'. Drives email copy at flush time.
+	 * @param bool   $is_gift  True for for-someone flows only.
+	 */
+	public function mark_gift_welcome_pending(
+		int $user_id,
+		string $email,
+		string $name,
+		string $context,
+		bool $is_gift
+	): void {
+		if ( ! $is_gift ) {
+			return;
+		}
+		update_user_meta( $user_id, self::WELCOME_PENDING_META, $context );
+	}
+
+	/**
+	 * Sends the email-verification message immediately on new-account
+	 * creation (v0.7.64). Setting-gated: noop unless
+	 * `general.email_verification_enabled` is on. Distinct from the gift
+	 * welcome pattern (rule 86) — verification ALWAYS fires at creation
+	 * time, not deferred to payment settle, because it's about email
+	 * ownership rather than gift fulfillment. Pairs with the WordPress
+	 * password-setup email which also lands pre-payment.
+	 *
+	 * Resolves user_id → client_id via ClientService::get_or_create (rule 34),
+	 * which is idempotent. At this point in the flow the gg_clients row
+	 * may not yet exist; this call creates it. Subsequent get_or_create
+	 * calls in the same request find the existing row.
+	 */
+	public function on_client_created_send_verification(
+		int $user_id,
+		string $email,
+		string $name,
+		string $context,
+		bool $is_gift
+	): void {
+		if ( '1' !== (string) SettingsManager::get( 'general.email_verification_enabled', '0' ) ) {
+			return;
+		}
+
+		$client_id = ClientService::get_or_create( $user_id );
+		if ( $client_id > 0 ) {
+			$this->send_verification_email( $client_id );
+		}
+	}
+
+	/**
+	 * Public entry point used by:
+	 *   - on_client_created_send_verification() above (new-account path)
+	 *   - ClientsPage "Resend verification email" admin action
+	 *
+	 * No setting gate here — callers should check the setting before
+	 * invoking. Always-on for admin resend so studios can manually
+	 * trigger a fresh verification link for a specific client even when
+	 * the global auto-send setting is off.
+	 */
+	public function send_verification_email( int $client_id ): void {
+		( new EmailVerificationEmail( $client_id ) )->send();
+	}
+
+	/**
+	 * Fires on gather_grove_package_gifted (post-payment success).
+	 *
+	 * @param int $client_package_id  Row ID in gg_client_packages.
+	 * @param int $recipient_client_id  Row ID in gg_clients.
+	 * @param int $purchaser_user_id  WP user ID of the buyer (unused).
+	 */
+	public function on_package_gifted(
+		int $client_package_id,
+		int $recipient_client_id,
+		int $purchaser_user_id
+	): void {
+		$this->handle_gifted_purchase( $client_package_id, $recipient_client_id, $purchaser_user_id );
+	}
+
+	/**
+	 * Fires on gather_grove_membership_gifted (post-payment success).
+	 *
+	 * @param int $client_package_id  Row ID in gg_client_packages.
+	 * @param int $recipient_client_id  Row ID in gg_clients.
+	 * @param int $purchaser_user_id  WP user ID of the buyer (unused).
+	 */
+	public function on_membership_gifted(
+		int $client_package_id,
+		int $recipient_client_id,
+		int $purchaser_user_id
+	): void {
+		$this->handle_gifted_purchase( $client_package_id, $recipient_client_id, $purchaser_user_id );
+	}
+
+	/**
+	 * Shared gift settle: flush the recipient welcome (now naming what they got)
+	 * AND send the BUYER a purchase receipt framed as a gift. Used by both
+	 * on_package_gifted and on_membership_gifted — the item type is derived from
+	 * the package meta so each renders correctly.
+	 */
+	private function handle_gifted_purchase( int $client_package_id, int $recipient_client_id, int $purchaser_user_id ): void {
+		$details        = $this->package_receipt_details( $client_package_id );
+		$recipient_user = $this->user_id_from_client_id( $recipient_client_id );
+		$recipient_name = '';
+		if ( $recipient_user > 0 ) {
+			$ru             = get_userdata( $recipient_user );
+			$recipient_name = $ru ? (string) $ru->display_name : '';
+			$this->flush_pending_welcome(
+				$recipient_user,
+				(string) ( $details['item_name'] ?? '' ),
+				(string) ( $details['item_type'] ?? 'package' )
+			);
+		}
+
+		// Buyer receipt (true-gift framing). Resolve the buyer from the purchaser
+		// WP user. on_package_purchased skips true gifts (the recipient is not a
+		// household member the buyer manages), so there is no double-send here.
+		if ( ! empty( $details ) && $purchaser_user_id > 0 ) {
+			$pu = get_userdata( $purchaser_user_id );
+			if ( $pu && is_email( (string) $pu->user_email ) ) {
+				( new PurchaseReceiptEmail(
+					(string) $pu->user_email,
+					(string) $pu->display_name,
+					$details['item_name'],
+					$details['item_type'],
+					$details['amount'],
+					$details['currency'],
+					$recipient_name,
+					$purchaser_user_id,
+					true // is_true_gift
+				) )->send();
+			}
+		}
+	}
+
+	/**
+	 * Resolves a client_package row into the fields PurchaseReceiptEmail needs.
+	 * Returns [] when the row is missing.
+	 *
+	 * @return array{package_id:int,client_id:int,item_name:string,item_type:string,amount:float,currency:string}|array{}
+	 */
+	private function package_receipt_details( int $client_package_id ): array {
+		global $wpdb;
+		$row = $wpdb->get_row(
+			$wpdb->prepare(
+				"SELECT package_id, client_id, purchase_price, currency FROM %i WHERE id = %d",
+				DbTables::client_packages(),
+				$client_package_id
+			)
+		);
+		if ( ! $row ) {
+			return [];
+		}
+		$pkg_type = (string) get_post_meta( (int) $row->package_id, 'gg_package_type', true );
+		return [
+			'package_id' => (int) $row->package_id,
+			'client_id'  => (int) $row->client_id,
+			'item_name'  => (string) get_the_title( (int) $row->package_id ),
+			'item_type'  => 'membership' === $pkg_type ? 'membership' : 'package',
+			'amount'     => (float) $row->purchase_price,
+			'currency'   => (string) ( $row->currency ?: 'USD' ),
+		];
+	}
+
+	/**
+	 * Resolves a gg_clients.id to a buyer contact for receipts.
+	 *
+	 * @return array{email:string,name:string,user_id:int}
+	 */
+	private function client_contact( int $client_id ): array {
+		$user_id = $this->user_id_from_client_id( $client_id );
+		if ( $user_id > 0 ) {
+			$u = get_userdata( $user_id );
+			if ( $u ) {
+				return [ 'email' => (string) $u->user_email, 'name' => (string) $u->display_name, 'user_id' => $user_id ];
+			}
+		}
+		global $wpdb;
+		$row = $wpdb->get_row(
+			$wpdb->prepare( "SELECT email, name FROM %i WHERE id = %d", DbTables::clients(), $client_id )
+		);
+		return [
+			'email'   => (string) ( $row->email ?? '' ),
+			'name'    => (string) ( $row->name ?? '' ),
+			'user_id' => $user_id,
+		];
+	}
+
+	/**
+	 * Sends the queued welcome email (if any) and clears the meta flag.
+	 * Optional $item_name / $item_kind let the package/membership gift path name
+	 * what the recipient received (e.g. "10-Class Pack" / a membership); the
+	 * booking path passes neither and keeps the generic copy.
+	 */
+	private function flush_pending_welcome( int $user_id, string $item_name = '', string $item_kind = '' ): void {
+		$context = (string) get_user_meta( $user_id, self::WELCOME_PENDING_META, true );
+		if ( '' === $context ) {
+			return;
+		}
+
+		$user = get_userdata( $user_id );
+		if ( $user ) {
+			$this->send_recipient_welcome(
+				$user_id,
+				$user->user_email,
+				$user->display_name,
+				$context,
+				$item_name,
+				$item_kind
+			);
+		}
+
+		delete_user_meta( $user_id, self::WELCOME_PENDING_META );
+	}
+
+	/**
+	 * Resolves a gg_clients.id to its WP user_id. Returns 0 if not found
+	 * or if the client row has no associated WP user.
+	 */
+	private function user_id_from_client_id( int $client_id ): int {
+		if ( $client_id <= 0 ) {
+			return 0;
+		}
+		global $wpdb;
+		return (int) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT user_id FROM %i WHERE id = %d",
+				DbTables::clients(),
+				$client_id
+			)
+		);
+	}
+
+	/**
+	 * Fires on gather_grove_substitute_assigned.
+	 *
+	 * @param int $session_id               Session ID.
+	 * @param int $substitute_instructor_id Sub instructor post ID.
+	 * @param int $original_instructor_id   Original class-level instructor post ID.
+	 */
+	public function on_substitute_assigned(
+		int $session_id,
+		int $substitute_instructor_id,
+		int $original_instructor_id
+	): void {
+		( new SubstituteAssignedEmail(
+			$session_id,
+			$substitute_instructor_id,
+			$original_instructor_id
+		) )->send();
+	}
+
+	/**
+	 * Fires on gather_grove_substitute_cleared.
+	 *
+	 * @param int $session_id             Session ID.
+	 * @param int $original_instructor_id Original class-level instructor post ID.
+	 */
+	public function on_substitute_cleared(
+		int $session_id,
+		int $original_instructor_id
+	): void {
+		( new SubstituteClearedEmail(
+			$session_id,
+			$original_instructor_id
+		) )->send();
+	}
+
+	/**
+	 * Sends a branded welcome email whenever a new WP account is auto-
+	 * created during any guest checkout — booking OR package purchase OR
+	 * purchase-and-book. Replaces WordPress's bare
+	 * `wp_new_user_notification()` (sterile "Login Details" copy, sent
+	 * from the `wordpress@` system address, often spam-flagged) with
+	 * `GuestAccountWelcomeEmail` — same one-time password-setup link,
+	 * but studio-branded layout, editable via the Templates accordion
+	 * (rule 104), routed through the plugin's own sender configuration.
+	 *
+	 * Gift-context flows (`$is_gift=true`) are NOT handled here. Gift
+	 * recipient welcomes are queued by `mark_gift_welcome_pending()` and
+	 * flushed post-payment-settle via `flush_pending_welcome()` (rule
+	 * 86), so the recipient gets one cohesive "you've been gifted X"
+	 * email instead of two overlapping ones.
+	 *
+	 * `$context` is intentionally NOT used to gate the send. Pre-0.7.81
+	 * the listener gated on `'booking' === $context`, which meant guests
+	 * purchasing a package fell through with no welcome at all — caught
+	 * during v0.7.80 smoke testing.
+	 *
+	 * @param int    $user_id  Newly created WP user ID.
+	 * @param string $email    User email address.
+	 * @param string $name     User display name (unused here — resolved
+	 *                         from get_userdata inside the email class).
+	 * @param string $context  'booking' or 'package' (unused here, see above).
+	 * @param bool   $is_gift  True only for for-someone purchase / booking flows.
+	 */
+	/**
+	 * Fires on `gather_grove_invoice_paid` — sends the payer their receipt.
+	 *
+	 * ⚠️ `gg_invoice_client_id` holds a **WP user id**, not a `gg_clients.id`
+	 * (rule 35 does not apply to this meta — the same gotcha that bit
+	 * INV-2026-0001 and INV-2026-0002 at creation time). Resolve the address
+	 * from `get_userdata()`, not from the clients table.
+	 *
+	 * Silent when there is no address to send to: a studio-recorded invoice
+	 * for a walk-in with no account is legitimate, and a receipt with nowhere
+	 * to go is not an error worth surfacing to the payer's absent inbox.
+	 */
+	public function on_invoice_paid( int $invoice_id ): void {
+		$invoice = Invoice::find( $invoice_id );
+		if ( null === $invoice ) {
+			return;
+		}
+
+		$user_id = (int) $invoice->gg_invoice_client_id;
+		$user    = $user_id > 0 ? get_userdata( $user_id ) : null;
+		if ( ! $user || '' === (string) $user->user_email ) {
+			Logger::info( 'Invoice receipt skipped: no payer email on file', [ 'invoice_id' => $invoice_id ] );
+			return;
+		}
+
+		$paid_on = '';
+		if ( ! empty( $invoice->gg_invoice_paid_at ) ) {
+			try {
+				$local   = DateTimeHelper::to_local(
+					DateTimeHelper::from_db( (string) $invoice->gg_invoice_paid_at ),
+					DateTimeHelper::get_site_timezone()
+				);
+				$paid_on = $local->format( (string) get_option( 'date_format', 'F j, Y' ) );
+			} catch ( \Throwable $e ) {
+				// A receipt without a date is still a receipt.
+				$paid_on = '';
+			}
+		}
+
+		// An invoice's post_title defaults to its own number, so passing the
+		// title through blindly prints the number twice in the receipt. Only
+		// send a description when the studio actually wrote one.
+		$number      = (string) $invoice->gg_invoice_number;
+		$title       = (string) get_the_title( $invoice_id );
+		$description = ( trim( $title ) === trim( $number ) ) ? '' : $title;
+
+		( new InvoiceReceiptEmail(
+			(string) $user->user_email,
+			(string) ( $user->display_name ?: $user->user_email ),
+			$number,
+			(float) $invoice->gg_invoice_amount,
+			(string) SettingsManager::get( 'general.currency', 'USD' ),
+			$description,
+			$paid_on,
+			$user_id
+		) )->send();
+
+		Logger::info( 'Invoice receipt sent', [
+			'invoice_id' => $invoice_id,
+			'number'     => $invoice->gg_invoice_number,
+			'user_id'    => $user_id,
+		] );
+	}
+
+	public function on_client_created_send_welcome(
+		int $user_id,
+		string $email,
+		string $name,
+		string $context,
+		bool $is_gift = false
+	): void {
+		// Gift recipients are handled by mark_gift_welcome_pending +
+		// flush_pending_welcome — skip here to avoid two welcomes.
+		if ( $is_gift ) {
+			return;
+		}
+
+		// Only send to genuinely new users — the action only fires from
+		// get_or_create_client_by_email's create branch, but a 60-second
+		// safety guard against any future caller that might re-fire the
+		// action for an existing user.
+		$user = get_userdata( $user_id );
+		if ( ! $user ) {
+			return;
+		}
+
+		$registered_ts = strtotime( $user->user_registered );
+		$is_new        = ( time() - $registered_ts ) < 60;
+
+		if ( ! $is_new ) {
+			return;
+		}
+
+		( new GuestAccountWelcomeEmail( $user_id ) )->send();
+
+		Logger::info( 'NotificationService: guest account welcome email sent', [
+			'user_id' => $user_id,
+			'email'   => $email,
+			'context' => $context,
+		] );
+	}
+
+	// -------------------------------------------------------------------------
+	// Hook callbacks
+	// -------------------------------------------------------------------------
+
+	/**
+	 * Fires on gather_grove_booking_payment_confirmed.
+	 *
+	 * Sends the client-facing booking confirmation email once payment has
+	 * actually settled. For settled-at-insert bookings (free/comp/paid/
+	 * package), this fires immediately after BookingService commits. For
+	 * pending Stripe drop-in bookings, this fires later from the webhook
+	 * on payment_intent.succeeded or from BookingsController when the
+	 * client supplied a pre-confirmed payment_intent_id.
+	 *
+	 * @param int    $booking_id     Row ID in gg_bookings.
+	 * @param int    $session_id     Row ID in gg_sessions.
+	 * @param int    $client_id      gg_clients.id, or 0 for guests.
+	 * @param string $payment_status Settled status value ('paid', 'completed', 'free', 'comp').
+	 */
+	public function on_booking_payment_confirmed(
+		int $booking_id,
+		int $session_id,
+		?int $client_id,
+		string $payment_status = ''
+	): void {
+		// Rule 53: admin manual bookings may set 'gg_suppress_confirm_{booking_id}'
+		// to opt out of the client-facing confirmation email. The suppressor is
+		// installed at priority 1 on gather_grove_booking_confirmed (which fires
+		// BEFORE gather_grove_booking_payment_confirmed from BookingService),
+		// so the transient is always present by the time we read it here.
+		$suppress_key = 'gather_grove_suppress_confirm_' . $booking_id;
+		if ( get_transient( $suppress_key ) ) {
+			delete_transient( $suppress_key );
+			return;
+		}
+		// Appointments arc Stage 3.E (rule 127): service-bound sessions
+		// route to AppointmentConfirmedEmail (uses ggrove_service post for the
+		// title + surfaces the deposit / balance-due split). Class
+		// bookings continue to use BookingConfirmedEmail unchanged.
+		global $wpdb;
+		$service_id_for_session = (int) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT service_id FROM %i WHERE id = %d",
+				DbTables::sessions(),
+				$session_id
+			)
+		);
+
+		if ( $service_id_for_session > 0 ) {
+			( new AppointmentConfirmedEmail( $booking_id ) )->send();
+		} else {
+			( new BookingConfirmedEmail( $booking_id ) )->send();
+		}
+
+		// Purchaser copy for a booking made for someone else. The booking/
+		// appointment path stamps gather_grove_gift_purchaser_{id} with the BUYER's
+		// (payer's) contact at creation — a gift (for_someone) OR a household
+		// parent booking a dependent. The booked person was just emailed their
+		// confirmation above; now send the buyer their own copy so they know it
+		// went through. One-shot: delete the marker after handling. Routes to the
+		// appointment-flavoured copy for service-bound sessions, the class copy
+		// otherwise.
+		$gift_key   = 'gather_grove_gift_purchaser_' . $booking_id;
+		$gift_buyer = get_transient( $gift_key );
+		if ( is_array( $gift_buyer ) && ! empty( $gift_buyer['email'] ) ) {
+			delete_transient( $gift_key );
+			$buyer_email = sanitize_email( (string) $gift_buyer['email'] );
+			$buyer_name  = sanitize_text_field( (string) ( $gift_buyer['name'] ?? '' ) );
+			if ( is_email( $buyer_email ) ) {
+				if ( $service_id_for_session > 0 ) {
+					( new AppointmentConfirmedEmail( $booking_id, $buyer_email, $buyer_name ) )->send();
+				} else {
+					( new BookingConfirmedEmail( $booking_id, $buyer_email, $buyer_name ) )->send();
+				}
+			}
+		}
+
+		// For-someone bookings: if the recipient has a pending gift-welcome
+		// email queued from account creation, flush it now that the payment
+		// has settled. Self-bookings have no meta set so this is a no-op.
+		if ( null !== $client_id && $client_id > 0 ) {
+			$user_id = $this->user_id_from_client_id( $client_id );
+			if ( $user_id > 0 ) {
+				$this->flush_pending_welcome( $user_id );
+			}
+		}
+	}
+
+	/**
+	 * Fires on gather_grove_booking_cancelled.
+	 *
+	 * Honours a 'gg_suppress_cancel_{booking_id}' transient for code paths
+	 * that cancel silently (e.g. BookingCleanupJob sweeping stuck pending
+	 * bookings whose charge never completed — the customer already saw the
+	 * decline inline and a follow-up cancellation email would be noise).
+	 *
+	 * @param int    $booking_id  Row ID in gg_bookings.
+	 * @param string $reason      Human-readable cancellation reason.
+	 */
+	public function on_booking_cancelled( int $booking_id, string $reason ): void {
+		$suppress_key = 'gather_grove_suppress_cancel_' . $booking_id;
+		if ( get_transient( $suppress_key ) ) {
+			delete_transient( $suppress_key );
+			return;
+		}
+		( new BookingCancelledEmail( $booking_id, $reason ) )->send();
+	}
+
+	/**
+	 * Fires on gather_grove_booking_pending_approval (rule 125).
+	 *
+	 * Sends the approve/reject request email to the session's primary
+	 * instructor + every user holding `gg_manage_bookings` capability.
+	 * One email per recipient, dedup'd by lowercased address. Failures
+	 * to resolve an instructor email are logged but don't block the
+	 * admin notifications.
+	 *
+	 * @param int $booking_id     Row ID in gg_bookings.
+	 * @param int $session_id     Row ID in gg_sessions.
+	 * @param int $client_id      gg_clients.id (0 for guests).
+	 * @param int $class_id       Parent class post ID — passed through so
+	 *                            recipient resolution doesn't need a
+	 *                            re-query.
+	 */
+	public function on_booking_pending_approval(
+		int $booking_id,
+		int $session_id,
+		int $client_id,
+		int $class_id
+	): void {
+		$recipients = $this->resolve_class_approval_recipients( $class_id );
+
+		if ( empty( $recipients ) ) {
+			Logger::warning( 'BookingApprovalRequestEmail: no recipients resolved.', [
+				'booking_id' => $booking_id,
+				'class_id'   => $class_id,
+			] );
+			return;
+		}
+
+		foreach ( $recipients as $r ) {
+			( new BookingApprovalRequestEmail( $booking_id, $r['email'], $r['name'] ) )->send();
+		}
+	}
+
+	/**
+	 * Fires on gather_grove_booking_rejected (rule 125).
+	 *
+	 * Sends the client a decline-and-refund-status notice. The standard
+	 * BookingCancelledEmail is suppressed via the transient installed by
+	 * ApprovalService::reject() so the client never receives both.
+	 *
+	 * @param int    $booking_id    Row ID in gg_bookings.
+	 * @param int    $session_id    Row ID in gg_sessions.
+	 * @param int    $client_id     gg_clients.id (0 for guests).
+	 * @param string $reason        Optional studio-supplied reason.
+	 * @param bool   $refund_issued True when a Stripe refund completed.
+	 */
+	public function on_booking_rejected(
+		int $booking_id,
+		int $session_id,
+		int $client_id,
+		string $reason,
+		bool $refund_issued
+	): void {
+		( new BookingRejectedEmail( $booking_id, $reason, $refund_issued ) )->send();
+	}
+
+	/**
+	 * Recipient resolution shared by the booking + enrollment approval
+	 * requests: class instructor first (the most directly-affected party),
+	 * then studio staff. Dedup by lowercased email so a single admin who is
+	 * also linked to the instructor record only gets one copy.
+	 *
+	 * Instructor resolves via the same lookup pattern
+	 * InstructorBookingNotificationEmail uses (gg_instructor_email meta
+	 * first, then linked WP user). Staff = the configured shared inbox(es),
+	 * or every user with gg_manage_bookings when no override is set.
+	 *
+	 * @return array<string, array{email:string, name:string}> Keyed by lowercased email.
+	 */
+	private function resolve_class_approval_recipients( int $class_id ): array {
+		$recipients = [];
+
+		$instructor_post_id = (int) get_post_meta( $class_id, 'gg_class_instructor_id', true );
+		if ( $instructor_post_id > 0 ) {
+			$instr_email = (string) get_post_meta( $instructor_post_id, 'gg_instructor_email', true );
+			$instr_name  = (string) get_the_title( $instructor_post_id );
+			if ( '' === $instr_email ) {
+				$linked_user_id = (int) get_post_meta( $instructor_post_id, 'gg_instructor_user_id', true );
+				if ( $linked_user_id > 0 ) {
+					$u = get_user_by( 'id', $linked_user_id );
+					if ( $u ) {
+						$instr_email = (string) $u->user_email;
+						if ( '' === $instr_name ) {
+							$instr_name = (string) $u->display_name;
+						}
+					}
+				}
+			}
+			if ( '' !== $instr_email ) {
+				$recipients[ strtolower( $instr_email ) ] = [
+					'email' => $instr_email,
+					'name'  => $instr_name,
+				];
+			}
+		}
+
+		foreach ( $this->resolve_staff_recipients() as $email => $r ) {
+			if ( ! isset( $recipients[ $email ] ) ) {
+				$recipients[ $email ] = $r;
+			}
+		}
+
+		return $recipients;
+	}
+
+	/**
+	 * Fires on gather_grove_guest_seat_created (Me + Guests). Sends the
+	 * guest their seat notice IF the buyer supplied an email for them —
+	 * deliberately no payer fallback (the buyer gets their own
+	 * confirmation) and no message for email-less guests.
+	 */
+	public function on_guest_seat_created( int $booking_id, int $guest_client_id, int $parent_booking_id, int $session_id ): void {
+		$email = new GuestSeatEmail( $booking_id );
+		if ( ! is_email( $email->get_recipient() ) ) {
+			return;
+		}
+		$email->send();
+	}
+
+	/**
+	 * Resolves the studio-staff recipients for approval/request notifications.
+	 *
+	 * When the `notifications.staff_notification_emails` setting holds one or
+	 * more addresses, those are used (a shared front-desk inbox, say) — name is
+	 * left blank since these aren't necessarily WP users. Otherwise it falls
+	 * back to the default fan-out: every user holding the `gg_manage_bookings`
+	 * capability (admins + managers). Keyed + deduped by lowercased email so
+	 * callers can merge in other parties (e.g. the class instructor) without
+	 * double-sending.
+	 *
+	 * @return array<string, array{email:string,name:string}> Keyed by lowercased email.
+	 */
+	private function resolve_staff_recipients(): array {
+		$recipients = [];
+
+		$configured = (string) SettingsManager::get( 'notifications.staff_notification_emails', '' );
+		if ( '' !== trim( $configured ) ) {
+			foreach ( array_map( 'trim', explode( ',', $configured ) ) as $addr ) {
+				$email = sanitize_email( $addr );
+				if ( '' === $email || ! is_email( $email ) ) {
+					continue;
+				}
+				$key = strtolower( $email );
+				if ( ! isset( $recipients[ $key ] ) ) {
+					$recipients[ $key ] = [ 'email' => $email, 'name' => '' ];
+				}
+			}
+			// Only honour the override when it yields at least one valid address;
+			// otherwise fall through to the cap-based default so a typo can't
+			// silence staff notifications entirely.
+			if ( ! empty( $recipients ) ) {
+				return $recipients;
+			}
+		}
+
+		$admin_users = get_users( [
+			'capability__in' => [ 'gg_manage_bookings' ],
+			'fields'         => [ 'ID', 'user_email', 'display_name' ],
+		] );
+		foreach ( $admin_users as $u ) {
+			$email = strtolower( (string) $u->user_email );
+			if ( '' === $email || isset( $recipients[ $email ] ) ) {
+				continue;
+			}
+			$recipients[ $email ] = [
+				'email' => (string) $u->user_email,
+				'name'  => (string) ( $u->display_name ?? '' ),
+			];
+		}
+
+		return $recipients;
+	}
+
+	/**
+	 * Fires on gather_grove_waitlist_joined.
+	 *
+	 * Sent immediately after a successful insert into gg_waitlist (the action
+	 * is not fired on duplicate-join attempts, so a re-join does not produce
+	 * a duplicate email).
+	 *
+	 * @param int      $waitlist_id Row ID in gg_waitlist.
+	 * @param int      $session_id  Row ID in gg_sessions.
+	 * @param int|null $client_id   gg_clients.id, or null for guests.
+	 */
+	public function on_waitlist_joined( int $waitlist_id, int $session_id, ?int $client_id ): void {
+		( new WaitlistJoinedEmail( $waitlist_id ) )->send();
+	}
+
+	/**
+	 * Fires on gather_grove_waitlist_promoted.
+	 *
+	 * @param int $waitlist_id  Row ID in gg_waitlist.
+	 */
+	public function on_waitlist_promoted( int $waitlist_id ): void {
+		( new WaitlistNotifiedEmail( $waitlist_id ) )->send();
+	}
+
+	/**
+	 * Fires on gather_grove_session_cancelled.
+	 *
+	 * SessionCancelledEmail::send() loops over all confirmed bookings internally.
+	 *
+	 * @param int $session_id  Row ID in gg_sessions.
+	 */
+	public function on_session_cancelled( int $session_id ): void {
+		( new SessionCancelledEmail( $session_id ) )->send();
+	}
+
+	// -------------------------------------------------------------------------
+	// Instructor booking notification (immediate cadence)
+	// -------------------------------------------------------------------------
+
+	/**
+	 * Sends an immediate booking notification to the instructor if their
+	 * cadence preference is 'immediate'.
+	 *
+	 * Fires on gather_grove_booking_payment_confirmed at priority 20 — we
+	 * only ping the instructor once the payment has settled, so a Stripe
+	 * decline that later gets cleaned up by BookingCleanupJob never reaches
+	 * the instructor as a phantom booking.
+	 *
+	 * @param int $booking_id Row ID in gg_bookings.
+	 * @param int $session_id Row ID in gg_sessions.
+	 * @param int $client_id  gg_clients.id, or 0 for guests.
+	 */
+	public function handle_instructor_notification( int $booking_id, int $session_id, ?int $client_id ): void {
+		// Team Teaching: notify everyone actively teaching the session — the
+		// active lead (the substitute when subbed out, rule 51) plus every
+		// co-instructor — each honoring their OWN cadence. SessionInstructors::
+		// for_session() returns [active-lead, …co]; a subbed-out lead is not in
+		// the set (they're not teaching this one).
+		$team = \GatherGrove\Booking\Services\SessionInstructors::for_session( $session_id );
+
+		if ( empty( $team ) ) {
+			return;
+		}
+
+		foreach ( $team as $instructor_id ) {
+			$instructor_id = (int) $instructor_id;
+			if ( $instructor_id <= 0 ) {
+				continue;
+			}
+
+			$cadence = get_post_meta( $instructor_id, 'gg_instructor_notification_cadence', true ) ?: 'immediate';
+			if ( 'immediate' !== $cadence ) {
+				continue;
+			}
+
+			$email = new InstructorBookingEmail( $booking_id, $session_id, $instructor_id );
+			$email->send();
+
+			Logger::info(
+				'Instructor booking notification sent (immediate).',
+				[
+					'booking_id'    => $booking_id,
+					'session_id'    => $session_id,
+					'instructor_id' => $instructor_id,
+				]
+			);
+		}
+	}
+
+	// -------------------------------------------------------------------------
+	// Reminder dispatcher — called by gather_grove_send_reminders cron hook
+	// -------------------------------------------------------------------------
+
+	/**
+	 * Queries for bookings that need a 24-hour reminder and sends each one.
+	 *
+	 * The window is NOW + 20 h to NOW + 28 h, giving an 8-hour catch-up band
+	 * that handles cron drift (the schedule is twice-daily / ~12 h).
+	 *
+	 * A NOT EXISTS sub-query against gg_notifications_log prevents double-sends:
+	 * once a 'reminder' row with status = 'sent' exists for a booking_id,
+	 * that booking is excluded from future runs.
+	 *
+	 * @return void
+	 */
+	public function send_upcoming_reminders(): void {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$bookings = $wpdb->get_results( $wpdb->prepare(
+			"SELECT b.id
+			 FROM %i b
+			 JOIN %i  s  ON s.id = b.session_id
+			 WHERE b.status    = 'confirmed'
+			   AND s.status    = 'scheduled'
+			   AND s.start_datetime > DATE_ADD( UTC_TIMESTAMP(), INTERVAL 20 HOUR )
+			   AND s.start_datetime < DATE_ADD( UTC_TIMESTAMP(), INTERVAL 28 HOUR )
+			   AND NOT EXISTS (
+			       SELECT 1
+			       FROM %i nl
+			       WHERE nl.related_id         = b.id
+			         AND nl.related_type        = 'booking'
+			         AND nl.notification_type   = 'reminder'
+			         AND nl.status              = 'sent'
+			   )", DbTables::bookings(), DbTables::sessions(), DbTables::notifications_log() ));
+
+		if ( empty( $bookings ) ) {
+			return;
+		}
+
+		Logger::info(
+			'NotificationService: dispatching reminder emails.',
+			[ 'count' => count( $bookings ) ]
+		);
+
+		foreach ( $bookings as $booking ) {
+			( new BookingReminderEmail( (int) $booking->id ) )->send();
+		}
+	}
+
+	// -------------------------------------------------------------------------
+	// Membership lifecycle emails
+	// -------------------------------------------------------------------------
+
+	/**
+	 * Sends a membership cancellation email to the client.
+	 *
+	 * @param int $client_package_id Row ID in gg_client_packages.
+	 * @param int $user_id           WP user ID.
+	 */
+	public function send_membership_cancelled( int $client_package_id, int $user_id ): void {
+		$user = get_user_by( 'id', $user_id );
+		if ( ! $user ) {
+			return;
+		}
+
+		global $wpdb;
+		$cp = $wpdb->get_row(
+			$wpdb->prepare(
+				"SELECT cp.*, p.post_title AS package_name
+				 FROM %i cp
+				 INNER JOIN {$wpdb->posts} p ON cp.package_id = p.ID
+				 WHERE cp.id = %d",
+				DbTables::client_packages(),
+				$client_package_id
+			)
+		);
+
+		if ( ! $cp ) {
+			return;
+		}
+
+		$subject = sprintf(
+			/* translators: %s: membership name */
+			__( 'Your %s membership has been cancelled', 'gather-grove-booking' ),
+			$cp->package_name
+		);
+
+		$body = sprintf(
+			/* translators: 1: user name, 2: membership name */
+			__( "Hi %1\$s,\n\nYour %2\$s membership has been cancelled.\n\nIf you have any questions, please contact us.\n\nThank you.", 'gather-grove-booking' ),
+			$user->display_name,
+			$cp->package_name
+		);
+
+		if ( DemoMode::should_block_gg_mail( [ 'to' => $user->user_email, 'subject' => $subject ] ) ) {
+			return;
+		}
+
+		MailThrottle::dispatch(
+			[
+				'to'      => $user->user_email,
+				'subject' => $subject,
+				'message' => nl2br( esc_html( $body ) ),
+				'headers' => [ 'Content-Type: text/html; charset=UTF-8' ],
+			],
+			[
+				'notification_type' => 'membership_cancelled',
+				'related_id'        => $client_package_id,
+				'related_type'      => 'client_package',
+				'recipient_user_id' => $user_id,
+			]
+		);
+
+		Logger::info( 'Membership cancellation email sent', [
+			'user_id'            => $user_id,
+			'client_package_id'  => $client_package_id,
+		] );
+	}
+
+	/**
+	 * Fires on gather_grove_membership_checkout_expired — a membership whose
+	 * first payment never confirmed was expired by Stripe and lapsed by the
+	 * reconciliation sweep. Nobody was charged.
+	 *
+	 * The email goes to the BUYER: on a gifted membership that's the purchaser
+	 * recovered from the txn meta (the recipient never received a welcome —
+	 * gift notifications only fire post-payment — so a cancellation-style
+	 * email to them would be the first they hear of any of it); on a self
+	 * purchase the buyer is the member.
+	 *
+	 * @param int $client_package_id Row ID in gg_client_packages.
+	 * @param int $member_user_id    WP user id of the membership holder.
+	 */
+	public function send_membership_checkout_expired( int $client_package_id, int $member_user_id ): void {
+		$txn            = PackageService::find_membership_transaction( $client_package_id );
+		$buyer_user_id  = (int) ( $txn->meta['gift_purchaser_user_id'] ?? 0 );
+		if ( $buyer_user_id <= 0 ) {
+			$buyer_user_id = $member_user_id;
+		}
+
+		$buyer = get_user_by( 'id', $buyer_user_id );
+		if ( ! $buyer ) {
+			return;
+		}
+
+		global $wpdb;
+		$package_name = (string) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT p.post_title
+				 FROM %i cp
+				 INNER JOIN {$wpdb->posts} p ON cp.package_id = p.ID
+				 WHERE cp.id = %d",
+				DbTables::client_packages(),
+				$client_package_id
+			)
+		);
+		if ( '' === $package_name ) {
+			return;
+		}
+
+		$subject = sprintf(
+			/* translators: %s: membership name */
+			__( 'Your %s purchase didn\'t complete — you were not charged', 'gather-grove-booking' ),
+			$package_name
+		);
+
+		$body = sprintf(
+			/* translators: 1: buyer name, 2: membership name */
+			__( "Hi %1\$s,\n\nIt looks like your recent %2\$s purchase didn't finish — the card confirmation step never completed, so no payment was taken and the membership was not started.\n\nYou have not been charged.\n\nIf you'd still like the membership, simply complete the purchase again. If you keep running into trouble, reply to this email and we'll get you sorted out.\n\nThank you.", 'gather-grove-booking' ),
+			$buyer->display_name,
+			$package_name
+		);
+
+		if ( DemoMode::should_block_gg_mail( [ 'to' => $buyer->user_email, 'subject' => $subject ] ) ) {
+			return;
+		}
+
+		MailThrottle::dispatch(
+			[
+				'to'      => $buyer->user_email,
+				'subject' => $subject,
+				'message' => nl2br( esc_html( $body ) ),
+				'headers' => [ 'Content-Type: text/html; charset=UTF-8' ],
+			],
+			[
+				'notification_type' => 'membership_checkout_expired',
+				'related_id'        => $client_package_id,
+				'related_type'      => 'client_package',
+				'recipient_user_id' => $buyer_user_id,
+			]
+		);
+
+		Logger::info( 'Membership checkout-expired email sent', [
+			'buyer_user_id'     => $buyer_user_id,
+			'client_package_id' => $client_package_id,
+		] );
+	}
+
+	/**
+	 * Sends a payment failure notification to the client.
+	 *
+	 * @param int $client_package_id Row ID in gg_client_packages.
+	 * @param int $user_id           WP user ID.
+	 */
+	public function send_membership_payment_failed( int $client_package_id, int $user_id ): void {
+		$user = get_user_by( 'id', $user_id );
+		if ( ! $user ) {
+			return;
+		}
+
+		// Payment-plan rows share this dunning routing (1.63.0) — same
+		// machinery, plan-accurate wording. Detected off the row itself so
+		
+		global $wpdb;
+		$plan_status = (string) $wpdb->get_var( $wpdb->prepare(
+			'SELECT plan_status FROM %i WHERE id = %d',
+			DbTables::client_packages(),
+			$client_package_id
+		) );
+		$is_plan = '' !== $plan_status && 'none' !== $plan_status;
+
+		if ( $is_plan ) {
+			$subject = __( 'Action required: payment plan installment failed', 'gather-grove-booking' );
+
+			$body = sprintf(
+				/* translators: %s: user name */
+				__( "Hi %s,\n\nWe were unable to process your latest payment plan installment. Please update your payment method so your plan (and your access) isn't interrupted.\n\nIf you have any questions, please contact us.\n\nThank you.", 'gather-grove-booking' ),
+				$user->display_name
+			);
+		} else {
+			$subject = __( 'Action required: membership payment failed', 'gather-grove-booking' );
+
+			$body = sprintf(
+				/* translators: %s: user name */
+				__( "Hi %s,\n\nWe were unable to process your membership payment. Please update your payment method to avoid interruption in your membership.\n\nIf you have any questions, please contact us.\n\nThank you.", 'gather-grove-booking' ),
+				$user->display_name
+			);
+		}
+
+		if ( DemoMode::should_block_gg_mail( [ 'to' => $user->user_email, 'subject' => $subject ] ) ) {
+			return;
+		}
+
+		MailThrottle::dispatch(
+			[
+				'to'      => $user->user_email,
+				'subject' => $subject,
+				'message' => nl2br( esc_html( $body ) ),
+				'headers' => [ 'Content-Type: text/html; charset=UTF-8' ],
+			],
+			[
+				'notification_type' => 'membership_payment_failed',
+				'related_id'        => $client_package_id,
+				'related_type'      => 'client_package',
+				'recipient_user_id' => $user_id,
+			]
+		);
+
+		Logger::info( 'Membership payment failed email sent', [
+			'user_id'            => $user_id,
+			'client_package_id'  => $client_package_id,
+		] );
+	}
+
+	/**
+	 * Sends the buyer a "Payment k of N" receipt when a payment-plan
+	 * installment settles (gather_grove_plan_installment_paid, fired by
+	 *
+	 * @param int   $client_package_id Row ID in gg_client_packages.
+	 * @param int   $paid_count        This installment's ordinal (k).
+	 * @param int   $installments      Total installments (N).
+	 * @param float $amount_paid       Amount collected for this installment.
+	 */
+	public function send_plan_installment_receipt( int $client_package_id, int $paid_count, int $installments, float $amount_paid ): void {
+		global $wpdb;
+
+		$cp = $wpdb->get_row( $wpdb->prepare(
+			'SELECT client_id, package_id FROM %i WHERE id = %d',
+			DbTables::client_packages(),
+			$client_package_id
+		) );
+		if ( ! $cp ) {
+			return;
+		}
+
+		$user_id = ActivityEmitter::resolve_user_id_from_client_id( (int) $cp->client_id );
+		$user    = $user_id > 0 ? get_user_by( 'id', $user_id ) : false;
+		if ( ! $user ) {
+			return;
+		}
+
+		$package_title = get_the_title( (int) $cp->package_id );
+		$is_final      = $installments > 0 && $paid_count >= $installments;
+
+		$subject = sprintf(
+			/* translators: 1: installment number, 2: total installments, 3: package title */
+			__( 'Payment %1$d of %2$d received — %3$s', 'gather-grove-booking' ),
+			$paid_count,
+			$installments,
+			$package_title
+		);
+
+		$body = sprintf(
+			/* translators: 1: user name, 2: formatted amount, 3: installment number, 4: total installments, 5: package title */
+			__( "Hi %1\$s,\n\nWe've received your payment of \$%2\$s — that's payment %3\$d of %4\$d on your payment plan for %5\$s.", 'gather-grove-booking' ),
+			$user->display_name,
+			number_format( $amount_paid, 2 ),
+			$paid_count,
+			$installments,
+			$package_title
+		);
+		$body .= "\n\n" . ( $is_final
+			? __( 'That was your final installment — your plan is paid in full. Nothing more to do!', 'gather-grove-booking' )
+			: __( 'Your next installment will be collected automatically next month.', 'gather-grove-booking' ) );
+		$body .= "\n\n" . __( 'Thank you.', 'gather-grove-booking' );
+
+		if ( DemoMode::should_block_gg_mail( [ 'to' => $user->user_email, 'subject' => $subject ] ) ) {
+			return;
+		}
+
+		MailThrottle::dispatch(
+			[
+				'to'      => $user->user_email,
+				'subject' => $subject,
+				'message' => nl2br( esc_html( $body ) ),
+				'headers' => [ 'Content-Type: text/html; charset=UTF-8' ],
+			],
+			[
+				'notification_type' => 'plan_installment_receipt',
+				'related_id'        => $client_package_id,
+				'related_type'      => 'client_package',
+				'recipient_user_id' => $user_id,
+			]
+		);
+
+		Logger::info( 'Plan installment receipt sent', [
+			'user_id'           => $user_id,
+			'client_package_id' => $client_package_id,
+			'paid_count'        => $paid_count,
+		] );
+	}
+
+	// -------------------------------------------------------------------------
+	// Gift recipient welcome email
+	// -------------------------------------------------------------------------
+
+	/**
+	 * Sends a welcome email to a newly created recipient when someone
+	 * purchases a package or books a class on their behalf.
+	 *
+	 * @param int    $user_id User ID of the new recipient.
+	 * @param string $email   Recipient email.
+	 * @param string $name    Recipient display name.
+	 * @param string $context 'package' or 'booking'. Determines email copy.
+	 */
+	public function send_recipient_welcome( int $user_id, string $email, string $name, string $context = 'package', string $item_name = '', string $item_kind = '' ): void {
+		$studio_name = (string) SettingsManager::get( 'branding.studio_name', 'Studio' );
+		$reset_url   = add_query_arg( 'action', 'lostpassword', wp_login_url() );
+		$styles      = EmailSettings::get_styles();
+
+		if ( 'booking' === $context ) {
+			$subject = sprintf(
+				/* translators: %s: studio name */
+				__( 'A class has been booked for you at %s', 'gather-grove-booking' ),
+				$studio_name
+			);
+		} elseif ( 'membership' === $item_kind ) {
+			$subject = sprintf(
+				/* translators: %s: studio name */
+				__( 'You have been gifted a membership at %s', 'gather-grove-booking' ),
+				$studio_name
+			);
+		} else {
+			$subject = sprintf(
+				/* translators: %s: studio name */
+				__( 'You have been gifted a package at %s', 'gather-grove-booking' ),
+				$studio_name
+			);
+		}
+
+		// Render inner content. $context is also aliased to $context_var so
+		// the template retains access to the string even after outer scope
+		// changes in future refactors.
+		$display_name = $name ?: $email;
+		$context_var  = $context;
+		// Optional gift specifics (package/membership gift path) so the welcome
+		// can name what the recipient received instead of a generic "a package".
+		$gift_item_name = $item_name;
+		$gift_item_kind = $item_kind; // 'membership' | 'package' | ''
+
+		ob_start();
+		$content_path = GATHER_GROVE_PLUGIN_DIR . 'templates/recipient-welcome.php';
+		if ( file_exists( $content_path ) ) {
+			include $content_path;
+		}
+		$content = (string) ob_get_clean();
+
+		if ( '' === $content ) {
+			Logger::error( 'Recipient welcome email template not found', [ 'user_id' => $user_id ] );
+			return;
+		}
+
+		// Wrap in the shared core email layout with resolved styles.
+		$message = \GatherGrove\Core\Email\Layout::render(
+			$content,
+			$styles,
+			array(
+				'subject'         => $subject,
+				'studio_name'     => $studio_name,
+				'footer_fallback' => EmailSettings::footer_fallback( $studio_name ),
+			)
+		);
+
+		if ( DemoMode::should_block_gg_mail( [ 'to' => $email, 'subject' => $subject ] ) ) {
+			return;
+		}
+
+		MailThrottle::dispatch(
+			[
+				'to'      => $email,
+				'subject' => $subject,
+				'message' => $message,
+				'headers' => [ 'Content-Type: text/html; charset=UTF-8' ],
+			],
+			[
+				'notification_type' => 'recipient_welcome',
+				'recipient_user_id' => $user_id,
+			]
+		);
+
+		Logger::info( 'Recipient welcome email sent', [ 'user_id' => $user_id ] );
+	}
+}

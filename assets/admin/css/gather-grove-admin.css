@@ -1,0 +1,4216 @@
+/**
+ * Gather Grove — Admin Styles
+ *
+ * Two namespaces in use here:
+ *
+ *   1. `.gg-booking-*` — Booking plugin-specific classes (per
+ *      `gather-grove-core/docs/ecosystem-conventions.md` §1, plugin-
+ *      prefixed CSS namespaces let multiple GG plugins coexist
+ *      without selector collisions). Renamed from `.gg-*` in Session
+ *      E7c (v0.7.88).
+ *   2. `.gg-badge`, `.gg-card`, `.gg-banner`, `.gg-empty-state`,
+ *      and the `body.gg-admin` WP-chrome theming sweep
+ *      (`admin-chrome.css`) — shared component primitives vendored
+ *      from `gather-grove-core/assets/css/components/`. Stay `.gg-*`
+ *      / `body.gg-admin` (no plugin prefix) because they're the
+ *      cross-plugin namespace.
+ *
+ * All colors flow through `var(--gg-color-*)` tokens defined in
+ * `assets/css/tokens/tokens.css` (vendored from -core). Cascade order
+ * is Studio brand → Elementor global → GG default. Layout uses CSS
+ * Grid / Flexbox; no inline styles for colors or spacing.
+ */
+
+@import url( "../../css/tokens/tokens.css" );
+@import url( "components/badges.css" );
+@import url( "components/banners.css" );
+@import url( "components/cards.css" );
+@import url( "components/empty-state.css" );
+@import url( "components/admin-chrome.css" );
+
+/* ==========================================================================
+   Stat Cards
+   ========================================================================== */
+
+.gg-booking-stat-cards {
+	display: grid;
+	grid-template-columns: repeat( auto-fit, minmax( 200px, 1fr ) );
+	gap: 16px;
+	margin: 20px 0;
+}
+
+.gg-booking-stat-card {
+	background: var(--gg-color-surface);
+	border: 1px solid var(--gg-color-border);
+	border-radius: 4px;
+	padding: 20px 24px;
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 6px;
+}
+
+.gg-booking-stat-card__value {
+	font-size: 2rem;
+	font-weight: 600;
+	color: var(--gg-color-text);
+	line-height: 1;
+}
+
+.gg-booking-stat-card__label {
+	font-size: 0.875rem;
+	color: var(--gg-color-text-muted);
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+}
+
+/* ==========================================================================
+   Dashboard Two-Column Layout
+   ========================================================================== */
+
+.gg-booking-dashboard-columns {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 24px;
+	margin-top: 24px;
+}
+
+@media ( max-width: 1200px ) {
+	.gg-booking-dashboard-columns {
+		grid-template-columns: 1fr;
+	}
+}
+
+.gg-booking-dashboard-column h2 {
+	margin-top: 0;
+}
+
+/* `.gg-booking-empty-row` — single-line italic placeholder used inside
+   sections / cards when no rows are present. The full-card empty
+   state with icon + title + description + CTA is the shared
+   `.gg-empty-state` component (imported above from
+   `components/empty-state.css`). Renamed in v0.7.87 (Session E7b)
+   from `.gg-empty-state` to avoid the namespace collision with the
+   shared component. */
+.gg-booking-empty-row {
+	color: var(--gg-color-text-muted);
+	font-style: italic;
+	padding: 16px 0;
+}
+
+/* ==========================================================================
+   Page Header Variants
+   ========================================================================== */
+
+/* Danger page headers (Factory Reset). Wraps a leading warning dashicon
+   with the page title — auto-positions the icon inline and tints both
+   icon and heading text with the danger color. */
+.gg-booking-page-h1--danger {
+	display: inline-flex;
+	align-items: center;
+	gap: 10px;
+	color: var(--gg-color-error);
+}
+
+.gg-booking-page-h1--danger .dashicons {
+	color: var(--gg-color-error);
+	font-size: 28px;
+	width: 28px;
+	height: 28px;
+}
+
+/* ==========================================================================
+   Status Badges
+   ========================================================================== */
+
+.gg-badge {
+	display: inline-block;
+	padding: 2px 8px;
+	border-radius: 12px;
+	font-size: 0.75rem;
+	font-weight: 600;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+	white-space: nowrap;
+}
+
+/* Booking / Session statuses */
+.gg-badge--confirmed,
+.gg-badge--attended,
+.gg-badge--scheduled {
+	background-color: var(--gg-color-success-soft);
+	color: var(--gg-color-success);
+}
+
+.gg-badge--cancelled {
+	background-color: var(--gg-color-error-soft);
+	color: var(--gg-color-error);
+}
+
+.gg-badge--waitlisted {
+	background-color: var(--gg-color-info-soft);
+	color: var(--gg-color-info);
+}
+
+.gg-badge--pending {
+	background-color: var(--gg-color-warning-soft);
+	color: var(--gg-color-warning);
+}
+
+.gg-badge--pending-approval {
+	background-color: var(--gg-color-warning-soft);
+	color: var(--gg-color-warning);
+}
+
+.gg-badge--unverified {
+	background-color: var(--gg-color-warning-soft);
+	color: var(--gg-color-warning);
+}
+
+.gg-badge--verified {
+	background-color: var(--gg-color-success-soft);
+	color: var(--gg-color-success);
+}
+
+.gg-badge--group {
+	background-color: var(--gg-color-info-soft);
+	color: var(--gg-color-violet);
+}
+
+/* ==========================================================================
+   Business Snapshot — top-of-Reports rolling-30d cards (v0.7.66 / rule 131)
+   ========================================================================== */
+
+.gg-booking-snapshot {
+	margin: 16px 0 28px;
+}
+
+.gg-booking-snapshot__heading {
+	font-size: 1.15rem;
+	font-weight: 600;
+	margin: 0 0 12px;
+	color: var(--gg-color-text);
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+
+/* Window indicator — a filled chip that echoes the active Revenue Trend pill
+ * (same token, same pill shape) so the control and what it drives read as one.
+ * Updated live by the Hero JS (syncSnapshot) when a window pill is clicked. */
+.gg-booking-snapshot__range {
+	font-size: 0.72rem;
+	font-weight: 600;
+	color: var(--gg-color-surface, #fff);
+	background: var(--gg-color-primary);
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+	padding: 4px 11px;
+	border-radius: 999px;
+	line-height: 1.4;
+}
+
+.gg-booking-snapshot__cards {
+	display: grid;
+	grid-template-columns: repeat( 4, 1fr );
+	gap: 16px;
+}
+
+@media ( max-width: 1100px ) {
+	.gg-booking-snapshot__cards {
+		grid-template-columns: repeat( 2, 1fr );
+	}
+}
+
+@media ( max-width: 600px ) {
+	.gg-booking-snapshot__cards {
+		grid-template-columns: 1fr;
+	}
+}
+
+.gg-booking-snapshot__card {
+	background: linear-gradient( 135deg, var(--gg-color-surface) 0%, var(--gg-color-background) 100% );
+	border: 1px solid var(--gg-color-border);
+	border-radius: 6px;
+	padding: 14px 18px;
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	position: relative;
+	box-shadow: 0 1px 2px rgba(0,0,0,0.04);
+}
+
+/* Decorative per-metric glyph, top-right. currentColor + low opacity keeps it
+ * a quiet anchor that fills the space short labels leave behind. */
+.gg-booking-snapshot__icon {
+	position: absolute;
+	top: 12px;
+	right: 14px;
+	color: var(--gg-color-text, #254032);
+	opacity: 0.16;
+	pointer-events: none;
+}
+
+.gg-booking-snapshot__icon svg {
+	display: block;
+	width: 20px;
+	height: 20px;
+}
+
+.gg-booking-snapshot__value {
+	font-size: 1.9rem;
+	font-weight: 700;
+	color: var(--gg-color-text);
+	line-height: 1.1;
+}
+
+.gg-booking-snapshot__value--text {
+	font-size: 1.1rem;
+	font-weight: 600;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	display: -webkit-box;
+	-webkit-line-clamp: 2;
+	-webkit-box-orient: vertical;
+}
+
+.gg-booking-snapshot__placeholder {
+	color: var(--gg-color-text-muted);
+	font-weight: 400;
+}
+
+.gg-booking-snapshot__label {
+	font-size: 0.8rem;
+	color: var(--gg-color-text-muted);
+	text-transform: uppercase;
+	letter-spacing: 0.05em;
+}
+
+.gg-booking-snapshot__sublabel {
+	text-transform: none;
+	letter-spacing: 0;
+	color: var(--gg-color-text-muted);
+}
+
+/* ==========================================================================
+   Custom client badges — header chip row + Profile-tab picker (v0.7.69)
+   ========================================================================== */
+
+.gg-booking-client-badges {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin: 4px 0 8px;
+}
+
+.gg-booking-client-badge {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 3px 10px;
+	border-radius: 999px;
+	font-size: 12px;
+	font-weight: 600;
+	line-height: 1.4;
+	letter-spacing: 0.2px;
+}
+
+.gg-booking-client-badge__emoji {
+	font-size: 14px;
+	line-height: 1;
+}
+
+.gg-booking-client-badge__label {
+	white-space: nowrap;
+}
+
+.gg-booking-badge-picker {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 12px;
+}
+
+.gg-booking-badge-picker__item {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	cursor: pointer;
+	padding: 6px 8px;
+	border-radius: 4px;
+	transition: background-color 0.15s ease;
+}
+
+.gg-booking-badge-picker__item:hover {
+	background-color: var(--gg-color-background);
+}
+
+.gg-booking-badge-picker__item input[type="checkbox"] {
+	margin: 0;
+}
+
+/* ==========================================================================
+   Onboarding tour — overlay + tooltip + highlight ring (v0.7.71 / rule 136)
+   ========================================================================== */
+
+.gg-booking-onboarding-overlay {
+	position: fixed;
+	inset: 0;
+	background: rgba(0, 0, 0, 0.4);
+	z-index: 100000;
+	animation: gg-booking-tour-fade-in 0.2s ease-out;
+}
+
+@keyframes gg-booking-tour-fade-in {
+	from { opacity: 0; }
+	to   { opacity: 1; }
+}
+
+.gg-booking-onboarding-highlight {
+	position: absolute;
+	border: 3px solid var(--gg-color-primary);
+	border-radius: 6px;
+	box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.4);
+	z-index: 100001;
+	pointer-events: none;
+	transition: all 0.2s ease-out;
+}
+
+.gg-booking-onboarding-tooltip {
+	z-index: 100002;
+	width: 360px;
+	max-width: calc( 100vw - 24px );
+	background: var(--gg-color-surface);
+	border-radius: 8px;
+	box-shadow: 0 10px 32px rgba(0, 0, 0, 0.25);
+	padding: 18px 20px 20px;
+	font-family: var( --gg-type-body );
+	color: var(--gg-color-text);
+	animation: gg-booking-tour-fade-in 0.2s ease-out;
+}
+
+.gg-booking-onboarding-tooltip__header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	margin-bottom: 6px;
+}
+
+.gg-booking-onboarding-tooltip__step {
+	font-size: 11px;
+	font-weight: 600;
+	text-transform: uppercase;
+	letter-spacing: 0.08em;
+	color: var(--gg-color-text-muted);
+}
+
+.gg-booking-onboarding-tooltip__close {
+	background: transparent;
+	border: 0;
+	color: var(--gg-color-text-muted);
+	font-size: 22px;
+	line-height: 1;
+	cursor: pointer;
+	padding: 0;
+	width: 24px;
+	height: 24px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	border-radius: 4px;
+}
+
+.gg-booking-onboarding-tooltip__close:hover {
+	background: var(--gg-color-background);
+	color: var(--gg-color-text);
+}
+
+.gg-booking-onboarding-tooltip__title {
+	margin: 0 0 10px;
+	font-size: 17px;
+	font-weight: 600;
+	line-height: 1.3;
+}
+
+.gg-booking-onboarding-tooltip__body {
+	margin: 0 0 16px;
+	font-size: 13px;
+	line-height: 1.55;
+	color: var(--gg-color-text);
+}
+
+.gg-booking-onboarding-tooltip__footer {
+	display: flex;
+	gap: 8px;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: flex-end;
+}
+
+.gg-booking-onboarding-tooltip__cta {
+	margin-right: auto;
+}
+
+/* Tour launch CTA inside the OnboardingNotice. */
+.gg-booking-tour-launch {
+	font-weight: 600;
+}
+
+.gg-badge--no-show,
+.gg-badge--no_show {
+	background-color: var(--gg-color-background);
+	color: var(--gg-color-neutral);
+}
+
+.gg-badge--late-cancel,
+.gg-badge--late_cancel {
+	background-color: var(--gg-color-warning-soft);
+	color: var(--gg-color-warning);
+}
+
+.gg-badge--completed {
+	background-color: var(--gg-color-info-soft);
+	color: var(--gg-color-violet);
+}
+
+.gg-badge--postponed {
+	background-color: var(--gg-color-warning-soft);
+	color: var(--gg-color-warning);
+}
+
+.gg-badge--archived {
+	background-color: var(--gg-color-background);
+	color: var(--gg-color-text-muted);
+	border: 1px solid var(--gg-color-border);
+}
+
+/* Muted row for archived sessions in the Sessions list table. */
+.wp-list-table tr.gg-booking-row--archived {
+	opacity: 0.5;
+}
+
+/* Payment statuses */
+.gg-badge--paid {
+	background-color: var(--gg-color-success-soft);
+	color: var(--gg-color-success);
+}
+
+.gg-badge--refunded,
+.gg-badge--partial-refund,
+.gg-badge--partial_refund {
+	background-color: var(--gg-color-violet-soft);
+	color: var(--gg-color-violet);
+}
+
+.gg-badge--failed {
+	background-color: var(--gg-color-error-soft);
+	color: var(--gg-color-error);
+}
+
+.gg-badge--free {
+	background-color: var(--gg-color-background);
+	color: var(--gg-color-neutral);
+}
+
+.gg-badge--comp,
+.gg-booking-status-badge--comp {
+	background-color: var(--gg-color-violet-soft);
+	color: var(--gg-color-violet);
+}
+
+/* Funding-source payment badges — bookings covered by a prepaid
+   instrument (BookingAmountDisplay::payment_badge_value). Membership
+   reuses the shared .gg-badge--membership rule above. */
+.gg-badge--pack {
+	background-color: var(--gg-color-success-soft);
+	color: var(--gg-color-primary-strong);
+}
+
+.gg-badge--credit {
+	background-color: var(--gg-color-warning-soft);
+	color: var(--gg-color-warning);
+}
+
+/* Gift card statuses (pending + expired reuse the shared modifiers above). */
+.gg-badge--active {
+	background-color: var(--gg-color-success-soft);
+	color: var(--gg-color-success);
+}
+
+.gg-badge--redeemed {
+	background-color: var(--gg-color-info-soft);
+	color: var(--gg-color-info);
+}
+
+.gg-badge--void {
+	background-color: var(--gg-color-error-soft);
+	color: var(--gg-color-error);
+}
+
+/* Waitlist statuses */
+.gg-badge--waiting {
+	background-color: var(--gg-color-warning-soft);
+	color: var(--gg-color-warning);
+}
+
+.gg-badge--notified {
+	background-color: var(--gg-color-info-soft);
+	color: var(--gg-color-info);
+}
+
+.gg-badge--accepted {
+	background-color: var(--gg-color-success-soft);
+	color: var(--gg-color-success);
+}
+
+.gg-badge--expired,
+.gg-badge--removed {
+	background-color: var(--gg-color-background);
+	color: var(--gg-color-neutral);
+}
+
+.gg-badge--warning {
+	background-color: var(--gg-color-warning-soft);
+	color: var(--gg-color-warning);
+}
+
+.gg-badge--success {
+	background-color: var(--gg-color-success-soft);
+	color: var(--gg-color-success);
+}
+
+.gg-badge--membership {
+	background-color: var(--gg-color-info-soft);
+	color: var(--gg-color-info);
+}
+
+.gg-badge--type {
+	background-color: var(--gg-color-success-soft);
+	color: var(--gg-color-primary-strong);
+}
+
+.gg-badge--level {
+	background-color: var(--gg-color-accent-soft);
+	color: var(--gg-color-warning);
+}
+
+/* Client role badges */
+.gg-badge--admin {
+	background-color: var(--gg-color-violet-soft);
+	color: var(--gg-color-violet);
+}
+
+.gg-badge--instructor {
+	background-color: var(--gg-color-success-soft);
+	color: var(--gg-color-primary-strong);
+}
+
+/* Payment method badges (Bookings list "Method" column). Visually
+   distinct from status badges so studios can scan the column at a
+   glance. */
+.gg-badge--method-card {
+	background-color: var(--gg-color-info-soft);
+	color: var(--gg-color-info);
+}
+
+.gg-badge--method-package {
+	background-color: var(--gg-color-success-soft);
+	color: var(--gg-color-success);
+}
+
+.gg-badge--method-cash {
+	background-color: var(--gg-color-warning-soft);
+	color: var(--gg-color-warning);
+}
+
+/* Booking type badges (Bookings list "Type" column). */
+.gg-badge--type-dropin {
+	background-color: var(--gg-color-warning-soft);
+	color: var(--gg-color-warning);
+}
+
+.gg-badge--type-guest {
+	background-color: var(--gg-color-background);
+	color: var(--gg-color-neutral);
+}
+
+/* ==========================================================================
+   Buttons — Danger variant
+   ==========================================================================
+   Layer on top of WordPress's `.button` / `.button-primary`. Use for
+   any destructive action (Factory Reset, Delete Client, Remove Doc).
+   Keeps the same shape and sizing as a primary button so layouts don't
+   shift — only the background/border/hover state change to the danger
+   tone. */
+
+.button.gg-booking-button--danger,
+.button.gg-booking-button--danger:focus {
+	background: var(--gg-color-error);
+	border-color: var(--gg-color-error);
+	color: var(--gg-color-surface);
+	box-shadow: 0 0 0 1px var(--gg-color-error);
+	text-shadow: none;
+}
+
+.button.gg-booking-button--danger:hover {
+	background: var(--gg-color-error);
+	border-color: var(--gg-color-error);
+	color: var(--gg-color-surface);
+}
+
+.button.gg-booking-button--danger:focus {
+	box-shadow: 0 0 0 1px var(--gg-color-surface), 0 0 0 3px var(--gg-color-error);
+}
+
+.button.gg-booking-button--danger[disabled],
+.button.gg-booking-button--danger:disabled {
+	background: var(--gg-color-error) !important;
+	border-color: var(--gg-color-error) !important;
+	color: var(--gg-color-surface) !important;
+	cursor: not-allowed;
+}
+
+/* ==========================================================================
+   Danger callout — leading warning panel above destructive screens
+   ========================================================================== */
+
+.gg-booking-danger-callout {
+	background: var(--gg-color-surface);
+	border: 1px solid var(--gg-color-error);
+	border-left-width: 4px;
+	padding: 16px 20px;
+	margin: 20px 0;
+	max-width: 900px;
+}
+
+.gg-booking-danger-callout__lead {
+	margin: 0 0 8px;
+	font-size: 14px;
+	color: var(--gg-color-error);
+}
+
+.gg-booking-danger-callout__body {
+	margin: 0;
+	font-size: 13px;
+	color: var(--gg-color-text);
+}
+
+/* ==========================================================================
+   Generic two-column data table (admin tabular displays)
+   ========================================================================== */
+
+.gg-booking-data-table {
+	max-width: 900px;
+	margin-top: 8px;
+}
+
+.gg-booking-data-table--two-col th:first-child,
+.gg-booking-data-table--two-col td:first-child {
+	width: 60%;
+}
+
+.gg-booking-data-table__num {
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+}
+
+.gg-booking-data-table__total {
+	background: var(--gg-color-error-soft);
+}
+
+/* ==========================================================================
+   Factory Reset page layout
+   ========================================================================== */
+
+.gg-booking-factory-reset-hint,
+.gg-booking-factory-reset-section,
+.gg-booking-factory-reset-form {
+	max-width: 900px;
+}
+
+.gg-booking-factory-reset-hint {
+	margin-top: 8px;
+	color: var(--gg-color-text-muted);
+	font-size: 13px;
+}
+
+.gg-booking-factory-reset-step {
+	margin-top: 32px;
+}
+
+.gg-booking-factory-reset-export-list {
+	list-style: disc;
+	padding-left: 24px;
+}
+
+.gg-booking-factory-reset-label {
+	display: block;
+	font-weight: 600;
+	margin-bottom: 6px;
+}
+
+.gg-booking-factory-reset-confirm-input {
+	width: 100%;
+	max-width: 400px;
+	font-family: var( --gg-type-mono );
+}
+
+.gg-booking-factory-reset-checkbox-row {
+	margin-top: 16px;
+}
+
+.gg-booking-factory-reset-checkbox-label {
+	display: flex;
+	align-items: flex-start;
+	gap: 8px;
+	font-size: 13px;
+	line-height: 1.4;
+}
+
+.gg-booking-factory-reset-checkbox-label input[type="checkbox"] {
+	margin-top: 2px;
+}
+
+.gg-booking-factory-reset-submit-row {
+	margin-top: 24px;
+}
+
+.gg-booking-factory-reset-cancel {
+	margin-left: 8px;
+}
+
+.gg-booking-factory-reset-feedback {
+	margin-top: 16px;
+	padding: 12px 16px;
+	border-radius: 4px;
+	border: 1px solid transparent;
+}
+
+.gg-booking-factory-reset-feedback--success {
+	background: var(--gg-color-success-soft);
+	border-color: var(--gg-color-success);
+	color: var(--gg-color-success);
+}
+
+.gg-booking-factory-reset-feedback--error {
+	background: var(--gg-color-error-soft);
+	border-color: var(--gg-color-error);
+	color: var(--gg-color-error);
+}
+
+/* Generic muted-text utility — replaces inline color:var(--gg-color-text-muted) sprinkled
+   across admin pages. */
+.gg-booking-muted {
+	color: var(--gg-color-text-muted);
+}
+
+/* Generic flex:1 — used for fill-remaining-space cells in flex rows. */
+.gg-booking-flex-1 {
+	flex: 1;
+}
+
+/* ==========================================================================
+   Client detail — Studio Credit Balance card
+   ========================================================================== */
+
+.gg-booking-balance-card__amount {
+	font-size: 32px;
+	font-weight: 600;
+	line-height: 1;
+}
+
+.gg-booking-balance-card__amount--negative {
+	color: var(--gg-color-error);
+}
+
+.gg-booking-balance-card__amount--positive {
+	color: var(--gg-color-success);
+}
+
+.gg-booking-balance-card__hint {
+	margin: 4px 0 12px;
+	color: var(--gg-color-text-muted);
+	font-size: 13px;
+}
+
+/* Inline negative currency amount in a tabular ledger (Purchases /
+   transaction listings). */
+.gg-booking-amount--negative {
+	color: var(--gg-color-error);
+}
+
+/* Attendance page action toolbar (above the roster table). */
+.gg-booking-attendance-toolbar {
+	display: flex;
+	gap: 8px;
+	flex-wrap: wrap;
+	margin: 12px 0;
+}
+
+/* ==========================================================================
+   System Status page
+   ========================================================================== */
+
+.gg-booking-system-status__toolbar {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	margin-top: 16px;
+}
+
+/* "Report a bug or request a feature" CTA — centered, on-brand pill. */
+.gg-booking-feedback-cta {
+	text-align: center;
+	margin: 28px 0 24px;
+}
+.gg-booking-feedback-button.button {
+	background: var(--gg-color-primary, #254032);
+	border-color: var(--gg-color-primary, #254032);
+	color: #fff;
+	border-radius: var(--gg-radius-pill, 999px);
+	padding: 4px 26px;
+	height: auto;
+	font-weight: 600;
+	box-shadow: var(--gg-shadow-sm, 0 1px 2px rgba(28, 26, 22, 0.05));
+}
+.gg-booking-feedback-button.button:hover,
+.gg-booking-feedback-button.button:focus {
+	background: var(--gg-color-primary-strong, #1a2e1a);
+	border-color: var(--gg-color-primary-strong, #1a2e1a);
+	color: #fff;
+}
+
+.gg-booking-system-status__intro {
+	margin: 0;
+	flex: 1;
+}
+
+.gg-booking-system-status__feedback {
+	font-size: 13px;
+	color: var(--gg-color-success);
+}
+
+.gg-booking-status-table {
+	max-width: 720px;
+}
+
+.gg-booking-status-table th[scope="row"] {
+	width: 240px;
+}
+
+.gg-booking-status-table--migrations th:last-child {
+	width: 140px;
+}
+
+.gg-booking-status-section-h2 {
+	margin-top: 32px;
+}
+
+.gg-booking-status-section-h3 {
+	margin-top: 24px;
+}
+
+.gg-booking-status-h3-note {
+	font-weight: normal;
+}
+
+.gg-booking-status-flag {
+	font-size: 11px;
+	color: var(--gg-color-text-muted);
+	margin-top: 2px;
+}
+
+.gg-booking-status-hint {
+	color: var(--gg-color-text-muted);
+	font-size: 13px;
+}
+
+.gg-booking-status-text--warn {
+	color: var(--gg-color-warning);
+	font-weight: 600;
+}
+
+.gg-booking-status-text--success {
+	color: var(--gg-color-success);
+	font-weight: 600;
+}
+
+.gg-booking-status-text--error {
+	color: var(--gg-color-error);
+	font-size: 14px;
+}
+
+/* Email Deliverability section (System Status) */
+.gg-booking-email-health__issues {
+	margin: 12px 0 4px;
+}
+
+.gg-booking-email-health__issue {
+	border-left: 3px solid var(--gg-color-warning);
+	background: var(--gg-color-warning-soft);
+	padding: 10px 14px;
+	margin-bottom: 10px;
+	border-radius: 3px;
+}
+
+.gg-booking-email-health__issue-label {
+	margin: 0 0 4px;
+}
+
+.gg-booking-email-health__issue .description {
+	margin: 0;
+}
+
+.gg-booking-email-health__all-clear {
+	margin: 12px 0;
+}
+
+.gg-booking-email-health__test {
+	margin-top: 14px;
+	padding-top: 14px;
+	border-top: 1px solid var(--gg-color-border);
+}
+
+.gg-booking-email-health__test-hint {
+	display: inline-block;
+	margin-left: 10px;
+}
+
+.gg-booking-email-health__test-result {
+	margin-top: 12px;
+	padding: 10px 14px;
+	border-radius: 3px;
+	font-size: 14px;
+}
+
+.gg-booking-email-health__test-result.is-success {
+	background: var(--gg-color-success-soft);
+	color: var(--gg-color-success);
+}
+
+.gg-booking-email-health__test-result.is-error {
+	background: var(--gg-color-error-soft);
+	color: var(--gg-color-error);
+}
+
+.gg-badge--stripe {
+	background-color: var(--gg-color-violet-soft);
+	color: var(--gg-color-violet);
+}
+
+.gg-badge--package {
+	background-color: var(--gg-color-success-soft);
+	color: var(--gg-color-success);
+}
+
+/* ==========================================================================
+   Capacity Bar
+   ========================================================================== */
+
+.gg-booking-capacity-bar {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 120px;
+}
+
+.gg-booking-capacity-bar__track {
+	flex: 1;
+	height: 8px;
+	background-color: var(--gg-color-border);
+	border-radius: 4px;
+	overflow: hidden;
+}
+
+.gg-booking-capacity-bar__fill {
+	height: 100%;
+	border-radius: 4px;
+	background-color: var(--gg-color-info);
+	transition: width 0.2s ease;
+}
+
+.gg-booking-capacity-bar__fill--high {
+	background-color: var(--gg-color-error);
+}
+
+.gg-booking-capacity-bar__fill--medium {
+	background-color: var(--gg-color-warning);
+}
+
+.gg-booking-capacity-bar__label {
+	font-size: 0.8125rem;
+	color: var(--gg-color-text-muted);
+	white-space: nowrap;
+}
+
+/* ==========================================================================
+   Filter Bar
+   ========================================================================== */
+
+.gg-booking-filter-bar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	margin: 12px 0;
+	padding: 12px;
+	background: var(--gg-color-background);
+	border: 1px solid var(--gg-color-border);
+	border-radius: 4px;
+}
+
+.gg-booking-filter-bar select,
+.gg-booking-filter-bar input[type="text"] {
+	max-width: 200px;
+}
+
+/* ==========================================================================
+   Attendance Page
+   ========================================================================== */
+
+.gg-booking-session-header {
+	background: var(--gg-color-surface);
+	border: 1px solid var(--gg-color-border);
+	border-radius: 4px;
+	padding: 20px 24px;
+	margin-bottom: 20px;
+}
+
+.gg-booking-session-header h2 {
+	margin: 0 0 8px;
+}
+
+.gg-booking-session-header__meta {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 16px;
+	color: var(--gg-color-text-muted);
+	font-size: 0.9375rem;
+}
+
+.gg-booking-session-header__meta strong {
+	color: var(--gg-color-text);
+}
+
+.gg-booking-session-capacity {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	margin-top: 12px;
+}
+
+.gg-booking-session-capacity .gg-booking-capacity-bar {
+	min-width: 200px;
+}
+
+.gg-booking-waitlist-section {
+	margin-top: 32px;
+}
+
+.gg-booking-waitlist-section h2 {
+	margin-bottom: 12px;
+}
+
+/* ==========================================================================
+   Client Detail Page
+   ========================================================================== */
+
+.gg-booking-client-profile {
+	display: grid;
+	grid-template-columns: repeat( auto-fit, minmax( 240px, 1fr ) );
+	gap: 16px;
+	background: var(--gg-color-surface);
+	border: 1px solid var(--gg-color-border);
+	border-radius: 4px;
+	padding: 20px 24px;
+	margin-bottom: 24px;
+}
+
+.gg-booking-client-profile__field label {
+	display: block;
+	font-weight: 600;
+	color: var(--gg-color-text-muted);
+	font-size: 0.8125rem;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+	margin-bottom: 2px;
+}
+
+.gg-booking-client-profile__field span {
+	display: block;
+	color: var(--gg-color-text);
+}
+
+.gg-booking-credit-balance {
+	font-size: 1.25rem;
+	font-weight: 600;
+	color: var(--gg-color-success);
+}
+
+/* ==========================================================================
+   Action buttons in list tables
+   ========================================================================== */
+
+.gg-booking-action-link {
+	cursor: pointer;
+	text-decoration: none;
+}
+
+.gg-booking-action-link--danger {
+	color: var(--gg-color-error);
+}
+
+.gg-booking-action-link--danger:hover {
+	color: var(--gg-color-error);
+}
+
+/* ==========================================================================
+   General admin table enhancements
+   ========================================================================== */
+
+.wp-list-table .column-id {
+	width: 60px;
+}
+
+.wp-list-table .column-status,
+.wp-list-table .column-payment_status {
+	width: 120px;
+}
+
+.wp-list-table .column-capacity {
+	width: 150px;
+}
+
+.wp-list-table .column-actions {
+	width: 160px;
+	white-space: nowrap;
+}
+
+/* Sessions page — per-row action dropdown */
+#gg-booking-sessions-table .gg-booking-session-action-select {
+	width: 100%;
+	max-width: 140px;
+	font-size: 12px;
+	height: auto;
+	line-height: 1.5;
+	padding: 2px 24px 2px 6px;
+}
+
+#gg-booking-sessions-table .column-duration {
+	width: 80px;
+}
+
+/* Capacity bar inside the sessions table — override the global 120px min-width */
+#gg-booking-sessions-table .gg-booking-capacity-bar {
+	min-width: 0;
+	max-width: 90px;
+}
+
+#gg-booking-sessions-table .gg-booking-capacity-bar__label {
+	font-size: 11px;
+}
+
+.gg-booking-back-link {
+	display: inline-block;
+	margin-bottom: 16px;
+}
+
+/* Unified admin-notice spacing. WordPress-native `.notice .notice-{type}`
+   markup is the standard across every admin surface; this shared class
+   replaces the ad-hoc inline `style="margin:…"` the notices used to carry so
+   they sit consistently. (Was `.gg-booking-updated-notice`, bulk-action only.) */
+.gg-booking-notice {
+	margin: 12px 0;
+}
+
+/* Onboarding notice + its inner "configure your launch" panel — moved off
+   inline styles onto token-backed classes so they match the admin chrome. */
+.gg-booking-onboarding-notice {
+	padding: 16px 20px;
+}
+
+.gg-booking-configure-launch {
+	margin-top: 18px;
+	padding: 16px;
+	background: var( --gg-color-muted-soft, #ebe8e0 );
+	border: 1px solid var( --gg-color-border, #e8e3d8 );
+	border-radius: 6px;
+}
+
+/* ==========================================================================
+   Booking detail view — two-column responsive grid of .gg-card panels.
+   The top two cards (Booking / Session) sit side-by-side on wide screens
+   and stack on narrow ones; Client Details + Attendance render full-width
+   below as their own .gg-card panels. Replaces the prior inline-styled
+   flex wrapper that hardcoded gap + margin and bypassed the token system.
+   ========================================================================== */
+
+.gg-booking-detail-grid {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: var(--gg-space-4);
+	margin-top: var(--gg-space-4);
+}
+
+@media (max-width: 960px) {
+	.gg-booking-detail-grid {
+		grid-template-columns: 1fr;
+	}
+}
+
+/* Reset .gg-card's default stack margin inside the grid — gap handles spacing. */
+.gg-booking-detail-grid > .gg-card {
+	margin: 0;
+}
+
+/* .form-table inside a .gg-card panel — drop WP's default outer margin so
+   the table sits flush with the card body padding. */
+.gg-card .form-table {
+	margin: 0;
+}
+
+.gg-card .form-table > tbody > tr > th {
+	padding-left: 0;
+}
+
+/* Inline feedback span next to the Issue Refund button. Hidden by default;
+   surfaced via JS after a refund request resolves. The --success / --error
+   modifiers route through the GG color tokens so studios who customize
+   their palette via Settings → Style see the cascade (no hardcoded hex). */
+.gg-booking-refund-feedback {
+	margin-left: var(--gg-space-2);
+	display: none;
+}
+
+.gg-booking-refund-feedback--success {
+	color: var(--gg-color-success);
+	display: inline;
+}
+
+.gg-booking-refund-feedback--error {
+	color: var(--gg-color-error);
+	display: inline;
+}
+
+/* ==========================================================================
+   Reusable admin page header — count pill + intro lede.
+   Drop these on any admin list page next to <h1 class="wp-heading-inline">
+   to give it identity without wrapping the WP_List_Table in a custom panel
+   (which fights with WP core list-table styling).
+
+   - .gg-page-count: rounded pill rendered inline with the H1 showing a
+     total / current count. Uses the primary-soft / primary-strong token
+     pair so studios who customize their brand palette see the cascade.
+   - .gg-page-intro: subtle muted-text paragraph below the header that
+     describes the page's purpose in one sentence.
+   ========================================================================== */
+
+.gg-page-count {
+	display: inline-block;
+	margin-left: var(--gg-space-2);
+	padding: 2px 10px;
+	border-radius: 999px;
+	background: var(--gg-color-primary-soft);
+	color: var(--gg-color-primary-strong);
+	font-size: var(--gg-type-size-sm);
+	font-weight: var(--gg-type-weight-regular);
+	vertical-align: middle;
+}
+
+.gg-page-intro {
+	margin: var(--gg-space-2) 0 var(--gg-space-5);
+	color: var(--gg-color-text-muted);
+	font-size: var(--gg-type-size-md);
+	max-width: 720px;
+}
+
+/* ==========================================================================
+   .gg-button-primary — primary-action button styled with GG tokens.
+   Sits on top of WP's .button base class (which provides padding + radius +
+   focus ring); overrides the color trio so primary actions match the GG
+   palette instead of WP-admin's default blue. Pair with .button on the
+   element: <button class="button gg-button-primary">…</button>
+   ========================================================================== */
+
+.gg-button-primary,
+.gg-button-primary:visited {
+	background: var(--gg-color-primary);
+	border-color: var(--gg-color-primary);
+	color: var( --gg-color-text-inverse );
+	text-shadow: none;
+}
+
+.gg-button-primary:hover,
+.gg-button-primary:focus {
+	background: var(--gg-color-primary-strong);
+	border-color: var(--gg-color-primary-strong);
+	color: var( --gg-color-text-inverse );
+}
+
+.gg-button-primary:focus {
+	box-shadow: 0 0 0 1px var(--gg-color-surface), 0 0 0 3px var(--gg-color-primary);
+	outline: none;
+}
+
+.gg-button-primary:disabled,
+.gg-button-primary[disabled] {
+	background: var(--gg-color-primary-soft);
+	border-color: var(--gg-color-primary-soft);
+	color: var(--gg-color-primary-strong);
+	opacity: 0.6;
+	cursor: default;
+}
+
+/* ==========================================================================
+   .gg-card__title-icon — leading decorative icon (emoji or SVG) inside a
+   .gg-card__title. The icon is decoration only — aria-hidden="true" in
+   markup — so screen readers read the title text directly.
+   ========================================================================== */
+
+.gg-card__title {
+	display: flex;
+	align-items: center;
+	gap: var(--gg-space-2);
+}
+
+.gg-card__title-icon {
+	font-size: 1.1em;
+	line-height: 1;
+	flex-shrink: 0;
+}
+
+/* ==========================================================================
+   Meta-box collapsible sections (CPT edit screens)
+   --------------------------------------------------------------------------
+   Long edit screens (Class, Package, Instructor) use <details class="gg-meta-
+   section" open><summary class="gg-booking-meta-section-title">…</summary><div
+   class="gg-booking-meta-section__body">…</div></details> so studios can collapse
+   sections they're not actively editing. JS in gather-grove-admin.js
+   persists collapsed state per-section in localStorage.
+   ========================================================================== */
+
+.gg-booking-meta-section {
+	border: 1px solid var(--gg-color-border);
+	background: var(--gg-color-surface);
+	border-radius: 4px;
+	margin: 12px 0;
+}
+
+.gg-booking-meta-section + .gg-booking-meta-section {
+	margin-top: 10px;
+}
+
+/* Make the summary the visible "section header" — bigger, bolder, with a
+   custom rotating caret in place of the native disclosure marker. */
+.gg-booking-meta-section > summary.gg-booking-meta-section-title {
+	font-size: 15px;
+	font-weight: 700;
+	color: var(--gg-color-text);
+	padding: 12px 16px;
+	margin: 0;
+	border-bottom: 0;
+	cursor: pointer;
+	list-style: none;
+	user-select: none;
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	transition: background-color 0.15s ease;
+}
+
+.gg-booking-meta-section > summary.gg-booking-meta-section-title:hover,
+.gg-booking-meta-section > summary.gg-booking-meta-section-title:focus {
+	background-color: var(--gg-color-background);
+	outline: none;
+}
+
+.gg-booking-meta-section > summary.gg-booking-meta-section-title::-webkit-details-marker {
+	display: none;
+}
+
+/* Disclosure caret — rotates 90° when section is open. */
+.gg-booking-meta-section > summary.gg-booking-meta-section-title::before {
+	content: '';
+	width: 0;
+	height: 0;
+	border-style: solid;
+	border-width: 5px 0 5px 7px;
+	border-color: transparent transparent transparent var(--gg-color-text-muted);
+	flex-shrink: 0;
+	transition: transform 0.18s ease;
+}
+
+.gg-booking-meta-section[open] > summary.gg-booking-meta-section-title::before {
+	transform: rotate( 90deg );
+}
+
+/* Open state: separator above the body, body padding. */
+.gg-booking-meta-section[open] > summary.gg-booking-meta-section-title {
+	border-bottom: 1px solid var(--gg-color-border);
+}
+
+.gg-booking-meta-section__body {
+	padding: 8px 16px 16px;
+}
+
+/* Inside-section .description blocks under the summary read better with a
+   tighter top margin since the header already provides separation. */
+.gg-booking-meta-section__body > .description:first-child {
+	margin-top: 8px;
+}
+
+/* Subtle polish for WordPress's native .description helper paragraph
+   across every GG admin context. WP's default styling
+   (color:#646970; font-size:13px; font-style:italic; margin-top:4px) is
+   preserved — these tweaks only nudge the color one step more muted and
+   tighten line-height slightly so dense forms feel less crowded. Scoped
+   to body.gg-admin (rule 95) so non-GG admin screens stay on WP defaults
+   and frontend usage is unaffected. */
+body.gg-admin .description {
+	color:       var( --gg-color-text-muted );
+	line-height: 1.4;
+}
+
+/* Form tables inside section bodies — flatten WordPress's default 20px
+   horizontal padding since the body wrapper already provides it. */
+.gg-booking-meta-section__body > .form-table {
+	margin-top: 0;
+}
+
+.gg-booking-meta-section__body > .form-table th {
+	padding-left: 0;
+}
+
+/* Backwards-compat: if the title is still rendered as a bare <h3> (older
+   metaboxes that haven't been converted yet), keep the previous style so
+   nothing breaks visually. */
+h3.gg-booking-meta-section-title {
+	font-size: 14px;
+	font-weight: 600;
+	margin: 18px 0 4px;
+	padding-bottom: 6px;
+	border-bottom: 1px solid var(--gg-color-border);
+}
+
+h3.gg-booking-meta-section-title:first-child {
+	margin-top: 6px;
+}
+
+/* ==========================================================================
+   Class Media — single-image pickers (Featured + Flyer) and gallery
+   ==========================================================================
+   The metabox renders three controls inside the data-section="class-media"
+   section. .gg-booking-media-picker covers Featured + Flyer (one image each); the
+   gallery uses .gg-booking-media-gallery with a sortable <ul> of thumbnails. */
+
+.gg-booking-media-picker {
+	display: flex;
+	align-items: flex-start;
+	gap: 12px;
+}
+
+.gg-booking-media-picker__preview {
+	width: 120px;
+	min-height: 90px;
+	border: 1px dashed var(--gg-color-border);
+	border-radius: 4px;
+	background: var(--gg-color-background);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	overflow: hidden;
+	flex: 0 0 120px;
+}
+
+.gg-booking-media-picker__preview img {
+	display: block;
+	max-width: 100%;
+	max-height: 160px;
+	height: auto;
+}
+
+.gg-booking-media-picker__actions {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 6px;
+	padding-top: 2px;
+}
+
+.gg-booking-media-picker__remove {
+	color: var(--gg-color-error);
+	font-size: 12px;
+	text-decoration: none;
+	background: none;
+	border: 0;
+	padding: 0;
+	cursor: pointer;
+}
+
+.gg-booking-media-picker__remove:hover,
+.gg-booking-media-picker__remove:focus {
+	color: var(--gg-color-error);
+	text-decoration: underline;
+}
+
+.gg-booking-media-gallery__list {
+	list-style: none;
+	margin: 0 0 8px;
+	padding: 0;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.gg-booking-media-gallery__item {
+	position: relative;
+	width: 80px;
+	height: 80px;
+	border: 1px solid var(--gg-color-border);
+	border-radius: 4px;
+	background: var(--gg-color-background);
+	overflow: hidden;
+	cursor: move;
+}
+
+.gg-booking-media-gallery__item img {
+	display: block;
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+}
+
+.gg-booking-media-gallery__remove {
+	position: absolute;
+	top: 2px;
+	right: 2px;
+	width: 22px;
+	height: 22px;
+	border-radius: 50%;
+	border: 0;
+	background: rgba( 0, 0, 0, 0.65 );
+	color: var(--gg-color-surface);
+	font-size: 16px;
+	line-height: 18px;
+	padding: 0;
+	cursor: pointer;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	opacity: 0;
+	transition: opacity 120ms ease;
+}
+
+.gg-booking-media-gallery__item:hover .gg-booking-media-gallery__remove,
+.gg-booking-media-gallery__remove:focus {
+	opacity: 1;
+}
+
+.gg-booking-media-gallery__placeholder {
+	width: 80px;
+	height: 80px;
+	border: 1px dashed var(--gg-color-border);
+	border-radius: 4px;
+	background: var(--gg-color-surface);
+}
+
+/* ==========================================================================
+   Class edit screen — hide native WP title / editor / excerpt
+   ==========================================================================
+   The Class Settings meta box owns the title (gg_class_title) and the
+   description (gg_class_description), so the native fields would be
+   redundant and confusing. */
+
+.post-type-ggrove_class #titlediv,
+.post-type-ggrove_location #titlediv,
+.post-type-ggrove_instructor #titlediv,
+.post-type-ggrove_package #titlediv,
+.post-type-ggrove_room #titlediv {
+	display: none;
+}
+
+.post-type-ggrove_class #postdivrich,
+.post-type-ggrove_class #postdiv {
+	display: none;
+}
+
+.post-type-ggrove_class #postexcerpt {
+	display: none;
+}
+
+/* ==========================================================================
+   Modal (cancel-session series)
+   ========================================================================== */
+
+/* Pattern-1 outer (.gg-booking-modal-overlay / .gg-booking-modal) was removed in
+   v0.7.59-beta — every modal now uses the BEM .gg-booking-admin-modal
+   structure. Inner BEM helpers (.gg-booking-modal__options, .gg-booking-modal__option,
+   .gg-booking-modal__reason, .gg-booking-modal__field, .gg-booking-modal__notice, etc.) survive
+   because the inner markup wasn't renamed during the migration. */
+
+.gg-booking-modal__options {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	margin: 16px 0;
+}
+
+.gg-booking-modal__option {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	padding: 12px;
+	border: 1px solid var(--gg-color-border);
+	border-radius: 4px;
+	cursor: pointer;
+}
+
+.gg-booking-modal__option input {
+	margin-right: 8px;
+}
+
+.gg-booking-modal__option strong {
+	display: flex;
+	align-items: center;
+}
+
+.gg-booking-modal__option span {
+	font-size: 12px;
+	color: var(--gg-color-text-muted);
+	margin-left: 20px;
+}
+
+.gg-booking-modal__reason {
+	margin: 16px 0;
+}
+
+.gg-booking-modal__reason label {
+	display: block;
+	margin-bottom: 6px;
+	font-weight: 600;
+}
+
+.gg-booking-modal__reason textarea {
+	width: 100%;
+	box-sizing: border-box;
+}
+
+.gg-booking-modal__actions {
+	display: flex;
+	gap: 8px;
+	justify-content: flex-end;
+	margin-top: 16px;
+}
+
+/* Internal helpers shared by the JS-built balance + sessions adjust
+   modals (the dynamic IIFEs in gather-grove-admin.js). Same look across
+   both since they both live inside .gg-booking-admin-modal__box. */
+
+.gg-booking-modal-intro {
+	margin: 0 0 16px;
+	font-size: 13px;
+}
+
+.gg-booking-modal-direction {
+	display: flex;
+	gap: 18px;
+	margin: 0 0 14px;
+	flex-wrap: wrap;
+}
+
+.gg-booking-modal-direction__option {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	cursor: pointer;
+}
+
+.gg-booking-modal-direction__credit {
+	color: var(--gg-color-success);
+	font-weight: 600;
+}
+
+.gg-booking-modal-direction__debit {
+	color: var(--gg-color-error);
+	font-weight: 600;
+}
+
+.gg-booking-modal-field {
+	margin: 0 0 14px;
+}
+
+.gg-booking-modal-field label {
+	display: block;
+	font-weight: 600;
+	margin-bottom: 4px;
+}
+
+.gg-booking-modal-hint {
+	color: var(--gg-color-text-muted);
+	font-size: 12px;
+}
+
+.gg-booking-modal-message {
+	padding: 10px 12px;
+	border-radius: 4px;
+	margin: 12px 0 0;
+	font-size: 14px;
+	border: 1px solid transparent;
+}
+
+.gg-booking-modal-message--success {
+	background: var(--gg-color-success-soft);
+	color: var(--gg-color-success);
+	border-color: var(--gg-color-success-soft);
+}
+
+.gg-booking-modal-message--error {
+	background: var(--gg-color-error-soft);
+	color: var(--gg-color-error);
+	border-color: var(--gg-color-error-soft);
+}
+
+/* Wider modal variant — used by the Edit Session modal which has
+   several side-by-side form rows. */
+.gg-booking-admin-modal__box--wide {
+	max-width: 720px;
+}
+
+/* Quick-Add modal (ClassMetaBox + ServiceMetaBox inline-creation modal).
+   Field hints and errors share styling with other field/notice patterns. */
+.gg-booking-quick-add-trigger--disabled {
+	opacity: 0.45;
+	cursor: not-allowed;
+	pointer-events: auto; /* keep clickable so we can swallow the click in JS */
+}
+
+.gg-booking-quick-add-hint {
+	margin-top: 8px;
+}
+
+.gg-booking-quick-add-error {
+	color: var(--gg-color-error);
+	margin-top: 8px;
+}
+
+.gg-booking-quick-add-help {
+	display: block;
+	margin-top: 4px;
+	font-size: 12px;
+	color: var(--gg-color-text-muted);
+}
+
+.gg-booking-quick-add-input {
+	margin-top: 4px;
+}
+
+/* ==========================================================================
+   Reports Page
+   ========================================================================== */
+
+.gg-booking-reports-wrap h1 {
+	margin-bottom: 16px;
+}
+
+.gg-booking-reports-filters {
+	margin-bottom: 24px;
+}
+
+.gg-booking-reports-stat-cards {
+	grid-template-columns: repeat( auto-fill, minmax( 160px, 1fr ) );
+	margin-bottom: 32px;
+}
+
+.gg-booking-reports-stat-cards .gg-booking-stat-card {
+	text-align: center;
+	align-items: center;
+	justify-content: center;
+	min-height: 110px;
+	border-radius: 8px;
+	border-color: var(--gg-color-border);
+}
+
+.gg-booking-reports-stat-cards .gg-booking-stat-card__value {
+	font-size: 28px;
+	font-weight: 700;
+	color: var(--gg-color-text);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	max-width: 100%;
+}
+
+.gg-booking-stat-card--wide {
+	grid-column: span 2;
+}
+
+.gg-booking-stat-card--wide .gg-booking-stat-card__value {
+	font-size: 20px;
+}
+
+.gg-booking-transactions-table {
+	margin-top: 8px;
+}
+
+.gg-booking-pagination {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	margin-top: 16px;
+}
+
+.gg-booking-pagination__info {
+	font-size: 13px;
+	color: var(--gg-color-text-muted);
+}
+
+.gg-booking-no-results {
+	color: var(--gg-color-text-muted);
+	font-style: italic;
+	padding: 24px 0;
+}
+
+/* ==========================================================================
+   Reports — Revenue Trend Hero (v1.1)
+
+   Locked design contract — see docs/v1-1-reports-plan.md and the
+   2026-05-23 "v1.1 Hero panel — visual direction locked" exchange.
+   Header band stacks at 1200px; full mobile stack at 600px.
+   ========================================================================== */
+
+.gg-booking-hero {
+	margin: 0 0 32px;
+	padding: var( --gg-space-8, 32px );
+	background: var( --gg-color-surface, #FEFAF7 );
+	border: 1px solid rgba( 196, 164, 132, 0.45 ); /* Sand at low opacity */
+	border-radius: 8px;
+	box-shadow: 0 1px 3px rgba( 37, 64, 50, 0.06 );
+}
+
+.gg-booking-hero__header {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 24px;
+	margin-bottom: 24px;
+}
+
+.gg-booking-hero__title-block {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+.gg-booking-hero__title {
+	margin: 0 0 6px;
+	font-size: 22px;
+	font-weight: 700;
+	color: var( --gg-color-text, #254032 );
+	font-family: var( --gg-type-heading );
+	line-height: 1.2;
+}
+
+.gg-booking-hero__summary {
+	margin: 0;
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	flex-wrap: wrap;
+}
+
+.gg-booking-hero__total {
+	font-size: 20px;
+	font-weight: 600;
+	color: var( --gg-color-text, #254032 );
+	font-family: var( --gg-type-heading );
+}
+
+.gg-booking-hero__delta {
+	display: inline-flex;
+	align-items: center;
+	padding: 3px 10px;
+	border-radius: 999px;
+	font-size: 13px;
+	font-weight: 600;
+	font-family: var( --gg-type-heading );
+	background: var( --gg-color-success-soft );
+	color: var( --gg-color-success );
+}
+
+.gg-booking-hero__delta.is-negative {
+	background: var( --gg-color-error-soft );
+	color: var( --gg-color-error );
+}
+
+/* Secondary delta (vs a year ago) — subordinate to the primary chip: no
+ * pill background, smaller, colour-coded text only. */
+.gg-booking-hero__delta--year {
+	background: transparent;
+	padding: 3px 2px;
+	font-size: 12px;
+	color: var( --gg-color-text-muted, #555 );
+}
+
+.gg-booking-hero__delta--year.is-positive {
+	background: transparent;
+	color: var( --gg-color-success );
+}
+
+.gg-booking-hero__delta--year.is-negative {
+	background: transparent;
+	color: var( --gg-color-error );
+}
+
+/* Same trap as `.gg-booking-hero__empty[hidden]` below: the `display`
+ * declarations above tie the UA `[hidden] { display: none }` rule on
+ * specificity and win on source order, so `el.hidden = true` alone never
+ * hides the chip. Without this, a delta the JS hides (e.g. a null year-ago
+ * comparison at the 365-day window) stays visible with its stale label. */
+.gg-booking-hero__delta[hidden],
+.gg-booking-hero__delta--year[hidden] {
+	display: none;
+}
+
+/* Line legend — built by JS from the live datasets so the "a year ago" entry
+ * drops out automatically at the 365-day window. */
+.gg-booking-hero__legend {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 18px;
+	margin: 4px 0 12px;
+	font-size: 12px;
+	color: var( --gg-color-text-muted, #555 );
+	font-family: var( --gg-type-heading );
+}
+
+.gg-booking-hero__legend-item {
+	display: inline-flex;
+	align-items: center;
+	gap: 7px;
+	white-space: nowrap;
+}
+
+.gg-booking-hero__legend-swatch {
+	display: inline-block;
+	width: 22px;
+	height: 0;
+	border-top-width: 3px;
+	border-top-style: solid;
+	border-top-color: var( --gg-color-primary );
+}
+
+.gg-booking-hero__controls {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	flex-shrink: 0;
+}
+
+.gg-booking-hero__window {
+	display: inline-flex;
+	background: var( --gg-color-accent-soft );
+	border-radius: 999px;
+	padding: 3px;
+}
+
+.gg-booking-hero__window-btn {
+	background: transparent;
+	border: 0;
+	padding: 6px 14px;
+	font-size: 13px;
+	font-weight: 600;
+	color: var( --gg-color-text, #254032 );
+	opacity: 0.7;
+	cursor: pointer;
+	border-radius: 999px;
+	transition: background 150ms ease, color 150ms ease, opacity 150ms ease;
+	font-family: var( --gg-type-heading );
+}
+
+.gg-booking-hero__window-btn:hover {
+	opacity: 1;
+}
+
+.gg-booking-hero__window-btn.is-active {
+	background: var( --gg-color-primary );
+	color: var( --gg-color-surface, #FEFAF7 );
+	opacity: 1;
+}
+
+.gg-booking-hero__export {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 7px 14px;
+	border: 1px solid var( --gg-color-primary );
+	background: transparent;
+	color: var( --gg-color-primary );
+	border-radius: 6px;
+	font-size: 13px;
+	font-weight: 600;
+	cursor: pointer;
+	transition: background 150ms ease, color 150ms ease;
+	font-family: var( --gg-type-heading );
+}
+
+.gg-booking-hero__export:hover {
+	background: var( --gg-color-primary );
+	color: var( --gg-color-surface, #FEFAF7 );
+}
+
+.gg-booking-hero__export-icon {
+	font-size: 15px;
+	line-height: 1;
+}
+
+.gg-booking-hero__chart-wrap {
+	position: relative;
+	width: 100%;
+	height: 380px;
+}
+
+.gg-booking-hero__canvas {
+	display: block;
+	width: 100% !important;
+	height: 100% !important;
+}
+
+.gg-booking-hero__empty {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	text-align: center;
+	color: var( --gg-color-text-muted, #555 );
+	font-style: italic;
+	padding: 0 24px;
+}
+
+/* The `display: flex` above ties the UA `[hidden] { display: none }` rule on
+ * specificity and wins on source order — which left the overlay permanently
+ * visible over a populated chart. This class+attribute selector restores the
+ * hidden behaviour the JS toggle relies on. */
+.gg-booking-hero__empty[hidden] {
+	display: none;
+}
+
+.gg-booking-hero__empty p {
+	margin: 0;
+	max-width: 480px;
+}
+
+/* -----------------------------------------------------------------------
+ * Metric-over-time chart (Phase 2) — filter-driven, free tier.
+ * Token-only (no raw colors/fonts); chart line colors come from JS via
+ * getComputedStyle on the same tokens.
+ * --------------------------------------------------------------------- */
+.gg-booking-metric {
+	margin: 28px 0 8px;
+	padding: 24px;
+	background: var( --gg-color-surface );
+	border: 1px solid var( --gg-color-border );
+	border-radius: var( --gg-radius-md, 8px );
+}
+
+.gg-booking-metric__header {
+	display: flex;
+	justify-content: space-between;
+	align-items: flex-start;
+	gap: 16px;
+	flex-wrap: wrap;
+}
+
+.gg-booking-metric__title {
+	margin: 0;
+	font-size: 1.15rem;
+	font-weight: 600;
+	color: var( --gg-color-text );
+}
+
+.gg-booking-metric__summary {
+	margin: 6px 0 0;
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	flex-wrap: wrap;
+}
+
+.gg-booking-metric__total {
+	font-size: 20px;
+	font-weight: 600;
+	color: var( --gg-color-text );
+	font-family: var( --gg-type-heading );
+}
+
+.gg-booking-metric__delta {
+	display: inline-flex;
+	align-items: center;
+	padding: 3px 10px;
+	border-radius: var( --gg-radius-pill, 999px );
+	font-size: 13px;
+	font-weight: 600;
+	font-family: var( --gg-type-heading );
+	background: var( --gg-color-success-soft );
+	color: var( --gg-color-success );
+}
+
+.gg-booking-metric__delta.is-negative {
+	background: var( --gg-color-error-soft );
+	color: var( --gg-color-error );
+}
+
+.gg-booking-metric__controls {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	flex-shrink: 0;
+}
+
+.gg-booking-metric__select {
+	font-family: var( --gg-type-body );
+	font-size: 13px;
+	padding: 5px 10px;
+	border: 1px solid var( --gg-color-border-strong );
+	border-radius: var( --gg-radius-sm, 4px );
+	background: var( --gg-color-surface );
+	color: var( --gg-color-text );
+}
+
+.gg-booking-metric__view {
+	display: inline-flex;
+	background: var( --gg-color-accent-soft );
+	border-radius: var( --gg-radius-pill, 999px );
+	padding: 3px;
+}
+
+.gg-booking-metric__view-btn {
+	background: transparent;
+	border: 0;
+	padding: 6px 14px;
+	font-size: 13px;
+	font-weight: 600;
+	color: var( --gg-color-text );
+	opacity: 0.7;
+	cursor: pointer;
+	border-radius: var( --gg-radius-pill, 999px );
+	font-family: var( --gg-type-heading );
+	transition: background var( --gg-duration-fast, 150ms ) ease, color var( --gg-duration-fast, 150ms ) ease, opacity var( --gg-duration-fast, 150ms ) ease;
+}
+
+.gg-booking-metric__view-btn:hover {
+	opacity: 1;
+}
+
+.gg-booking-metric__view-btn.is-active {
+	background: var( --gg-color-primary );
+	color: var( --gg-color-surface );
+	opacity: 1;
+}
+
+.gg-booking-metric__legend {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 18px;
+	margin: 12px 0;
+	font-size: 12px;
+	color: var( --gg-color-text-muted );
+	font-family: var( --gg-type-heading );
+}
+
+.gg-booking-metric__legend-item {
+	display: inline-flex;
+	align-items: center;
+	gap: 7px;
+	white-space: nowrap;
+}
+
+.gg-booking-metric__legend-swatch {
+	display: inline-block;
+	width: 22px;
+	height: 0;
+	border-top-style: solid;
+	border-top-color: var( --gg-color-primary );
+}
+
+.gg-booking-metric__chart-wrap {
+	position: relative;
+	width: 100%;
+	height: 320px;
+}
+
+.gg-booking-metric__canvas {
+	display: block;
+	width: 100% !important;
+	height: 100% !important;
+}
+
+.gg-booking-metric__empty {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	text-align: center;
+	color: var( --gg-color-text-muted );
+	font-style: italic;
+	padding: 0 24px;
+}
+
+.gg-booking-metric__empty[hidden] {
+	display: none;
+}
+
+.gg-booking-metric__empty p {
+	margin: 0;
+	max-width: 420px;
+}
+
+/* Custom tooltip (Chart.js external handler) */
+.gg-booking-hero__tooltip {
+	position: absolute;
+	pointer-events: none;
+	background: var( --gg-color-surface, #FEFAF7 );
+	border-left: 4px solid var( --gg-color-secondary ); /* Sage */
+	color: var( --gg-color-text, #254032 );
+	padding: 8px 12px;
+	border-radius: 4px;
+	font-size: 13px;
+	box-shadow: 0 6px 16px rgba( 37, 64, 50, 0.15 );
+	opacity: 0;
+	transition: opacity 120ms ease;
+	min-width: 140px;
+	z-index: 5;
+}
+
+.gg-booking-hero__tooltip-title {
+	font-weight: 700;
+	margin-bottom: 4px;
+}
+
+.gg-booking-hero__tooltip-row {
+	display: flex;
+	justify-content: space-between;
+	gap: 16px;
+}
+
+.gg-booking-hero__tooltip-label {
+	color: var( --gg-color-text-muted, #555 );
+}
+
+.gg-booking-hero__tooltip-value {
+	font-weight: 600;
+}
+
+/* Header band stacks at 1200px (13" laptops with expanded WP sidebar) */
+@media ( max-width: 1200px ) {
+	.gg-booking-hero__header {
+		flex-direction: column;
+		align-items: flex-start;
+	}
+	.gg-booking-hero__controls {
+		width: 100%;
+		justify-content: flex-start;
+	}
+}
+
+/* Export feedback — toast on success, inline error on failure */
+.gg-booking-hero {
+	position: relative;
+}
+
+.gg-booking-hero__toast {
+	position: absolute;
+	bottom: 16px;
+	right: 16px;
+	background: var( --gg-color-secondary );
+	color: var( --gg-color-text-inverse );
+	padding: 10px 16px;
+	border-radius: 6px;
+	font-size: 14px;
+	font-weight: 600;
+	box-shadow: 0 6px 18px rgba( 37, 64, 50, 0.25 );
+	opacity: 0;
+	transform: translateY( 6px );
+	transition: opacity 200ms ease, transform 200ms ease;
+	pointer-events: none;
+	z-index: 10;
+	font-family: var( --gg-type-heading );
+}
+
+.gg-booking-hero__toast.is-visible {
+	opacity: 1;
+	transform: translateY( 0 );
+}
+
+.gg-booking-hero__inline-error {
+	position: absolute;
+	left: 50%;
+	top: 50%;
+	transform: translate( -50%, -50% );
+	background: var( --gg-color-surface, #FEFAF7 );
+	border-left: 4px solid var( --gg-color-error ); /* Warm red */
+	color: var( --gg-color-text, #254032 );
+	padding: 12px 18px;
+	border-radius: 4px;
+	font-size: 14px;
+	max-width: 320px;
+	text-align: center;
+	box-shadow: 0 6px 16px rgba( 37, 64, 50, 0.15 );
+	z-index: 8;
+}
+
+/* Mobile — full stack, full-width controls, smaller chart */
+@media ( max-width: 600px ) {
+	.gg-booking-hero {
+		padding: 18px;
+	}
+	.gg-booking-hero__controls {
+		flex-direction: column;
+		align-items: stretch;
+	}
+	.gg-booking-hero__window {
+		width: 100%;
+		justify-content: stretch;
+	}
+	.gg-booking-hero__window-btn {
+		flex: 1 1 auto;
+		text-align: center;
+	}
+	.gg-booking-hero__export {
+		width: 100%;
+		justify-content: center;
+	}
+	.gg-booking-hero__chart-wrap {
+		height: 280px;
+	}
+}
+
+/* ==========================================================================
+   Reports — KPI tooltip (catalog §9.1)
+
+   Trigger is a small "?" button adjacent to each KPI label. Tooltip
+   reveals on hover, focus, and focus-within — no JS required. Touch
+   tap focuses the button which triggers focus-within.
+   ========================================================================== */
+
+.gg-booking-tooltip {
+	position: relative;
+	display: inline-block;
+	margin-left: 6px;
+	vertical-align: middle;
+}
+
+.gg-booking-tooltip__trigger {
+	width: 16px;
+	height: 16px;
+	border: 1px solid var( --gg-color-text-muted, #555 );
+	background: transparent;
+	color: var( --gg-color-text-muted, #555 );
+	border-radius: 50%;
+	font-size: 10px;
+	line-height: 1;
+	padding: 0;
+	cursor: help;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+	font-family: var( --gg-type-heading );
+	font-weight: 700;
+}
+
+.gg-booking-tooltip__trigger:hover,
+.gg-booking-tooltip__trigger:focus {
+	background: var( --gg-color-primary );
+	color: var( --gg-color-surface, #FEFAF7 );
+	border-color: var( --gg-color-primary );
+	outline: none;
+}
+
+.gg-booking-tooltip__body {
+	position: absolute;
+	top: calc( 100% + 8px );
+	left: 50%;
+	transform: translateX( -50% );
+	background: var( --gg-color-surface, #FEFAF7 );
+	border-left: 4px solid var( --gg-color-secondary ); /* Sage */
+	color: var( --gg-color-text, #254032 );
+	padding: 10px 14px;
+	border-radius: 4px;
+	font-size: 13px;
+	font-weight: 400;
+	line-height: 1.45;
+	max-width: 300px;
+	width: max-content;
+	box-shadow: 0 6px 18px rgba( 37, 64, 50, 0.18 );
+	opacity: 0;
+	pointer-events: none;
+	transition: opacity 120ms ease;
+	z-index: 50;
+	white-space: normal;
+	text-align: left;
+	font-family: var( --gg-type-heading );
+}
+
+.gg-booking-tooltip:hover .gg-booking-tooltip__body,
+.gg-booking-tooltip:focus-within .gg-booking-tooltip__body {
+	opacity: 1;
+}
+
+/* Edge-of-screen safeguard: if a tooltip would clip on the right side
+   of the page, the trigger sites can opt into a right-anchored variant
+   via .gg-booking-tooltip--right. Default-centered handles 90%+ cases. */
+.gg-booking-tooltip--right .gg-booking-tooltip__body {
+	left: auto;
+	right: 0;
+	transform: none;
+}
+
+/* ==========================================================================
+   Reports — KPI bar
+   ========================================================================== */
+
+.gg-booking-kpi-cards__caption {
+	margin: 0 0 10px;
+	font-size: 13px;
+	color: var( --gg-color-text-muted, #555 );
+	font-style: italic;
+}
+
+.gg-booking-kpi-cards {
+	grid-template-columns: repeat( auto-fit, minmax( 180px, 1fr ) );
+	margin-bottom: 28px;
+}
+
+.gg-booking-kpi-card {
+	gap: 4px;
+}
+
+.gg-booking-kpi-card .gg-booking-stat-card__value {
+	font-size: 30px;
+	font-weight: 700;
+	color: var(--gg-color-text);
+}
+
+.gg-booking-kpi-delta {
+	font-size: 12px;
+	font-weight: 600;
+	margin-top: 6px;
+	letter-spacing: 0.02em;
+}
+
+.gg-booking-kpi-delta--up    { color: var(--gg-color-success); }
+.gg-booking-kpi-delta--down  { color: var(--gg-color-error); }
+.gg-booking-kpi-delta--flat  { color: var(--gg-color-text-muted); font-weight: 500; }
+.gg-booking-kpi-delta--none  { color: var(--gg-color-text-muted); font-weight: 400; font-style: italic; }
+
+/* ==========================================================================
+   Reports — Panels (Revenue / Bookings / Clients / Schedule)
+   ========================================================================== */
+
+.gg-booking-report-panels {
+	margin-top: 8px;
+}
+
+.gg-booking-report-tabs {
+	margin-bottom: 0;
+	border-bottom: 1px solid var(--gg-color-border);
+}
+
+.gg-booking-report-tabs .nav-tab {
+	cursor: pointer;
+	background: var(--gg-color-background);
+	border-color: var(--gg-color-border);
+}
+
+.gg-booking-report-tabs .nav-tab.nav-tab-active {
+	background: var(--gg-color-surface);
+	border-bottom-color: var(--gg-color-surface);
+}
+
+.gg-booking-report-panel {
+	background: var(--gg-color-surface);
+	border: 1px solid var(--gg-color-border);
+	border-top: 0;
+	padding: 24px;
+	border-radius: 0 0 4px 4px;
+	margin-bottom: 24px;
+}
+
+/* Drilldown stat strip — mirrors the Business Snapshot card pattern (v0.7.66
+   / rule 131) at slightly tighter scale since panels carry 4–6 stats vs
+   Snapshot's headline 4. Same gradient surface treatment, same value-on-top
+   /label-below structure, same `__placeholder` em-dash modifier for zero
+   states (catalog §9.2 + §9.3). v0.7.121 design pass. */
+.gg-booking-panel-stats {
+	display: grid;
+	grid-template-columns: repeat( auto-fit, minmax( 180px, 1fr ) );
+	gap: 14px;
+	margin-bottom: 16px;
+}
+
+.gg-booking-panel-stat {
+	background: linear-gradient( 135deg, var(--gg-color-surface) 0%, var(--gg-color-background) 100% );
+	border: 1px solid var(--gg-color-border);
+	border-radius: 6px;
+	padding: 16px 18px;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	min-height: 88px;
+	box-shadow: 0 1px 2px rgba(0,0,0,0.04);
+}
+
+.gg-booking-panel-stat--warning {
+	background: var(--gg-color-warning-soft);
+	border-color: var(--gg-color-warning);
+}
+
+.gg-booking-panel-stat__label {
+	font-size: 0.78rem;
+	font-weight: 600;
+	text-transform: uppercase;
+	letter-spacing: 0.05em;
+	color: var(--gg-color-text-muted);
+}
+
+.gg-booking-panel-stat__value {
+	font-size: 1.6rem;
+	font-weight: 700;
+	color: var(--gg-color-text);
+	line-height: 1.1;
+}
+
+/* Em-dash empty-state value treatment — mirrors `.gg-booking-snapshot__placeholder`
+   so zero/no-data stats read as "—" in muted weight rather than a hard "$0.00".
+   Catalog §9.2: "Never '0%' (misleading — feels like a measurement) or
+   'No change' (verbose)." */
+.gg-booking-panel-stat__value--placeholder {
+	color: var(--gg-color-text-muted);
+	font-weight: 400;
+}
+
+/* Sub-section block inside a drilldown panel — wraps the optional table row
+   that follows the stat strip. Replaces previous inline `style="margin-top:24px;"`
+   patterns on sub-section H3s with a token-driven block. */
+.gg-booking-report-section {
+	margin-top: 28px;
+}
+
+.gg-booking-report-section__heading {
+	font-size: 1rem;
+	font-weight: 600;
+	margin: 0 0 12px;
+	color: var(--gg-color-text);
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+/* Hero-grid variant — used by the v1.2 Revenue tab to give the Top
+   performers card the full width before the supporting 3-up row of
+   smaller stat cards below it. Cards still respect the regular
+   auto-fit min-width, so on small viewports the hero card stacks
+   alongside the rest naturally. */
+.gg-booking-panel-stats--hero {
+	grid-template-columns: 1fr;
+	margin-bottom: 14px;
+}
+
+/* v1.2 Revenue tab — Card 1 "Top performers" (catalog §3.1).
+   Single card containing 3 sub-blocks (top pricing option, top class
+   category, top instructor by revenue). The sub-grid stacks vertically
+   below 700px since each block has 2 short text lines that don't
+   compress well horizontally on narrow widths. */
+.gg-booking-panel-stat--multi {
+	min-height: 0;
+}
+
+.gg-booking-panel-stat__performers {
+	display: grid;
+	grid-template-columns: repeat( 3, 1fr );
+	gap: 18px;
+	margin-top: 4px;
+}
+
+@media ( max-width: 700px ) {
+	.gg-booking-panel-stat__performers {
+		grid-template-columns: 1fr;
+		gap: 14px;
+	}
+}
+
+.gg-booking-panel-stat__performer {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	padding-right: 12px;
+	border-right: 1px solid var(--gg-color-border);
+}
+
+.gg-booking-panel-stat__performer:last-child {
+	border-right: 0;
+	padding-right: 0;
+}
+
+@media ( max-width: 700px ) {
+	.gg-booking-panel-stat__performer {
+		border-right: 0;
+		border-bottom: 1px solid var(--gg-color-border);
+		padding-right: 0;
+		padding-bottom: 14px;
+	}
+	.gg-booking-panel-stat__performer:last-child {
+		border-bottom: 0;
+		padding-bottom: 0;
+	}
+}
+
+.gg-booking-panel-stat__performer-label {
+	font-size: 0.72rem;
+	font-weight: 600;
+	text-transform: uppercase;
+	letter-spacing: 0.05em;
+	color: var(--gg-color-text-muted);
+}
+
+.gg-booking-panel-stat__performer-name {
+	font-size: 1.05rem;
+	font-weight: 600;
+	color: var(--gg-color-text);
+	line-height: 1.2;
+}
+
+.gg-booking-panel-stat__performer-name--placeholder {
+	color: var(--gg-color-text-muted);
+	font-weight: 400;
+}
+
+.gg-booking-panel-stat__performer-revenue {
+	font-size: 0.95rem;
+	color: var(--gg-color-text-muted);
+}
+
+/* Sublabel under a single-stat card — used by Card 3 "Recurring share"
+   to fit the two source amounts ($X recurring · $Y one-time) under the
+   primary % value. */
+.gg-booking-panel-stat__sublabel {
+	font-size: 0.78rem;
+	color: var(--gg-color-text-muted);
+	font-weight: 400;
+	margin-top: 2px;
+}
+
+/* Fill rate bar inside Schedule Performance table */
+.gg-booking-fill-bar {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 120px;
+}
+
+.gg-booking-fill-bar__track {
+	flex: 1;
+	height: 8px;
+	background: var(--gg-color-border);
+	border-radius: 4px;
+	overflow: hidden;
+}
+
+.gg-booking-fill-bar__fill {
+	height: 100%;
+	background: linear-gradient( 90deg, var(--gg-color-primary) 0%, var(--gg-color-primary) 100% );
+	border-radius: 4px;
+	transition: width 0.3s ease;
+}
+
+.gg-booking-fill-bar__label {
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--gg-color-neutral);
+	min-width: 48px;
+	text-align: right;
+}
+
+/* -----------------------------------------------------------------------
+ * Class fill heatmap (v1.2 Classes drilldown, catalog §4.3)
+ * --------------------------------------------------------------------- */
+.gg-booking-heatmap {
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+	margin-top: 8px;
+	overflow-x: auto;
+}
+
+.gg-booking-heatmap__row {
+	display: grid;
+	grid-template-columns: 56px repeat( 7, minmax( 40px, 1fr ) );
+	gap: 3px;
+	align-items: stretch;
+}
+
+.gg-booking-heatmap__row--head .gg-booking-heatmap__day {
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--gg-color-neutral);
+	text-align: center;
+	padding: 4px 0;
+}
+
+.gg-booking-heatmap__hour {
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--gg-color-neutral);
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	padding-right: 8px;
+	white-space: nowrap;
+}
+
+.gg-booking-heatmap__cell {
+	min-height: 30px;
+	border-radius: 3px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	font-size: 11px;
+	font-weight: 600;
+	color: var( --gg-color-primary ); /* Forest text on light (low-fill) cells */
+	cursor: default;
+	transition: transform 0.1s ease, box-shadow 0.1s ease;
+}
+
+.gg-booking-heatmap__cell--dark {
+	color: var( --gg-color-text-inverse ); /* Cream text on dark (high-fill) cells */
+}
+
+.gg-booking-heatmap__cell--empty {
+	background-color: transparent;
+	border: 1px dashed var(--gg-color-border);
+	color: transparent;
+}
+
+.gg-booking-heatmap__cell:not( .gg-booking-heatmap__cell--empty ):hover {
+	transform: scale( 1.08 );
+	box-shadow: 0 2px 8px rgba( 0, 0, 0, 0.18 );
+	position: relative;
+	z-index: 1;
+}
+
+.gg-booking-heatmap__legend {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin-top: 12px;
+	font-size: 12px;
+	color: var(--gg-color-neutral);
+}
+
+.gg-booking-heatmap__legend-scale {
+	flex: 0 0 160px;
+	height: 10px;
+	border-radius: 5px;
+	background: linear-gradient( 90deg, var(--gg-color-background) 0%, var(--gg-color-secondary) 50%, var(--gg-color-primary) 100% );
+	border: 1px solid var(--gg-color-border);
+}
+
+/* No-show rate flag (catalog §4.4 — above 15% watch threshold) */
+.gg-booking-rate--warn {
+	color: var( --gg-color-error );
+}
+
+/* Instructors tab (catalog §6) — per-instructor filter + payouts placeholder */
+.gg-booking-instructor-filter {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	margin: 8px 0 20px;
+	font-weight: 600;
+	color: var( --gg-color-text );
+}
+
+.gg-booking-instructor-filter select {
+	font-family: var( --gg-type-body );
+	font-size: 13px;
+	font-weight: 400;
+	padding: 5px 10px;
+	border: 1px solid var( --gg-color-border-strong );
+	border-radius: var( --gg-radius-sm, 4px );
+	background: var( --gg-color-surface );
+	color: var( --gg-color-text );
+}
+
+/* Grayed "Coming soon — v1.3" placeholder (e.g. Instructor payouts, §6.5) */
+.gg-booking-coming-soon {
+	position: relative;
+}
+
+.gg-booking-coming-soon table {
+	opacity: 0.4;
+	filter: grayscale( 1 );
+	pointer-events: none;
+}
+
+.gg-booking-coming-soon__badge {
+	position: absolute;
+	top: 8px;
+	right: 8px;
+	z-index: 1;
+	background: var( --gg-color-text );
+	color: var( --gg-color-surface );
+	font-size: 11px;
+	font-weight: 600;
+	padding: 4px 10px;
+	border-radius: var( --gg-radius-pill, 999px );
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+}
+
+/* Promotions tab (catalog §8) — 3-value revenue stack + net-contribution emphasis */
+.gg-booking-promo-stack {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	max-width: 380px;
+	margin-top: 4px;
+}
+
+.gg-booking-promo-stack__row {
+	display: flex;
+	align-items: baseline;
+	gap: 14px;
+}
+
+.gg-booking-promo-stack__row--net {
+	border-top: 1px solid var( --gg-color-border );
+	padding-top: 10px;
+	margin-top: 2px;
+}
+
+.gg-booking-promo-stack__value {
+	font-size: 1.4rem;
+	font-weight: 600;
+	color: var( --gg-color-text );
+	font-family: var( --gg-type-heading );
+	min-width: 130px;
+}
+
+.gg-booking-promo-stack__value--discount {
+	color: var( --gg-color-error );
+	font-size: 1.15rem;
+}
+
+.gg-booking-promo-stack__value--net {
+	color: var( --gg-color-success );
+	font-size: 1.9rem;
+}
+
+.gg-booking-promo-stack__label {
+	font-size: 13px;
+	color: var( --gg-color-text-muted );
+}
+
+/* Net-contribution column emphasis (catalog §8.4) */
+.gg-booking-net--positive {
+	color: var( --gg-color-success );
+}
+
+.gg-booking-net--negative {
+	color: var( --gg-color-error );
+}
+
+/* Operations tab (catalog §7) — cross-tab deep-link + single-room note */
+.gg-booking-tab-link-row {
+	margin: -8px 0 22px;
+}
+
+.gg-booking-tab-link {
+	background: none;
+	border: 0;
+	padding: 0;
+	cursor: pointer;
+	font-size: 13px;
+	font-weight: 600;
+	color: var( --gg-color-primary );
+	font-family: var( --gg-type-body );
+}
+
+.gg-booking-tab-link:hover,
+.gg-booking-tab-link:focus {
+	text-decoration: underline;
+}
+
+.gg-booking-report-section__note {
+	font-size: 14px;
+	color: var( --gg-color-text-muted );
+	margin: 4px 0 0;
+}
+
+@media ( max-width: 782px ) {
+	.gg-booking-heatmap__row {
+		grid-template-columns: 44px repeat( 7, minmax( 30px, 1fr ) );
+	}
+
+	.gg-booking-heatmap__cell {
+		min-height: 26px;
+		font-size: 10px;
+	}
+}
+
+/* -----------------------------------------------------------------------
+ * Reusable admin modal (.gg-booking-admin-modal)
+ * --------------------------------------------------------------------- */
+.gg-booking-admin-modal {
+	position: fixed;
+	inset: 0;
+	z-index: 999999;
+}
+
+.gg-booking-admin-modal__overlay {
+	position: absolute;
+	inset: 0;
+	background: rgba( 0, 0, 0, 0.5 );
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 20px;
+}
+
+.gg-booking-admin-modal__box {
+	background: var(--gg-color-surface);
+	border-radius: 6px;
+	box-shadow: 0 8px 32px rgba( 0, 0, 0, 0.2 );
+	width: 100%;
+	max-width: 560px;
+	max-height: 90vh;
+	overflow-y: auto;
+}
+
+.gg-booking-admin-modal__header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: 16px 20px;
+	border-bottom: 1px solid var(--gg-color-border);
+}
+
+.gg-booking-admin-modal__header h2 {
+	margin: 0;
+	font-size: 16px;
+}
+
+.gg-booking-admin-modal__close {
+	background: none;
+	border: none;
+	font-size: 20px;
+	cursor: pointer;
+	color: var(--gg-color-text-muted);
+	line-height: 1;
+	padding: 0 4px;
+}
+
+.gg-booking-admin-modal__body {
+	padding: 20px;
+}
+
+.gg-booking-admin-modal__footer {
+	padding: 12px 20px;
+	border-top: 1px solid var(--gg-color-border);
+	display: flex;
+	gap: 8px;
+	justify-content: flex-end;
+}
+
+/* -------------------------------------------------------------------------
+ * Client detail — tabs, header, stats, notes
+ * ------------------------------------------------------------------------- */
+
+.gg-booking-admin-tabs {
+	display: flex;
+	gap: 0;
+	border-bottom: 2px solid var(--gg-color-border);
+	margin: 20px 0 0;
+}
+
+.gg-booking-admin-tabs__tab {
+	padding: 10px 18px;
+	font-size: 13px;
+	font-weight: 500;
+	color: var(--gg-color-neutral);
+	text-decoration: none;
+	border-bottom: 2px solid transparent;
+	margin-bottom: -2px;
+	transition: color 0.15s, border-color 0.15s;
+}
+
+.gg-booking-admin-tabs__tab:hover {
+	color: var(--gg-color-text);
+}
+
+.gg-booking-admin-tabs__tab--active {
+	color: var(--gg-color-info);
+	border-bottom-color: var(--gg-color-info);
+}
+
+.gg-booking-client-header {
+	display: flex;
+	align-items: center;
+	gap: 20px;
+	padding: 20px;
+	background: var(--gg-color-surface);
+	border: 1px solid var(--gg-color-border);
+	border-radius: 8px;
+	margin: 16px 0 0;
+}
+
+.gg-booking-client-header__photo {
+	width: 72px;
+	height: 72px;
+	border-radius: 50%;
+	object-fit: cover;
+	flex-shrink: 0;
+}
+
+.gg-booking-client-header__photo-placeholder {
+	width: 72px;
+	height: 72px;
+	border-radius: 50%;
+	background: var(--gg-color-background);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	flex-shrink: 0;
+}
+
+.gg-booking-client-header__photo-placeholder .dashicons {
+	font-size: 36px;
+	color: var(--gg-color-text-muted);
+	width: 36px;
+	height: 36px;
+}
+
+.gg-booking-client-header__info {
+	flex: 1;
+}
+
+.gg-booking-client-header__info h1 {
+	margin: 0 0 4px;
+	font-size: 20px;
+}
+
+.gg-booking-client-header__info p {
+	margin: 2px 0;
+	color: var(--gg-color-text-muted);
+	font-size: 13px;
+}
+
+.gg-booking-client-header__stats {
+	display: flex;
+	gap: 24px;
+	align-items: center;
+	margin-left: auto;
+}
+
+.gg-booking-stat {
+	text-align: center;
+}
+
+.gg-booking-stat__value {
+	display: block;
+	font-size: 20px;
+	font-weight: 700;
+	color: var(--gg-color-text);
+}
+
+.gg-booking-stat__label {
+	display: block;
+	font-size: 11px;
+	color: var(--gg-color-text-muted);
+	text-transform: uppercase;
+	letter-spacing: 0.05em;
+	margin-top: 2px;
+}
+
+.gg-booking-tab-panel {
+	padding: 20px 0;
+}
+
+.gg-booking-admin-notes label {
+	display: block;
+	font-weight: 600;
+	margin-bottom: 6px;
+}
+
+/* -------------------------------------------------------------------------
+ * Edit Session / Apply Scope modals
+ * ------------------------------------------------------------------------- */
+
+/* Edit session modal — two-column field row. */
+.gg-booking-modal--edit-session .gg-booking-modal__field-row {
+	display: flex;
+	gap: 16px;
+}
+.gg-booking-modal--edit-session .gg-booking-modal__field-row .gg-booking-modal__field {
+	flex: 1;
+}
+
+.gg-booking-modal__field {
+	margin-bottom: 12px;
+}
+.gg-booking-modal__field label {
+	display: block;
+	font-weight: 600;
+	margin-bottom: 4px;
+}
+.gg-booking-modal__field input[type="text"],
+.gg-booking-modal__field input[type="date"],
+.gg-booking-modal__field input[type="time"],
+.gg-booking-modal__field input[type="number"],
+.gg-booking-modal__field select,
+.gg-booking-modal__field textarea {
+	width: 100%;
+	box-sizing: border-box;
+}
+
+.gg-booking-modal__hint {
+	font-weight: normal;
+	color: var(--gg-color-text-muted);
+	font-size: 12px;
+}
+
+.gg-booking-modal__notice {
+	background: var(--gg-color-info-soft);
+	border-left: 3px solid var(--gg-color-info);
+	padding: 8px 12px;
+	border-radius: 2px;
+	font-size: 13px;
+	color: var(--gg-color-info);
+	margin-bottom: 16px;
+}
+
+.gg-booking-modal__warning {
+	display: block;
+	color: var(--gg-color-warning);
+	margin-top: 4px;
+	font-size: 12px;
+}
+
+.gg-booking-modal__message {
+	padding: 8px 12px;
+	border-radius: 2px;
+	font-size: 13px;
+	margin: 8px 0;
+}
+.gg-booking-modal__message--success {
+	background: var(--gg-color-success-soft);
+	border-left: 3px solid var(--gg-color-success);
+	color: var(--gg-color-success);
+}
+.gg-booking-modal__message--error {
+	background: var(--gg-color-error-soft);
+	border-left: 3px solid var(--gg-color-error);
+	color: var(--gg-color-error);
+}
+
+/* Customized badge on sessions list. */
+.gg-badge--overridden {
+	background: var(--gg-color-warning-soft);
+	color: var(--gg-color-warning);
+	border: 1px solid var(--gg-color-warning);
+}
+
+/* Substitute instructor badge + helper text on sessions list. */
+.gg-badge--sub {
+	background: var(--gg-color-violet-soft);
+	color: var(--gg-color-violet);
+	border: 1px solid var(--gg-color-violet);
+}
+.gg-booking-sessions-list__original-instructor {
+	display: block;
+	font-size: 11px;
+	color: var(--gg-color-text-muted);
+	margin-top: 2px;
+}
+
+/* Sessions page search and date picker */
+.gg-booking-sessions-search {
+	min-width: 200px;
+}
+.gg-booking-sessions-date-specific {
+	min-width: 150px;
+}
+.gg-booking-filter-clear-date {
+	color: var(--gg-color-text-muted);
+	text-decoration: none;
+	font-size: 14px;
+	line-height: 1;
+	padding: 2px 4px;
+	border-radius: 2px;
+	border: 1px solid var(--gg-color-border);
+	background: var(--gg-color-background);
+}
+.gg-booking-filter-clear-date:hover {
+	color: var(--gg-color-error);
+	border-color: var(--gg-color-error);
+	background: var(--gg-color-surface);
+}
+
+/* ── Email Settings UI ── */
+
+.gg-booking-email-subtabs {
+	display: flex;
+	border-bottom: 2px solid var(--gg-color-border);
+	margin: 16px 0 0;
+}
+
+.gg-booking-email-subtab {
+	background: none;
+	border: none;
+	border-bottom: 2px solid transparent;
+	padding: 10px 22px;
+	font-size: 13px;
+	font-weight: 600;
+	cursor: pointer;
+	color: var(--gg-color-text-muted);
+	margin-bottom: -2px;
+	transition: color 0.15s, border-color 0.15s;
+}
+
+.gg-booking-email-subtab--active {
+	color: var(--gg-color-primary);
+	border-bottom-color: var(--gg-color-primary);
+}
+
+.gg-booking-email-subtab:hover:not(.gg-booking-email-subtab--active) {
+	color: var(--gg-color-neutral);
+}
+
+.gg-booking-email-panel {
+	padding-top: 24px;
+}
+
+.gg-booking-email-two-col {
+	display: flex;
+	gap: 32px;
+	align-items: flex-start;
+}
+
+.gg-booking-email-fields-col {
+	flex: 0 0 500px;
+	min-width: 0;
+}
+
+.gg-booking-email-fields-col .form-table th {
+	width: 210px;
+	padding-right: 12px;
+}
+
+.gg-booking-email-preview-col {
+	flex: 1;
+	min-width: 300px;
+	position: sticky;
+	top: 32px;
+	align-self: flex-start;
+	max-height: calc( 100vh - 80px );
+	overflow-y: auto;
+}
+
+.gg-booking-email-preview-sticky {
+	/* Stickiness now on the column — this wrapper is layout-only. */
+}
+
+.gg-booking-email-preview-sticky strong {
+	font-size: 13px;
+	color: var(--gg-color-text);
+}
+
+#gg-booking-email-preview-status {
+	color: var(--gg-color-text-muted);
+	font-size: 12px;
+}
+
+.gg-booking-email-preview-frame-wrap {
+	border: 1px solid var(--gg-color-border);
+	border-radius: 6px;
+	overflow: hidden;
+	background: var(--gg-color-background);
+}
+
+#gg-booking-email-preview-frame,
+#gg-booking-email-preview-frame-tpl {
+	width: 100%;
+	height: 680px;
+	border: none;
+	display: block;
+}
+
+/* ── Template accordion ── */
+
+.gg-booking-template-accordion {
+	border: 1px solid var(--gg-color-border);
+	border-radius: 6px;
+	margin-bottom: 8px;
+	overflow: hidden;
+}
+
+.gg-booking-template-accordion summary {
+	padding: 13px 18px;
+	cursor: pointer;
+	list-style: none;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	background: var(--gg-color-background);
+	user-select: none;
+	gap: 12px;
+}
+
+.gg-booking-template-accordion summary::-webkit-details-marker {
+	display: none;
+}
+
+.gg-booking-template-accordion__label {
+	font-weight: 600;
+	font-size: 13px;
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+
+.gg-booking-template-accordion__label::before {
+	content: '▶';
+	font-size: 9px;
+	color: var(--gg-color-text-muted);
+	transition: transform 0.15s;
+	flex-shrink: 0;
+}
+
+.gg-booking-template-accordion[open] .gg-booking-template-accordion__label::before {
+	transform: rotate(90deg);
+}
+
+.gg-booking-template-accordion[open] summary {
+	background: var(--gg-color-success-soft);
+	border-bottom: 1px solid var(--gg-color-success-soft);
+}
+
+.gg-booking-template-accordion__actions {
+	flex-shrink: 0;
+}
+
+.gg-booking-template-accordion__body {
+	padding: 18px 20px;
+}
+
+.gg-booking-template-customized-badge {
+	display: inline-block;
+	font-size: 11px;
+	font-weight: 400;
+	color: var(--gg-color-primary);
+	background: var(--gg-color-success-soft);
+	border-radius: 10px;
+	padding: 1px 8px;
+}
+
+.gg-booking-template-label {
+	display: block;
+	font-weight: 600;
+	font-size: 12px;
+	margin-bottom: 4px;
+	color: var(--gg-color-neutral);
+}
+
+/* Variant used inside the per-template accordion's transactional subject/
+   body block (EmailSettings::render_template_pair_field). Slightly
+   larger and reset font-size since these labels sit next to wider
+   inputs. */
+.gg-booking-template-label--block {
+	font-size: inherit;
+	margin-bottom: 4px;
+	color: inherit;
+}
+
+.gg-booking-template-label--spaced {
+	margin: 12px 0 4px;
+}
+
+/* ==========================================================================
+   Dashboard — starter page import result list
+   ========================================================================== */
+
+.gg-booking-starter-import__results {
+	margin: 8px 0 0 18px;
+	line-height: 1.8;
+}
+
+.gg-booking-starter-import__reason {
+	color: var(--gg-color-warning);
+}
+
+.gg-booking-starter-import__reload-note {
+	margin-top: 12px;
+	color: var(--gg-color-text-muted);
+}
+
+/* Collapsible "Studio pages" card — collapsed by default once all pages exist. */
+.gg-booking-starter-import__summary {
+	cursor: pointer;
+	list-style: none;
+	display: flex;
+	align-items: baseline;
+	flex-wrap: wrap;
+	gap: 8px;
+	padding: 12px 16px;
+	font-size: 16px;
+	font-weight: 600;
+	color: var(--gg-color-text, #1d2327);
+	-webkit-user-select: none;
+	user-select: none;
+}
+.gg-booking-starter-import__summary::-webkit-details-marker { display: none; }
+.gg-booking-starter-import__summary::before {
+	content: "\25B8"; /* ▸ */
+	font-size: 0.8em;
+	color: var(--gg-color-primary, #254032);
+	transition: transform 0.15s ease;
+}
+.gg-booking-starter-import-card[open] > .gg-booking-starter-import__summary::before {
+	transform: rotate(90deg);
+}
+.gg-booking-starter-import__summary:hover {
+	color: var(--gg-color-primary, #254032);
+}
+.gg-booking-starter-import__summary-hint {
+	font-size: 12px;
+	font-weight: 400;
+	color: var(--gg-color-text-muted, #646970);
+}
+.gg-booking-starter-import-card > .inside {
+	margin-top: 0;
+	padding-top: 0;
+}
+
+.gg-booking-template-input {
+	width: 100%;
+	max-width: 540px;
+}
+
+select.large-text {
+	width: 99%;
+}
+
+.gg-booking-template-cta-grid {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 10px;
+	margin-top: 14px;
+}
+
+.gg-booking-template-cta-hint {
+	margin-top: 4px;
+	font-size: 11px;
+}
+
+.gg-booking-template-placeholders {
+	margin-top: 10px;
+}
+
+/* ==========================================================================
+   Form utilities — shared across MetaBoxes + Settings + Admin modals
+   ========================================================================== */
+
+/* The red required-field asterisk that follows a label. */
+.gg-booking-required {
+	color: var(--gg-color-error);
+}
+
+/* A full-width form input with a comfortable max-width cap. Used by
+   Settings pages for URL inputs, textareas, and template fields where
+   full edge-to-edge would be too wide. */
+.gg-booking-setting-input {
+	width: 100%;
+	max-width: 500px;
+}
+
+.gg-booking-setting-input--url,
+.gg-booking-setting-input--narrow {
+	max-width: 400px;
+}
+
+.gg-booking-template-textarea {
+	width: 100%;
+	max-width: 540px;
+	display: block;
+}
+
+.gg-booking-template-reset-content {
+	font-size: 11px;
+	color: var(--gg-color-text-muted);
+}
+
+.gg-booking-template-reset-content:hover {
+	color: var(--gg-color-text-muted);
+}
+
+/* ── Elementor global color swatch ── */
+
+.gg-booking-global-swatch {
+	display: inline-block;
+	width: 14px;
+	height: 14px;
+	border-radius: 2px;
+	border: 1px solid var(--gg-color-border);
+	vertical-align: middle;
+	margin-left: 8px;
+	flex-shrink: 0;
+}
+
+/* ── Responsive: collapse two-col below 1200px ── */
+
+@media ( max-width: 1199px ) {
+	.gg-booking-email-two-col {
+		flex-direction: column;
+	}
+	.gg-booking-email-fields-col {
+		flex: none;
+		width: 100%;
+	}
+	.gg-booking-email-preview-col {
+		width: 100%;
+		position: static;
+		max-height: none;
+		overflow-y: visible;
+	}
+	#gg-booking-email-preview-frame,
+	#gg-booking-email-preview-frame-tpl {
+		height: 500px;
+	}
+}
+
+/* -----------------------------------------------------------------------
+   Documents tab
+   ----------------------------------------------------------------------- */
+.gg-booking-documents-section__header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	margin-bottom: 16px;
+}
+
+.gg-booking-documents-section__header h3 {
+	margin: 0;
+	font-size: 1em;
+	font-weight: 600;
+}
+
+.gg-booking-document-upload-form {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+	margin-bottom: 16px;
+	padding: 12px 16px;
+	background: var(--gg-color-background);
+	border: 1px solid var(--gg-color-border);
+	border-radius: 6px;
+}
+
+.gg-booking-documents-table th,
+.gg-booking-documents-table td {
+	vertical-align: middle;
+}
+
+/* Duplicate Pattern-1 outer rules removed in v0.7.59-beta — see the
+   block earlier in this file. */
+
+/* -----------------------------------------------------------------------
+   Schedule Blocks repeater (Class metabox)
+   ----------------------------------------------------------------------- */
+.gg-booking-sched-section-help {
+	margin: 0 0 12px;
+}
+
+.gg-booking-sched-blocks {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	margin: 0 0 12px;
+}
+
+.gg-booking-sched-block {
+	border: 1px solid var(--gg-color-border);
+	border-radius: 4px;
+	background: var(--gg-color-surface);
+}
+
+.gg-booking-sched-block-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: 10px 14px;
+	cursor: pointer;
+	font-weight: 600;
+	background: var(--gg-color-background);
+	border-radius: 4px 4px 0 0;
+	list-style: none;
+}
+
+.gg-booking-sched-block-header::-webkit-details-marker {
+	display: none;
+}
+
+.gg-booking-sched-block-header::before {
+	content: "▸";
+	display: inline-block;
+	margin-right: 8px;
+	transition: transform 0.15s ease;
+	color: var(--gg-color-text-muted);
+}
+
+.gg-booking-sched-block[open] .gg-booking-sched-block-header::before {
+	transform: rotate(90deg);
+}
+
+.gg-booking-sched-block-title {
+	flex: 1;
+	color: var(--gg-color-text);
+}
+
+.gg-booking-sched-block-remove {
+	color: var(--gg-color-error);
+	text-decoration: none;
+	font-weight: 400;
+	font-size: 13px;
+}
+
+.gg-booking-sched-block-remove:hover {
+	color: var(--gg-color-error);
+	text-decoration: underline;
+}
+
+.gg-booking-sched-block-table {
+	margin: 0;
+	padding: 8px 14px 14px;
+}
+
+.gg-booking-sched-block-table th {
+	width: 180px;
+}
+
+.gg-booking-sched-add-row {
+	margin: 0 0 18px;
+}
+
+.gg-booking-sessions-block-label {
+	display: inline-block;
+	margin-top: 2px;
+	color: var(--gg-color-text-muted);
+	font-style: italic;
+	font-size: 12px;
+}
+
+/* -----------------------------------------------------------------------
+   Cancel Enrollment modal (Enrollments admin page)
+   ----------------------------------------------------------------------- */
+#gg-booking-cancel-enrollment-modal {
+	align-items: center;
+	justify-content: center;
+}
+
+.gg-booking-cancel-enrollment-feedback {
+	margin: 8px 0;
+	min-height: 0;
+}
+
+.gg-booking-cancel-enrollment-feedback:empty {
+	padding: 0;
+	min-height: 0;
+}
+
+.gg-booking-cancel-enrollment-feedback.is-error {
+	padding: 8px 12px;
+	background: var(--gg-color-error-soft);
+	border: 1px solid var(--gg-color-error);
+	color: var(--gg-color-error);
+	border-radius: 4px;
+}
+
+.gg-booking-cancel-enrollment-feedback.is-success {
+	padding: 8px 12px;
+	background: var(--gg-color-success-soft);
+	border: 1px solid var(--gg-color-primary);
+	color: var(--gg-color-primary);
+	border-radius: 4px;
+}
+
+/* Comp Enrollment modal — client search-as-you-type results dropdown. */
+.gg-comp-enrollment-results {
+	margin-top: 4px;
+	max-height: 220px;
+	overflow-y: auto;
+	border: 1px solid var(--gg-color-border);
+	border-radius: 4px;
+	background: #fff;
+}
+
+.gg-comp-enrollment-result {
+	padding: 8px 12px;
+	cursor: pointer;
+	border-bottom: 1px solid var(--gg-color-border);
+	font-size: 13px;
+}
+
+.gg-comp-enrollment-result:last-child {
+	border-bottom: 0;
+}
+
+.gg-comp-enrollment-result:hover {
+	background: color-mix( in srgb, var(--gg-color-primary) 10%, transparent );
+}
+
+.gg-comp-enrollment-result.is-empty {
+	cursor: default;
+	color: var(--gg-color-text-light);
+}
+
+.gg-comp-enrollment-result.is-empty:hover {
+	background: #fff;
+}
+
+
+/* =============================================================================
+   Settings accordions (Phase 3d) — collapsible sections on the standard
+   Settings tabs. JS (gather-grove-admin.js) wraps each Settings-API section
+   (<h2> + intro + .form-table) and turns the <h2> into this toggle.
+   ============================================================================= */
+.gg-settings-section__head {
+	position: relative;
+	cursor: pointer;
+	padding-right: 44px;
+	-webkit-user-select: none;
+	user-select: none;
+}
+/* Always-visible circular "chip" so the section clearly reads as a toggle. */
+.gg-settings-section__head::before {
+	content: "";
+	position: absolute;
+	right: 6px;
+	top: 50%;
+	width: 26px;
+	height: 26px;
+	transform: translateY(-50%);
+	border-radius: 50%;
+	background: var(--gg-color-neutral-soft, #f0eee8);
+	border: 1px solid var(--gg-color-border, #d8d2c4);
+	transition: background 0.15s ease, border-color 0.15s ease;
+}
+.gg-settings-section__head::after {
+	content: "";
+	position: absolute;
+	right: 15px;
+	top: 50%;
+	width: 8px;
+	height: 8px;
+	border-right: 2px solid currentColor;
+	border-bottom: 2px solid currentColor;
+	transform: translateY(-65%) rotate(45deg);
+	opacity: 0.9;
+	transition: transform 0.15s ease;
+}
+.gg-settings-section__head[aria-expanded="false"]::after {
+	transform: translateY(-50%) rotate(-45deg);
+}
+.gg-settings-section__head:hover {
+	color: var(--gg-color-primary, #254032);
+}
+.gg-settings-section__head:hover::before {
+	background: var(--gg-color-primary-soft, #e8efe5);
+	border-color: var(--gg-color-primary, #254032);
+}
+.gg-settings-section__head:focus-visible {
+	outline: 2px solid var(--gg-color-primary, #254032);
+	outline-offset: 2px;
+}
+.gg-settings-section__body[hidden] {
+	display: none;
+}
+
+/* Settings accordion — Expand all / Collapse all toolbar (Phase 3d). */
+.gg-settings-accordion-toolbar {
+	margin: 4px 0 10px;
+	font-size: 13px;
+	color: #646970;
+}
+.gg-settings-accordion-toolbar__btn {
+	background: none;
+	border: 0;
+	padding: 0;
+	cursor: pointer;
+	font-size: 13px;
+	color: var(--gg-color-primary, #254032);
+	text-decoration: underline;
+}
+.gg-settings-accordion-toolbar__btn:hover,
+.gg-settings-accordion-toolbar__btn:focus {
+	text-decoration: none;
+}
+
+/* Reports — collapsible Transactions section (Phase 3d, collapsed by default). */
+.gg-booking-reports-collapsible__summary {
+	cursor: pointer;
+	font-size: 1.3em;
+	font-weight: 600;
+	margin: 0 0 8px;
+	padding: 4px 0;
+	list-style: none;
+	color: var(--gg-color-text, #1d2327);
+	-webkit-user-select: none;
+	user-select: none;
+}
+.gg-booking-reports-collapsible__summary::-webkit-details-marker { display: none; }
+.gg-booking-reports-collapsible__summary::before {
+	content: "\25B8"; /* ▸ */
+	display: inline-block;
+	margin-right: 8px;
+	font-size: 0.8em;
+	color: var(--gg-color-primary, #254032);
+	transition: transform 0.15s ease;
+}
+.gg-booking-reports-collapsible[open] > .gg-booking-reports-collapsible__summary::before {
+	transform: rotate(90deg);
+}
+
+/* ==========================================================================
+   Quick Edit enrichment — Description + Featured Image (rule 11)
+   Fields are injected into WP's inline-edit row via quick_edit_custom_box;
+   the fieldset drops to its own full-width row below WP's title/slug columns.
+   ========================================================================== */
+.gg-qe-fieldset {
+	float: none;
+	clear: both;
+	width: 100%;
+	margin: 6px 0 0;
+	padding-top: 6px;
+	border-top: 1px solid #e0e0e0;
+}
+
+.gg-qe-fieldset .gg-qe-heading {
+	margin: 0 0 6px;
+	font-size: 11px;
+	font-weight: 600;
+	text-transform: uppercase;
+	letter-spacing: 0.4px;
+	color: #50575e;
+}
+
+.gg-qe-field {
+	display: block;
+	margin: 0 0 8px;
+}
+
+.gg-qe-field .title {
+	display: block;
+	margin-bottom: 3px;
+	font-weight: 600;
+}
+
+.gg-qe-field--description .gg-qe-description {
+	width: 100%;
+	max-width: 100%;
+	resize: vertical;
+}
+
+/* Image slots sit side-by-side (Featured + Flyer) and wrap on narrow panels. */
+.gg-qe-images-row {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 18px;
+}
+
+.gg-qe-images-row .gg-qe-field--image {
+	margin: 0;
+}
+
+.gg-qe-field--image .gg-qe-image {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+
+.gg-qe-image__preview {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 48px;
+	height: 48px;
+	border: 1px solid #dcdcde;
+	border-radius: 3px;
+	background: #f6f7f7;
+	overflow: hidden;
+	flex: 0 0 auto;
+}
+
+.gg-qe-image__preview img {
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+	display: block;
+}
+
+.gg-qe-image__actions {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+}
+
+/* "Remove" starts hidden; the populate JS shows it only when an image is set. */
+.gg-qe-image__remove {
+	display: none;
+	color: #b32d2e;
+	cursor: pointer;
+}
+
+/* ──────────────────────────────────────────────────────────────────────────
+   Brand color reference — click-to-copy swatch grid (Settings → Brand).
+   Read-only quick reference of the studio's effective brand colors; each tile
+   copies its hex to the clipboard on click. (BrandSettings::render_swatches_intro.)
+   ────────────────────────────────────────────────────────────────────────── */
+.gg-brand-swatches {
+	display: grid;
+	grid-template-columns: repeat( auto-fill, minmax( 150px, 1fr ) );
+	gap: 12px;
+	max-width: 880px;
+	margin: 12px 0;
+}
+
+.gg-brand-swatch {
+	display: flex;
+	flex-direction: column;
+	padding: 0;
+	border: 1px solid var(--gg-color-border, #e8e3d8);
+	border-radius: 8px;
+	background: #fff;
+	overflow: hidden;
+	cursor: pointer;
+	text-align: left;
+	transition: box-shadow 0.15s ease, transform 0.15s ease, border-color 0.15s ease;
+}
+
+.gg-brand-swatch:hover {
+	border-color: var(--gg-color-primary, #254032);
+	box-shadow: 0 2px 8px rgba( 0, 0, 0, 0.12 );
+	transform: translateY( -1px );
+}
+
+.gg-brand-swatch:focus-visible {
+	outline: 2px solid var(--gg-color-primary, #254032);
+	outline-offset: 2px;
+}
+
+/* The color block — shows the hex centered, in an auto-contrast text color
+   (inline style sets background + color from PHP via ClassColorHelper). */
+.gg-brand-swatch__chip {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	height: 56px;
+	font-size: 12px;
+	font-weight: 600;
+	letter-spacing: 0.02em;
+	font-variant-numeric: tabular-nums;
+}
+
+.gg-brand-swatch__meta {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	padding: 8px 10px;
+}
+
+.gg-brand-swatch__label {
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--gg-color-text, #2c2a26);
+}
+
+.gg-brand-swatch__var {
+	font-size: 11px;
+	color: var(--gg-color-text-muted, #6b675f);
+	background: none;
+	padding: 0;
+}
+
+/* Brief confirmation pulse on a successful copy (JS toggles .is-copied). */
+.gg-brand-swatch.is-copied {
+	border-color: var(--gg-color-success, #4a7c4a);
+	box-shadow: 0 0 0 2px var(--gg-color-success, #4a7c4a) inset;
+}
+
+.gg-brand-swatch-status {
+	min-height: 1.4em;
+	margin: 4px 0 0;
+	color: var(--gg-color-success, #4a7c4a);
+	font-size: 13px;
+}
+
+/* ---------------------------------------------------------------------------
+ * Duplicate Class modal (InterArts feedback). Lightweight admin modal opened
+ * from the "Duplicate" row action on the Classes list (gather-grove-admin.js).
+ * ------------------------------------------------------------------------- */
+.gg-dup-overlay {
+	position: fixed;
+	inset: 0;
+	z-index: 100100; /* above WP admin bar + notices */
+	display: flex;
+	align-items: flex-start;
+	justify-content: center;
+	padding: 8vh 16px 16px;
+	background: rgba( 0, 0, 0, 0.55 );
+}
+
+.gg-dup-modal {
+	width: 100%;
+	max-width: 460px;
+	background: #fff;
+	border-radius: 6px;
+	box-shadow: 0 8px 40px rgba( 0, 0, 0, 0.25 );
+	padding: 20px 24px 22px;
+	box-sizing: border-box;
+}
+
+.gg-dup-modal__title {
+	margin: 0 0 14px;
+	font-size: 18px;
+	line-height: 1.3;
+}
+
+.gg-dup-modal__label {
+	display: block;
+	font-weight: 600;
+	margin: 0 0 4px;
+}
+
+.gg-dup-modal__input {
+	width: 100%;
+	margin: 0 0 6px;
+}
+
+.gg-dup-modal__note {
+	margin: 8px 0 14px;
+	color: #50575e;
+	font-size: 13px;
+	line-height: 1.5;
+}
+
+.gg-dup-modal__group-label {
+	margin: 0 0 6px;
+	font-weight: 600;
+}
+
+.gg-dup-modal__check {
+	display: block;
+	margin: 0 0 6px;
+}
+
+.gg-dup-modal__check input {
+	margin-right: 6px;
+}
+
+.gg-dup-modal__error {
+	margin: 10px 0 0;
+	color: var(--gg-color-error, #c0392b);
+	font-size: 13px;
+}
+
+.gg-dup-modal__actions {
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
+	margin-top: 18px;
+}
+
+/* ---------------------------------------------------------------------------
+ * Repeatable rows (.gg-repeat) — Instructor metabox Specialties + External
+ * Links (gather-grove-admin.js).
+ * ------------------------------------------------------------------------- */
+.gg-repeat__row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin-bottom: 6px;
+}
+
+.gg-repeat__row input {
+	flex: 1 1 auto;
+}
+
+.gg-repeat__row--link input[data-key="label"] {
+	flex: 0 0 30%;
+}
+
+.gg-repeat__remove {
+	flex: 0 0 auto;
+	color: #b32d2e;
+	text-decoration: none;
+}
+
+.gg-repeat__add {
+	margin-top: 4px;
+}
+
+/* -------------------------------------------------------------------------
+ * Shared class-targeting fields ("Applies to" / "Except") —
+ * GatherGrove\Booking\Admin\Support\TargetingFields. Collapsible <details>
+ * group + nested (parent -> child) term checklists.
+ * ------------------------------------------------------------------------- */
+
+.gg-targeting-group {
+	border: 1px solid #dcdcde;
+	border-radius: 6px;
+	background: #fff;
+	max-width: 520px;
+}
+
+.gg-targeting-group__summary {
+	cursor: pointer;
+	padding: 8px 12px;
+	font-weight: 600;
+	list-style-position: inside;
+	user-select: none;
+}
+
+.gg-targeting-group__summary:hover {
+	background: #f6f7f7;
+}
+
+.gg-targeting-group[open] .gg-targeting-group__summary {
+	border-bottom: 1px solid #dcdcde;
+}
+
+.gg-targeting-group__body {
+	padding: 8px 14px 14px;
+}
+
+.gg-targeting-group__heading {
+	margin: 12px 0 4px;
+}
+
+.gg-targeting-group__body > .gg-targeting-group__heading:first-child {
+	margin-top: 2px;
+}
+
+.gg-targeting-checklist {
+	margin: 0;
+}
+
+/* Parent terms read as headers for the children indented beneath them. */
+.gg-targeting-term--parent {
+	margin-top: 6px;
+}
+
+.gg-targeting-term__hint {
+	color: #787c82;
+	font-weight: 400;
+	font-size: 11px;
+}

@@ -1,0 +1,4330 @@
+/**
+ * Gather Grove — Booking Form JS
+ * Version: 0.2.0
+ *
+ * Loaded only on pages that contain the BookingForm or PackageShop widget.
+ *
+ * Responsibilities:
+ *   - Initialise Stripe Elements when a publishable key is present
+ *   - Tokenise card details on submit
+ *   - Handle three payment flows: drop-in, owned package credit, purchase-and-book
+ *   - POST booking + payment data to the REST API
+ *   - Surface success / waitlist / error states inline
+ *   - Dispatch a `gg:booking:confirmed` custom event so other widgets
+ *     (Schedule) can refresh their seat counts without a page reload
+ *   - Package Shop modal: standalone package purchase via Stripe
+ */
+
+( function () {
+	'use strict';
+
+	if ( typeof window.gatherGroveBooking === 'undefined' ) {
+		return;
+	}
+
+	// Snapshot captured at IIFE init. Some fields (restUrl, nonce, isLoggedIn,
+	// i18n) are populated via wp_localize_script before this file runs, but
+	// per-instance fields (dropinPrice, dropinLabel, session-specific i18n)
+	// are attached via a separate inline script. getConfig() always prefers
+	// the live window.gatherGroveBooking so late-populated keys are visible.
+	var config = window.gatherGroveBooking;
+
+	function getConfig( key, fallback ) {
+		var live = window.gatherGroveBooking;
+		if ( live && live[ key ] !== undefined ) {
+			return live[ key ];
+		}
+		if ( config && config[ key ] !== undefined ) {
+			return config[ key ];
+		}
+		return fallback !== undefined ? fallback : null;
+	}
+
+	// The Stripe card element most recently mounted by initBookingForm().
+	// Tracked at module scope so the modal host (Modal Arc, Phase 3a A1c) can
+	// unmount it when the booking modal closes — otherwise a re-open would
+	// stack orphaned Stripe iframes. On the legacy /book/ page this is set
+	// once and never torn down, which is harmless.
+	var mountedCardElement = null;
+
+	// Memoised Stripe instance. Each window.Stripe() call appends a hidden
+	// controller iframe to <body>; without memoisation, every modal re-open
+	// would add another. Reusing one instance keeps the iframe count bounded
+	// (Stripe supports many Elements groups off a single instance).
+	var stripeInstance = null;
+
+	function getStripe() {
+		if ( ! stripeInstance && config.stripePublishableKey && typeof window.Stripe === 'function' ) {
+			stripeInstance = window.Stripe( config.stripePublishableKey );
+		}
+		return stripeInstance;
+	}
+
+	function init() {
+		initBookingForm();
+		initPackageShop();
+		initWaitlistSelfOnlyNotice();
+		// After a login/register that interrupted a purchase or a pass booking,
+		// reopen where the visitor left off (runs post-wiring so the buy buttons
+		// and booking links are live).
+		maybeResumeAfterLogin();
+	}
+
+	// -----------------------------------------------------------------------
+	// Modal host bridge (Modal Arc, Phase 3a A1c)
+	// -----------------------------------------------------------------------
+	// The schedule "Book → modal" flow fetches the form HTML from
+	// /gather-grove/v1/booking-form, injects it into the GGModal body, then
+	// calls GGBookingForm.mount() to wire Stripe + the submit handler on the
+	// freshly-injected form. initBookingForm() queries the form document-wide;
+	// a schedule page carries no on-page booking form, so the modal's form is
+	// the only one in the DOM and its element IDs stay unique.
+
+	function mountBookingForm() {
+		// Start clean so opening a different session (or re-opening) never
+		// inherits a stale Stripe mount.
+		teardownBookingForm();
+		initBookingForm();
+		initWaitlistSelfOnlyNotice();
+		// Enrollment-mode sessions render the course panel instead of the
+		// per-session form; wire it too if it's present (its own IIFE exposes
+		// the hook). Each init no-ops when its form is absent.
+		if ( window.GGEnrollmentForm && typeof window.GGEnrollmentForm.mount === 'function' ) {
+			window.GGEnrollmentForm.mount();
+		}
+	}
+
+	function teardownBookingForm() {
+		if ( mountedCardElement ) {
+			try {
+				mountedCardElement.unmount();
+			} catch ( e ) {}
+			mountedCardElement = null;
+		}
+		if ( window.GGEnrollmentForm && typeof window.GGEnrollmentForm.teardown === 'function' ) {
+			window.GGEnrollmentForm.teardown();
+		}
+	}
+
+	/**
+	 * Shows the "waitlist is for yourself only" notice for logged-in users
+	 * when they type an email that doesn't match their own. Server renders
+	 * the form with data-current-user-email and the note hidden by default.
+	 * For guests no email is stamped, so the notice never fires for them.
+	 */
+	function initWaitlistSelfOnlyNotice() {
+		var emailInput = document.getElementById( 'gg-booking-wl-email' );
+		var noteEl     = document.getElementById( 'gg-booking-waitlist-self-only-note' );
+		var form       = document.getElementById( 'gg-booking-booking-form' );
+		if ( ! emailInput || ! noteEl || ! form ) {
+			return;
+		}
+
+		var ownEmail = ( form.getAttribute( 'data-current-user-email' ) || '' ).trim().toLowerCase();
+		if ( ! ownEmail ) {
+			return; // Guest user — no comparison possible.
+		}
+
+		function update() {
+			var typed = ( emailInput.value || '' ).trim().toLowerCase();
+			noteEl.style.display = ( typed && typed !== ownEmail ) ? '' : 'none';
+		}
+
+		emailInput.addEventListener( 'input', update );
+		update();
+	}
+
+	/**
+	 * Cancels a booking via REST when client-side payment confirmation fails.
+	 *
+	 * Retries with exponential backoff (1s, 2s, 4s) because the booking is
+	 * holding a seat and the server-side sweeper only runs every 5 minutes.
+	 * If all retries fail, the sweeper will eventually clean up the pending
+	 * booking within 15 minutes.
+	 */
+	function cancelBookingOnPaymentFailure( bookingId, attempt ) {
+		if ( ! bookingId ) {
+			return;
+		}
+		attempt = attempt || 1;
+		var maxAttempts = 3;
+
+		fetch(
+			getConfig( 'restUrl', '' ) + 'bookings/' + bookingId + '/cancel',
+			{
+				method:      'POST',
+				credentials: 'same-origin',
+				headers: {
+					'Content-Type': 'application/json',
+					'X-WP-Nonce':   getConfig( 'nonce', '' )
+				},
+				body: JSON.stringify( {
+					reason: 'Payment confirmation failed'
+				} )
+			}
+		)
+			.then( function ( response ) {
+				if ( response.ok ) {
+					return;
+				}
+				if ( attempt < maxAttempts ) {
+					var delay = Math.pow( 2, attempt - 1 ) * 1000;
+					setTimeout( function () {
+						cancelBookingOnPaymentFailure( bookingId, attempt + 1 );
+					}, delay );
+				}
+			} )
+			.catch( function () {
+				if ( attempt < maxAttempts ) {
+					var delay = Math.pow( 2, attempt - 1 ) * 1000;
+					setTimeout( function () {
+						cancelBookingOnPaymentFailure( bookingId, attempt + 1 );
+					}, delay );
+				}
+			} );
+	}
+
+	// -----------------------------------------------------------------------
+	// Promo Code — shared helper
+	// -----------------------------------------------------------------------
+
+	function applyPromoCode( codeInput, applyBtn, feedbackEl, context, getAmount, onSuccess ) {
+		var code = codeInput.value.trim();
+		if ( ! code ) {
+			return;
+		}
+
+		applyBtn.disabled = true;
+		applyBtn.textContent = 'Applying...';
+
+		// Pull buyer email from the visible email input (logged-in users have
+		// it pre-filled, guests enter their own). This lets the server enforce
+		// per-client-limit and new-clients-only gates.
+		var emailInput = document.getElementById( 'gg-booking-guest-email' )
+			|| document.getElementById( 'gg-booking-purchaser-email' )
+			|| document.getElementById( 'gg-booking-wl-email' );
+		var buyerEmail = emailInput ? emailInput.value.trim() : '';
+
+		// Group-discount codes ("X off when booking N+") gate on the order
+		// quantity. Send the current group_size so the preview rejects a 2+ code
+		// on a single-seat booking immediately, matching the server gate at
+		// submit. No group input (e.g. package purchase) means quantity 1.
+		var groupQtyInput = document.querySelector( 'input[name="group_size"]' );
+		var quantity = groupQtyInput ? ( parseInt( groupQtyInput.value, 10 ) || 1 ) : 1;
+
+		fetch( getConfig( 'restUrl', '' ) + 'promo/validate', {
+			method: 'POST',
+			credentials: 'same-origin',
+			headers: {
+				'Content-Type': 'application/json',
+				'X-WP-Nonce':   getConfig( 'nonce', '' )
+			},
+			body: JSON.stringify( {
+				code:     code,
+				context:  context,
+				amount:   getAmount(),
+				class_id: getConfig( 'sessionClassId', 0 ),
+				email:    buyerEmail,
+				quantity: quantity
+			} )
+		} )
+		.then( function ( r ) { return r.json(); } )
+		.then( function ( data ) {
+			applyBtn.disabled = false;
+			applyBtn.textContent = 'Apply';
+			if ( data && data.valid ) {
+				onSuccess( data );
+			} else {
+				var msg = ( data && data.message ) ? data.message : 'Invalid promo code.';
+				feedbackEl.textContent = msg;
+				feedbackEl.style.color = '#b91c1c';
+			}
+		} )
+		.catch( function () {
+			applyBtn.disabled = false;
+			applyBtn.textContent = 'Apply';
+			feedbackEl.textContent = 'Could not apply code. Please try again.';
+			feedbackEl.style.color = '#b91c1c';
+		} );
+	}
+
+	// -----------------------------------------------------------------------
+	// Booking Form
+	// -----------------------------------------------------------------------
+
+	function initBookingForm() {
+		var form = document.querySelector( '.gg-booking-booking-form' );
+		if ( ! form ) {
+			return;
+		}
+
+		var paymentRequiredInput = form.querySelector( 'input[name="payment_required"]' );
+		var paymentRequired = paymentRequiredInput && paymentRequiredInput.value === '1';
+
+		var stripe = null;
+		var cardElement = null;
+
+		if ( paymentRequired && config.stripePublishableKey && typeof window.Stripe === 'function' ) {
+			stripe = getStripe();
+
+			// Mount the card element eagerly so it is always ready when the
+			// form submits. The wrapper visibility is still controlled by JS
+			// (show/hide based on payment method) — but the element itself
+			// is mounted immediately rather than waiting for a change event.
+			var cardEl = document.getElementById( 'gg-booking-card-element' );
+			if ( cardEl ) {
+				var elements = stripe.elements();
+				cardElement = elements.create( 'card' );
+				cardElement.mount( '#gg-booking-card-element' );
+				mountedCardElement = cardElement; // for modal teardown (A1c)
+				cardElement.on( 'change', function ( event ) {
+					var errEl = document.getElementById( 'gg-booking-card-errors' );
+					if ( errEl ) {
+						errEl.textContent  = event.error ? event.error.message : '';
+						errEl.style.display = event.error ? '' : 'none';
+					}
+				} );
+			}
+		}
+
+		// Payment select dropdown change handler — show/hide the card wrapper
+		// and lazily mount Stripe Elements the first time card details are needed.
+		var select = document.getElementById( 'gg-booking-payment-select' );
+		if ( select ) {
+			select.addEventListener( 'change', function () {
+				var selectedOpt = this.options[ this.selectedIndex ];
+				var method = this.value;
+				var price = parseFloat( selectedOpt ? ( selectedOpt.dataset.price || '0' ) : '0' );
+				var isOwned = selectedOpt ? selectedOpt.dataset.isOwned === '1' : false;
+				// Pay-What-You-Want (rule 135): the option carries
+				// data-pwyw="1" so we always need a card on dropin
+				// regardless of the fixed-price value (the chosen amount
+				// can be > 0 even when the suggested price is 0).
+				var isPwyw = selectedOpt ? selectedOpt.dataset.pwyw === '1' : false;
+
+				var cardWrapper = document.getElementById( 'gg-booking-card-wrapper' );
+
+				// Show card when drop-in has a price (fixed OR PWYW), when
+				// purchasing a paid package, or for a split payment (balance
+				// covers part, the card covers the remainder — rule 85).
+				var needsCard = ( method === 'dropin' && ( price > 0 || isPwyw ) )
+					|| ( method === 'package' && ! isOwned && price > 0 )
+					|| method === 'balance_and_card';
+
+				if ( cardWrapper ) {
+					cardWrapper.style.display = needsCard ? '' : 'none';
+				}
+
+				// PWYW wrapper visibility — only show when dropin is the
+				// active payment method AND the class has PWYW configured
+				// (data-pwyw on the option).
+				var pwywWrapper = document.getElementById( 'gg-booking-pwyw-wrapper' );
+				if ( pwywWrapper ) {
+					pwywWrapper.style.display = ( method === 'dropin' && isPwyw ) ? '' : 'none';
+				}
+			} );
+
+			// Trigger on load to set initial state.
+			select.dispatchEvent( new Event( 'change' ) );
+		}
+
+		// Promo code state for booking form.
+		var appliedPromoId = 0;
+		var appliedDiscount = 0;
+		// Family Promo (Option A): in multi-member mode the promo resolves to a
+		// signed grant token (one redemption, every member discounted) instead of
+		// a promo_id. Set by applyFamilyGrant(); spent per member by the server.
+		var appliedGrantToken = '';
+
+		var promoRow       = document.getElementById( 'gg-booking-promo-row' );
+		var promoCodeInput = document.getElementById( 'gg-booking-promo-code-input' );
+		var promoApplyBtn  = document.getElementById( 'gg-booking-promo-apply-btn' );
+		var promoFeedback  = document.getElementById( 'gg-booking-promo-feedback' );
+		var promoSummary   = document.getElementById( 'gg-booking-promo-summary' );
+
+		// Show/hide promo row based on payment method selection.
+		if ( select && promoRow ) {
+			select.addEventListener( 'change', function () {
+				var method    = this.value;
+				var selOpt    = this.options[ this.selectedIndex ];
+				var isOwned   = selOpt ? selOpt.dataset.isOwned === '1' : false;
+				var showPromo = method === 'dropin' || method === 'balance_and_card' || ( method === 'package' && ! isOwned );
+
+				promoRow.style.display = showPromo ? '' : 'none';
+
+				// Reset promo state when switching away.
+				if ( ! showPromo ) {
+					appliedPromoId  = 0;
+					appliedDiscount = 0;
+					if ( promoCodeInput ) promoCodeInput.value = '';
+					if ( promoFeedback ) promoFeedback.textContent = '';
+					if ( promoSummary ) { promoSummary.style.display = 'none'; promoSummary.innerHTML = ''; }
+					if ( promoApplyBtn ) promoApplyBtn.textContent = 'Apply';
+				}
+			} );
+		}
+
+		// Wire up promo Apply / Remove button.
+		if ( promoApplyBtn && promoCodeInput && promoFeedback ) {
+			promoApplyBtn.addEventListener( 'click', function () {
+				if ( appliedPromoId > 0 || appliedGrantToken ) {
+					// Remove promo (single-mode promo_id OR family grant).
+					appliedPromoId    = 0;
+					appliedDiscount   = 0;
+					appliedGrantToken = '';
+					promoCodeInput.value       = '';
+					promoCodeInput.disabled    = false;
+					promoFeedback.textContent  = '';
+					promoSummary.style.display = 'none';
+					promoSummary.innerHTML     = '';
+					promoApplyBtn.textContent  = 'Apply';
+
+					// Re-show card if original price requires it.
+					var cardWrapperR = document.getElementById( 'gg-booking-card-wrapper' );
+					if ( cardWrapperR && select ) {
+						select.dispatchEvent( new Event( 'change' ) );
+					}
+					return;
+				}
+
+				// Family Promo (Option A): 2+ household members selected → the
+				// code resolves to a single-redemption grant via /promo/family-grant
+				// instead of the single-booking /promo/validate path below.
+				var memberSel  = form.querySelector( '.gg-booking-member-selector' );
+				var msTargets  = memberSel ? collectCheckedTargets( memberSel ) : [];
+				if ( msTargets.length >= 2 ) {
+					applyFamilyGrant( msTargets.length );
+					return;
+				}
+
+				var currentSelect = document.getElementById( 'gg-booking-payment-select' );
+				var currentOpt    = currentSelect ? currentSelect.options[ currentSelect.selectedIndex ] : null;
+
+				// Context mirrors the selected payment method: purchasing a new
+				// package to book → 'packages'; otherwise drop-in.
+				var currentMethod  = currentSelect ? currentSelect.value : 'dropin';
+				var currentIsOwned = currentOpt ? currentOpt.dataset.isOwned === '1' : false;
+				var promoContext   = ( currentMethod === 'package' && ! currentIsOwned ) ? 'packages' : 'dropin';
+
+				applyPromoCode(
+					promoCodeInput,
+					promoApplyBtn,
+					promoFeedback,
+					promoContext,
+					function () {
+						return parseFloat( currentOpt ? ( currentOpt.dataset.price || getConfig( 'dropinPrice', 0 ) ) : getConfig( 'dropinPrice', 0 ) );
+					},
+					function ( data ) {
+						appliedPromoId  = data.promo_id;
+						appliedDiscount = data.discount;
+						promoFeedback.textContent = data.label + ' applied!';
+						promoFeedback.style.color = '#166534';
+						promoCodeInput.disabled   = true;
+						promoApplyBtn.textContent = 'Remove';
+
+						var origAmt = parseFloat( currentOpt ? ( currentOpt.dataset.price || getConfig( 'dropinPrice', 0 ) ) : getConfig( 'dropinPrice', 0 ) );
+						promoSummary.innerHTML = '<span class="gg-booking-promo-original">$' + origAmt.toFixed( 2 ) + '</span> <span class="gg-booking-promo-final">$' + data.final_amount.toFixed( 2 ) + '</span>';
+						promoSummary.style.display = '';
+
+						// Hide card when promo zeroes out the price.
+						var cardWrapperP = document.getElementById( 'gg-booking-card-wrapper' );
+						if ( cardWrapperP ) {
+							cardWrapperP.style.display = data.final_amount > 0 ? '' : 'none';
+						}
+					}
+				);
+			} );
+		}
+
+		/**
+		 * Family Promo (Option A): validate a code ONCE for the whole family order
+		 * and stash a signed, capped grant token. Each per-member booking then
+		 * spends one slot server-side (one redemption, every member discounted).
+		 * memberCount is the live count of checked "who is this for?" targets.
+		 */
+		function applyFamilyGrant( memberCount ) {
+			var code = ( promoCodeInput.value || '' ).trim();
+			if ( ! code ) {
+				return;
+			}
+
+			var sessionEl = form.querySelector( 'input[name="session_id"]' );
+			var sessionId = sessionEl ? ( parseInt( sessionEl.value, 10 ) || 0 ) : 0;
+
+			// Per-member amount: chosen_amount when PWYW is active, else drop-in.
+			var amount = parseFloat( getConfig( 'dropinPrice', 0 ) ) || 0;
+			var pwywWrap = document.getElementById( 'gg-pwyw-wrapper' );
+			if ( pwywWrap && pwywWrap.style.display !== 'none' ) {
+				var chosenEl = form.querySelector( 'input[name="chosen_amount"]' );
+				var chosen   = chosenEl ? parseFloat( chosenEl.value ) : NaN;
+				if ( ! isNaN( chosen ) && chosen > 0 ) {
+					amount = chosen;
+				}
+			}
+
+			var i18n = getConfig( 'i18n', {} );
+			promoApplyBtn.disabled = true;
+			promoFeedback.textContent = i18n.promoChecking || 'Checking…';
+			promoFeedback.style.color = '';
+
+			fetch( getConfig( 'restUrl', '' ) + 'promo/family-grant', {
+				method: 'POST',
+				credentials: 'same-origin',
+				headers: { 'Content-Type': 'application/json', 'X-WP-Nonce': getConfig( 'nonce', '' ) },
+				body: JSON.stringify( { code: code, session_id: sessionId, member_count: memberCount, amount: amount } )
+			} )
+				.then( parseResponse )
+				.then( function ( res ) {
+					promoApplyBtn.disabled = false;
+					if ( ! res.ok || ! res.body || ! res.body.valid ) {
+						var msg = ( res.body && res.body.message ) ? res.body.message : ( i18n.promoInvalid || 'Invalid promo code.' );
+						promoFeedback.textContent = msg;
+						promoFeedback.style.color = '#b91c1c';
+						return;
+					}
+					var d = res.body;
+					appliedGrantToken = d.grant;
+					promoCodeInput.disabled   = true;
+					promoApplyBtn.textContent = 'Remove';
+					promoFeedback.textContent = ( d.label ? d.label + ' ' : '' ) + ( i18n.promoApplied || 'applied!' );
+					promoFeedback.style.color = '#166534';
+					promoSummary.innerHTML = '−$' + Number( d.discount_per_member ).toFixed( 2 ) + ' '
+						+ ( i18n.promoEach || 'each' ) + ' · −$' + Number( d.total_discount ).toFixed( 2 ) + ' '
+						+ ( i18n.promoTotal || 'total' );
+					promoSummary.style.display = '';
+				} )
+				.catch( function () {
+					promoApplyBtn.disabled = false;
+					promoFeedback.textContent = i18n.promoInvalid || 'Could not apply promo code.';
+					promoFeedback.style.color = '#b91c1c';
+				} );
+		}
+
+		// Expose promo state getters for handleBookingSubmit.
+		form.ggGetPromoId = function () { return appliedPromoId; };
+		form.ggGetPromoDiscount = function () { return appliedDiscount; };
+		form.ggGetPromoGrant = function () { return appliedGrantToken; };
+
+		/**
+		 * Resets all promo state + UI (single-mode promo_id AND family grant).
+		 * Called when the member selection changes, since a grant is bound to the
+		 * member count at issue time — changing the selection must force re-apply.
+		 */
+		form.ggResetPromo = function () {
+			if ( 0 === appliedPromoId && '' === appliedGrantToken ) {
+				return;
+			}
+			appliedPromoId    = 0;
+			appliedDiscount   = 0;
+			appliedGrantToken = '';
+			if ( promoCodeInput ) { promoCodeInput.disabled = false; }
+			if ( promoApplyBtn ) { promoApplyBtn.textContent = 'Apply'; }
+			if ( promoFeedback ) { promoFeedback.textContent = ''; }
+			if ( promoSummary ) { promoSummary.style.display = 'none'; promoSummary.innerHTML = ''; }
+		};
+
+		// Toggle recipient section for booking form.
+		var bookingForSomeoneEl = document.getElementById( 'gg-booking-for-someone' );
+		if ( bookingForSomeoneEl ) {
+			bookingForSomeoneEl.addEventListener( 'change', function () {
+				var section = document.getElementById( 'gg-booking-recipient' );
+				if ( section ) {
+					section.style.display = this.checked ? 'block' : 'none';
+				}
+			} );
+		}
+
+		// Real-time email check for booking form recipient.
+		var bookingEmailTimer = null;
+		var bookingRecipientEmail = document.getElementById( 'gg-booking-recipient-email' );
+		if ( bookingRecipientEmail ) {
+			bookingRecipientEmail.addEventListener( 'input', function () {
+				clearTimeout( bookingEmailTimer );
+				var email    = this.value.trim();
+				var statusEl = document.getElementById( 'gg-booking-recipient-status' );
+
+				if ( ! email || email.indexOf( '@' ) === -1 ) {
+					if ( statusEl ) {
+						statusEl.textContent = '';
+					}
+					return;
+				}
+
+				if ( statusEl ) {
+					statusEl.textContent = 'Checking...';
+					statusEl.style.color = '#6b7280';
+				}
+
+				bookingEmailTimer = setTimeout( function () {
+					fetch(
+						getConfig( 'restUrl', '' ) + 'clients/check-email?email=' + encodeURIComponent( email ),
+						{
+							credentials: 'same-origin',
+							headers: { 'X-WP-Nonce': getConfig( 'nonce', '' ) }
+						}
+					)
+						.then( function ( r ) {
+							return r.json();
+						} )
+						.then( function ( data ) {
+							var newAccountNotice = document.getElementById( 'gg-booking-new-account-notice' );
+
+							if ( ! data.exists ) {
+								if ( statusEl ) {
+									statusEl.textContent = 'New client \u2014 account will be created automatically';
+									statusEl.style.color = '#2563eb';
+									statusEl.style.display = '';
+								}
+								if ( newAccountNotice ) {
+									newAccountNotice.style.display = '';
+								}
+							} else {
+								if ( statusEl ) {
+									statusEl.textContent = 'Existing client: ' + ( data.name || email );
+									statusEl.style.color = '#166534';
+									statusEl.style.display = '';
+								}
+								if ( newAccountNotice ) {
+									newAccountNotice.style.display = 'none';
+								}
+								// Auto-fill name.
+								var nameEl = document.getElementById( 'gg-booking-recipient-name' );
+								if ( nameEl && ! nameEl.value && data.name ) {
+									nameEl.value = data.name;
+								}
+							}
+						} )
+						.catch( function () {
+							if ( statusEl ) {
+								statusEl.textContent = '';
+							}
+						} );
+				}, 600 );
+			} );
+		}
+
+		// Dynamic package loading based on guest email / logged-in user.
+		var guestEmailInput = document.getElementById( 'gg-booking-guest-email' );
+		var packageLoadTimer = null;
+
+		if ( guestEmailInput && ! getConfig( 'isLoggedIn', false ) ) {
+			guestEmailInput.addEventListener( 'input', function () {
+				clearTimeout( packageLoadTimer );
+				var email = this.value.trim();
+				if ( ! email || email.indexOf( '@' ) === -1 ) {
+					return;
+				}
+				packageLoadTimer = setTimeout( function () {
+					loadAvailablePackages( email );
+				}, 600 );
+			} );
+
+			// Also load on blur for faster response.
+			guestEmailInput.addEventListener( 'blur', function () {
+				var email = this.value.trim();
+				if ( email && email.indexOf( '@' ) !== -1 ) {
+					clearTimeout( packageLoadTimer );
+					loadAvailablePackages( email );
+				}
+			} );
+
+			// Autofill robustness (rule 153): browser autofill can populate the
+			// field without ever firing 'input' or 'blur', leaving the payment
+			// dropdown blind to owned credits. 'change' fires on most autofill
+			// implementations; the server-side owned-credit backstop covers the
+			// rest.
+			guestEmailInput.addEventListener( 'change', function () {
+				var email = this.value.trim();
+				if ( email && email.indexOf( '@' ) !== -1 ) {
+					clearTimeout( packageLoadTimer );
+					loadAvailablePackages( email );
+				}
+			} );
+		}
+
+		// Load packages for all users on init.
+		// Logged-in: passes null (uses session).
+		// Guests: loads all purchasable packages with no email
+		// (client_id = 0). When guest enters email, reload to
+		// check ownership.
+		loadAvailablePackages( null );
+
+		// Family Accounts (Phase 1) — wire the "Who is this for?" selector +
+		// inline add-member control.
+		initMemberSelector( form );
+
+		// Me + Guests (rule 130): per-seat guest name/email rows that track
+		// the seats stepper.
+		initGuestFields( form );
+
+		form.addEventListener( 'submit', function ( event ) {
+			event.preventDefault();
+			handleBookingSubmit( form, stripe, cardElement, paymentRequired );
+		} );
+	}
+
+	/**
+	 * Me + Guests (rule 130 extension) — per-seat guest identity.
+	 *
+	 * Watches the seats stepper and renders one "name (required) + email
+	 * (optional)" row per extra seat inside the [data-gg-guest-rows]
+	 * container that render_seats_stepper() ships. Seat 1 is always the
+	 * booker. The whole block stays hidden at 1 seat, and trimmed rows keep
+	 * their typed values when the count shrinks and grows again is not
+	 * attempted — fresh rows come back empty.
+	 */
+	function initGuestFields( form ) {
+		var groupInput = form.querySelector( 'input[name="group_size"]' );
+		var wrap       = form.querySelector( '[data-gg-guests]' );
+		var rowsEl     = form.querySelector( '[data-gg-guest-rows]' );
+		if ( ! groupInput || ! wrap || ! rowsEl ) {
+			return;
+		}
+
+		function buildGuestRow( index ) {
+			var row = document.createElement( 'div' );
+			row.className = 'gg-booking-form__guest-row';
+			row.style.cssText = 'display:flex;gap:8px;margin:6px 0;flex-wrap:wrap;';
+
+			var name = document.createElement( 'input' );
+			name.type = 'text';
+			name.required = true;
+			name.placeholder = 'Seat ' + ( index + 2 ) + ' — guest name (required)';
+			name.className = 'gg-booking-booking-form__input';
+			name.setAttribute( 'data-gg-guest-name', '' );
+			name.style.flex = '1 1 45%';
+
+			var email = document.createElement( 'input' );
+			email.type = 'email';
+			email.placeholder = 'Guest email (optional)';
+			email.className = 'gg-booking-booking-form__input';
+			email.setAttribute( 'data-gg-guest-email', '' );
+			email.style.flex = '1 1 45%';
+
+			row.appendChild( name );
+			row.appendChild( email );
+			return row;
+		}
+
+		function sync() {
+			var seats  = parseInt( groupInput.value, 10 ) || 1;
+			var needed = Math.max( 0, seats - 1 );
+
+			wrap.hidden = 0 === needed;
+
+			var rows = rowsEl.querySelectorAll( '.gg-booking-form__guest-row' );
+			for ( var i = rows.length - 1; i >= needed; i-- ) {
+				rowsEl.removeChild( rows[ i ] );
+			}
+			for ( var j = rows.length; j < needed; j++ ) {
+				rowsEl.appendChild( buildGuestRow( j ) );
+			}
+		}
+
+		groupInput.addEventListener( 'input', sync );
+		groupInput.addEventListener( 'change', sync );
+		sync();
+	}
+
+	/**
+	 * Collects the guest rows into [{name, email}]. Only named rows are
+	 * returned — the required attribute on the name inputs enforces
+	 * completeness before submit ever fires.
+	 */
+	function collectGuests( form ) {
+		var out  = [];
+		var rows = form.querySelectorAll( '.gg-booking-form__guest-row' );
+		Array.prototype.forEach.call( rows, function ( row ) {
+			var nameEl  = row.querySelector( '[data-gg-guest-name]' );
+			var emailEl = row.querySelector( '[data-gg-guest-email]' );
+			var name    = nameEl ? nameEl.value.trim() : '';
+			if ( name ) {
+				out.push( { name: name, email: emailEl ? emailEl.value.trim() : '' } );
+			}
+		} );
+		return out;
+	}
+
+	/**
+	 * Family Accounts (Phase 2) — member selector behaviour.
+	 *
+	 * On selecting a member (value > 0): hide the seats stepper (force 1 seat),
+	 * and RE-RESOLVE the payment options for the chosen member — the member's own
+	 * packs/balance plus the payer's packs/balance to spend on the member (the
+	 * "who pays?" picker, §4.2). On "Myself": re-resolve the viewer's own options.
+	 * Also wires the inline "+ Add a family member" form to the household REST
+	 * endpoints, appending the new member as a selected option.
+	 */
+	function initMemberSelector( form ) {
+		var selector = form.querySelector( '.gg-booking-member-selector' );
+		if ( ! selector ) {
+			return;
+		}
+
+		var stepper    = form.querySelector( '.gg-booking-form__field--group' );
+		var groupInput = form.querySelector( 'input[name="group_size"]' );
+
+		selector.addEventListener( 'change', function ( e ) {
+			if ( ! e.target || e.target.name !== 'book_for_client_id' ) {
+				return;
+			}
+			syncMemberSelection( selector, stepper, groupInput, form );
+		} );
+
+		initMemberAdd( selector, form );
+	}
+
+	/**
+	 * Family Accounts — collects every checked "who is this for?" target. Returns
+	 * [{id, name}] where id 0 = Myself (self booking). In single-select (radio)
+	 * mode there is at most one; in multi-select (checkbox) mode there may be many.
+	 */
+	function collectCheckedTargets( scope ) {
+		var out = [];
+		var inputs = scope.querySelectorAll( 'input[name="book_for_client_id"]:checked' );
+		Array.prototype.forEach.call( inputs, function ( inp ) {
+			var id = parseInt( inp.value, 10 ) || 0;
+			var nameEl = inp.parentNode ? inp.parentNode.querySelector( '.gg-booking-member-selector__name' ) : null;
+			out.push( { id: id, name: nameEl ? ( nameEl.textContent || '' ).trim() : '' } );
+		} );
+		return out;
+	}
+
+	/**
+	 * Reacts to a change in the member checkboxes. One target → re-resolve the
+	 * per-member funding picker (Phase 2). Two or more → multi-member mode: each
+	 * person is booked + paid fresh, so collapse the payment picker to drop-in
+	 * (card/free) only and surface the "paid separately" note.
+	 */
+	function syncMemberSelection( selector, stepper, groupInput, form ) {
+		var checked   = collectCheckedTargets( selector );
+		var isMulti   = checked.length >= 2;
+		var anyMember = checked.some( function ( t ) { return t.id > 0; } );
+
+		// Seats stepper is meaningless once any member is involved (single-seat).
+		if ( stepper ) {
+			stepper.style.display = anyMember ? 'none' : '';
+		}
+		if ( anyMember && groupInput ) {
+			groupInput.value = '1';
+			// Me + Guests: let initGuestFields' sync run so any required
+			// guest-name rows are removed — otherwise their required
+			// attribute would block the (now single-seat) submit.
+			groupInput.dispatchEvent( new Event( 'input' ) );
+		}
+
+		var note = selector.querySelector( '.gg-booking-member-selector__multi-note' );
+		if ( note ) {
+			note.hidden = ! isMulti;
+		}
+
+		// Family Promo (Option A): the promo field stays visible in multi mode —
+		// applying it there resolves to a single-redemption family grant (every
+		// member discounted). A grant is bound to the member count at issue time,
+		// so any change to the selection clears an applied promo: the payer
+		// re-applies and a fresh grant is issued for the new count.
+		if ( form && form.ggResetPromo ) {
+			form.ggResetPromo();
+		}
+
+		if ( isMulti ) {
+			renderFreshOnlyPaymentOptions();
+			return;
+		}
+
+		// Single target: a member (id>0) re-resolves member-aware funding; Myself
+		// / nothing falls back to the viewer's own funding.
+		var single = ( checked.length === 1 && checked[0].id > 0 ) ? checked[0] : null;
+		loadAvailablePackages( null, single ? single.id : 0, single ? single.name : '' );
+	}
+
+	/**
+	 * Collapses the payment dropdown to drop-in (card/free) only — used in
+	 * multi-member mode, where the per-member pack/balance picker can't apply.
+	 * Reuses rebuildPaymentOptions with empty packs/balances (it always appends
+	 * the drop-in option and preserves the PWYW flag).
+	 */
+	function renderFreshOnlyPaymentOptions() {
+		var select = document.getElementById( 'gg-booking-payment-select' );
+		if ( ! select ) {
+			return;
+		}
+		var cur = select.querySelector( 'option[value="dropin"]' );
+		var price = ( cur && cur.dataset.price !== undefined && cur.dataset.price !== '' )
+			? parseFloat( cur.dataset.price )
+			: parseFloat( getConfig( 'dropinPrice', 0 ) );
+		rebuildPaymentOptions( [], price, '', [], '' );
+	}
+
+	/**
+	 * Wires the inline "+ Add a family member" mini-form: toggle reveal + POST to
+	 * the household REST endpoints. An email picks the link-adult path; otherwise
+	 * a name (+ optional DOB) creates a login-less dependent. The returned member
+	 * is appended to the selector as a new, pre-selected radio.
+	 */
+	function initMemberAdd( selector, form ) {
+		var toggle = selector.querySelector( '.gg-booking-member-add__toggle' );
+		var panel  = selector.querySelector( '.gg-booking-member-add__form' );
+		var save   = selector.querySelector( '.gg-booking-member-add__save' );
+		if ( ! toggle || ! panel || ! save ) {
+			return;
+		}
+
+		var nameEl     = selector.querySelector( '.gg-booking-member-add__name' );
+		var dobEl      = selector.querySelector( '.gg-booking-member-add__dob' );
+		var emailEl    = selector.querySelector( '.gg-booking-member-add__email' );
+		var feedbackEl = selector.querySelector( '.gg-booking-member-add__feedback' );
+
+		toggle.addEventListener( 'click', function () {
+			var open = panel.hasAttribute( 'hidden' );
+			if ( open ) {
+				panel.removeAttribute( 'hidden' );
+			} else {
+				panel.setAttribute( 'hidden', '' );
+			}
+			toggle.setAttribute( 'aria-expanded', open ? 'true' : 'false' );
+		} );
+
+		function setFeedback( msg, ok ) {
+			if ( ! feedbackEl ) {
+				return;
+			}
+			feedbackEl.textContent = msg || '';
+			feedbackEl.className = 'gg-booking-member-add__feedback' + ( ok ? ' gg-booking-member-add__feedback--ok' : '' );
+		}
+
+		save.addEventListener( 'click', function () {
+			var email = emailEl ? emailEl.value.trim() : '';
+			var name  = nameEl ? nameEl.value.trim() : '';
+			var dob   = dobEl ? dobEl.value.trim() : '';
+
+			var endpoint, body;
+			if ( email ) {
+				endpoint = 'household/link';
+				body     = { email: email };
+			} else if ( name ) {
+				endpoint = 'household/members';
+				body     = { name: name, date_of_birth: dob };
+			} else {
+				setFeedback( ( getConfig( 'i18n', {} ).memberAddPrompt || 'Enter a name, or an email to link an adult.' ), false );
+				return;
+			}
+
+			save.disabled = true;
+			setFeedback( ( getConfig( 'i18n', {} ).memberAdding || 'Adding…' ), true );
+
+			fetch( getConfig( 'restUrl', '' ) + endpoint, {
+				method: 'POST',
+				credentials: 'same-origin',
+				headers: {
+					'Content-Type': 'application/json',
+					'X-WP-Nonce': getConfig( 'nonce', '' )
+				},
+				body: JSON.stringify( body )
+			} )
+				.then( parseResponse )
+				.then( function ( result ) {
+					save.disabled = false;
+					if ( ! result.ok || ! result.body || ! result.body.client_id ) {
+						setFeedback(
+							( result.body && result.body.message ) ||
+							( getConfig( 'i18n', {} ).genericError || 'Could not add that member.' ),
+							false
+						);
+						return;
+					}
+					addMemberOption( selector, result.body );
+					if ( nameEl ) { nameEl.value = ''; }
+					if ( dobEl ) { dobEl.value = ''; }
+					if ( emailEl ) { emailEl.value = ''; }
+					setFeedback( '', true );
+					panel.setAttribute( 'hidden', '' );
+					toggle.setAttribute( 'aria-expanded', 'false' );
+				} )
+				.catch( function () {
+					save.disabled = false;
+					setFeedback( ( getConfig( 'i18n', {} ).genericError || 'Connection error. Please try again.' ), false );
+				} );
+		} );
+	}
+
+	/**
+	 * Appends a freshly-added household member to the selector and selects it,
+	 * firing a change so the member-state handler runs. Matches the selector's
+	 * input type — checkbox on the booking form (multi-select), radio elsewhere.
+	 */
+	function addMemberOption( selector, member ) {
+		var options = selector.querySelector( '.gg-booking-member-selector__options' );
+		if ( ! options ) {
+			return;
+		}
+		var isMulti = selector.dataset.multi === '1';
+		var label = document.createElement( 'label' );
+		label.className = 'gg-booking-member-selector__option';
+
+		var input = document.createElement( 'input' );
+		input.type = isMulti ? 'checkbox' : 'radio';
+		input.name = 'book_for_client_id';
+		input.value = String( parseInt( member.client_id, 10 ) );
+		input.setAttribute( 'data-is-dependent', member.is_dependent ? '1' : '0' );
+		input.checked = true;
+
+		var nameSpan = document.createElement( 'span' );
+		nameSpan.className = 'gg-booking-member-selector__name';
+		nameSpan.textContent = member.name || '';
+
+		label.appendChild( input );
+		label.appendChild( nameSpan );
+		options.appendChild( label );
+
+		// In multi-select (checkbox) mode, uncheck "Myself" so the just-added
+		// member is the sole selection — adding a member means "book for them",
+		// landing in single mode with the per-member funding picker. The payer can
+		// re-check Myself / others for a multi-booking. (Radio mode auto-handles
+		// this — selecting the new radio deselects Myself.)
+		if ( isMulti ) {
+			var selfInput = options.querySelector( 'input[name="book_for_client_id"][value="0"]' );
+			if ( selfInput ) {
+				selfInput.checked = false;
+			}
+		}
+
+		// First member added to an empty household → promote out of the collapsed
+		// "+ Add" mode so the full "Myself + members" selector reveals (rule:
+		// progressive disclosure for solo bookers).
+		selector.classList.remove( 'gg-booking-member-selector--empty' );
+
+		input.dispatchEvent( new Event( 'change', { bubbles: true } ) );
+	}
+
+	/**
+	 * Open the account login flow — the GGLogin modal when present, else a
+	 * redirect to the configured login page. Shared by the membership-purchase
+	 * gate and the "your pass needs an account" recovery (rule 148).
+	 *
+	 * @param {Function} [onSuccess] Callback after a modal login. Defaults to a
+	 *                               reload so the fresh session + a valid REST
+	 *                               nonce are picked up.
+	 * @return {boolean} True when a login affordance was actually opened.
+	 */
+	function promptLogin( onSuccess ) {
+		var done = onSuccess || function () { location.reload(); };
+		if ( window.GGLogin && typeof window.GGLogin.open === 'function' ) {
+			window.GGLogin.open( { onSuccess: done } );
+			return true;
+		}
+		var loginUrl = getConfig( 'loginUrl', '' );
+		if ( loginUrl ) {
+			window.location.href = loginUrl;
+			return true;
+		}
+		return false;
+	}
+
+	/**
+	 * When a booking/purchase request comes back needing an authenticated
+	 * account — the buyer's WP session or REST nonce lapsed (page left open too
+	 * long, or a cache layer dropping the auth cookie), so the request landed as
+	 * a guest — open the login flow instead of showing the raw error. Returns
+	 * true when it took over the failure.
+	 *
+	 * @param {Object} result parseResponse() shape: { ok, status, body }.
+	 * @return {boolean}
+	 */
+	function handledAsLoginRequired( result, resumeIntent ) {
+		if ( ! result || result.ok ) {
+			return false;
+		}
+		var code = ( result.body && result.body.code ) || '';
+		if ( code === 'gg_pass_login_required' || code === 'rest_cookie_invalid_nonce' ) {
+			if ( promptLogin() ) {
+				if ( resumeIntent ) {
+					stashResumeIntent( resumeIntent );
+				}
+				return true;
+			}
+		}
+		return false;
+	}
+
+	// -----------------------------------------------------------------------
+	// Resume-after-login — carry the visitor's intent (buy this membership /
+	// book with this pass) across the post-login page reload, so once they've
+	// signed in they land straight back at the card step with nothing to
+	// re-click. Stored in sessionStorage (survives the reload, scoped to the
+	// tab), consumed once, and only acted on when we're back on the same page
+	// as an authenticated visitor.
+	// -----------------------------------------------------------------------
+	var GG_RESUME_KEY = 'ggResumeAfterLogin';
+
+	function stashResumeIntent( intent ) {
+		try {
+			intent.ts   = Date.now();
+			intent.path = location.pathname + location.search;
+			sessionStorage.setItem( GG_RESUME_KEY, JSON.stringify( intent ) );
+		} catch ( e ) {}
+	}
+
+	function findBookingLinkForSession( sessionId ) {
+		var links = document.querySelectorAll( 'a[data-gg-modal]' );
+		for ( var i = 0; i < links.length; i++ ) {
+			try {
+				var u = new URL( links[ i ].href, window.location.origin );
+				if ( u.searchParams.get( 'session_id' ) === String( sessionId ) ) {
+					return links[ i ];
+				}
+			} catch ( e ) {}
+		}
+		return null;
+	}
+
+	function maybeResumeAfterLogin() {
+		var raw;
+		try {
+			raw = sessionStorage.getItem( GG_RESUME_KEY );
+			if ( ! raw ) {
+				return;
+			}
+			sessionStorage.removeItem( GG_RESUME_KEY ); // one-shot
+		} catch ( e ) {
+			return;
+		}
+
+		// Only resume for a signed-in visitor (the login actually completed).
+		if ( ! getConfig( 'isLoggedIn', false ) ) {
+			return;
+		}
+
+		var intent;
+		try {
+			intent = JSON.parse( raw );
+		} catch ( e ) {
+			return;
+		}
+		if ( ! intent ) {
+			return;
+		}
+		// Expire stale intents (login abandoned, then a manual visit later).
+		if ( intent.ts && ( Date.now() - intent.ts ) > 10 * 60 * 1000 ) {
+			return;
+		}
+		// Only resume on the page the visitor left from.
+		if ( intent.path && intent.path !== ( location.pathname + location.search ) ) {
+			return;
+		}
+
+		// Defer the trigger so every widget's handlers (this IIFE's buy
+		// buttons, core.js's booking-modal delegation) are attached first.
+		setTimeout( function () {
+			if ( intent.kind === 'membership' && intent.packageId ) {
+				var id  = String( intent.packageId ).replace( /[^0-9]/g, '' );
+				var btn = id && document.querySelector( '.gg-booking-package-buy-btn[data-package-id="' + id + '"]' );
+				if ( btn ) {
+					btn.click();
+				}
+			} else if ( intent.kind === 'booking' && intent.sessionId ) {
+				var link = findBookingLinkForSession( intent.sessionId );
+				if ( link ) {
+					link.click();
+				}
+			}
+		}, 200 );
+	}
+
+	function handleBookingSubmit( form, stripe, cardElement, paymentRequired ) {
+		var submitBtn = form.querySelector( '.gg-booking-booking-form__submit' );
+		var feedback = form.querySelector( '.gg-booking-booking-form__feedback' );
+
+		var select = document.getElementById( 'gg-booking-payment-select' );
+		var selectedOption = select ? select.options[ select.selectedIndex ] : null;
+		var paymentMethod = select ? select.value : 'dropin';
+		var packageId = parseInt( selectedOption ? ( selectedOption.dataset.packageId || '0' ) : '0', 10 );
+		var clientPkgId = parseInt( selectedOption ? ( selectedOption.dataset.clientPackageId || '0' ) : '0', 10 );
+		var isOwned = selectedOption ? selectedOption.dataset.isOwned === '1' : false;
+
+		// T&C validation — must accept before proceeding.
+		var tncCheckbox = document.getElementById( 'gg_tnc_accepted' );
+		if ( tncCheckbox && tncCheckbox.required && ! tncCheckbox.checked ) {
+			showInlineError( feedback, getConfig( 'i18n', {} ).tncRequired || 'Please accept the Terms & Conditions to continue.' );
+			return;
+		}
+
+		setSubmitting( submitBtn, true );
+		clearFeedback( feedback );
+		var prevError = document.getElementById( 'gg-booking-errors' );
+		if ( prevError ) {
+			prevError.textContent = '';
+			prevError.style.display = 'none';
+		}
+
+		// Phone validation — required when the studio renders the field as
+		// required (booking.require_phone). The server re-enforces; this is UX.
+		var phoneInput = form.querySelector( 'input[name="guest_phone"]' );
+		if ( phoneInput && phoneInput.hasAttribute( 'required' ) && '' === phoneInput.value.trim() ) {
+			setSubmitting( submitBtn, false );
+			showInlineError( feedback, getConfig( 'i18n', {} ).phoneRequired || 'Please enter a phone number.' );
+			phoneInput.focus();
+			return;
+		}
+
+		// Pre-booking intake — the step must be complete before we submit.
+		// UX only; BookingService Step 2c-3 enforces server-side.
+		var intakeStep = form.querySelector( '.gg-booking-intake' );
+		if ( intakeStep && ! ( intakeStep.getAttribute( 'data-intake-entry-uuid' ) || '' ) ) {
+			setSubmitting( submitBtn, false );
+			showInlineError( feedback, 'Please answer the questions above before booking.' );
+			intakeStep.scrollIntoView( { behavior: 'smooth', block: 'center' } );
+			return;
+		}
+
+		var sessionId = parseInt( form.querySelector( 'input[name="session_id"]' ).value, 10 );
+
+		var firstName = getValue( form, 'guest_first_name' );
+		var lastName  = getValue( form, 'guest_last_name' );
+
+		// Spam fields. BookingFormWidget has rendered the .gg-booking-hp decoy
+		// since 0.7.62 and BookingsController has checked gg_check ever since —
+		// but nothing on this side ever READ the field, so the value arrived
+		// empty on every request and the honeypot silently passed everything
+		// for its entire life. Forwarding it is what makes that check real.
+		var hpEl = form.querySelector( '.gg-booking-hp' );
+		var tsEl = form.querySelector( 'input[name="gg_ts"]' );
+
+		var formData = {
+			session_id: sessionId,
+			guest_first_name: firstName,
+			guest_last_name: lastName,
+			guest_name: ( firstName + ' ' + lastName ).trim(),
+			guest_email: getValue( form, 'guest_email' ),
+			guest_phone: getValue( form, 'guest_phone' ),
+			notes: getValue( form, 'notes' ),
+			gg_check: hpEl ? hpEl.value : '',
+			gg_ts: tsEl ? tsEl.value : ''
+		};
+
+		// Pre-booking intake — forward the verified-entry handle.
+		if ( intakeStep ) {
+			formData.intake_entry_uuid = intakeStep.getAttribute( 'data-intake-entry-uuid' ) || '';
+		}
+
+		// Group booking — forward the seats stepper value (rule 130).
+		// The stepper renders only when the class allows group bookings;
+		// when it's absent (single-seat classes / hidden fallback) the
+		// hidden input still ships value=1 from render_seats_stepper().
+		var groupSizeInput = form.querySelector( 'input[name="group_size"]' );
+		if ( groupSizeInput ) {
+			var groupVal = parseInt( groupSizeInput.value, 10 );
+			if ( groupVal > 1 ) {
+				formData.group_size = groupVal;
+
+				// Me + Guests: named attendees for the extra seats. When any
+				// are sent, the server requires exactly group_size - 1 —
+				// the required name inputs enforce that before submit.
+				var guests = collectGuests( form );
+				if ( guests.length ) {
+					formData.guests = guests;
+				}
+			}
+		}
+
+		// Pay-What-You-Want chosen amount (rule 135). Only forward when
+		// the PWYW input is present AND visible (not display:none); the
+		// server falls back to the class drop-in price when chosen_amount
+		// is omitted.
+		var pwywInput = form.querySelector( 'input[name="chosen_amount"]' );
+		var pwywWrapper = document.getElementById( 'gg-booking-pwyw-wrapper' );
+		if ( pwywInput && pwywWrapper && pwywWrapper.style.display !== 'none' ) {
+			var chosen = parseFloat( pwywInput.value );
+			if ( ! isNaN( chosen ) && chosen > 0 ) {
+				formData.chosen_amount = chosen.toFixed( 2 );
+			}
+		}
+
+		// Include T&C acceptance if checkbox is present.
+		if ( tncCheckbox ) {
+			formData.tnc_accepted = tncCheckbox.checked ? 1 : 0;
+		}
+
+		// Add promo code if applied. Single-mode uses promo_id; multi-member
+		// (Family Promo Option A) uses a signed grant token that each per-member
+		// booking spends one slot from (carried through submitMultiMember →
+		// bookOneFresh). Only one of the two is ever set.
+		var promoIdGetter = form.ggGetPromoId;
+		if ( promoIdGetter && promoIdGetter() > 0 ) {
+			formData.promo_id = promoIdGetter();
+		}
+		var promoGrantGetter = form.ggGetPromoGrant;
+		if ( promoGrantGetter && promoGrantGetter() ) {
+			formData.promo_grant = promoGrantGetter();
+		}
+
+		// Add recipient data if booking for someone else.
+		var bookingForSomeone = document.getElementById( 'gg-booking-for-someone' );
+		if ( bookingForSomeone && bookingForSomeone.checked ) {
+			formData.recipient_name  = ( document.getElementById( 'gg-booking-recipient-name' ) || {} ).value || '';
+			formData.recipient_email = ( document.getElementById( 'gg-booking-recipient-email' ) || {} ).value || '';
+			formData.for_someone     = true;
+		}
+
+		// Family Accounts (Phase 1) — book for a household member when one is
+		// selected. The "Who is this for?" selector defaults to Myself (value 0).
+		// When a member is chosen, force single-seat and forward the target; the
+		// server is authoritative (gates via can_manage).
+		var memberRadio = form.querySelector( 'input[name="book_for_client_id"]:checked' );
+		if ( memberRadio && parseInt( memberRadio.value, 10 ) > 0 ) {
+			formData.book_for_client_id = parseInt( memberRadio.value, 10 );
+			formData.group_size         = 1;
+		}
+
+		// Family Accounts (Phase 2) — when the chosen balance option is the
+		// payer's own credit spent on a member (owner='payer'), forward the debit
+		// target. Server re-validates it (actor + can_manage). Member's-own and
+		// self balances carry no data attr / the booked client, so they're left
+		// to the server default.
+		if ( ( paymentMethod === 'balance' || paymentMethod === 'balance_and_card' ) && selectedOption && selectedOption.dataset.balanceClientId ) {
+			var balOwner = parseInt( selectedOption.dataset.balanceClientId, 10 );
+			if ( balOwner > 0 ) {
+				formData.balance_client_id = balOwner;
+			}
+		}
+
+		// Family Accounts (Phase 3, spec §3.1) — multi-member: when 2+ "who is this
+		// for?" targets are checked, fire a fresh single-seat booking per target
+		// (card/free/comp), looping the booking flow. Per-member pack/balance
+		// funding is single-select-only, so this path always pays fresh.
+		var msSelector = form.querySelector( '.gg-booking-member-selector' );
+		var msTargets  = msSelector ? collectCheckedTargets( msSelector ) : [];
+		if ( msTargets.length >= 2 ) {
+			submitMultiMember( msTargets, formData, form, submitBtn, feedback, stripe, cardElement );
+			return;
+		}
+
+		if ( paymentMethod === 'balance' ) {
+			// Stage 2.C: Pay-with-balance. Server runs the debit atomically
+			// inside the booking transaction (BalanceService::debit_within_tx
+			// per rule 126). No card needed; server rejects insufficient
+			// balance with a clear error.
+			formData.payment_method = 'balance';
+			postBooking( formData, form, submitBtn, feedback, null, null );
+		} else if ( paymentMethod === 'balance_and_card' ) {
+			// Split payment (rule 85): debit the available balance and charge the
+			// card for the remainder, in one checkout. Synchronous-confirm, like
+			// purchase-and-book — the server charges the card before booking and
+			// auto-refunds it if the booking fails.
+			if ( ! stripe || ! cardElement ) {
+				showInlineError( feedback, getConfig( 'i18n', {} ).cardError || 'Card details required.' );
+				setSubmitting( submitBtn, false );
+				return;
+			}
+			formData.payment_method = 'balance_and_card';
+			bookSplitPayment( formData, stripe, cardElement, form, submitBtn, feedback );
+		} else if ( paymentMethod === 'package' && isOwned ) {
+			// Flow 1: Use existing owned package credit — no card needed.
+			bookWithPackage( formData, clientPkgId, form, submitBtn, feedback );
+		} else if ( paymentMethod === 'package' && ! isOwned ) {
+			// Flow 2: Purchase package then book.
+			var pkgPrice = parseFloat( selectedOption ? ( selectedOption.dataset.price || '0' ) : '0' );
+
+			// Family Accounts (Phase 2) — when buying a pack while registering a
+			// member, forward who the new pack is owned by ('member' or 'payer').
+			// Server gates via can_manage; absent → owned by the buyer (self).
+			if ( selectedOption && selectedOption.dataset.purchaseFor ) {
+				formData.purchase_for = selectedOption.dataset.purchaseFor;
+			}
+
+			// Subtract applied promo discount — if the promo zeroes out the
+			// package price, skip Stripe entirely. Server re-validates and
+			// routes to the free branch in purchase_and_book.
+			var pkgPromoDiscount = form.ggGetPromoDiscount ? form.ggGetPromoDiscount() : 0;
+			var pkgEffectivePrice = pkgPrice - pkgPromoDiscount;
+			if ( pkgEffectivePrice < 0 ) {
+				pkgEffectivePrice = 0;
+			}
+
+			if ( pkgEffectivePrice === 0 ) {
+				// Free package (or zeroed out by promo) — no card needed.
+				purchaseAndBook( formData, packageId, 'free', null, form, submitBtn, feedback );
+			} else {
+				// Paid package — card required.
+				if ( ! stripe || ! cardElement ) {
+					showInlineError( feedback, getConfig( 'i18n', {} ).cardError || 'Card details required.' );
+					setSubmitting( submitBtn, false );
+					return;
+				}
+				stripe.createPaymentMethod( { type: 'card', card: cardElement } )
+					.then( function ( result ) {
+						if ( result.error ) {
+							showInlineError( feedback, result.error.message || getConfig( 'i18n', {} ).cardError );
+							setSubmitting( submitBtn, false );
+							return;
+						}
+						purchaseAndBook( formData, packageId, result.paymentMethod.id, stripe, form, submitBtn, feedback );
+					} )
+					.catch( function () {
+						// JS-state audit F2: a rejected tokenization promise
+						// previously left the form spinning with no message.
+						showInlineError( feedback, getConfig( 'i18n', {} ).cardError || 'Card error. Please try again.' );
+						setSubmitting( submitBtn, false );
+					} );
+			}
+		} else {
+			// Flow 3: Standard drop-in payment — determine whether a card is
+			// needed based on the currently selected option's price, not the
+			// static paymentRequired flag captured at init.
+			var selectedOpt2 = select ? select.options[ select.selectedIndex ] : null;
+			var dropinPrice2 = parseFloat(
+				selectedOpt2
+					? ( selectedOpt2.dataset.price || getConfig( 'dropinPrice', 0 ) )
+					: getConfig( 'dropinPrice', 0 )
+			);
+
+			// Subtract applied promo discount — if the promo zeroes out the
+			// price, skip Stripe tokenisation entirely.
+			var promoDiscount = form.ggGetPromoDiscount ? form.ggGetPromoDiscount() : 0;
+			var effectivePrice = dropinPrice2 - promoDiscount;
+			if ( effectivePrice < 0 ) {
+				effectivePrice = 0;
+			}
+			var actuallyNeedsCard = effectivePrice > 0 && stripe && cardElement;
+
+			if ( actuallyNeedsCard ) {
+				stripe.createPaymentMethod( { type: 'card', card: cardElement } )
+					.then( function ( result ) {
+						if ( result.error ) {
+							showInlineError( feedback, result.error.message || getConfig( 'i18n', {} ).cardError );
+							setSubmitting( submitBtn, false );
+							return;
+						}
+						formData.payment_method_id = result.paymentMethod.id;
+						postBooking( formData, form, submitBtn, feedback, stripe, cardElement );
+					} )
+					.catch( function () {
+						// JS-state audit F2: a rejected tokenization promise
+						// previously left the form spinning with no message.
+						showInlineError( feedback, getConfig( 'i18n', {} ).cardError || 'Card error. Please try again.' );
+						setSubmitting( submitBtn, false );
+					} );
+				return;
+			}
+			postBooking( formData, form, submitBtn, feedback, null, null );
+		}
+	}
+
+	/**
+	 * Family Accounts (Phase 3) — books each selected member in turn, fresh
+	 * (card/free/comp), then renders a combined summary. Sequential so N card
+	 * confirmations (incl. 3DS) don't overlap. Each booking is its own
+	 * single-seat row keyed on the member, with its own PaymentIntent/charge.
+	 */
+	function submitMultiMember( targets, baseFormData, form, submitBtn, feedback, stripe, cardElement ) {
+		setSubmitting( submitBtn, true );
+		clearFeedback( feedback );
+		var prevError = document.getElementById( 'gg-booking-errors' );
+		if ( prevError ) {
+			prevError.textContent = '';
+			prevError.style.display = 'none';
+		}
+
+		var price = baseFormData.chosen_amount !== undefined
+			? parseFloat( baseFormData.chosen_amount )
+			: parseFloat( getConfig( 'dropinPrice', 0 ) );
+		var needsCard = price > 0 && !! ( stripe && cardElement );
+
+		var results = [];
+		var idx = 0;
+
+		function next() {
+			if ( idx >= targets.length ) {
+				finishMultiMember( results, form, submitBtn, feedback, {
+					baseFormData: baseFormData,
+					needsCard:    needsCard,
+					stripe:       stripe,
+					cardElement:  cardElement
+				} );
+				return;
+			}
+			var target = targets[ idx ];
+			idx += 1;
+			bookOneFresh( target, baseFormData, needsCard, stripe, cardElement ).then( function ( res ) {
+				results.push( res );
+				next();
+			} );
+		}
+
+		next();
+	}
+
+	/**
+	 * Books ONE target fresh and resolves a result object (never rejects), so the
+	 * sequential loop can carry on past a single member's failure.
+	 */
+	function bookOneFresh( target, baseFormData, needsCard, stripe, cardElement ) {
+		var i18n  = getConfig( 'i18n', {} );
+		var label = target.id > 0 ? ( target.name || i18n.member || 'member' ) : ( i18n.myself || 'Myself' );
+
+		return new Promise( function ( resolve ) {
+			var payload = Object.assign( {}, baseFormData );
+			payload.group_size     = 1;
+			payload.payment_method = 'dropin';
+			// Multi-member is an explicit pay-fresh-per-member flow — the
+			// owned-credit backstop's 409 (rule 153) would abort a member's leg
+			// mid-loop, so acknowledge the card up front.
+			payload.acknowledge_card = 1;
+			delete payload.promo_id;           // single-mode only; multi uses promo_grant
+			// payload.promo_grant (Family Promo Option A) is intentionally KEPT —
+			// each member spends one slot from the shared, single-redemption grant.
+			delete payload.balance_client_id;
+			delete payload.client_package_id;
+			delete payload.purchase_for;
+			if ( target.id > 0 ) {
+				payload.book_for_client_id = target.id;
+			} else {
+				delete payload.book_for_client_id;
+			}
+
+			function postIt() {
+				fetch( getConfig( 'restUrl', '' ) + 'bookings', {
+					method: 'POST',
+					credentials: 'same-origin',
+					headers: { 'Content-Type': 'application/json', 'X-WP-Nonce': getConfig( 'nonce', '' ) },
+					body: JSON.stringify( payload )
+				} )
+					.then( parseResponse )
+					.then( function ( result ) {
+						if ( ! result.ok ) {
+							var msg = ( result.body && result.body.message ) || ( i18n.genericError || 'Booking failed.' );
+							if ( result.body && result.body.code === 'gg_waiver_required' ) {
+								msg = i18n.waiverNeededMulti || 'needs a waiver — book them on their own to sign it.';
+								// Carry the waiver content + target through so
+								// finishMultiMember can render the signing flow and
+								// re-book this member — the punt message above stays
+								// only as the final fallback.
+								var waiverList = result.body.data && result.body.data.waivers;
+								if ( waiverList && waiverList.length ) {
+									resolve( { name: label, ok: false, message: msg, waiverRequired: true, waivers: waiverList, signToken: waiverSignToken( result.body ), target: target } );
+									return;
+								}
+							}
+							resolve( { name: label, ok: false, message: msg } );
+							return;
+						}
+						if ( result.body.client_secret && stripe ) {
+							stripe.confirmCardPayment( result.body.client_secret, { payment_method: { card: cardElement } } )
+								.then( function ( cr ) {
+									if ( cr.error ) {
+										cancelBookingOnPaymentFailure( result.body.booking_uuid || result.body.booking_id );
+										resolve( { name: label, ok: false, message: cr.error.message || ( i18n.genericError || 'Payment failed.' ) } );
+										return;
+									}
+									resolve( { name: label, ok: true, status: result.body.status, bookingId: result.body.booking_id, sessionId: payload.session_id } );
+								} )
+								.catch( function () {
+									cancelBookingOnPaymentFailure( result.body.booking_uuid || result.body.booking_id );
+									resolve( { name: label, ok: false, message: i18n.genericError || 'Payment failed.' } );
+								} );
+							return;
+						}
+						resolve( { name: label, ok: true, status: result.body.status, bookingId: result.body.booking_id, sessionId: payload.session_id } );
+					} )
+					.catch( function () {
+						resolve( { name: label, ok: false, message: i18n.genericError || 'Connection error.' } );
+					} );
+			}
+
+			if ( needsCard ) {
+				stripe.createPaymentMethod( { type: 'card', card: cardElement } ).then( function ( r ) {
+					if ( r.error ) {
+						resolve( { name: label, ok: false, message: r.error.message || ( i18n.cardError || 'Card error.' ) } );
+						return;
+					}
+					payload.payment_method_id = r.paymentMethod.id;
+					postIt();
+				} ).catch( function () {
+					// JS-state audit F5: a REJECTED tokenization promise left
+					// this member's promise unsettled — the sequential loop
+					// never advanced and the submit button hung forever.
+					resolve( { name: label, ok: false, message: i18n.cardError || 'Card error.' } );
+				} );
+			} else {
+				postIt();
+			}
+		} );
+	}
+
+	/**
+	 * Renders the combined multi-member outcome. Lists every member's result; if
+	 * at least one booked, hides the form + shows the summary in the success area
+	 * and fires gg:booking:confirmed (so a host modal / schedule refreshes). If
+	 * all failed, keeps the form and shows the errors.
+	 */
+	function finishMultiMember( results, form, submitBtn, feedback, retryCtx ) {
+		// Members blocked only on an unsigned waiver: render the signing flow
+		// for each (the guardian signs on their behalf), then re-book just
+		// those members. retryCtx is null on the second pass so a member the
+		// server still rejects falls through to the summary message instead of
+		// looping.
+		if ( retryCtx ) {
+			var waiverPending = results.filter( function ( r ) { return r.waiverRequired && r.waivers; } );
+			if ( waiverPending.length > 0 ) {
+				runMultiMemberWaivers( waiverPending, results, form, submitBtn, feedback, retryCtx );
+				return;
+			}
+		}
+
+		setSubmitting( submitBtn, false );
+		var i18n = getConfig( 'i18n', {} );
+
+		var booked = results.filter( function ( r ) { return r.ok; } );
+		var lines  = results.map( function ( r ) {
+			if ( ! r.ok ) {
+				return r.name + ' — ' + r.message;
+			}
+			return r.name + ' — ' + ( r.status === 'waitlisted'
+				? ( i18n.waitlistedShort || 'waitlisted' )
+				: ( i18n.bookedShort || 'booked' ) );
+		} );
+
+		if ( booked.length > 0 ) {
+			var formEl = document.getElementById( 'gg-booking-booking-form' ) || form;
+			if ( formEl ) {
+				formEl.style.display = 'none';
+			}
+			var successEl = document.getElementById( 'gg-booking-success' );
+			if ( successEl ) {
+				successEl.style.display = 'block';
+				successEl.textContent = ( i18n.multiBooked || 'Bookings complete:' ) + ' ' + lines.join( '; ' );
+			}
+			document.dispatchEvent( new CustomEvent( 'gg:booking:confirmed', {
+				detail: { bookingId: booked[0].bookingId, sessionId: booked[0].sessionId }
+			} ) );
+		} else {
+			showInlineError( feedback, lines.join( '; ' ) );
+		}
+	}
+
+	/**
+	 * Multi-member waiver recovery: steps through the unsigned waivers of each
+	 * blocked member in turn (the waiver title carries the member's name so
+	 * the guardian knows whose signature is being collected), then re-books
+	 * exactly those members and re-enters finishMultiMember without retryCtx.
+	 */
+	function runMultiMemberWaivers( pending, results, form, submitBtn, feedback, ctx ) {
+		var formEl = document.getElementById( 'gg-booking-booking-form' ) || form;
+		if ( formEl ) {
+			formEl.style.display = 'none';
+		}
+
+		var container = formEl ? formEl.parentNode : document.body;
+		var existing  = document.getElementById( 'gg-booking-waiver-flow' );
+		if ( existing ) {
+			existing.parentNode.removeChild( existing );
+		}
+
+		var flowEl = document.createElement( 'div' );
+		flowEl.id  = 'gg-booking-waiver-flow';
+		container.appendChild( flowEl );
+
+		var memberIdx = 0;
+
+		function nextMember() {
+			if ( memberIdx >= pending.length ) {
+				flowEl.parentNode && flowEl.parentNode.removeChild( flowEl );
+				if ( formEl ) {
+					formEl.style.display = '';
+				}
+				setSubmitting( submitBtn, true );
+				rebook();
+				return;
+			}
+			var entry = pending[ memberIdx ];
+			memberIdx += 1;
+			renderWaiverSigningInto( flowEl, entry.waivers, {
+				bookForClientId: entry.target && entry.target.id > 0 ? entry.target.id : 0,
+				// Each member's gate response carries its own credential.
+				signToken:       entry.signToken || '',
+				memberLabel:     entry.name
+			}, nextMember );
+		}
+
+		function rebook() {
+			var rebookIdx = 0;
+
+			function nextRebook() {
+				if ( rebookIdx >= pending.length ) {
+					finishMultiMember( results, form, submitBtn, feedback, null );
+					return;
+				}
+				var entry = pending[ rebookIdx ];
+				rebookIdx += 1;
+				bookOneFresh( entry.target, ctx.baseFormData, ctx.needsCard, ctx.stripe, ctx.cardElement ).then( function ( res ) {
+					var at = results.indexOf( entry );
+					if ( at >= 0 ) {
+						results[ at ] = res;
+					} else {
+						results.push( res );
+					}
+					nextRebook();
+				} );
+			}
+
+			nextRebook();
+		}
+
+		nextMember();
+	}
+
+	function bookWithPackage( formData, clientPackageId, form, submitBtn, feedback ) {
+		var payload = Object.assign( {}, formData, {
+			payment_method: 'package',
+			client_package_id: clientPackageId
+		} );
+
+		fetch( getConfig( 'restUrl', '' ) + 'bookings', {
+			method: 'POST',
+			credentials: 'same-origin',
+			headers: {
+				'Content-Type': 'application/json',
+				'X-WP-Nonce': getConfig( 'nonce', '' )
+			},
+			body: JSON.stringify( payload )
+		} )
+			.then( parseResponse )
+			.then( function ( result ) {
+				// Waiver required — the server returns the waiver content with
+				// the 403; render the signing UI, then replay this same
+				// package-credit booking (no card is involved, so the replay
+				// is a straight re-POST).
+				if ( ! result.ok && result.status === 403 ) {
+					var errData = result.body;
+					if ( errData && errData.code === 'gg_waiver_required' && errData.data && errData.data.waivers && errData.data.waivers.length ) {
+						// Carry the server-issued signing credential into the flow;
+						// without it a logged-out signer cannot record a signature.
+						payload.sign_token = waiverSignToken( errData );
+						renderWaiverFlow( errData.data.waivers, payload, form, submitBtn, feedback, null, null, function () {
+							bookWithPackage( formData, clientPackageId, form, submitBtn, feedback );
+						} );
+						return;
+					}
+				}
+
+				if ( ! result.ok ) {
+					showInlineError( feedback, ( result.body && result.body.message ) || getConfig( 'i18n', {} ).genericError );
+					setSubmitting( submitBtn, false );
+					return;
+				}
+				var status = result.body.status;
+				if ( status === 'confirmed' || status === 'waitlisted' ) {
+					handleBookingSuccess( result.body, formData, form, submitBtn, feedback );
+				} else {
+					showInlineError( feedback, ( result.body && result.body.message ) || getConfig( 'i18n', {} ).genericError );
+					setSubmitting( submitBtn, false );
+				}
+			} )
+			.catch( function () {
+				showInlineError( feedback, getConfig( 'i18n', {} ).genericError || 'Connection error. Please try again.' );
+				setSubmitting( submitBtn, false );
+			} );
+	}
+
+	function purchaseAndBook( formData, packageId, paymentMethodId, stripe, form, submitBtn, feedback ) {
+		fetch( getConfig( 'restUrl', '' ) + 'packages/purchase-and-book', {
+			method: 'POST',
+			credentials: 'same-origin',
+			headers: {
+				'Content-Type': 'application/json',
+				'X-WP-Nonce': getConfig( 'nonce', '' )
+			},
+			body: JSON.stringify( Object.assign( {}, formData, {
+				package_id: packageId,
+				payment_method_id: paymentMethodId
+			} ) )
+		} )
+			.then( parseResponse )
+			.then( function ( result ) {
+				// Waiver required — the purchase-and-book gate fires BEFORE the
+				// charge, so the PaymentMethod is still unconsumed: render the
+				// signing UI, then replay the purchase with the same token.
+				if ( ! result.ok && result.status === 403 ) {
+					var errData = result.body;
+					if ( errData && errData.code === 'gg_waiver_required' && errData.data && errData.data.waivers && errData.data.waivers.length ) {
+						// Carry the server-issued signing credential into the flow;
+						// without it a logged-out signer cannot record a signature.
+						formData.sign_token = waiverSignToken( errData );
+						renderWaiverFlow( errData.data.waivers, formData, form, submitBtn, feedback, stripe, null, function () {
+							purchaseAndBook( formData, packageId, paymentMethodId, stripe, form, submitBtn, feedback );
+						} );
+						return;
+					}
+				}
+
+				if ( ! result.ok ) {
+					showInlineError( feedback, ( result.body && result.body.message ) || getConfig( 'i18n', {} ).genericError );
+					setSubmitting( submitBtn, false );
+					return;
+				}
+
+				if ( result.body.status === 'requires_action' ) {
+					stripe.handleCardAction( result.body.client_secret )
+						.then( function ( actionResult ) {
+							if ( actionResult.error ) {
+								showInlineError( feedback, actionResult.error.message || getConfig( 'i18n', {} ).genericError );
+								setSubmitting( submitBtn, false );
+								return;
+							}
+							// Retry with confirmed payment intent.
+							confirmPurchaseAndBook( formData, result.body.package_id, actionResult.paymentIntent.id, form, submitBtn, feedback );
+						} )
+						.catch( function () {
+							// JS-state audit F2: a rejected 3DS promise (network
+							// drop mid-challenge) left the form spinning.
+							showInlineError( feedback, getConfig( 'i18n', {} ).genericError || 'Payment confirmation was interrupted. Please try again.' );
+							setSubmitting( submitBtn, false );
+						} );
+					return;
+				}
+
+				if ( result.body.status === 'confirmed' || result.body.status === 'waitlisted' ) {
+					handleBookingSuccess( result.body, formData, form, submitBtn, feedback );
+				} else {
+					showInlineError( feedback, ( result.body && result.body.message ) || getConfig( 'i18n', {} ).genericError );
+					setSubmitting( submitBtn, false );
+				}
+			} )
+			.catch( function () {
+				showInlineError( feedback, getConfig( 'i18n', {} ).genericError || 'Connection error. Please try again.' );
+				setSubmitting( submitBtn, false );
+			} );
+	}
+
+	function confirmPurchaseAndBook( formData, packageId, paymentIntentId, form, submitBtn, feedback ) {
+		fetch( getConfig( 'restUrl', '' ) + 'packages/purchase-and-book', {
+			method: 'POST',
+			credentials: 'same-origin',
+			headers: {
+				'Content-Type': 'application/json',
+				'X-WP-Nonce': getConfig( 'nonce', '' )
+			},
+			body: JSON.stringify( Object.assign( {}, formData, {
+				package_id: packageId,
+				payment_intent_id: paymentIntentId
+			} ) )
+		} )
+			.then( parseResponse )
+			.then( function ( result ) {
+				// JS-state audit F6: after a successful 3DS the card HAS been
+				// charged — 'waitlisted' (class filled during authentication)
+				// and 'pending_approval' (approval-gated class) are non-failure
+				// outcomes and must not render as a generic error. Matches the
+				// pre-3DS branch of purchaseAndBook.
+				if ( result.ok && ( result.body.status === 'confirmed' || result.body.status === 'waitlisted' || result.body.status === 'pending_approval' ) ) {
+					handleBookingSuccess( result.body, formData, form, submitBtn, feedback );
+				} else {
+					showInlineError( feedback, ( result.body && result.body.message ) || getConfig( 'i18n', {} ).genericError );
+					setSubmitting( submitBtn, false );
+				}
+			} )
+			.catch( function () {
+				showInlineError( feedback, getConfig( 'i18n', {} ).genericError || 'Connection error. Please try again.' );
+				setSubmitting( submitBtn, false );
+			} );
+	}
+
+	/**
+	 * Split payment (rule 85): studio-credit / gift-card balance covers part of
+	 * the price and the card covers the remainder. Mirrors purchaseAndBook —
+	 * tokenise the card, POST /bookings with payment_method='balance_and_card',
+	 * handle 3DS via handleCardAction, then resubmit with the confirmed
+	 * PaymentIntent id. The server charges the card BEFORE creating the booking
+	 * and auto-refunds it if the booking can't be completed.
+	 */
+	function bookSplitPayment( formData, stripe, cardElement, form, submitBtn, feedback ) {
+		stripe.createPaymentMethod( { type: 'card', card: cardElement } )
+			.then( function ( result ) {
+				if ( result.error ) {
+					showInlineError( feedback, result.error.message || getConfig( 'i18n', {} ).cardError );
+					setSubmitting( submitBtn, false );
+					return;
+				}
+				var payload = Object.assign( {}, formData, {
+					payment_method: 'balance_and_card',
+					payment_method_id: result.paymentMethod.id
+				} );
+				postSplitBooking( payload, stripe, cardElement, form, submitBtn, feedback );
+			} )
+			.catch( function () {
+				// JS-state audit F2: rejected tokenization → unstick the form.
+				showInlineError( feedback, getConfig( 'i18n', {} ).cardError || 'Card error. Please try again.' );
+				setSubmitting( submitBtn, false );
+			} );
+	}
+
+	function postSplitBooking( payload, stripe, cardElement, form, submitBtn, feedback ) {
+		fetch( getConfig( 'restUrl', '' ) + 'bookings', {
+			method: 'POST',
+			credentials: 'same-origin',
+			headers: {
+				'Content-Type': 'application/json',
+				'X-WP-Nonce': getConfig( 'nonce', '' )
+			},
+			body: JSON.stringify( payload )
+		} )
+			.then( parseResponse )
+			.then( function ( result ) {
+				// Waiver required — the server charged then auto-refunded the
+				// card. Render signing UI; the resubmit re-runs the split flow
+				// with a fresh card token (the prior one was consumed).
+				if ( ! result.ok && result.status === 403 ) {
+					var errData = result.body;
+					if ( errData && errData.code === 'gg_waiver_required' && errData.data && errData.data.waivers ) {
+						// Carry the server-issued signing credential into the flow;
+						// without it a logged-out signer cannot record a signature.
+						payload.sign_token = waiverSignToken( errData );
+						renderWaiverFlow( errData.data.waivers, payload, form, submitBtn, feedback, stripe, cardElement );
+						return;
+					}
+					if ( errData && errData.code === 'gg_intake_required' ) {
+						resetIntakeStep( form, feedback, errData );
+						setSubmitting( submitBtn, false );
+						return;
+					}
+				}
+
+				if ( ! result.ok ) {
+					showInlineError( feedback, ( result.body && result.body.message ) || getConfig( 'i18n', {} ).genericError );
+					setSubmitting( submitBtn, false );
+					return;
+				}
+
+				// 3DS/SCA — authenticate, then resubmit with the confirmed PI.
+				if ( result.body.status === 'requires_action' ) {
+					stripe.handleCardAction( result.body.client_secret )
+						.then( function ( actionResult ) {
+							if ( actionResult.error ) {
+								showInlineError( feedback, actionResult.error.message || getConfig( 'i18n', {} ).genericError );
+								setSubmitting( submitBtn, false );
+								return;
+							}
+							var confirmPayload = Object.assign( {}, payload, {
+								payment_intent_id: actionResult.paymentIntent.id
+							} );
+							delete confirmPayload.payment_method_id;
+							postSplitBooking( confirmPayload, stripe, cardElement, form, submitBtn, feedback );
+						} )
+						.catch( function () {
+							// JS-state audit F2: a rejected 3DS promise (network
+							// drop mid-challenge) left the form spinning.
+							showInlineError( feedback, getConfig( 'i18n', {} ).genericError || 'Payment confirmation was interrupted. Please try again.' );
+							setSubmitting( submitBtn, false );
+						} );
+					return;
+				}
+
+				if ( result.body.status === 'confirmed' || result.body.status === 'waitlisted' ) {
+					handleBookingSuccess( result.body, payload, form, submitBtn, feedback );
+				} else {
+					showInlineError( feedback, ( result.body && result.body.message ) || getConfig( 'i18n', {} ).genericError );
+					setSubmitting( submitBtn, false );
+				}
+			} )
+			.catch( function () {
+				showInlineError( feedback, getConfig( 'i18n', {} ).genericError || 'Connection error. Please try again.' );
+				setSubmitting( submitBtn, false );
+			} );
+	}
+
+	/**
+	 * Owned-credit backstop panel (rule 153). The server 409'd a card booking
+	 * because the booked person already owns a covering pass. Choices:
+	 *   - logged-in viewer: book with the pass directly (no card), per credit;
+	 *   - guest whose email owns the pass: log in first (resume-intent brings
+	 *     them back to this booking), since spending a pass requires an account;
+	 *   - either: proceed with the card anyway (acknowledge_card=1 resubmit).
+	 * Mirrors renderWaiverFlow's hide-form / panel / restore shape.
+	 */
+	function renderOwnedCreditPrompt( data, payload, form, submitBtn, feedback, stripe, cardElement ) {
+		var i18n    = getConfig( 'i18n', {} );
+		var credits = data.credits || [];
+
+		var formEl = document.getElementById( 'gg-booking-booking-form' ) || form;
+		if ( formEl ) {
+			formEl.style.display = 'none';
+		}
+		setSubmitting( submitBtn, false );
+
+		var container = formEl ? formEl.parentNode : document.body;
+		var existing  = document.getElementById( 'gg-booking-owned-credit-prompt' );
+		if ( existing ) {
+			existing.parentNode.removeChild( existing );
+		}
+
+		var panel = document.createElement( 'div' );
+		panel.id  = 'gg-booking-owned-credit-prompt';
+		panel.className = 'gg-booking-notice gg-booking-notice--info gg-booking-owned-credit';
+
+		var title = document.createElement( 'h3' );
+		title.textContent = i18n.ownedCreditTitle || 'Good news — you already have credit for this class!';
+		panel.appendChild( title );
+
+		var list = document.createElement( 'ul' );
+		credits.forEach( function ( c ) {
+			var li = document.createElement( 'li' );
+			li.textContent = c.title + ' — ' + ( c.sessions_remaining === null
+				? ( i18n.unlimited || 'Unlimited' )
+				: c.sessions_remaining + ' ' + ( i18n.sessionsLeft || 'left' ) );
+			list.appendChild( li );
+		} );
+		panel.appendChild( list );
+
+		function restoreForm() {
+			panel.parentNode && panel.parentNode.removeChild( panel );
+			if ( formEl ) {
+				formEl.style.display = '';
+			}
+		}
+
+		var actions = document.createElement( 'div' );
+		actions.className = 'gg-booking-owned-credit__actions';
+
+		if ( data.login_required ) {
+			var note = document.createElement( 'p' );
+			note.textContent = i18n.ownedCreditLogin
+				|| 'Log in to book with it — you’ll come straight back to this booking. Or pay by card if you prefer.';
+			panel.appendChild( note );
+
+			var loginBtn = document.createElement( 'button' );
+			loginBtn.type = 'button';
+			loginBtn.className = 'gg-booking-btn gg-booking-btn--primary';
+			loginBtn.textContent = i18n.ownedCreditUseLogin || 'Log In & Use My Credit';
+			loginBtn.addEventListener( 'click', function () {
+				stashResumeIntent( { kind: 'booking', sessionId: payload.session_id } );
+				if ( ! promptLogin() ) {
+					restoreForm();
+					showInlineError( feedback, i18n.genericError || 'Could not open the login form.' );
+				}
+			} );
+			actions.appendChild( loginBtn );
+		} else {
+			credits.forEach( function ( c ) {
+				var useBtn = document.createElement( 'button' );
+				useBtn.type = 'button';
+				useBtn.className = 'gg-booking-btn gg-booking-btn--primary';
+				useBtn.textContent = ( i18n.ownedCreditUse || 'Use' ) + ' ' + c.title;
+				useBtn.addEventListener( 'click', function () {
+					restoreForm();
+					setSubmitting( submitBtn, true );
+					bookWithPackage( payload, c.client_package_id, form, submitBtn, feedback );
+				} );
+				actions.appendChild( useBtn );
+			} );
+		}
+
+		var payBtn = document.createElement( 'button' );
+		payBtn.type = 'button';
+		payBtn.className = 'gg-booking-btn gg-booking-btn--secondary';
+		payBtn.textContent = i18n.ownedCreditPayCard || 'Pay by Card Instead';
+		payBtn.addEventListener( 'click', function () {
+			restoreForm();
+			setSubmitting( submitBtn, true );
+			var ackPayload = Object.assign( {}, payload );
+			ackPayload.acknowledge_card = 1;
+			postBooking( ackPayload, form, submitBtn, feedback, stripe, cardElement );
+		} );
+		actions.appendChild( payBtn );
+
+		panel.appendChild( actions );
+		container.appendChild( panel );
+	}
+
+	// --- Pre-booking intake (docs/intake-forms-spec.md §4.4) -----------------
+	// The widget pre-renders the subject's intake form in a .gg-booking-intake
+	// step; Forms announces every successful submission via the public
+	// gg-forms:submitted document event. One delegated listener marks every
+	// matching step complete and stores the entry uuid on the element, so the
+	// submit path can read it fresh without state plumbing. Server-side
+	// verification is authoritative (rule 138) — this is UX.
+	document.addEventListener( 'gg-forms:submitted', function ( e ) {
+		var d = e && e.detail ? e.detail : {};
+		if ( ! d.formUuid || ! d.entryUuid ) { return; }
+		document.querySelectorAll( '.gg-booking-intake[data-intake-form-uuid="' + String( d.formUuid ).replace( /"/g, '' ) + '"]' )
+			.forEach( function ( el ) {
+				el.setAttribute( 'data-intake-entry-uuid', String( d.entryUuid ) );
+				el.classList.add( 'is-complete' );
+				var status = el.querySelector( '.gg-booking-intake-status' );
+				var wrap   = el.querySelector( '.gg-booking-intake-form' );
+				if ( status ) { status.style.display = ''; }
+				if ( wrap )   { wrap.style.display = 'none'; }
+			} );
+	} );
+
+	/**
+	 * Intake backstop: the server refused for a missing/invalid/consumed
+	 * intake entry (stale render, replayed uuid). Re-open the step so the
+	 * booker can (re-)submit, then book again.
+	 */
+	function resetIntakeStep( form, feedback, body ) {
+		var el = form ? form.querySelector( '.gg-booking-intake' ) : null;
+		showInlineError( feedback, ( body && body.message ) || 'Please answer the intake questions before booking.' );
+		if ( ! el ) { return; }
+		el.setAttribute( 'data-intake-entry-uuid', '' );
+		el.classList.remove( 'is-complete' );
+		var status = el.querySelector( '.gg-booking-intake-status' );
+		var wrap   = el.querySelector( '.gg-booking-intake-form' );
+		if ( status ) { status.style.display = 'none'; }
+		if ( wrap )   { wrap.style.display = ''; }
+		el.scrollIntoView( { behavior: 'smooth', block: 'center' } );
+	}
+
+	function postBooking( payload, form, submitBtn, feedback, stripe, cardElement ) {
+		// Track the booking id across the promise chain so the outer catch
+		// can release the held seat if anything blows up after the server
+		// created the row. If the fetch itself fails (network error before
+		// the server saw the request) there's nothing to cancel, and the
+		// server-side sweeper will clean up any stuck 'pending' booking
+		// within 15 minutes as a backstop.
+		var createdBookingId = null;
+
+		fetch( getConfig( 'restUrl', '' ) + 'bookings', {
+			method: 'POST',
+			credentials: 'same-origin',
+			headers: {
+				'Content-Type': 'application/json',
+				'X-WP-Nonce': getConfig( 'nonce', '' )
+			},
+			body: JSON.stringify( payload )
+		} )
+			.then( parseResponse )
+			.then( function ( result ) {
+				if ( result.body && result.body.booking_id ) {
+					// Prefer the uuid handle: the unauthenticated
+					// payment-failure cleanup endpoint no longer accepts
+					// enumerable numeric ids (audit D5-1) — the uuid is this
+					// browser's proof it created the booking.
+					createdBookingId = result.body.booking_uuid || result.body.booking_id;
+				}
+
+				// Waiver required — render inline signing UI.
+				if ( ! result.ok && result.status === 403 ) {
+					var errData = result.body;
+					if ( errData && errData.code === 'gg_waiver_required' && errData.data && errData.data.waivers ) {
+						// Carry the server-issued signing credential into the flow;
+						// without it a logged-out signer cannot record a signature.
+						payload.sign_token = waiverSignToken( errData );
+						renderWaiverFlow( errData.data.waivers, payload, form, submitBtn, feedback, stripe, cardElement );
+						return;
+					}
+					if ( errData && errData.code === 'gg_intake_required' ) {
+						resetIntakeStep( form, feedback, errData );
+						setSubmitting( submitBtn, false );
+						return;
+					}
+				}
+
+				// Owned-credit backstop (rule 153): the server spotted that the
+				// booked person already owns a pass covering this class and
+				// refused to silently charge the card. Offer use-it / log-in /
+				// pay-anyway instead of surfacing a raw error.
+				if ( ! result.ok && result.status === 409
+					&& result.body && result.body.code === 'gg_owned_credit_available'
+					&& result.body.data && result.body.data.credits && result.body.data.credits.length ) {
+					renderOwnedCreditPrompt( result.body.data, payload, form, submitBtn, feedback, stripe, cardElement );
+					return;
+				}
+
+				if ( ! result.ok ) {
+					// Lapsed session / nonce → the pass arrived unowned; recover
+					// with a login prompt, then reopen this session's booking so
+					// the pass applies once they're signed back in.
+					if ( handledAsLoginRequired( result, { kind: 'booking', sessionId: payload.session_id } ) ) {
+						setSubmitting( submitBtn, false );
+						return;
+					}
+					var msg = ( result.body && result.body.message ) || getConfig( 'i18n', {} ).genericError;
+					showInlineError( feedback, msg );
+					setSubmitting( submitBtn, false );
+					return;
+				}
+
+				var status = result.body.status;
+
+				// If Stripe payment requires confirmation, confirm before showing success.
+				if ( result.body.client_secret && stripe ) {
+					stripe.confirmCardPayment( result.body.client_secret, {
+						payment_method: { card: cardElement }
+					} )
+						.then( function ( confirmResult ) {
+							if ( confirmResult.error ) {
+								// Cancel the held booking to release the seat immediately.
+								cancelBookingOnPaymentFailure( createdBookingId );
+								showInlineError( feedback, confirmResult.error.message || getConfig( 'i18n', {} ).genericError );
+								setSubmitting( submitBtn, false );
+								return;
+							}
+							handleBookingSuccess( result.body, payload, form, submitBtn, feedback );
+						} )
+						.catch( function () {
+							// confirmCardPayment itself threw — release the seat.
+							cancelBookingOnPaymentFailure( createdBookingId );
+							showInlineError( feedback, getConfig( 'i18n', {} ).genericError || 'Connection error. Please try again.' );
+							setSubmitting( submitBtn, false );
+						} );
+					return;
+				}
+
+				if ( status === 'confirmed' || status === 'waitlisted' || status === 'pending_approval' ) {
+					handleBookingSuccess( result.body, payload, form, submitBtn, feedback );
+					return;
+				}
+
+				// Unexpected status — treat as error.
+				var fallbackMsg = ( result.body && result.body.message ) || getConfig( 'i18n', {} ).genericError;
+				showInlineError( feedback, fallbackMsg );
+				setSubmitting( submitBtn, false );
+			} )
+			.catch( function ( err ) {
+				if ( window.console && console.error ) {
+					console.error( 'Booking error:', err );
+				}
+				// If we learned a booking_id before this threw, try to release
+				// the seat. If we didn't, the sweeper will clean up.
+				if ( createdBookingId ) {
+					cancelBookingOnPaymentFailure( createdBookingId );
+				}
+				showInlineError( feedback, getConfig( 'i18n', {} ).genericError || 'Connection error. Please try again.' );
+				setSubmitting( submitBtn, false );
+			} );
+	}
+
+	function handleBookingSuccess( body, payload, form, submitBtn, feedback ) {
+		// Hide the form.
+		var formEl = document.getElementById( 'gg-booking-booking-form' ) || form;
+		if ( formEl ) {
+			formEl.style.display = 'none';
+		}
+
+		// When booking happened inside the modal (Modal Arc), the modal host
+		// drives the next step — it shows the success state, then closes and
+		// refreshes the schedule on gg:booking:confirmed. Suppress the page
+		// redirect so we don't navigate away from the schedule.
+		var inModal = !! ( formEl && formEl.closest && formEl.closest( '.gg-modal' ) );
+
+		// Resolve redirect target first so the success copy can mention it.
+		// Priority: widget redirect_url → global my_account_page_url → no redirect.
+		var redirectInput = form.querySelector( 'input[name="redirect_url"]' );
+		var redirectUrl   = ( ! inModal && redirectInput && redirectInput.value )
+			? redirectInput.value
+			: ( inModal ? '' : ( getConfig( 'myAccountUrl', '' ) || '' ) );
+
+		// Show success message.
+		var successEl = document.getElementById( 'gg-booking-success' );
+		var i18n      = getConfig( 'i18n', {} );
+		var successMessage;
+		if ( body.status === 'waitlisted' ) {
+			successMessage = i18n.waitlistAdded ||
+				"You've been added to the waitlist. We'll notify you if a spot opens up.";
+			if ( redirectUrl ) {
+				successMessage += ' ' + ( i18n.redirectingToAccount ||
+					'Taking you to your account page…' );
+			}
+		} else if ( body.status === 'pending_approval' ) {
+			// Approval honesty (audit D1 F6): the seat is held and any payment
+			// settled, but the studio still confirms it — say so instead of
+			// "confirmed" (server message carries the same copy).
+			successMessage = body.message || i18n.pendingApproval ||
+				"Booking received — this class requires studio approval. You'll get an email as soon as it's reviewed.";
+		} else {
+			successMessage =
+				( feedback && feedback.getAttribute( 'data-success-message' ) ) ||
+				i18n.success ||
+				'Your booking is confirmed! Check your email for details.';
+		}
+		if ( successEl ) {
+			successEl.style.display = 'block';
+			successEl.textContent = successMessage;
+		}
+		setSubmitting( submitBtn, false );
+
+		// Notify other widgets.
+		document.dispatchEvent(
+			new CustomEvent( 'gg:booking:confirmed', {
+				detail: {
+					bookingId: body.booking_id,
+					sessionId: payload.session_id
+				}
+			} )
+		);
+
+		if ( redirectUrl ) {
+			setTimeout( function () {
+				window.location.href = redirectUrl;
+			}, 2500 );
+		}
+	}
+
+	// -----------------------------------------------------------------------
+	// Waiver signing flow
+	// -----------------------------------------------------------------------
+
+	/**
+	 * Renders the shared step-through signing UI into a container: each waiver
+	 * shows title + content + agree checkbox + Sign & Continue, the signature
+	 * POSTs via signWaiver(), and the next waiver follows. onAllSigned() fires
+	 * after the last signature lands. Also used by the enrollment IIFE (via
+	 * window.GGWaiverSigning) and the multi-member flow — signCtx carries the
+	 * signer context instead of a booking payload:
+	 *   bookForClientId — managed household member to sign for (0 = self)
+	 *   signToken — server-issued credential authorising a logged-out signature
+	 *   memberLabel — optional name suffixed to the waiver title so a parent
+	 *                 signing for several people can tell whose turn it is
+	 */
+	function renderWaiverSigningInto( flowEl, waivers, signCtx, onAllSigned ) {
+		signCtx = signCtx || {};
+
+		// signWaiver() only forwards this for logged-out signers (guest
+		// checkout); harmless otherwise.
+		var signPayload = {
+			sign_token: signCtx.signToken || ''
+		};
+
+		var pending = waivers.slice();
+
+		function showNextWaiver() {
+			if ( pending.length === 0 ) {
+				onAllSigned();
+				return;
+			}
+
+			var waiver = pending.shift();
+			flowEl.innerHTML = '';
+
+			var titleEl   = document.createElement( 'h3' );
+			titleEl.className = 'gg-booking-waiver-title';
+			titleEl.textContent = waiver.title + ( signCtx.memberLabel ? ' — ' + signCtx.memberLabel : '' );
+
+			var contentEl = document.createElement( 'div' );
+			contentEl.className = 'gg-booking-waiver-content';
+			contentEl.innerHTML = waiver.content;
+
+			var checkboxWrap = document.createElement( 'label' );
+			checkboxWrap.className = 'gg-booking-waiver-agree-label';
+
+			var checkbox = document.createElement( 'input' );
+			checkbox.type      = 'checkbox';
+			checkbox.id        = 'gg-booking-waiver-agree-' + waiver.id;
+			checkbox.className = 'gg-booking-waiver-agree-checkbox';
+
+			var checkboxText = document.createTextNode(
+				' ' + ( getConfig( 'i18n', {} ).waiverAgree || 'I have read and agree to this waiver.' )
+			);
+			checkboxWrap.appendChild( checkbox );
+			checkboxWrap.appendChild( checkboxText );
+
+			var agreeBtn = document.createElement( 'button' );
+			agreeBtn.type      = 'button';
+			agreeBtn.className = 'gg-booking-btn gg-booking-btn-primary gg-booking-waiver-sign-btn';
+			agreeBtn.textContent = getConfig( 'i18n', {} ).waiverSign || 'Sign & Continue';
+			agreeBtn.disabled  = true;
+
+			checkbox.addEventListener( 'change', function () {
+				agreeBtn.disabled = ! checkbox.checked;
+			} );
+
+			var waiverFeedback = document.createElement( 'div' );
+			waiverFeedback.className = 'gg-booking-field-feedback';
+
+			agreeBtn.addEventListener( 'click', function () {
+				agreeBtn.disabled    = true;
+				agreeBtn.textContent = getConfig( 'i18n', {} ).signing || 'Signing\u2026';
+				waiverFeedback.textContent = '';
+
+				signWaiver( waiver.id, waiver.version, signCtx.bookForClientId || 0, signPayload )
+					.then( function ( result ) {
+						if ( result.ok ) {
+							showNextWaiver();
+						} else {
+							agreeBtn.disabled    = false;
+							agreeBtn.textContent = getConfig( 'i18n', {} ).waiverSign || 'Sign & Continue';
+							waiverFeedback.textContent =
+								( result.body && result.body.message ) ||
+								( getConfig( 'i18n', {} ).genericError || 'Something went wrong. Please try again.' );
+						}
+					} )
+					.catch( function () {
+						agreeBtn.disabled    = false;
+						agreeBtn.textContent = getConfig( 'i18n', {} ).waiverSign || 'Sign & Continue';
+						waiverFeedback.textContent = getConfig( 'i18n', {} ).genericError || 'Connection error. Please try again.';
+					} );
+			} );
+
+			flowEl.appendChild( titleEl );
+			flowEl.appendChild( contentEl );
+			flowEl.appendChild( checkboxWrap );
+			flowEl.appendChild( waiverFeedback );
+			flowEl.appendChild( agreeBtn );
+		}
+
+		showNextWaiver();
+	}
+
+	// Shared with the enrollment IIFE (rule 81 keeps the IIFEs self-contained;
+	// the signing UI is identical, so it's exposed the way GGHousehold is).
+	window.GGWaiverSigning = renderWaiverSigningInto;
+
+	/**
+	 * Renders inline waiver signing UI inside the booking form container.
+	 * Waivers are shown one at a time; after all are signed the booking is
+	 * automatically re-submitted — via `resubmit` when the caller's flow needs
+	 * replaying (package credit, purchase-and-book), else through the standard
+	 * drop-in dispatch.
+	 */
+	function renderWaiverFlow( waivers, payload, form, submitBtn, feedback, stripe, cardElement, resubmit ) {
+		var formEl = document.getElementById( 'gg-booking-booking-form' ) || form;
+		if ( formEl ) {
+			formEl.style.display = 'none';
+		}
+
+		var container = formEl ? formEl.parentNode : document.body;
+		var existing  = document.getElementById( 'gg-booking-waiver-flow' );
+		if ( existing ) {
+			existing.parentNode.removeChild( existing );
+		}
+
+		var flowEl = document.createElement( 'div' );
+		flowEl.id  = 'gg-booking-waiver-flow';
+		container.appendChild( flowEl );
+
+		renderWaiverSigningInto( flowEl, waivers, {
+			bookForClientId: payload.book_for_client_id || 0,
+			signToken:       payload.sign_token || ''
+		}, function () {
+			flowEl.parentNode && flowEl.parentNode.removeChild( flowEl );
+			if ( formEl ) {
+				formEl.style.display = '';
+			}
+			setSubmitting( submitBtn, true );
+
+			if ( resubmit ) {
+				resubmit();
+				return;
+			}
+
+			if ( payload.payment_method === 'balance_and_card' ) {
+				// Split payment: re-run the synchronous charge-then-book flow
+				// with a FRESH PaymentMethod — the prior token was consumed and
+				// auto-refunded when the waiver gate tripped.
+				var splitPayload = Object.assign( {}, payload );
+				delete splitPayload.payment_method_id;
+				delete splitPayload.payment_intent_id;
+				bookSplitPayment( splitPayload, stripe, cardElement, form, submitBtn, feedback );
+			} else {
+				postBooking( payload, form, submitBtn, feedback, stripe || null, cardElement || null );
+			}
+		} );
+	}
+
+	/**
+	 * Pulls the guest signing credential out of a gg_waiver_required body.
+	 *
+	 * The server mints it alongside the gate refusal and it is the ONLY thing
+	 * that authorises a logged-out signature — an email address is not identity.
+	 * Booking/enrollment/package gates nest it under data.data; the appointment
+	 * gate flattens its payload one level, so accept both shapes.
+	 */
+	function waiverSignToken( body ) {
+		var d = ( body && body.data ) || {};
+		return ( d.data && d.data.sign_token ) || d.sign_token || '';
+	}
+
+	/**
+	 * Signs a waiver via REST.
+	 */
+	function signWaiver( waiverId, version, bookForClientId, payload ) {
+		// Family Accounts (Phase 1): when the booking is for a managed member, the
+		// guardian signs on their behalf — forward book_for_client_id so the
+		// signature records against the member (server re-checks can_manage).
+		var body = { version: version };
+		if ( bookForClientId && parseInt( bookForClientId, 10 ) > 0 ) {
+			body.book_for_client_id = parseInt( bookForClientId, 10 );
+		}
+		// Guest checkout: the booker is not logged in, so the sign endpoint has
+		// no WP session to authenticate. Forward the signing token the server
+		// issued with the waiver gate — it carries the signer's identity under
+		// an HMAC, so the server never has to take our word for who this is.
+		if ( ! getConfig( 'isLoggedIn', false ) && payload && payload.sign_token ) {
+			body.sign_token = payload.sign_token;
+		}
+		return fetch(
+			getConfig( 'restUrl', '' ) + 'waivers/' + waiverId + '/sign',
+			{
+				method: 'POST',
+				credentials: 'same-origin',
+				headers: {
+					'Content-Type': 'application/json',
+					'X-WP-Nonce': getConfig( 'nonce', '' )
+				},
+				body: JSON.stringify( body )
+			}
+		).then( parseResponse );
+	}
+
+	// -----------------------------------------------------------------------
+	// Package Shop
+	// -----------------------------------------------------------------------
+
+	/**
+	 * Approval-gated membership request flow (request first, pay on approval).
+	 * Opens a no-charge GGModal form (optional note + phone); POSTs to
+	 * /memberships/request. The studio approves/rejects and the buyer is emailed
+	 * a link to complete the purchase — no card is collected here.
+	 */
+	function openMembershipRequest( btn ) {
+		var packageId = btn.dataset.packageId;
+		var title     = btn.dataset.title || '';
+		var i18n      = getConfig( 'i18n', {} );
+
+		// Memberships require an account. Chain login when available, else send
+		// them to the login page (rule 148).
+		if ( ! getConfig( 'isLoggedIn', false ) ) {
+			promptLogin();
+			return;
+		}
+
+		if ( ! window.GGModal ) {
+			return;
+		}
+
+		var wrap = document.createElement( 'div' );
+		wrap.className = 'gg-booking-membership-request';
+
+		var intro = document.createElement( 'p' );
+		intro.className = 'gg-booking-membership-request__intro';
+		intro.textContent = i18n.membershipRequestIntro || 'Request this membership. The studio will review it and email you — you won’t be charged until it’s approved.';
+		wrap.appendChild( intro );
+
+		var noteLabel = document.createElement( 'label' );
+		noteLabel.className = 'gg-booking-field-label';
+		noteLabel.textContent = i18n.membershipRequestNote || 'Anything you’d like the studio to know? (optional)';
+		var note = document.createElement( 'textarea' );
+		note.className = 'gg-booking-membership-request__note';
+		note.rows = 3;
+		noteLabel.appendChild( note );
+		wrap.appendChild( noteLabel );
+
+		var phoneLabel = document.createElement( 'label' );
+		phoneLabel.className = 'gg-booking-field-label';
+		phoneLabel.textContent = i18n.membershipRequestPhone || 'Phone number';
+		var phone = document.createElement( 'input' );
+		phone.type = 'tel';
+		phone.className = 'gg-booking-membership-request__phone';
+		phoneLabel.appendChild( phone );
+		wrap.appendChild( phoneLabel );
+
+		var feedback = document.createElement( 'div' );
+		feedback.className = 'gg-booking-field-feedback';
+		feedback.setAttribute( 'role', 'alert' );
+		wrap.appendChild( feedback );
+
+		var submit = document.createElement( 'button' );
+		submit.type = 'button';
+		submit.className = 'gg-booking-btn gg-booking-btn--primary';
+		submit.textContent = i18n.membershipRequestSubmit || 'Submit request';
+		wrap.appendChild( submit );
+
+		submit.addEventListener( 'click', function () {
+			submit.disabled = true;
+			feedback.textContent = '';
+			feedback.className = 'gg-booking-field-feedback';
+
+			fetch(
+				getConfig( 'restUrl', '' ) + 'memberships/request',
+				{
+					method: 'POST',
+					credentials: 'same-origin',
+					headers: {
+						'Content-Type': 'application/json',
+						'X-WP-Nonce': getConfig( 'nonce', '' )
+					},
+					body: JSON.stringify( {
+						package_id: parseInt( packageId, 10 ),
+						note: note.value || '',
+						guest_phone: phone.value || ''
+					} )
+				}
+			).then( parseResponse ).then( function ( result ) {
+				var status = ( result.body && result.body.status ) || '';
+				if ( result.ok && ( status === 'requested' || status === 'exists' || status === 'duplicate' ) ) {
+					wrap.innerHTML = '';
+					var done = document.createElement( 'p' );
+					done.className = 'gg-booking-membership-request__done';
+					done.textContent = ( result.body && result.body.message ) || ( i18n.membershipRequestDone || 'Your request has been submitted.' );
+					wrap.appendChild( done );
+				} else {
+					feedback.textContent = ( result.body && result.body.message ) || ( i18n.genericError || 'Something went wrong. Please try again.' );
+					feedback.className = 'gg-booking-field-feedback gg-booking-field-feedback--error';
+					submit.disabled = false;
+				}
+			} ).catch( function () {
+				feedback.textContent = i18n.genericError || 'Connection error. Please try again.';
+				feedback.className = 'gg-booking-field-feedback gg-booking-field-feedback--error';
+				submit.disabled = false;
+			} );
+		} );
+
+		window.GGModal.open( {
+			title:   title || ( i18n.membershipRequestTitle || 'Request membership' ),
+			width:   'narrow',
+			content: wrap
+		} );
+	}
+
+	/**
+	 * Renders the "how would you like to pay?" choices into the package modal
+	 * and records the selection on the modal's dataset.
+	 *
+	 * Reads the lists off the buy button (see PackageShopWidget::render_buy_button),
+	 * so opening the modal needs no extra request. Both lists are empty unless
+	 * the studio opted in AND there is a genuine choice to make, in which case
+	 * the whole section stays hidden — nobody is asked to pick between one
+	 * option and nothing.
+	 *
+	 * @param {HTMLElement} btn   The buy button that was clicked.
+	 * @param {HTMLElement} modal The modal state holder.
+	 */
+	function renderBillingOptions( btn, modal ) {
+		var section    = document.getElementById( 'gg-booking-package-billing' );
+		var cadGroup   = document.getElementById( 'gg-booking-package-cadence-group' );
+		var cadWrap    = document.getElementById( 'gg-booking-package-cadence-choices' );
+		var colGroup   = document.getElementById( 'gg-booking-package-collection-group' );
+		var colWrap    = document.getElementById( 'gg-booking-package-collection-choices' );
+		var invoiceNote = document.getElementById( 'gg-booking-package-invoice-note' );
+
+		if ( ! section || ! cadWrap || ! colWrap ) {
+			return;
+		}
+
+		var cadences   = [];
+		var collection = [];
+		try {
+			cadences   = JSON.parse( btn.dataset.cadences || '[]' );
+			collection = JSON.parse( btn.dataset.collection || '[]' );
+		} catch ( e ) {
+			cadences   = [];
+			collection = [];
+		}
+
+		cadWrap.innerHTML = '';
+		colWrap.innerHTML = '';
+
+		// Defaults are the first entry of each list — the package's own
+		// cadence and automatic collection, i.e. today's behaviour.
+		modal.dataset.cadence          = cadences.length ? cadences[0].key : '';
+		modal.dataset.collectionMethod = collection.length ? collection[0].key : '';
+
+		function buildChoice( name, item, checked, label ) {
+			var id  = 'gg-booking-billing-' + name + '-' + item.key;
+			var wrap = document.createElement( 'label' );
+			wrap.className = 'gg-booking-billing-options__choice';
+			wrap.setAttribute( 'for', id );
+
+			var input = document.createElement( 'input' );
+			input.type    = 'radio';
+			input.name    = 'gg_booking_billing_' + name;
+			input.id      = id;
+			input.value   = item.key;
+			input.checked = checked;
+
+			var text = document.createElement( 'span' );
+			text.textContent = label;
+
+			wrap.appendChild( input );
+			wrap.appendChild( text );
+			return wrap;
+		}
+
+		if ( cadences.length > 1 ) {
+			cadences.forEach( function ( item, i ) {
+				// Show the real money for each rhythm. "Every 2 weeks" on its
+				// own invites the assumption that it is half the monthly rate;
+				// naming the amount is what stops that.
+				var label = item.label;
+				if ( item.amount ) {
+					label += ' — ' + formatMoney( item.amount ) + ( item.suffix || '' );
+				}
+				var choice = buildChoice( 'cadence', item, 0 === i, label );
+				choice.querySelector( 'input' ).addEventListener( 'change', function () {
+					modal.dataset.cadence = this.value;
+					syncPackageCardVisibility( modal );
+				} );
+				cadWrap.appendChild( choice );
+			} );
+			cadGroup.style.display = 'block';
+		} else {
+			cadGroup.style.display = 'none';
+		}
+
+		if ( collection.length > 1 ) {
+			collection.forEach( function ( item, i ) {
+				var choice = buildChoice( 'collection', item, 0 === i, item.label );
+				choice.querySelector( 'input' ).addEventListener( 'change', function () {
+					modal.dataset.collectionMethod = this.value;
+					if ( invoiceNote ) {
+						var days = parseInt( btn.dataset.invoiceDays || '14', 10 ) || 14;
+						invoiceNote.textContent = 'send_invoice' === this.value
+							? ggPackageI18n( 'invoiceNote', 'We\'ll email you an invoice each time. No card is stored, and nothing is charged automatically. You\'ll have {days} days to pay it.' ).replace( '{days}', days )
+							: '';
+						invoiceNote.style.display = 'send_invoice' === this.value ? 'block' : 'none';
+					}
+					syncPackageCardVisibility( modal );
+				} );
+				colWrap.appendChild( choice );
+			} );
+			colGroup.style.display = 'block';
+		} else {
+			colGroup.style.display = 'none';
+		}
+
+		if ( invoiceNote ) {
+			invoiceNote.textContent   = '';
+			invoiceNote.style.display = 'none';
+		}
+
+		section.style.display = ( cadences.length > 1 || collection.length > 1 ) ? 'block' : 'none';
+	}
+
+	/**
+	 * Shows the card field only when a card is actually going to be charged.
+	 */
+	function syncPackageCardVisibility( modal ) {
+		var cardWrapper = document.getElementById( 'gg-booking-package-card-wrapper' );
+		if ( ! cardWrapper ) {
+			return;
+		}
+
+		var price     = parseFloat( modal.dataset.price || '0' );
+		var needsCard = price > 0 && modal.dataset.collectionMethod !== 'send_invoice';
+
+		cardWrapper.style.display = needsCard ? 'block' : 'none';
+	}
+
+	/** Formats an amount using the studio's configured currency symbol. */
+	function formatMoney( amount ) {
+		var symbol = ( window.gatherGroveBooking && window.gatherGroveBooking.currencySymbol ) || '$';
+		return symbol + parseFloat( amount ).toFixed( 2 );
+	}
+
+	/** Localised string with a hardcoded English fallback. */
+	function ggPackageI18n( key, fallback ) {
+		var i18n = ( window.gatherGroveBooking && window.gatherGroveBooking.i18n ) || {};
+		return i18n[ key ] || fallback;
+	}
+
+	function initPackageShop() {
+		var buyButtons = document.querySelectorAll( '.gg-booking-package-buy-btn' );
+		if ( ! buyButtons.length ) {
+			return;
+		}
+
+		// Modal open — attach to each buy button.
+		buyButtons.forEach( function ( btn ) {
+			btn.addEventListener( 'click', function () {
+				// Approval-gated membership: run the no-charge request flow
+				// instead of the Stripe purchase modal (request first, pay on
+				// approval). The buyer never sees a card here.
+				if ( this.dataset.requiresApproval === '1' ) {
+					openMembershipRequest( this );
+					return;
+				}
+
+				// A membership is a recurring subscription tied to an account, so
+				// the buyer must be signed in (the /memberships/subscribe[-for]
+				// endpoints are login-gated). Prompt login/registration up front
+				// rather than collecting a card the server would then reject
+				// (rule 148). Falls through to the modal only if no login
+				// affordance exists, so the button is never a dead no-op.
+				if ( ( this.dataset.type || '' ) === 'membership' && ! getConfig( 'isLoggedIn', false ) ) {
+					if ( promptLogin() ) {
+						// Reopen this exact membership's purchase after they sign in.
+						stashResumeIntent( { kind: 'membership', packageId: this.dataset.packageId } );
+						return;
+					}
+				}
+
+				var modal = document.getElementById( 'gg-booking-package-purchase-modal' );
+				var host  = document.getElementById( 'gg-booking-package-purchase-host' );
+				if ( ! modal || ! window.GGModal ) {
+					return;
+				}
+
+				var packageId  = this.dataset.packageId;
+				var price      = parseFloat( this.dataset.price || 0 );
+				var title      = this.dataset.title || '';
+				var forSomeone = this.dataset.forSomeone === '1';
+				var forcedFor  = this.dataset.forceForsomeone === '1';
+
+				// Set modal data.
+				modal.dataset.packageId   = packageId;
+				modal.dataset.price       = price;
+				modal.dataset.packageType = this.dataset.type || 'class_pack';
+				modal.dataset.forSomeone  = forSomeone ? '1' : '0';
+
+				// Who the membership is for (1.83.0). On a household the approval
+				// sits on the child, so a parent may hold several on one package.
+				// One subject needs no question asked; two or more must be chosen
+				// between, because the server refuses to guess.
+				var subjects = [];
+				try {
+					subjects = JSON.parse( this.dataset.subjects || '[]' ) || [];
+				} catch ( e ) {
+					subjects = [];
+				}
+
+				var subjectSection = document.getElementById( 'gg-booking-subject-section' );
+				var subjectSelect  = document.getElementById( 'gg-booking-subject-select' );
+
+				modal.dataset.memberClientId = subjects.length === 1 ? String( subjects[0].id ) : '';
+
+				if ( subjectSection && subjectSelect ) {
+					subjectSelect.innerHTML = '';
+
+					if ( subjects.length > 1 ) {
+						subjects.forEach( function ( subject ) {
+							var opt   = document.createElement( 'option' );
+							opt.value = String( subject.id );
+							opt.textContent = subject.name;
+							subjectSelect.appendChild( opt );
+						} );
+
+						// Preselect the first so the field is never empty, and
+						// keep the dataset in step with what is on screen.
+						subjectSelect.selectedIndex   = 0;
+						modal.dataset.memberClientId  = subjectSelect.value;
+						subjectSection.style.display  = '';
+
+						// Assigned, not addEventListener — the modal is a
+						// page-level singleton reopened many times, and a
+						// stacking listener would fire once per open.
+						subjectSelect.onchange = function () {
+							modal.dataset.memberClientId = this.value;
+						};
+					} else {
+						subjectSection.style.display = 'none';
+					}
+				}
+
+				// Mount the form into the shared GGModal primitive (moves the live
+				// fields node out of the hidden host). GGModal owns the title +
+				// close (X) chrome, so the popup is cohesive with every other GG
+				// modal. onClose rescues the node back to the host BEFORE GGModal
+				// clears its body, and unmounts Stripe — so the X / overlay-click /
+				// ESC / Cancel button all clean up identically. Stripe is mounted
+				// AFTER this (the card element is now in the visible modal DOM —
+				// moving an already-mounted Stripe iframe would reload it).
+				window.GGModal.open( {
+					title:   title,
+					width:   'narrow',
+					content: modal,
+					onClose: function () {
+						if ( host ) {
+							host.appendChild( modal );
+						}
+						if ( window.ggPackageCardElement ) {
+							window.ggPackageCardElement.unmount();
+							window.ggPackageCardElement = null;
+						}
+					}
+				} );
+
+				// Set price display.
+				var priceEl = document.getElementById( 'gg-booking-package-modal-price' );
+				if ( priceEl ) {
+					priceEl.textContent = price > 0 ? '$' + price.toFixed( 2 ) : 'Free';
+				}
+
+				// Handle for-someone toggle.
+				var forSomeoneCheck  = document.getElementById( 'gg-booking-for-someone-check' );
+				var recipientSection = document.getElementById( 'gg-booking-recipient-section' );
+				var toggleWrapper    = document.querySelector( '.gg-booking-for-someone-toggle' );
+
+				if ( forcedFor ) {
+					// Pre-check and lock toggle.
+					if ( forSomeoneCheck ) {
+						forSomeoneCheck.checked  = true;
+						forSomeoneCheck.disabled = true;
+					}
+					if ( recipientSection ) {
+						recipientSection.style.display = 'block';
+					}
+					if ( toggleWrapper ) {
+						toggleWrapper.style.opacity = '0.6';
+					}
+				} else {
+					// Reset toggle.
+					if ( forSomeoneCheck ) {
+						forSomeoneCheck.checked  = false;
+						forSomeoneCheck.disabled = false;
+					}
+					if ( recipientSection ) {
+						recipientSection.style.display = 'none';
+					}
+					if ( toggleWrapper ) {
+						toggleWrapper.style.opacity = '1';
+					}
+				}
+
+				// Reset promo state.
+				window.ggShopPromoId  = 0;
+				window.ggShopDiscount = 0;
+				var promoInputM    = document.getElementById( 'gg-booking-promo-code-input-modal' );
+				var promoApplyM    = document.getElementById( 'gg-booking-promo-apply-btn-modal' );
+				var promoFeedbackM = document.getElementById( 'gg-booking-promo-feedback-modal' );
+				var promoSummaryM  = document.getElementById( 'gg-booking-promo-summary-modal' );
+				if ( promoInputM ) { promoInputM.value = ''; promoInputM.disabled = false; }
+				if ( promoApplyM ) promoApplyM.textContent = 'Apply';
+				if ( promoFeedbackM ) promoFeedbackM.textContent = '';
+				if ( promoSummaryM ) { promoSummaryM.style.display = 'none'; promoSummaryM.innerHTML = ''; }
+
+				// Reset fields.
+				var recipientNameEl  = document.getElementById( 'gg-booking-recipient-name' );
+				var recipientEmailEl = document.getElementById( 'gg-booking-recipient-email' );
+				var statusEl         = document.getElementById( 'gg-booking-recipient-status' );
+				var warningEl        = document.getElementById( 'gg-booking-duplicate-warning' );
+				var successEl        = document.getElementById( 'gg-booking-package-success' );
+				var confirmBtn       = document.getElementById( 'gg-booking-package-confirm' );
+				var errEl            = document.getElementById( 'gg-booking-package-card-errors' );
+
+				if ( recipientNameEl ) {
+					recipientNameEl.value = '';
+				}
+				if ( recipientEmailEl ) {
+					recipientEmailEl.value = '';
+				}
+				if ( statusEl ) {
+					statusEl.textContent = '';
+				}
+				if ( warningEl ) {
+					warningEl.style.display = 'none';
+				}
+				if ( successEl ) {
+					successEl.style.display = 'none';
+				}
+				if ( confirmBtn ) {
+					confirmBtn.style.display = '';
+					confirmBtn.disabled      = false;
+					confirmBtn.textContent   = 'Complete Purchase';
+				}
+				if ( errEl ) {
+					errEl.textContent = '';
+				}
+
+				// Agreement Terms — populate from the per-package template (if any)
+				// and gate the confirm button until the buyer agrees. Server-side
+				// enforcement is independent (PackagesController::assert_agreement).
+				var agreeSection = document.getElementById( 'gg-booking-package-agreement' );
+				var agreeBox     = document.getElementById( 'gg-booking-package-agreement-terms' );
+				var agreeCheck   = document.getElementById( 'gg-booking-package-agree-check' );
+				var agreeTpl     = document.querySelector( '.gg-booking-package-agreement-tpl[data-package-id="' + packageId + '"]' );
+				if ( agreeSection && agreeBox && agreeCheck && agreeTpl ) {
+					var termsNode = agreeTpl.querySelector( '.gg-booking-agreement-terms' );
+					agreeBox.innerHTML = termsNode ? termsNode.innerHTML : '';
+					agreeCheck.checked = false;
+					agreeSection.style.display = 'block';
+					modal.dataset.agreementRequired = '1';
+					modal.dataset.agreementVersion  = agreeTpl.dataset.agreementVersion || '1';
+					if ( confirmBtn ) {
+						confirmBtn.disabled = true;
+					}
+				} else {
+					if ( agreeSection ) {
+						agreeSection.style.display = 'none';
+					}
+					if ( agreeBox ) {
+						agreeBox.innerHTML = '';
+					}
+					modal.dataset.agreementRequired = '0';
+					modal.dataset.agreementVersion  = '';
+				}
+
+				// Pre-purchase intake (spec §4.4) — clone the per-package
+				// template into the modal, agreement-tpl style. Forms' mount
+				// observer re-binds the cloned form; the shared
+				// gg-forms:submitted listener marks BOTH copies complete, so
+				// the submit path below reads the modal copy's uuid fresh.
+				var intakeSection = document.getElementById( 'gg-booking-package-intake' );
+				var intakeMount   = document.getElementById( 'gg-booking-package-intake-mount' );
+				var intakeTpl     = document.querySelector( '.gg-booking-package-intake-tpl[data-package-id="' + packageId + '"]' );
+				if ( intakeSection && intakeMount ) {
+					intakeMount.innerHTML = '';
+					if ( intakeTpl ) {
+						intakeMount.innerHTML = intakeTpl.innerHTML;
+						intakeSection.style.display = 'block';
+					} else {
+						intakeSection.style.display = 'none';
+					}
+				}
+
+				// How you'd like to pay (1.76.0). Rendered from the button's own
+				// data so opening the modal costs no extra request. A package
+				// offering no choice supplies empty lists and the whole section
+				// stays hidden, which is every package until a studio opts in.
+				renderBillingOptions( this, modal );
+
+				// Show/hide Stripe card. An invoiced membership must NOT mount
+				// a card field: asking someone to enter a card and then never
+				// charging it is the surest way to make them think they have
+				// been charged.
+				var cardWrapper = document.getElementById( 'gg-booking-package-card-wrapper' );
+				var needsCard   = price > 0 && modal.dataset.collectionMethod !== 'send_invoice';
+				if ( cardWrapper ) {
+					cardWrapper.style.display = needsCard ? 'block' : 'none';
+				}
+
+				// Mount Stripe card if needed.
+				if ( needsCard && config.stripePublishableKey && typeof window.Stripe === 'function' ) {
+					var stripe   = window.Stripe( config.stripePublishableKey );
+					var elements = stripe.elements();
+
+					// Unmount previous if exists.
+					if ( window.ggPackageCardElement ) {
+						window.ggPackageCardElement.unmount();
+					}
+
+					window.ggPackageCardElement = elements.create( 'card' );
+					window.ggPackageCardElement.mount( '#gg-booking-package-card-element' );
+					window.ggPackageStripe = stripe;
+				}
+			} );
+		} );
+
+		// For-someone toggle.
+		var forSomeoneCheckEl = document.getElementById( 'gg-booking-for-someone-check' );
+		if ( forSomeoneCheckEl ) {
+			forSomeoneCheckEl.addEventListener( 'change', function () {
+				var recipientSection = document.getElementById( 'gg-booking-recipient-section' );
+				if ( recipientSection ) {
+					recipientSection.style.display = this.checked ? 'block' : 'none';
+				}
+				// Gift purchases are exempt from the buyer phone requirement
+				// (server-side too) — relax the field's required flag when
+				// "buying for someone else" is ticked.
+				var purchaserPhone = document.getElementById( 'gg-booking-purchaser-phone' );
+				if ( purchaserPhone ) {
+					if ( this.checked ) {
+						purchaserPhone.removeAttribute( 'required' );
+					} else {
+						purchaserPhone.setAttribute( 'required', 'required' );
+					}
+				}
+			} );
+		}
+
+		// Agreement checkbox — un-gate the confirm button once the buyer agrees.
+		var agreeCheckEl = document.getElementById( 'gg-booking-package-agree-check' );
+		if ( agreeCheckEl ) {
+			agreeCheckEl.addEventListener( 'change', function () {
+				var modal      = document.getElementById( 'gg-booking-package-purchase-modal' );
+				var confirmBtn = document.getElementById( 'gg-booking-package-confirm' );
+				if ( ! confirmBtn || ! modal || modal.dataset.agreementRequired !== '1' ) {
+					return;
+				}
+				confirmBtn.disabled = ! this.checked;
+			} );
+		}
+
+		// Cancel button. GGModal provides its own X; onClose (above) handles the
+		// node-rescue + Stripe unmount for EVERY dismissal path (X / overlay-click
+		// / ESC / this Cancel button), so this just closes the modal.
+		var dismissEl = document.getElementById( 'gg-booking-package-dismiss' );
+		if ( dismissEl ) {
+			dismissEl.addEventListener( 'click', function () {
+				if ( window.GGModal ) {
+					window.GGModal.close();
+				}
+			} );
+		}
+
+		// Promo code — Package Shop modal.
+		var modalPromoApply = document.getElementById( 'gg-booking-promo-apply-btn-modal' );
+		if ( modalPromoApply ) {
+			modalPromoApply.addEventListener( 'click', function () {
+				var inputEl    = document.getElementById( 'gg-booking-promo-code-input-modal' );
+				var feedbackEl = document.getElementById( 'gg-booking-promo-feedback-modal' );
+				var summaryEl  = document.getElementById( 'gg-booking-promo-summary-modal' );
+				var modal      = document.getElementById( 'gg-booking-package-purchase-modal' );
+				var pPrice     = parseFloat( modal ? modal.dataset.price : 0 );
+				var pType      = modal ? ( modal.dataset.packageType || 'class_pack' ) : 'class_pack';
+
+				if ( window.ggShopPromoId > 0 ) {
+					// Remove promo.
+					window.ggShopPromoId  = 0;
+					window.ggShopDiscount = 0;
+					inputEl.value          = '';
+					inputEl.disabled       = false;
+					feedbackEl.textContent = '';
+					summaryEl.style.display = 'none';
+					summaryEl.innerHTML     = '';
+					modalPromoApply.textContent = 'Apply';
+
+					var cardWrapperRestore = document.getElementById( 'gg-booking-package-card-wrapper' );
+					if ( cardWrapperRestore ) {
+						cardWrapperRestore.style.display = pPrice > 0 ? 'block' : 'none';
+					}
+					return;
+				}
+
+				var context = pType === 'membership' ? 'memberships' : 'packages';
+
+				applyPromoCode(
+					inputEl,
+					modalPromoApply,
+					feedbackEl,
+					context,
+					function () { return pPrice; },
+					function ( data ) {
+						window.ggShopPromoId  = data.promo_id;
+						window.ggShopDiscount = data.discount;
+						feedbackEl.textContent = data.label + ' applied!';
+						feedbackEl.style.color = '#166534';
+						inputEl.disabled       = true;
+						modalPromoApply.textContent = 'Remove';
+
+						summaryEl.innerHTML = '<span class="gg-booking-promo-original">$' + pPrice.toFixed( 2 ) + '</span> <span class="gg-booking-promo-final">$' + data.final_amount.toFixed( 2 ) + '</span>';
+						summaryEl.style.display = '';
+
+						var cardWrapperModal = document.getElementById( 'gg-booking-package-card-wrapper' );
+						if ( cardWrapperModal ) {
+							cardWrapperModal.style.display = data.final_amount > 0 ? 'block' : 'none';
+						}
+					}
+				);
+			} );
+		}
+
+		// Confirm button handler.
+		var confirmBtnEl = document.getElementById( 'gg-booking-package-confirm' );
+		if ( confirmBtnEl ) {
+			confirmBtnEl.addEventListener( 'click', async function () {
+				var modal       = document.getElementById( 'gg-booking-package-purchase-modal' );
+				var btn         = this;
+				var errEl       = document.getElementById( 'gg-booking-package-card-errors' );
+
+				var packageId   = parseInt( modal.dataset.packageId || 0, 10 );
+				var price       = parseFloat( modal.dataset.price || 0 );
+				var packageType = modal.dataset.packageType || 'class_pack';
+				var forSomeone  = document.getElementById( 'gg-booking-for-someone-check' );
+				var isForSomeone = forSomeone ? forSomeone.checked : false;
+
+				btn.disabled    = true;
+				btn.textContent = 'Processing...';
+				if ( errEl ) {
+					errEl.textContent = '';
+				}
+
+				try {
+					// Agreement gate (mirror of PackagesController::assert_agreement)
+					// — block submit until the buyer ticks "I agree". The server
+					// re-enforces, so this is UX, not the security boundary.
+					if ( modal.dataset.agreementRequired === '1' ) {
+						var agreeCheck = document.getElementById( 'gg-booking-package-agree-check' );
+						if ( ! agreeCheck || ! agreeCheck.checked ) {
+							throw new Error( 'Please agree to the terms before completing your purchase.' );
+						}
+					}
+
+					// Phone gate (self-purchase only; gift buyers are exempt server-side and
+					// the field's required flag is relaxed by the for-someone toggle).
+					if ( ! isForSomeone ) {
+						var purchaserPhoneEl = document.getElementById( 'gg-booking-purchaser-phone' );
+						if ( purchaserPhoneEl && purchaserPhoneEl.hasAttribute( 'required' ) && '' === purchaserPhoneEl.value.trim() ) {
+							throw new Error( 'Please enter a phone number to continue.' );
+						}
+					}
+
+					var paymentMethodId = null;
+					var discount        = parseFloat( window.ggShopDiscount || 0 );
+					var finalPrice      = Math.max( 0, price - discount );
+
+					// An invoiced membership has no card by definition — that is
+					// the entire point of the option — so skip the payment-method
+					// step rather than failing on a card field that was never
+					// mounted. The server enforces the same rule.
+					var wantsInvoice = modal.dataset.collectionMethod === 'send_invoice';
+
+					// Get Stripe payment method if final price > 0.
+					if ( wantsInvoice ) {
+						paymentMethodId = '';
+					} else if ( finalPrice > 0 ) {
+						var stripe      = window.ggPackageStripe;
+						var cardElement = window.ggPackageCardElement;
+						if ( ! stripe || ! cardElement ) {
+							throw new Error( 'Stripe is not available.' );
+						}
+						var pm = await stripe.createPaymentMethod( { type: 'card', card: cardElement } );
+						if ( pm.error ) {
+							throw pm.error;
+						}
+						paymentMethodId = pm.paymentMethod.id;
+					} else {
+						paymentMethodId = 'free';
+					}
+
+					var endpoint, body;
+
+					if ( isForSomeone ) {
+						var recipientName  = ( document.getElementById( 'gg-booking-recipient-name' ) || {} ).value || '';
+						var recipientEmail = ( document.getElementById( 'gg-booking-recipient-email' ) || {} ).value || '';
+						var forcePurchase  = ( document.getElementById( 'gg-booking-force-purchase' ) || {} ).checked || false;
+
+						recipientName  = recipientName.trim();
+						recipientEmail = recipientEmail.trim();
+
+						if ( ! recipientEmail ) {
+							throw new Error( 'Please enter recipient email.' );
+						}
+
+						endpoint = packageType === 'membership' ? 'memberships/subscribe-for' : 'packages/purchase-for';
+						body = {
+							package_id:        packageId,
+							payment_method_id: paymentMethodId,
+							recipient_name:    recipientName,
+							recipient_email:   recipientEmail,
+							force:             forcePurchase
+						};
+						if ( window.ggShopPromoId > 0 ) {
+							body.promo_id = window.ggShopPromoId;
+						}
+					} else {
+						endpoint = packageType === 'membership' ? 'memberships/subscribe' : 'packages/purchase';
+						body = {
+							package_id:        packageId,
+							payment_method_id: paymentMethodId
+						};
+						if ( window.ggShopPromoId > 0 ) {
+							body.promo_id = window.ggShopPromoId;
+						}
+
+						// How they chose to pay. Sent only for memberships —
+						// a class pack is a one-off with no cadence to choose.
+						if ( packageType === 'membership' ) {
+							if ( modal.dataset.cadence ) {
+								body.cadence = modal.dataset.cadence;
+							}
+							if ( modal.dataset.collectionMethod ) {
+								body.collection_method = modal.dataset.collectionMethod;
+							}
+							// Which household member this is for. Omitted for a
+							// solo buyer, where the server defaults to them.
+							if ( modal.dataset.memberClientId ) {
+								body.member_client_id = modal.dataset.memberClientId;
+							}
+						}
+
+						// Include guest details if not logged in.
+						if ( ! getConfig( 'isLoggedIn', false ) ) {
+							body.guest_name  = ( document.getElementById( 'gg-booking-purchaser-name' ) || {} ).value || '';
+							body.guest_email = ( document.getElementById( 'gg-booking-purchaser-email' ) || {} ).value || '';
+						}
+
+						// Forward the buyer's phone (booking.require_phone) — self
+						// purchases only; the for-someone branch above omits it.
+						var purchaserPhoneVal = ( document.getElementById( 'gg-booking-purchaser-phone' ) || {} ).value;
+						if ( purchaserPhoneVal ) {
+							body.guest_phone = purchaserPhoneVal.trim();
+						}
+					}
+
+					// Forward the agreement acknowledgment for both for-self and
+					// for-someone flows (the buyer agrees on the recipient's behalf).
+					if ( modal.dataset.agreementRequired === '1' ) {
+						body.agreed            = true;
+						body.agreement_version = modal.dataset.agreementVersion || '';
+					}
+
+					// Pre-purchase intake (spec §4.4): the step must be complete
+					// before we charge — UX only, the server enforces regardless.
+					// Gift purchases are exempt (the recipient answers when they
+					// book; server bypasses purchase-for the same way).
+					var modalIntake = document.querySelector( '#gg-booking-package-intake-mount .gg-booking-intake' );
+					if ( modalIntake && ! isForSomeone ) {
+						var modalIntakeUuid = modalIntake.getAttribute( 'data-intake-entry-uuid' ) || '';
+						if ( ! modalIntakeUuid ) {
+							if ( errEl ) {
+								errEl.textContent = 'Please answer the questions above before purchasing.';
+							}
+							modalIntake.scrollIntoView( { behavior: 'smooth', block: 'center' } );
+							btn.disabled    = false;
+							btn.textContent = 'Complete Purchase';
+							return;
+						}
+						body.intake_entry_uuid = modalIntakeUuid;
+					}
+
+					var response = await fetch( getConfig( 'restUrl', '' ) + endpoint, {
+						method:  'POST',
+						credentials: 'same-origin',
+						headers: {
+							'Content-Type': 'application/json',
+							'X-WP-Nonce':   getConfig( 'nonce', '' )
+						},
+						body: JSON.stringify( body )
+					} );
+
+					var data = await response.json();
+
+					if ( data.status === 'duplicate' ) {
+						if ( errEl ) {
+							errEl.textContent = data.message;
+						}
+						btn.disabled    = false;
+						btn.textContent = 'Complete Purchase';
+						return;
+					}
+
+					// Intake backstop (spec §4.4): the server refused for a
+					// missing/invalid/consumed intake entry. Re-open the step so
+					// the buyer can (re-)submit, then purchase again.
+					if ( ! response.ok && data && data.code === 'gg_intake_required' ) {
+						var staleIntake = document.querySelector( '#gg-booking-package-intake-mount .gg-booking-intake' );
+						if ( staleIntake ) {
+							staleIntake.setAttribute( 'data-intake-entry-uuid', '' );
+							staleIntake.classList.remove( 'is-complete' );
+							var siStatus = staleIntake.querySelector( '.gg-booking-intake-status' );
+							var siForm   = staleIntake.querySelector( '.gg-booking-intake-form' );
+							if ( siStatus ) { siStatus.style.display = 'none'; }
+							if ( siForm )   { siForm.style.display = ''; }
+							staleIntake.scrollIntoView( { behavior: 'smooth', block: 'center' } );
+						}
+						if ( errEl ) {
+							errEl.textContent = data.message || 'Please answer the intake questions before purchasing.';
+						}
+						btn.disabled    = false;
+						btn.textContent = 'Complete Purchase';
+						return;
+					}
+
+					// Card needs confirmation/3DS (the normal subscription
+					// default_incomplete path, and any 3DS pack purchase). On a
+					// clean confirm the charge goes through — remember that, because
+					// data.status stays 'requires_action' and must NOT be read as a
+					// failure below.
+					var confirmed = false;
+					if ( data.status === 'requires_action' && data.client_secret ) {
+						var confirmResult = await window.ggPackageStripe.confirmCardPayment( data.client_secret );
+						if ( confirmResult.error ) {
+							// Cancel booking to release seat.
+							cancelBookingOnPaymentFailure( data.booking_id || null );
+							throw confirmResult.error;
+						}
+						confirmed = true;
+					}
+
+					// JS-state audit F3: a lapsed nonce (modal left open past the
+					// nonce lifetime) or a dropped auth cookie previously fell
+					// through to the generic "Purchase failed." dead-end. Route
+					// it to the same login prompt the booking form uses; the
+					// resume intent re-opens this package after the reload.
+					if ( ! confirmed
+						&& ( data.code === 'rest_cookie_invalid_nonce' || data.code === 'gg_pass_login_required' )
+						&& handledAsLoginRequired( { ok: false, body: data }, { kind: 'membership', packageId: packageId } )
+					) {
+						btn.disabled    = false;
+						btn.textContent = 'Complete Purchase';
+						return;
+					}
+
+					var isSuccess = confirmed || [ 'success', 'active', 'incomplete', 'pending' ].indexOf( data.status ) !== -1;
+
+					if ( isSuccess ) {
+						var shopRedirectUrl = getConfig( 'myAccountUrl', '' ) || '';
+						var redirectHint    = shopRedirectUrl
+							? ' <span class="gg-booking-redirect-hint">Taking you to your account…</span>'
+							: '';
+
+						var successEl = document.getElementById( 'gg-booking-package-success' );
+						if ( successEl ) {
+							successEl.innerHTML = '<p>' + (
+								isForSomeone
+									? 'Package purchased for '
+										+ ( ( document.getElementById( 'gg-booking-recipient-name' ) || {} ).value || '' ).trim()
+										|| ( ( document.getElementById( 'gg-booking-recipient-email' ) || {} ).value || '' ).trim()
+										|| 'recipient'
+									: 'Purchase successful! Your credits are ready.'
+							) + ( isForSomeone ? '! They will receive a welcome email shortly.' : '' ) + redirectHint + '</p>';
+							successEl.style.display = 'block';
+						}
+						btn.style.display = 'none';
+						var dismissBtn = document.getElementById( 'gg-booking-package-dismiss' );
+						if ( dismissBtn ) {
+							dismissBtn.textContent = 'Close';
+						}
+
+						setTimeout( function () {
+							if ( shopRedirectUrl ) {
+								window.location.href = shopRedirectUrl;
+							} else {
+								window.location.reload();
+							}
+						}, 2500 );
+					} else {
+						throw new Error( data.message || 'Purchase failed.' );
+					}
+
+				} catch ( err ) {
+					if ( errEl ) {
+						errEl.textContent = err.message || 'Something went wrong.';
+					}
+					btn.disabled    = false;
+					btn.textContent = 'Complete Purchase';
+				}
+			} );
+		}
+
+		initRecipientEmailCheck();
+	}
+
+	// -----------------------------------------------------------------------
+	// Real-time email check for buy-for-someone
+	// -----------------------------------------------------------------------
+
+	var emailCheckTimer = null;
+
+	function initRecipientEmailCheck() {
+		var emailInput = document.getElementById( 'gg-booking-recipient-email' );
+		if ( ! emailInput ) {
+			return;
+		}
+
+		emailInput.addEventListener( 'input', function () {
+			clearTimeout( emailCheckTimer );
+			var email     = this.value.trim();
+			var statusEl  = document.getElementById( 'gg-booking-recipient-status' );
+			var warningEl = document.getElementById( 'gg-booking-duplicate-warning' );
+			var warningMsg = document.getElementById( 'gg-booking-duplicate-msg' );
+
+			if ( ! email || email.indexOf( '@' ) === -1 ) {
+				if ( statusEl ) {
+					statusEl.textContent = '';
+				}
+				if ( warningEl ) {
+					warningEl.style.display = 'none';
+				}
+				return;
+			}
+
+			if ( statusEl ) {
+				statusEl.textContent = 'Checking\u2026';
+				statusEl.style.color = '#6b7280';
+			}
+
+			emailCheckTimer = setTimeout( function () {
+				var modal     = document.getElementById( 'gg-booking-package-purchase-modal' );
+				var packageId = parseInt( modal ? modal.dataset.packageId : '0', 10 );
+
+				fetch(
+					getConfig( 'restUrl', '' ) + 'clients/check-email?email=' + encodeURIComponent( email ) + '&package_id=' + packageId,
+					{
+						credentials: 'same-origin',
+						headers: { 'X-WP-Nonce': getConfig( 'nonce', '' ) }
+					}
+				)
+					.then( function ( r ) {
+						return r.json();
+					} )
+					.then( function ( data ) {
+						if ( ! data.exists ) {
+							if ( statusEl ) {
+								statusEl.textContent = 'New client \u2014 account will be created automatically';
+								statusEl.style.color = '#2563eb';
+							}
+							if ( warningEl ) {
+								warningEl.style.display = 'none';
+							}
+						} else {
+							if ( statusEl ) {
+								statusEl.textContent = 'Existing client: ' + ( data.name || email );
+								statusEl.style.color = '#166534';
+							}
+
+							if ( data.owns ) {
+								var pkgType = data.package_type || '';
+								var msg = pkgType === 'membership'
+									? ( data.name || email ) + ' already has an active membership of this type.'
+									: ( data.name || email ) + ' already owns this pack with sessions remaining.';
+								if ( warningMsg ) {
+									warningMsg.textContent = msg;
+								}
+								if ( warningEl ) {
+									warningEl.style.display = 'block';
+								}
+							} else {
+								if ( warningEl ) {
+									warningEl.style.display = 'none';
+								}
+							}
+						}
+
+						// Auto-fill name from existing client.
+						if ( data.name ) {
+							var nameField = document.getElementById( 'gg-booking-recipient-name' );
+							if ( nameField && ! nameField.value ) {
+								nameField.value = data.name;
+							}
+						}
+					} )
+					.catch( function () {
+						if ( statusEl ) {
+							statusEl.textContent = '';
+						}
+					} );
+			}, 600 );
+		} );
+	}
+
+
+	// -----------------------------------------------------------------------
+	// Dynamic package loading
+	// -----------------------------------------------------------------------
+
+	/**
+	 * Rebuilds the payment options dropdown based on packages returned from
+	 * the available packages endpoint.
+	 */
+	function rebuildPaymentOptions( packages, dropinPrice, dropinLabel, balances, memberName ) {
+		var select = document.getElementById( 'gg-booking-payment-select' );
+		if ( ! select ) {
+			return;
+		}
+
+		balances = balances || [];
+		// Member mode: a household member \u2260 self is the booking target. In this
+		// mode we offer the member's own credits + the payer's credits/balance to
+		// spend on the member, but NOT "buy a new pack" (Phase 2 spends EXISTING
+		// resources \u2014 a fresh pack is a card/drop-in purchase). memberName drives
+		// the "use on {name}" labelling.
+		var isMemberMode = !! ( memberName && memberName.length );
+
+		// Preserve Pay-What-You-Want state (rule 135) before we clear the
+		// select. The server-rendered drop-in option carries data-pwyw="1"
+		// and a "pay what you want" label rather than a fixed price, and the
+		// payment-select change handler keys the PWYW amount input's
+		// visibility off that flag. Rebuilding the option without it makes
+		// the input flash on load then hide as the package fetch resolves.
+		var existingDropin = select.querySelector( 'option[value="dropin"]' );
+		var dropinIsPwyw   = !! ( existingDropin && existingDropin.dataset.pwyw === '1' );
+		var pwywLabel      = dropinIsPwyw ? existingDropin.textContent : '';
+
+		// Clear existing options.
+		select.innerHTML = '';
+
+		function packLabel( pkg ) {
+			var remaining = pkg.sessions_remaining !== null
+				? ' \u2014 ' + pkg.sessions_remaining + ' left'
+				: ' \u2014 Unlimited';
+			return pkg.title + remaining;
+		}
+
+		function addOwnedPack( group, pkg ) {
+			var opt = document.createElement( 'option' );
+			opt.value = 'package';
+			opt.dataset.packageId = pkg.package_id;
+			opt.dataset.clientPackageId = pkg.client_package_id;
+			opt.dataset.isOwned = '1';
+			opt.dataset.price = '0';
+			opt.textContent = packLabel( pkg );
+			group.appendChild( opt );
+		}
+
+		var owned = packages.filter( function ( p ) {
+			return p.is_owned && p.is_valid;
+		} );
+
+		// Owned packs belonging to the booked person (self, or the member's own).
+		var ownedSelfOrMember = owned.filter( function ( p ) { return p.owner !== 'payer'; } );
+		if ( ownedSelfOrMember.length ) {
+			var ownedGroup = document.createElement( 'optgroup' );
+			ownedGroup.label = isMemberMode
+				? ( memberName + '\u2019s ' + ( getConfig( 'i18n', {} ).credits || 'Credits' ) )
+				: ( getConfig( 'i18n', {} ).yourCredits || 'Your Credits' );
+			ownedSelfOrMember.forEach( function ( pkg ) { addOwnedPack( ownedGroup, pkg ); } );
+			select.appendChild( ownedGroup );
+		}
+
+		// Owned packs belonging to the payer, spendable on the member (Phase 2).
+		var ownedPayer = owned.filter( function ( p ) { return p.owner === 'payer'; } );
+		if ( ownedPayer.length ) {
+			var payerGroup = document.createElement( 'optgroup' );
+			payerGroup.label = ( getConfig( 'i18n', {} ).yourCredits || 'Your Credits' )
+				+ ( isMemberMode ? ' \u2014 ' + ( getConfig( 'i18n', {} ).useOn || 'use on' ) + ' ' + memberName : '' );
+			ownedPayer.forEach( function ( pkg ) { addOwnedPack( payerGroup, pkg ); } );
+			select.appendChild( payerGroup );
+		}
+
+		// Account-balance options (Phase 2). The server builds the full labels
+		// (self / member's own / payer-spent-on-member) so we just render them.
+		if ( balances.length ) {
+			var balGroup = document.createElement( 'optgroup' );
+			balGroup.label = getConfig( 'i18n', {} ).accountBalance || 'Account Balance';
+			balances.forEach( function ( bal ) {
+				var opt = document.createElement( 'option' );
+				opt.value = 'balance';
+				opt.dataset.price = dropinPrice;
+				opt.dataset.isOwned = '0';
+				opt.dataset.balanceClientId = bal.balance_client_id;
+				opt.dataset.balanceOwner = bal.owner || '';
+				opt.textContent = bal.label;
+				balGroup.appendChild( opt );
+			} );
+			select.appendChild( balGroup );
+		}
+
+		// Purchasable packs \u2014 buying a NEW pack in-flow.
+		var purchasable = packages.filter( function ( p ) {
+			if ( p.is_owned || ! p.is_valid ) {
+				return false;
+			}
+			// Memberships never sell through purchase-and-book (rule 41): it
+			// charges a one-time PaymentIntent, which would create the
+			// membership as a self-exhausting pack with no subscription behind
+			// it. The server rejects them with
+			// gg_membership_requires_subscription; buy via the memberships page.
+			return p.package_type !== 'membership';
+		} );
+
+		function priceLabelFor( price ) {
+			return parseFloat( price ) === 0
+				? ( getConfig( 'i18n', {} ).free || 'Free' )
+				: '$' + parseFloat( price ).toFixed( 2 );
+		}
+
+		function buyOption( pkg, purchaseFor, labelText ) {
+			var opt = document.createElement( 'option' );
+			opt.value = 'package';
+			opt.dataset.packageId = pkg.package_id;
+			opt.dataset.clientPackageId = '';
+			opt.dataset.isOwned = '0';
+			opt.dataset.price = pkg.price;
+			opt.dataset.packageType = pkg.package_type || '';
+			if ( purchaseFor ) {
+				opt.dataset.purchaseFor = purchaseFor;
+			}
+			opt.textContent = labelText;
+			return opt;
+		}
+
+		if ( purchasable.length ) {
+			var buyGroup = document.createElement( 'optgroup' );
+			buyGroup.label = getConfig( 'isLoggedIn', false )
+				? ( getConfig( 'i18n', {} ).buyAPackage || 'Buy a Package' )
+				: ( getConfig( 'i18n', {} ).availablePackages || 'Available Packages' );
+
+			var forYou = getConfig( 'i18n', {} ).buyForYourself || 'buy for yourself';
+
+			purchasable.forEach( function ( pkg ) {
+				var priceLabel = priceLabelFor( pkg.price );
+				if ( isMemberMode ) {
+					// Two choices: own the pack on the member, or own it yourself
+					// (reusable across the household).
+					var forMember = ( getConfig( 'i18n', {} ).buyFor || 'buy for' ) + ' ' + memberName;
+					buyGroup.appendChild( buyOption( pkg, 'member', pkg.title + ' \u2014 ' + forMember + ' (' + priceLabel + ')' ) );
+					buyGroup.appendChild( buyOption( pkg, 'payer', pkg.title + ' \u2014 ' + forYou + ' (' + priceLabel + ')' ) );
+				} else {
+					buyGroup.appendChild( buyOption( pkg, '', pkg.title + ' \u2014 ' + priceLabel ) );
+				}
+			} );
+
+			select.appendChild( buyGroup );
+		}
+
+		// Always add drop-in option last.
+		var dropinGroup = document.createElement( 'optgroup' );
+		dropinGroup.label = getConfig( 'i18n', {} ).payNow || 'Pay Now';
+
+		var dropinOpt = document.createElement( 'option' );
+		dropinOpt.value = 'dropin';
+		dropinOpt.dataset.price = dropinPrice;
+
+		if ( dropinIsPwyw ) {
+			// Re-flag the option so the change handler keeps the PWYW amount
+			// input visible, and reuse the server-rendered "pay what you
+			// want" label (no fixed price shown).
+			dropinOpt.dataset.pwyw = '1';
+			dropinOpt.textContent  = pwywLabel || ( dropinLabel || 'Drop-in' );
+		} else {
+			var dropinPriceLabel = parseFloat( dropinPrice ) === 0
+				? ( getConfig( 'i18n', {} ).free || 'Free' )
+				: '$' + parseFloat( dropinPrice ).toFixed( 2 );
+
+			dropinOpt.textContent = ( dropinLabel || 'Drop-in' ) + ' \u2014 ' + dropinPriceLabel;
+		}
+
+		dropinGroup.appendChild( dropinOpt );
+		select.appendChild( dropinGroup );
+
+		// Set smart default selection.
+		// Priority:
+		//   1. First owned package (credits ready)
+		//   2. Drop-in (safest default)
+		//   Never default to purchasable package.
+
+		var allOptions = select.querySelectorAll(
+			'option'
+		);
+		var defaultOption = null;
+
+		// Prefer first owned package.
+		allOptions.forEach( function( opt ) {
+			if ( ! defaultOption
+				&& opt.dataset.isOwned === '1'
+			) {
+				defaultOption = opt;
+			}
+		} );
+
+		// Fall back to drop-in.
+		if ( ! defaultOption ) {
+			allOptions.forEach( function( opt ) {
+				if ( ! defaultOption
+					&& opt.value === 'dropin'
+				) {
+					defaultOption = opt;
+				}
+			} );
+		}
+
+		if ( defaultOption ) {
+			defaultOption.selected = true;
+		}
+
+		// Trigger change to update Stripe
+		// card visibility.
+		select.dispatchEvent(
+			new Event( 'change' )
+		);
+	}
+
+	/**
+	 * Fetches available packages for the current session + email and rebuilds
+	 * the payment dropdown.
+	 */
+	function loadAvailablePackages( email, bookForClientId, memberName ) {
+		var sessionEl = document.getElementById( 'gg-booking-session-id' );
+		var sessionId = sessionEl ? sessionEl.value : '';
+
+		if ( ! sessionId ) {
+			return;
+		}
+
+		// Use config (window.gatherGroveBooking) not gatherGrove (Frontend.php),
+		// but keep the legacy object as a fallback.
+		var restUrl = getConfig( 'restUrl', '' )
+			|| ( window.gatherGrove && window.gatherGrove.restUrl )
+			|| '';
+
+		if ( ! restUrl ) {
+			return;
+		}
+
+		var nonce = getConfig( 'nonce', '' )
+			|| ( window.gatherGrove && window.gatherGrove.nonce )
+			|| ''
+			|| '';
+
+		var url = restUrl + 'packages/available?session_id=' + encodeURIComponent( sessionId );
+
+		if ( email ) {
+			url += '&email=' + encodeURIComponent( email.toLowerCase() );
+		}
+
+		// Family Accounts (Phase 2) — re-resolve funding for a household member.
+		if ( bookForClientId && parseInt( bookForClientId, 10 ) > 0 ) {
+			url += '&book_for_client_id=' + encodeURIComponent( parseInt( bookForClientId, 10 ) );
+		}
+
+		fetch( url, {
+			credentials: 'same-origin',
+			headers: { 'X-WP-Nonce': nonce }
+		} )
+			.then( function ( r ) {
+				return r.json();
+			} )
+			.then( function ( data ) {
+				if ( data && data.packages ) {
+					rebuildPaymentOptions(
+						data.packages,
+						getConfig( 'dropinPrice', 0 ),
+						getConfig( 'dropinLabel', 'Drop-in' ),
+						data.balances || [],
+						memberName || ''
+					);
+				}
+			} )
+			.catch( function () {
+				// Silent fail — keep existing server-rendered options.
+			} );
+	}
+
+	// -----------------------------------------------------------------------
+	// Shared helpers
+	// -----------------------------------------------------------------------
+
+	function parseResponse( response ) {
+		return response.json().then( function ( body ) {
+			return { ok: response.ok, status: response.status, body: body };
+		} );
+	}
+
+	function showInlineError( feedback, message ) {
+		var errorEl = document.getElementById( 'gg-booking-errors' );
+		if ( errorEl ) {
+			errorEl.textContent = message;
+			errorEl.style.display = 'block';
+		}
+	}
+
+	function getValue( form, name ) {
+		var el = form.querySelector( '[name="' + name + '"]' );
+		return el ? el.value : '';
+	}
+
+	function setSubmitting( btn, submitting ) {
+		if ( ! btn ) {
+			return;
+		}
+		btn.disabled = submitting;
+		if ( submitting ) {
+			btn.dataset.originalText = btn.textContent;
+			btn.innerHTML = '<span class="gg-booking-spinner"></span> ' + ( getConfig( 'i18n', {} ).submitting || 'Processing\u2026' );
+		} else if ( btn.dataset.originalText ) {
+			btn.textContent = btn.dataset.originalText;
+		}
+	}
+
+	function clearFeedback( el ) {
+		if ( el ) {
+			el.className = 'gg-booking-booking-form__feedback';
+			el.textContent = '';
+		}
+	}
+
+	// -----------------------------------------------------------------------
+	// Boot
+	// -----------------------------------------------------------------------
+
+	// Public bridge for the modal host (A1c). Exposed unconditionally so it's
+	// available even on pages that carry no on-page booking form (e.g. a
+	// schedule page where the form only ever lives inside the modal).
+	window.GGBookingForm = {
+		mount:    mountBookingForm,
+		teardown: teardownBookingForm
+	};
+
+	// Shared household control wiring. The enrollment panel is a separate IIFE
+	// (below) but renders the same HouseholdSelector "+ Add a family member"
+	// markup, so expose the generic add-member wiring for it to reuse — keeping
+	// one implementation of the toggle reveal + household REST add.
+	window.GGHousehold = window.GGHousehold || {};
+	window.GGHousehold.wireMemberAdd = initMemberAdd;
+
+	// Membership-gate request-access form (server-rendered by
+	// render_membership_gate_request; endpoint + nonce ride data attributes so
+	// this works on gate-only pages with no booking-form config). Delegated so
+	// it also covers gates rendered inside the booking modal after load.
+	document.addEventListener( 'submit', function ( e ) {
+		var form = e.target.closest ? e.target.closest( '.gg-booking-membership-gate__request-form' ) : null;
+		if ( ! form ) {
+			return;
+		}
+		e.preventDefault();
+
+		var feedback = form.querySelector( '.gg-booking-membership-gate__request-feedback' );
+		var button   = form.querySelector( 'button[type="submit"]' );
+		var noteEl   = form.querySelector( '[name="note"]' );
+		var phoneEl  = form.querySelector( '[name="guest_phone"]' );
+
+		var payload = { package_id: parseInt( form.dataset.packageId, 10 ) || 0 };
+		if ( noteEl && noteEl.value ) {
+			payload.note = noteEl.value;
+		}
+		if ( phoneEl && phoneEl.value ) {
+			payload.guest_phone = phoneEl.value;
+		}
+
+		if ( button ) {
+			button.disabled = true;
+		}
+		if ( feedback ) {
+			feedback.textContent = '';
+			feedback.classList.remove( 'gg-booking-membership-gate__request-feedback--error' );
+		}
+
+		fetch( form.dataset.endpoint, {
+			method:      'POST',
+			credentials: 'same-origin',
+			headers:     { 'Content-Type': 'application/json', 'X-WP-Nonce': form.dataset.nonce },
+			body:        JSON.stringify( payload )
+		} )
+			.then( function ( r ) { return r.json().then( function ( body ) { return { ok: r.ok, body: body }; } ); } )
+			.then( function ( res ) {
+				var msg = ( res.body && res.body.message ) || '';
+				if ( res.ok && res.body && ( res.body.status === 'requested' || res.body.status === 'exists' || res.body.status === 'duplicate' ) ) {
+					var done = document.createElement( 'p' );
+					done.className   = 'gg-booking-membership-gate__request-state';
+					done.textContent = msg || 'Your access request has been submitted.';
+					form.replaceWith( done );
+					return;
+				}
+				if ( feedback ) {
+					feedback.textContent = msg || 'Could not submit your request. Please try again.';
+					feedback.classList.add( 'gg-booking-membership-gate__request-feedback--error' );
+				}
+				if ( button ) {
+					button.disabled = false;
+				}
+			} )
+			.catch( function () {
+				if ( feedback ) {
+					feedback.textContent = 'Could not submit your request. Please try again.';
+					feedback.classList.add( 'gg-booking-membership-gate__request-feedback--error' );
+				}
+				if ( button ) {
+					button.disabled = false;
+				}
+			} );
+	} );
+
+	if ( document.readyState === 'loading' ) {
+		document.addEventListener( 'DOMContentLoaded', init );
+	} else {
+		init();
+	}
+} )();
+
+// =============================================================================
+// Enrollment IIFE (self-contained per rule 81)
+// Handles the course-level "Enroll in this course" panel rendered by
+// BookingFormWidget when the resolved session belongs to an enrollment-mode
+// class. Independent of the per-session booking flow above — different form,
+// different endpoint, different Stripe element id.
+// =============================================================================
+( function () {
+	'use strict';
+
+	// Enrollment card element most recently mounted — tracked so the modal
+	// host can unmount it on close (Modal Arc, Phase 3a A1c).
+	var enrollmentCard = null;
+
+	function init() {
+		var form = document.getElementById( 'gg-booking-enrollment-form' );
+		if ( ! form ) {
+			return;
+		}
+
+		var config = window.gatherGroveBooking;
+		if ( ! config ) {
+			return;
+		}
+
+		// Family Accounts — wire the inline "+ Add a family member" control so an
+		// enrolling parent can add and pick a household member. The member radios
+		// and the submit payload (book_for_client_id, above) work natively; only
+		// the add-member mini-form needs JS, which the booking IIFE exposes via
+		// GGHousehold.wireMemberAdd (the enrollment panel is its own IIFE and the
+		// booking form is absent for enrollment-mode sessions, so initMemberSelector
+		// never ran here — that's why the toggle did nothing). No booking-specific
+		// payment re-resolution is wired: the course price is fixed per enrollment.
+		var memberSelector = form.querySelector( '.gg-booking-member-selector' );
+		if ( memberSelector && window.GGHousehold && typeof window.GGHousehold.wireMemberAdd === 'function' ) {
+			window.GGHousehold.wireMemberAdd( memberSelector, form );
+		}
+
+		var classId      = parseInt( form.getAttribute( 'data-class-id' ) || '0', 10 );
+		var isLoggedIn   = form.getAttribute( 'data-logged-in' ) === '1';
+		var panel        = form.closest( '.gg-booking-enrollment-panel' );
+		var coursePrice  = panel ? parseFloat( panel.getAttribute( 'data-course-price' ) || '0' ) : 0;
+		// Pay-What-You-Want (rule 135): when on, a chosen_amount input drives the
+		// charge, so payment is required even when the base course price is $0
+		// (the server clamps the floor to $0.50). The chosen amount is forwarded
+		// in the payload below; a blank value lets the server fall back to the
+		// suggested course price.
+		var pwywEnabled  = panel ? panel.getAttribute( 'data-pwyw' ) === '1' : false;
+		var paymentRequired = coursePrice > 0 || pwywEnabled;
+
+		var stripe      = null;
+		var cardElement = null;
+
+		if ( paymentRequired && config.stripePublishableKey && typeof Stripe !== 'undefined' ) {
+			stripe = Stripe( config.stripePublishableKey );
+			var elements = stripe.elements();
+			cardElement  = elements.create( 'card' );
+			cardElement.mount( '#gg-booking-enrollment-card-element' );
+			enrollmentCard = cardElement; // for modal teardown (A1c)
+			cardElement.on( 'change', function ( ev ) {
+				var errEl = document.getElementById( 'gg-booking-enrollment-card-errors' );
+				if ( errEl ) {
+					errEl.textContent = ev.error ? ev.error.message : '';
+				}
+			} );
+		}
+
+		form.addEventListener( 'submit', function ( e ) {
+			e.preventDefault();
+			submit();
+		} );
+
+		function submit() {
+			var feedback = document.getElementById( 'gg-booking-enrollment-feedback' );
+			var submitBtn = document.getElementById( 'gg-booking-enrollment-submit' );
+			setButtonState( submitBtn, true );
+			clearFeedback( feedback );
+
+			var payload = {
+				class_id: classId,
+			};
+
+			if ( pwywEnabled ) {
+				var chosenEl = document.getElementById( 'gg-booking-enrollment-chosen-amount' );
+				if ( chosenEl && chosenEl.value !== '' ) {
+					payload.chosen_amount = chosenEl.value;
+				}
+			}
+
+			if ( ! isLoggedIn ) {
+				var nameEl  = document.getElementById( 'gg-booking-enrollment-name' );
+				var emailEl = document.getElementById( 'gg-booking-enrollment-email' );
+				payload.guest_name  = nameEl ? nameEl.value.trim() : '';
+				payload.guest_email = emailEl ? emailEl.value.trim() : '';
+				if ( ! payload.guest_email ) {
+					showError( feedback, 'Please enter your email address.' );
+					setButtonState( submitBtn, false );
+					return;
+				}
+			}
+
+			// Phone — forwarded + required when the studio renders the field
+			// (booking.require_phone). The server re-enforces; this is UX.
+			var enrollPhoneEl = document.getElementById( 'gg-booking-enrollment-phone' );
+			if ( enrollPhoneEl ) {
+				payload.guest_phone = enrollPhoneEl.value.trim();
+				if ( enrollPhoneEl.hasAttribute( 'required' ) && ! payload.guest_phone ) {
+					showError( feedback, 'Please enter a phone number.' );
+					setButtonState( submitBtn, false );
+					enrollPhoneEl.focus();
+					return;
+				}
+			}
+
+			// Family Accounts — enrol a managed household member when one is picked
+			// (defaults to Myself, value 0). The server re-verifies can_manage.
+			var enrollMemberRadio = form.querySelector( 'input[name="book_for_client_id"]:checked' );
+			if ( enrollMemberRadio && parseInt( enrollMemberRadio.value, 10 ) > 0 ) {
+				payload.book_for_client_id = parseInt( enrollMemberRadio.value, 10 );
+			}
+
+			if ( ! paymentRequired ) {
+				postEnrollment( payload, feedback, submitBtn );
+				return;
+			}
+
+			if ( ! stripe || ! cardElement ) {
+				showError( feedback, 'Payment is not configured.' );
+				setButtonState( submitBtn, false );
+				return;
+			}
+
+			stripe.createPaymentMethod( { type: 'card', card: cardElement } )
+				.then( function ( pmResult ) {
+					if ( pmResult.error ) {
+						showError( feedback, pmResult.error.message );
+						setButtonState( submitBtn, false );
+						return;
+					}
+					payload.payment_method_id = pmResult.paymentMethod.id;
+					postEnrollment( payload, feedback, submitBtn );
+				}  )
+				.catch( function () {
+					// JS-state audit F2: rejected tokenization -> unstick the form.
+					showError( feedback, 'Card error. Please try again.' );
+					setButtonState( submitBtn, false );
+				} );
+		}
+
+		function postEnrollment( payload, feedback, submitBtn ) {
+			fetch( config.restUrl + 'enrollments/purchase', {
+				method:  'POST',
+				headers: {
+					'Content-Type': 'application/json',
+					'X-WP-Nonce':   config.nonce,
+				},
+				credentials: 'same-origin',
+				body:        JSON.stringify( payload ),
+			} )
+				.then( function ( res ) {
+					return res.json().then( function ( body ) {
+						return { ok: res.ok, status: res.status, body: body };
+					} );
+				} )
+				.then( function ( result ) {
+					if ( ! result.ok ) {
+						// Waiver gate (403) — swap the form for the shared signing
+						// flow (exposed by the booking IIFE as GGWaiverSigning),
+						// then replay the same purchase payload. The gate fires
+						// before any charge, so the PaymentMethod is still
+						// unconsumed and can be reused as-is.
+						if ( result.status === 403
+							&& result.body && result.body.code === 'gg_waiver_required'
+							&& result.body.data && result.body.data.waivers && result.body.data.waivers.length
+							&& typeof window.GGWaiverSigning === 'function' ) {
+							var flowEl = document.getElementById( 'gg-booking-enrollment-waiver-flow' );
+							if ( ! flowEl ) {
+								flowEl = document.createElement( 'div' );
+								flowEl.id = 'gg-booking-enrollment-waiver-flow';
+								form.parentNode.insertBefore( flowEl, form );
+							}
+							form.style.display = 'none';
+							window.GGWaiverSigning( flowEl, result.body.data.waivers, {
+								bookForClientId: payload.book_for_client_id || 0,
+								signToken:       waiverSignToken( result.body )
+							}, function () {
+								flowEl.parentNode && flowEl.parentNode.removeChild( flowEl );
+								form.style.display = '';
+								setButtonState( submitBtn, true );
+								postEnrollment( payload, feedback, submitBtn );
+							} );
+							return;
+						}
+
+						var msg = ( result.body && result.body.message )
+							? result.body.message
+							: 'Enrollment failed. Please try again.';
+						showError( feedback, msg );
+						setButtonState( submitBtn, false );
+						return;
+					}
+
+					if ( result.body.status === 'requires_action' && result.body.client_secret ) {
+						stripe.confirmCardPayment( result.body.client_secret, {
+							// eslint-disable-next-line camelcase
+							payment_method: payload.payment_method_id,
+						} ).then( function ( confirmResult ) {
+							if ( confirmResult.error ) {
+								showError( feedback, confirmResult.error.message );
+								setButtonState( submitBtn, false );
+								return;
+							}
+							// Webhook will fan out the enrollment. JS-state audit
+							// F1: this success must terminate the form like every
+							// other success — re-enable the (now hidden) button,
+							// hide the form so a second submit can't duplicate the
+							// enrollment, and fire the shared confirm event so a
+							// hosting modal closes + the schedule refreshes.
+							showSuccess( feedback, 'Payment confirmed — your enrollment is processing. You\'ll receive a confirmation email shortly.' );
+							setButtonState( submitBtn, false );
+							form.style.display = 'none';
+							document.dispatchEvent(
+								new CustomEvent( 'gg:booking:confirmed', {
+									detail: {
+										enrollmentId: 0,
+										classId:      classId
+									}
+								} )
+							);
+						} ).catch( function () {
+							// JS-state audit F2: a REJECTED 3DS promise (network
+							// drop mid-challenge, popup blocked) previously left
+							// the form spinning forever with no message.
+							showError( feedback, 'Payment confirmation was interrupted. Please try again.' );
+							setButtonState( submitBtn, false );
+						} );
+						return;
+					}
+
+					// Approval-gated course (rule 125): the request is in and
+					// seats are held, but the studio confirms it. The payment
+					// notice matches the request-received email — charged now,
+					// fully refunded automatically if declined.
+					if ( result.body.status === 'pending_approval' ) {
+						showSuccess(
+							feedback,
+							'Your enrollment request has been received and is awaiting studio approval. ' +
+							'You\'ll get an email as soon as it\'s reviewed — if it can\'t be approved, ' +
+							'any payment is refunded in full automatically.'
+						);
+						form.style.display = 'none';
+
+						// Seats are held while pending, so refresh the hosting
+						// schedule fragment's availability counts too.
+						document.dispatchEvent(
+							new CustomEvent( 'gg:booking:confirmed', {
+								detail: {
+									enrollmentId: result.body.enrollment_id || 0,
+									classId:      classId
+								}
+							} )
+						);
+						return;
+					}
+
+					if ( result.body.status === 'enrolled' ) {
+						showSuccess(
+							feedback,
+							'You\'re enrolled! ' +
+							( result.body.sessions_booked
+								? ( 'Booked into ' + result.body.sessions_booked + ' session(s).' )
+								: '' )
+						);
+						form.style.display = 'none';
+
+						// Modal Arc (enrollment popup): fire the shared confirm
+						// event so a hosting booking modal auto-closes after a beat
+						// and the originating schedule fragment refreshes (the
+						// course row's seat/availability counts). Mirrors the
+						// per-session booking flow. Harmless on a full-page panel —
+						// no modal host listens there.
+						document.dispatchEvent(
+							new CustomEvent( 'gg:booking:confirmed', {
+								detail: {
+									enrollmentId: result.body.enrollment_id || 0,
+									classId:      classId
+								}
+							} )
+						);
+						return;
+					}
+
+					showError( feedback, 'Unexpected response from the server.' );
+					setButtonState( submitBtn, false );
+				} )
+				.catch( function () {
+					showError( feedback, 'Network error. Please try again.' );
+					setButtonState( submitBtn, false );
+				} );
+		}
+
+		function setButtonState( btn, busy ) {
+			if ( ! btn ) {
+				return;
+			}
+			btn.disabled = !! busy;
+			btn.classList.toggle( 'is-busy', !! busy );
+		}
+
+		function showError( el, msg ) {
+			if ( ! el ) { return; }
+			el.className   = 'gg-booking-enrollment-form__feedback gg-booking-enrollment-form__feedback--error';
+			el.textContent = msg;
+		}
+
+		function showSuccess( el, msg ) {
+			if ( ! el ) { return; }
+			el.className   = 'gg-booking-enrollment-form__feedback gg-booking-enrollment-form__feedback--success';
+			el.textContent = msg;
+		}
+
+		function clearFeedback( el ) {
+			if ( ! el ) { return; }
+			el.className   = 'gg-booking-enrollment-form__feedback';
+			el.textContent = '';
+		}
+	}
+
+	function teardown() {
+		if ( enrollmentCard ) {
+			try {
+				enrollmentCard.unmount();
+			} catch ( e ) {}
+			enrollmentCard = null;
+		}
+	}
+
+	// Modal host bridge (A1c) — lets GGBookingForm.mount()/teardown() wire the
+	// enrollment panel when an enrollment-mode session is booked in the modal.
+	window.GGEnrollmentForm = {
+		mount:    init,
+		teardown: teardown
+	};
+
+	if ( document.readyState === 'loading' ) {
+		document.addEventListener( 'DOMContentLoaded', init );
+	} else {
+		init();
+	}
+} )();
+
+// =============================================================================
+// Client-side enrollment cancel IIFE (My Enrollments dashboard section)
+// Self-contained per rule 81. Confirmation prompt → POST → reload on success.
+// Refund follows the per-class policy automatically (no override on this path).
+// =============================================================================
+( function () {
+	'use strict';
+
+	function init() {
+		var buttons = document.querySelectorAll( '.gg-booking-cancel-my-enrollment-btn' );
+		if ( ! buttons.length ) {
+			return;
+		}
+
+		var config = window.gatherGroveBooking;
+		if ( ! config ) {
+			return;
+		}
+
+		buttons.forEach( function ( btn ) {
+			btn.addEventListener( 'click', function ( e ) {
+				e.preventDefault();
+
+				var enrollmentId = parseInt( btn.getAttribute( 'data-enrollment-id' ) || '0', 10 );
+				var classTitle   = btn.getAttribute( 'data-class-title' ) || 'this course';
+				if ( ! enrollmentId ) { return; }
+
+				var confirmed = window.confirm(
+					'Cancel your enrollment in "' + classTitle + '"?\n\n' +
+					'Your remaining sessions will be released and any refund will be issued per the studio\'s policy.'
+				);
+				if ( ! confirmed ) { return; }
+
+				btn.disabled = true;
+				btn.textContent = 'Cancelling…';
+
+				fetch( config.restUrl + 'enrollments/' + enrollmentId + '/cancel', {
+					method:  'POST',
+					headers: {
+						'Content-Type': 'application/json',
+						'X-WP-Nonce':   config.nonce,
+					},
+					credentials: 'same-origin',
+					body:        '{}',
+				} )
+					.then( function ( res ) {
+						return res.json().then( function ( body ) {
+							return { ok: res.ok, body: body };
+						} );
+					} )
+					.then( function ( result ) {
+						if ( ! result.ok ) {
+							window.alert( ( result.body && result.body.message ) || 'Cancellation failed.' );
+							btn.disabled   = false;
+							btn.textContent = 'Cancel enrollment';
+							return;
+						}
+						var refund = parseFloat( result.body.refund_amount || 0 );
+						var msg    = 'Enrollment cancelled.';
+						if ( refund > 0 ) {
+							msg += ' A refund of $' + refund.toFixed( 2 ) + ' is being processed.';
+						}
+						window.alert( msg );
+						window.location.reload();
+					} )
+					.catch( function () {
+						window.alert( 'Network error. Please try again.' );
+						btn.disabled   = false;
+						btn.textContent = 'Cancel enrollment';
+					} );
+			} );
+		} );
+	}
+
+	if ( document.readyState === 'loading' ) {
+		document.addEventListener( 'DOMContentLoaded', init );
+	} else {
+		init();
+	}
+} )();

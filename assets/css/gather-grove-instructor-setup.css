@@ -1,0 +1,19 @@
+/**
+ * Instructor first-time setup page styles.
+ *
+ * Loaded via <link> from Frontend::render_instructor_setup_page() — that page
+ * renders a standalone HTML document (no wp_head), so the stylesheet is
+ * referenced directly rather than enqueued. Kept out of an inline <style>
+ * block for WordPress.org compliance.
+ */
+body { font-family: system-ui, -apple-system, sans-serif; background: #f6f7f7; margin: 0; padding: 40px 16px; color: #1d2327; }
+.gg-booking-setup-card { max-width: 460px; margin: 0 auto; background: #fff; border-radius: 8px; padding: 32px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
+.gg-booking-setup-card h1 { margin: 0 0 8px; font-size: 24px; }
+.gg-booking-setup-card .gg-booking-lead { color: #50575e; margin: 0 0 24px; font-size: 14px; line-height: 1.5; }
+.gg-booking-setup-card label { display: block; font-weight: 600; margin: 14px 0 4px; font-size: 13px; }
+.gg-booking-setup-card input { width: 100%; padding: 10px 12px; font-size: 14px; border: 1px solid #c3c4c7; border-radius: 4px; box-sizing: border-box; }
+.gg-booking-setup-card .gg-booking-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.gg-booking-setup-card .gg-booking-help { color: #646970; font-size: 12px; margin: 4px 0 0; }
+.gg-booking-setup-card button { margin-top: 24px; width: 100%; padding: 12px; background: #5c7a5c; color: #fff; font-size: 15px; font-weight: 600; border: none; border-radius: 4px; cursor: pointer; }
+.gg-booking-setup-card button:hover { background: #4a6a4a; }
+.gg-booking-setup-card .gg-booking-error { background: #fdecea; border-left: 4px solid #c0392b; padding: 10px 12px; margin: 0 0 16px; color: #611a15; font-size: 13px; }

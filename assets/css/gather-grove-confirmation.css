@@ -1,0 +1,85 @@
+/**
+ * Standalone confirmation / landing page styles.
+ *
+ * Shared by the email-verification landing page (AuthController) and the
+ * booking approval landing page (BookingApprovalController). Both render a
+ * standalone HTML document (no wp_head), so this stylesheet is referenced via
+ * <link> rather than enqueued, and kept out of an inline <style> block for
+ * WordPress.org compliance.
+ *
+ * The studio accent colour is passed in per-request as the --gg-color-accent custom
+ * property (set on <body>); the #254032 fallback is the Gather Grove default.
+ */
+html, body {
+	margin: 0;
+	padding: 0;
+	background: #f6f7f7;
+	color: #2c2c2c;
+	font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+.gg-card {
+	max-width: 520px;
+	margin: 80px auto 24px;
+	background: #fff;
+	border: 1px solid #e0e0e0;
+	border-radius: 8px;
+	padding: 36px 32px;
+	box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+}
+.gg-badge {
+	display: inline-block;
+	padding: 4px 12px;
+	border-radius: 999px;
+	font-size: 12px;
+	font-weight: 600;
+	letter-spacing: 0.4px;
+	text-transform: uppercase;
+	color: #fff;
+	background: var(--gg-color-accent, #254032);
+	margin-bottom: 16px;
+}
+.gg-booking-h1 { margin: 0 0 12px; font-size: 26px; line-height: 1.25; }
+.gg-booking-msg { margin: 0 0 20px; color: #4a4a4a; font-size: 16px; line-height: 1.55; }
+.gg-booking-meta { color: #777; font-size: 13px; margin: 0 0 28px; }
+.gg-booking-btn {
+	display: inline-block;
+	padding: 12px 22px;
+	background: var(--gg-color-accent, #254032);
+	color: #fff;
+	text-decoration: none;
+	border-radius: 6px;
+	font-weight: 600;
+	font-size: 15px;
+}
+.gg-booking-btn--secondary {
+	background: #fff;
+	color: var(--gg-color-accent, #254032);
+	border: 1px solid var(--gg-color-accent, #254032);
+	margin-left: 8px;
+}
+.gg-booking-footer { text-align: center; margin: 16px auto 60px; color: #999; font-size: 12px; }
+
+/* Guest waiver-signing landing (GuestWaiverController::render_page). */
+.gg-card--waiver { max-width: 640px; }
+.gg-waiver-doc {
+	max-height: 320px;
+	overflow-y: auto;
+	text-align: left;
+	background: #fafafa;
+	border: 1px solid #ddd;
+	border-radius: 6px;
+	padding: 16px 20px;
+	margin: 16px 0;
+	font-size: 14px;
+	line-height: 1.6;
+}
+.gg-waiver-doc h3 { margin-top: 0; }
+.gg-waiver-agree {
+	display: flex;
+	gap: 8px;
+	align-items: flex-start;
+	text-align: left;
+	margin: 16px 0;
+	font-size: 14px;
+}
+button.gg-booking-btn { border: 0; cursor: pointer; font-size: 15px; }

@@ -1,0 +1,1651 @@
+<?php
+/**
+ * Core booking engine.
+ *
+ * Implements the concurrency-safe booking flow documented in CLAUDE.md:
+ *
+ *   START TRANSACTION
+ *   → SELECT … FOR UPDATE  (pessimistic row lock)
+ *   → Re-check capacity
+ *   → INSERT booking + UPDATE seats_taken = seats_taken + 1
+ *   → COMMIT
+ *   → POST-COMMIT: fire action, deduct package session
+ *
+ * This is the most critical class in the plugin.  Read CLAUDE.md § Booking Flow
+ * before touching any method here.
+ *
+ * @see CLAUDE.md  § Concurrency-Safe Booking Flow
+ */
+
+declare( strict_types=1 );
+
+namespace GatherGrove\Booking\Services;
+
+use GatherGrove\Booking\Models\Booking;
+use GatherGrove\Booking\Models\DbTables;
+use GatherGrove\Booking\Models\Session;
+use GatherGrove\Booking\Utilities\Logger;
+use GatherGrove\Booking\Utilities\Uuid;
+
+defined( 'ABSPATH' ) || exit;
+
+final class BookingService {
+
+	/**
+	 * Known booking status values — used to whitelist query parameters.
+	 *
+	 * @var string[]
+	 */
+	private const VALID_BOOKING_STATUSES = [
+		'confirmed',
+		'cancelled',
+		'waitlisted',
+		'attended',
+		'no_show',
+		'late_cancel',
+	];
+
+	// ---------------------------------------------------------------------------
+	// Core booking flow
+	// ---------------------------------------------------------------------------
+
+	/**
+	 * Creates a confirmed booking or adds the client to the waitlist.
+	 *
+	 * Implements the full concurrency-safe flow from CLAUDE.md exactly.
+	 * Steps are numbered in inline comments to match the spec.
+	 *
+	 * @param array<string, mixed> $args {
+	 *   @type int         $session_id        Required.
+	 *   @type int|null    $client_id         Optional — gg_clients.id (never WP user_id). Null for guests.
+	 *   @type int|null    $balance_client_id Optional — gg_clients.id whose studio-credit
+	 *         balance is debited when payment_method='balance'. Defaults to
+	 *         $client_id (the booked client pays from their own balance). Family
+	 *         Accounts Phase 2 (rule 126 / spec §4.2): a household payer can spend
+	 *         their OWN balance on a member's booking — the controller sets this to
+	 *         the payer's client_id after verifying ownership + can_manage. The
+	 *         booking row still keys on $client_id (the member); only the debit
+	 *         target differs. NEVER honoured from a public REST request without the
+	 *         controller's ownership check.
+	 *   @type string      $guest_name        Required when client_id is null.
+	 *   @type string      $guest_email       Required when client_id is null.
+	 *   @type string      $guest_phone       Optional.
+	 *   @type string      $booking_type      Default 'dropin'.
+	 *   @type int|null    $client_package_id Optional.
+	 *   @type int         $group_size        Default 1.
+	 *   @type float       $amount_paid       Default 0.00.
+	 *   @type float|null  $balance_debit_amount Optional — the explicit portion to
+	 *         pull from studio credit when payment_method='balance_and_card' (split
+	 *         payment: gift-card / credit balance covers part, a card covers the
+	 *         remainder; rule 126 + rule 85). The card portion is charged by the
+	 *         controller BEFORE this call; here we debit exactly this amount (never
+	 *         overdrafting — the card covered the shortfall) and record amount_paid
+	 *         as the FULL price with the card PaymentIntent as transaction_id.
+	 *   @type string      $payment_status    Default 'pending'.
+	 *   @type string|null $payment_method    Optional. 'balance_and_card' = split.
+	 *   @type string|null $transaction_id    Optional.
+	 *   @type string      $notes             Optional.
+	 *   @type bool        $bypass_membership_check Optional. Admin manual
+	 *         bookings set this to true to bypass the gg_class_membership_required
+	 *         gate. Defaults to false (gate is enforced).
+	 *   @type bool        $bypass_capacity   Optional. Instructor walk-in
+	 *         override — when true, the capacity check is skipped and the
+	 *         booking is created even when the session is full. Must NEVER
+	 *         be exposed on a public REST endpoint; today it's set only by
+	 *         WalkInService when an instructor explicitly confirms the
+	 *         override. Defaults to false (capacity is enforced).
+	 *   @type bool        $bypass_approval_check Optional. Admin manual
+	 *         bookings set this to true so the booking lands directly in
+	 *         'confirmed' status even when the class has
+	 *         gg_class_requires_approval=1. Defaults to false (gate is
+	 *         enforced). See rule 125 for the approval flow contract.
+	 * }
+	 *
+	 * @return array{
+	 *   status: string,
+	 *   booking_id: int,
+	 *   message: string,
+	 *   data: array<string, mixed>,
+	 * }
+	 */
+	public function create_booking( array $args ): array {
+		global $wpdb;
+
+		// -----------------------------------------------------------------------
+		// Step 1 — Validate inputs (no DB transaction opened yet).
+		// -----------------------------------------------------------------------
+
+		$session_id        = isset( $args['session_id'] )        ? absint( $args['session_id'] )               : 0;
+		$client_id         = isset( $args['client_id'] )         ? ( $args['client_id'] ? absint( $args['client_id'] ) : null ) : null;
+		// Balance debit target (rule 126 / Family Accounts Phase 2). Defaults to
+		// the booked client below once $client_id is finalised; a household payer
+		// spending their own balance on a member sets this explicitly (controller
+		// verified ownership + can_manage). Resolved after Step 1b so guest →
+		// resolved-client transitions still default correctly.
+		$balance_client_id = isset( $args['balance_client_id'] ) && $args['balance_client_id'] ? absint( $args['balance_client_id'] ) : null;
+		$guest_name        = isset( $args['guest_name'] )        ? sanitize_text_field( $args['guest_name'] )  : '';
+		$guest_email       = isset( $args['guest_email'] )       ? sanitize_email( $args['guest_email'] )      : '';
+		$guest_phone       = isset( $args['guest_phone'] )       ? sanitize_text_field( $args['guest_phone'] ) : '';
+		$booking_type      = isset( $args['booking_type'] )      ? sanitize_key( $args['booking_type'] )       : 'dropin';
+		$client_package_id = isset( $args['client_package_id'] ) ? ( $args['client_package_id'] ? absint( $args['client_package_id'] ) : null ) : null;
+		$group_size        = isset( $args['group_size'] )        ? absint( $args['group_size'] )               : 1;
+		$amount_paid       = isset( $args['amount_paid'] )       ? (float) $args['amount_paid']                : 0.00;
+		$balance_debit_amount = isset( $args['balance_debit_amount'] ) && null !== $args['balance_debit_amount'] ? (float) $args['balance_debit_amount'] : null;
+		$total_amount      = isset( $args['total_amount'] ) && null !== $args['total_amount'] ? (float) $args['total_amount'] : null;
+		$payment_status    = isset( $args['payment_status'] )    ? sanitize_key( $args['payment_status'] )     : 'pending';
+		$payment_method    = isset( $args['payment_method'] )    ? sanitize_key( $args['payment_method'] )     : null;
+		$transaction_id    = isset( $args['transaction_id'] )    ? sanitize_text_field( $args['transaction_id'] ) : null;
+		$notes             = isset( $args['notes'] )             ? sanitize_textarea_field( $args['notes'] )   : '';
+		$tnc_accepted      = isset( $args['tnc_accepted'] )      ? absint( $args['tnc_accepted'] )             : 0;
+		$bypass_membership = ! empty( $args['bypass_membership_check'] );
+		$bypass_capacity   = ! empty( $args['bypass_capacity'] );
+		$bypass_approval   = ! empty( $args['bypass_approval_check'] );
+		$bypass_reg_window = ! empty( $args['bypass_registration_window'] );
+		// Instructor / front-desk walk-ins record attendance during or after a
+		// class, so they bypass the "already started or passed" guard below.
+		// Student self-registration never sets this — it stays gated by both the
+		// started guard and the registration window.
+		$bypass_started    = ! empty( $args['bypass_started_gate'] );
+		// Instructor walk-in / gifted booking: allow booking a client who has
+		// not yet signed a required waiver, but flag the booking so the studio
+		// collects it later (see the waiver gate below). Student
+		// self-registration never sets this — both setters are server-side
+		// (WalkInService, BookingsController's for_someone branch), never
+		// client input. bypass_waiver_context labels the pending-note.
+		$bypass_waiver         = ! empty( $args['bypass_waiver'] );
+		$bypass_waiver_context = isset( $args['bypass_waiver_context'] )
+			? sanitize_text_field( (string) $args['bypass_waiver_context'] )
+			: __( 'walk-in', 'gather-grove-booking' );
+		// Pre-booking intake (docs/intake-forms-spec.md): the Forms entry uuid
+		// the booker's intake step captured — verified against the subject's
+		// configured form in Step 2c-3 below, recorded on the row at INSERT.
+		// bypass_intake mirrors bypass_waiver's posture exactly: staff-initiated
+		// and third-party paths (walk-in, gifted booking, auto-enroll) never
+		// block on intake — the attendee isn't at the keyboard — but the
+		// booking is flagged in notes so the studio can collect answers later.
+		// Both setters are server-side, never client input.
+		$intake_entry_uuid     = isset( $args['intake_entry_uuid'] )
+			? sanitize_text_field( (string) $args['intake_entry_uuid'] )
+			: '';
+		$bypass_intake         = ! empty( $args['bypass_intake'] );
+		$bypass_intake_context = isset( $args['bypass_intake_context'] )
+			? sanitize_text_field( (string) $args['bypass_intake_context'] )
+			: $bypass_waiver_context;
+		// Admin backfill (past-session manual booking): sessions that already
+		// ran are status 'completed', which the scheduled-only guard below
+		// rejects. Server-side only — set by ManualBookingAjax, never REST
+		// input. Cancelled sessions stay unbookable regardless.
+		$allow_completed = ! empty( $args['allow_completed_session'] );
+
+		// Me + Guests (rule 130 extension): named attendees for the extra
+		// seats of a group booking. Each entry {name, email?} becomes a
+		// login-less guest_attendee client row + a $0 child booking linked
+		// via parent_booking_id. Seat math stays entirely on the parent
+		// (children carry group_size=0), so capacity, pricing, package
+		// deduction, and the seats_taken = SUM(group_size) audit invariant
+		// are untouched. At most group_size - 1 entries are honoured.
+		$guests = [];
+		if ( ! empty( $args['guests'] ) && is_array( $args['guests'] ) ) {
+			foreach ( $args['guests'] as $g ) {
+				$g_name  = isset( $g['name'] ) ? trim( sanitize_text_field( (string) $g['name'] ) ) : '';
+				$g_email = isset( $g['email'] ) ? sanitize_email( (string) $g['email'] ) : '';
+				if ( '' !== $g_name ) {
+					$guests[] = [ 'name' => $g_name, 'email' => $g_email ];
+				}
+			}
+		}
+
+		if ( $session_id <= 0 ) {
+			return $this->error_result( __( 'Invalid session ID.', 'gather-grove-booking' ) );
+		}
+
+		// Demo Mode runtime gate (Phase 4a, scoped per-offering in Phase 2.5).
+		// A demo booking is forced onto the comp path below (no Stripe, no
+		// package, no balance) and stamped is_demo=1 so the nightly purge can
+		// reclaim it. Computed once here and consulted at the payment-resolution
+		// + INSERT steps.
+		//
+		// The decision is now the SESSION's, not the site's: Demo Mode still
+		// makes everything demo by default, but a session whose offering is
+		// flagged live produces a real booking, so a genuine service can take
+		// genuine reservations alongside the sandbox. On a site with demo mode
+		// off this is always false and the booking flows through the normal
+		// money logic untouched.
+		//
+		// Deliberately computed AFTER the session-id guard — the predicate has
+		// to read the session row to find its offering.
+		$is_demo = DemoMode::should_stamp_demo( $session_id );
+
+		if ( null === $client_id ) {
+			if ( '' === $guest_name ) {
+				return $this->error_result( __( 'Guest name is required.', 'gather-grove-booking' ) );
+			}
+			if ( '' === $guest_email || ! is_email( $guest_email ) ) {
+				return $this->error_result( __( 'A valid guest email address is required.', 'gather-grove-booking' ) );
+			}
+		}
+
+		// -----------------------------------------------------------------------
+		// Step 1b — For guest bookings, resolve or create a WP user + gg_clients row.
+		// This ensures every booker has a client record and appears in the Clients list.
+		// Uses the same get_or_create_client_by_email() pattern as PackagesController.
+		// -----------------------------------------------------------------------
+
+		if ( null === $client_id && '' !== $guest_email ) {
+			$resolved_client_id = \GatherGrove\Booking\Services\ClientService::get_or_create_by_email(
+				$guest_email,
+				$guest_name,
+				'booking'
+			);
+			if ( $resolved_client_id > 0 ) {
+				$client_id = $resolved_client_id;
+				// Resolve the WP user ID so is_guest flag can be set correctly.
+				$resolved_user_id = (int) $wpdb->get_var(
+					$wpdb->prepare(
+						"SELECT user_id FROM %i WHERE id = %d",
+						DbTables::clients(),
+						$client_id
+					)
+				);
+				// Mark as guest in gg_clients so the Clients list badge works correctly.
+				// In demo mode also stamp is_demo on the freshly-resolved guest row so
+				// the nightly purge reclaims the account (a real logged-in client who
+				// books during a studio's demo-mode test never reaches this branch —
+				// client_id is non-null — so their row is never flagged).
+				if ( $resolved_user_id > 0 ) {
+					$client_update_data    = [ 'is_guest' => 1 ];
+					$client_update_formats = [ '%d' ];
+					if ( $is_demo ) {
+						$client_update_data['is_demo'] = 1;
+						$client_update_formats[]       = '%d';
+					}
+					$wpdb->update(
+						DbTables::clients(),
+						$client_update_data,
+						[ 'id' => $client_id ],
+						$client_update_formats,
+						[ '%d' ]
+					);
+				}
+			}
+			// If user creation failed, we continue with client_id = null (guest_email
+			// still stored on booking row as fallback — no hard failure).
+		}
+
+		// Persist the booker's phone onto their gg_clients row when supplied —
+		// covers guests (just resolved above) and logged-in clients alike, so a
+		// number entered at booking is kept on file for cancellation contact
+		// (booking.require_phone). Non-destructive: only writes when provided.
+		if ( null !== $client_id && '' !== $guest_phone ) {
+			$wpdb->update(
+				DbTables::clients(),
+				[ 'phone' => substr( $guest_phone, 0, 30 ) ],
+				[ 'id' => $client_id ],
+				[ '%s' ],
+				[ '%d' ]
+			);
+		}
+
+		if ( $group_size < 1 ) {
+			return $this->error_result( __( 'Group size must be at least 1.', 'gather-grove-booking' ) );
+		}
+
+		// Validate session exists, is scheduled, and starts in the future.
+		$preflight = Session::find( $session_id );
+
+		if ( null === $preflight ) {
+			return $this->error_result( __( 'Session not found.', 'gather-grove-booking' ) );
+		}
+
+		if ( 'scheduled' !== $preflight->status
+			&& ! ( $allow_completed && 'completed' === $preflight->status )
+		) {
+			return $this->error_result( __( 'This session is not available for booking.', 'gather-grove-booking' ) );
+		}
+
+		if ( ! $bypass_started && strtotime( $preflight->start_datetime ) <= time() ) {
+			return $this->error_result( __( 'This session has already started or passed.', 'gather-grove-booking' ) );
+		}
+
+		// Registration-close cutoff (global default → per-class override, anchored
+		// to this session's start; see RegistrationWindow). Admin/front-desk
+		// walk-in flows pass bypass_registration_window to register late in person.
+		if ( ! $bypass_reg_window
+			&& (int) ( $preflight->class_id ?? 0 ) > 0
+			&& ! \GatherGrove\Booking\Services\RegistrationWindow::is_open( (int) $preflight->class_id, (string) $preflight->start_datetime )
+		) {
+			return $this->error_result(
+				__( 'Registration for this session has closed.', 'gather-grove-booking' ),
+				'registration_closed'
+			);
+		}
+
+		// -----------------------------------------------------------------------
+		// Step 2 — Duplicate booking check (non-locking read).
+		// -----------------------------------------------------------------------
+
+		if ( null !== $client_id && Booking::exists_for_session_and_client( $session_id, $client_id ) ) {
+			return $this->error_result( __( 'You are already booked for this session.', 'gather-grove-booking' ) );
+		}
+
+		if ( null === $client_id && '' !== $guest_email && Booking::exists_for_session_and_email( $session_id, $guest_email ) ) {
+			return $this->error_result( __( 'You are already booked for this session.', 'gather-grove-booking' ) );
+		}
+
+		// -----------------------------------------------------------------------
+		// Step 2b — Time overlap check.
+		// Prevents a logged-in client from booking two sessions that overlap in
+		// time. Guest bookings are not checked — we don't have reliable identity
+		// across guest bookings.
+		// -----------------------------------------------------------------------
+
+		if ( null !== $client_id ) {
+			$overlap = $wpdb->get_var(
+				$wpdb->prepare(
+					"SELECT COUNT(*)
+					 FROM %i b
+					 INNER JOIN %i s
+					   ON b.session_id = s.id
+					 WHERE b.client_id  = %d
+					   AND b.status     = 'confirmed'
+					   AND b.session_id != %d
+					   AND s.start_datetime < %s
+					   AND s.end_datetime   > %s",
+					DbTables::bookings(),
+					DbTables::sessions(),
+					$client_id,
+					$session_id,
+					$preflight->end_datetime,
+					$preflight->start_datetime
+				)
+			);
+
+			if ( (int) $overlap > 0 ) {
+				return $this->error_result( __( 'You already have a class booked at this time.', 'gather-grove-booking' ) );
+			}
+		}
+
+		// -----------------------------------------------------------------------
+		// Step 2b-2 — Enrollment-mode class gate.
+		// Sessions on enrollment-mode classes are normally bookable only as
+		// part of an enrollment fan-out (which writes to gg_bookings directly,
+		// bypassing this method). A direct booking attempt is therefore an
+		// attempt to drop in to a course session — allowed only when the
+		// studio explicitly opted in via gg_class_allow_dropin_alongside_enrollment.
+		// Admin manual bookings can override via $bypass_membership_check
+		// (same flag — enrollment is conceptually the same kind of gate).
+		// -----------------------------------------------------------------------
+
+		// Enrollment mode is a class-only concept — service-bound sessions
+		// never run the enrollment gate (resolve_booking_subject returns
+		// kind='service' for those, and we skip).
+		$subject_for_mode = $this->resolve_booking_subject( $preflight );
+		if ( ! $bypass_membership && 'class' === $subject_for_mode['kind'] ) {
+			$class_id_for_mode = $subject_for_mode['post_id'];
+			$mode_for_gate     = (string) get_post_meta( $class_id_for_mode, 'gg_class_mode', true );
+
+			if ( 'enrollment' === $mode_for_gate ) {
+				$allow_dropin = (bool) get_post_meta( $class_id_for_mode, 'gg_class_allow_dropin_alongside_enrollment', true );
+				$booking_type_arg = isset( $args['booking_type'] ) ? sanitize_key( $args['booking_type'] ) : 'dropin';
+
+				// Allow the enrollment fan-out path — it sets booking_type='enrollment'
+				// even though it doesn't currently call create_booking(). Future-proofs
+				// against any caller that does route enrollment child rows here.
+				if ( 'enrollment' !== $booking_type_arg && ! $allow_dropin ) {
+					return $this->error_result(
+						__( 'This session is part of an enrollment course. Please enroll in the full course instead of booking individual sessions.', 'gather-grove-booking' ),
+						'enrollment_required',
+						[ 'class_id' => $class_id_for_mode ]
+					);
+				}
+			}
+		}
+
+		// -----------------------------------------------------------------------
+		// Step 2c — Membership-restricted class gate.
+		// Classes may limit booking to holders of specific membership packages
+		// via the gg_class_membership_required meta. Admin manual bookings
+		// bypass this via $bypass_membership_check.
+		//
+		
+		
+		// guard removes the whole block there. Correct behaviourally too — no
+		// class can carry a membership-required restriction in the free build
+		// (the ggrove_class membership-required field is stripped as well).
+		// -----------------------------------------------------------------------
+
+		
+		// whole block (including the PackageService reference) from the free
+		// build; the runtime !$bypass_membership check nests inside.
+		
+
+		// -----------------------------------------------------------------------
+		// Step 2c-2 — Application gate (workspace spec §5.1).
+		// Subject-generic, like the membership gate above: an
+		// application-gated class blocks drop-in bookings and an
+		// application-gated service blocks appointments unless the booker
+		// holds an APPROVED Forms application for that exact target.
+		// Identity: the resolved gg_clients row (guests got one in Step 1b),
+		// with the raw guest_email as fallback when client creation failed —
+		// a viewer with no identity at all can never be approved. Admin
+		// manual bookings bypass via $bypass_membership_check (same flag,
+		
+		
+		// offering can be application-gated in the free build.
+		// -----------------------------------------------------------------------
+		
+
+		// -----------------------------------------------------------------------
+		// Step 2c-3 — Pre-booking intake gate (docs/intake-forms-spec.md §4.2).
+		// Subject-generic like the two gates above: an intake-configured class
+		// or service requires a completed submission of its Forms intake form
+		// in this same flow — no approval, nobody turned away, the studio is
+		// simply guaranteed the answers. The presented entry uuid is the
+		// proof (guest-safe — possession, not identity); the identity path
+		// inside IntakeService::resolve() covers a booker who already
+		// submitted. The verified uuid is recorded on the row at INSERT
+		// (consumption — each booking needs a fresh entry). bypass_intake
+		// (walk-in / gifted / auto-enroll) stamps a follow-up note instead of
+		
+		
+		// -----------------------------------------------------------------------
+		$intake_entry_uuid_verified = '';
+		
+
+		// -----------------------------------------------------------------------
+		// Step 2d — Waiver gate.
+		// Guests bypass waiver signing (no client record). Only authenticated
+		// bookings (client_id > 0 that resolves to a gg_clients.id) are gated.
+		// -----------------------------------------------------------------------
+
+		if ( null !== $client_id && $client_id > 0 ) {
+			// $client_id is gg_clients.id — use directly.
+			$subject_for_waiver  = $this->resolve_booking_subject( $preflight );
+			$class_id_for_waiver = $subject_for_waiver['post_id'];
+			$required_waiver_ids = \GatherGrove\Booking\Services\WaiverService::get_required_waiver_ids_for(
+				$class_id_for_waiver,
+				$subject_for_waiver['meta_prefix'] . 'required_waiver'
+			);
+			$unsigned_waiver_ids = [];
+
+			foreach ( $required_waiver_ids as $wid ) {
+				if ( ! \GatherGrove\Booking\Services\WaiverService::has_valid_signature( $client_id, $wid ) ) {
+					$unsigned_waiver_ids[] = $wid;
+				}
+			}
+
+			if ( ! empty( $unsigned_waiver_ids ) ) {
+				if ( $bypass_waiver ) {
+					// Instructor walk-in or gifted booking — don't block, but
+					// stamp a follow-up flag onto the booking's notes so the
+					// studio can collect the waiver before/at the client's
+					// next visit.
+					$pending_note = sprintf(
+						/* translators: 1: bypass context (walk-in / gifted booking), 2: comma-separated waiver post IDs still unsigned. */
+						__( '⚠ Waiver pending (%1$s) — unsigned waiver ID(s): %2$s', 'gather-grove-booking' ),
+						$bypass_waiver_context,
+						implode( ', ', array_map( 'absint', $unsigned_waiver_ids ) )
+					);
+					$notes = '' === $notes ? $pending_note : $notes . "\n" . $pending_note;
+					Logger::warning( 'Booked with waiver pending', [
+						'context'    => $bypass_waiver_context,
+						'client_id'  => $client_id,
+						'class_id'   => $class_id_for_waiver,
+						'waiver_ids' => $unsigned_waiver_ids,
+					] );
+				} else {
+					return $this->error_result(
+						__( 'Please review and sign the required waiver(s) before booking.', 'gather-grove-booking' ),
+						'waiver_required',
+						[
+							'waiver_ids' => $unsigned_waiver_ids,
+							'class_id'   => $class_id_for_waiver,
+							// Internal — the REST layer swaps this for an opaque
+							// signing token via WaiverService::attach_sign_token()
+							// and never returns the raw id to the browser.
+							'client_id'  => $client_id,
+						]
+					);
+				}
+			}
+		}
+
+		// Group booking package gate (v0.7.65, rule 130). When the booker is
+		// paying with a package AND requesting more than one seat, the
+		// package needs to have at least $group_size sessions remaining.
+		// Unlimited packages (sessions_remaining IS NULL) always pass. This
+		// check is pre-transaction; the post-commit deduct_session call
+		// double-checks atomically via its WHERE clause but failing there
+		// after a successful booking insert would leave a free seat — so
+		// we want to fail-fast here.
+		if ( $group_size > 1 && null !== $client_package_id && $client_package_id > 0 ) {
+			$remaining = $wpdb->get_var( $wpdb->prepare(
+				"SELECT sessions_remaining FROM %i
+				 WHERE id = %d AND status IN ( 'active', 'pending' ) LIMIT 1",
+				DbTables::client_packages(),
+				$client_package_id
+			) );
+
+			// null result = package not found OR not active. null sessions_remaining
+			// = unlimited (no check needed).
+			if ( null === $remaining ) {
+				return $this->error_result(
+					__( 'The selected package is no longer available.', 'gather-grove-booking' ),
+					'package_unavailable'
+				);
+			}
+			if ( '' !== (string) $remaining && (int) $remaining < $group_size ) {
+				return $this->error_result(
+					sprintf(
+						/* translators: 1: seats requested  2: sessions left on the package */
+						_n(
+							'You requested %1$d seat but your package only has %2$d session left.',
+							'You requested %1$d seats but your package only has %2$d sessions left.',
+							(int) $remaining,
+							'gather-grove-booking'
+						),
+						$group_size,
+						(int) $remaining
+					),
+					'insufficient_package_sessions',
+					[
+						'requested' => $group_size,
+						'remaining' => (int) $remaining,
+					]
+				);
+			}
+		}
+
+		// -----------------------------------------------------------------------
+		// Steps 3–8 — DB transaction (concurrency-safe critical section).
+		// -----------------------------------------------------------------------
+
+		$booking_id = 0;
+
+		try {
+
+			// Step 3 — Open DB transaction.
+			$wpdb->query( 'START TRANSACTION' );
+
+			// Step 4 — Acquire pessimistic row lock.
+			$session = $wpdb->get_row(
+				$wpdb->prepare(
+					"SELECT * FROM %i WHERE id = %d FOR UPDATE",
+					DbTables::sessions(),
+					$session_id
+				)
+			);
+
+			if ( null === $session ) {
+				$wpdb->query( 'ROLLBACK' );
+				return $this->error_result( __( 'Session not found.', 'gather-grove-booking' ) );
+			}
+
+			// Step 4b — Detect whether this booker already has a seat held
+			// via a 'notified' waitlist row for this session. When true,
+			// the seat was reserved by WaitlistService::promote_next() and
+			// is already counted in seats_taken — the capacity gate must
+			// let them through and the increment below must be skipped to
+			// avoid double-counting. Matches on client_id OR guest_email
+			// so the hold follows the person across guest → logged-in
+			// transitions (the email link may land them logged in as the
+			// account auto-created at waitlist-join time).
+			$has_held_seat = false;
+
+			if ( null !== $client_id && $client_id > 0 ) {
+				$has_held_seat = (bool) $wpdb->get_var(
+					$wpdb->prepare(
+						"SELECT 1 FROM %i
+						 WHERE session_id = %d
+						   AND client_id  = %d
+						   AND status     = 'notified'
+						 LIMIT 1",
+						DbTables::waitlist(),
+						$session_id,
+						$client_id
+					)
+				);
+			}
+
+			if ( ! $has_held_seat && '' !== $guest_email ) {
+				$has_held_seat = (bool) $wpdb->get_var(
+					$wpdb->prepare(
+						"SELECT 1 FROM %i
+						 WHERE session_id  = %d
+						   AND guest_email = %s
+						   AND status      = 'notified'
+						 LIMIT 1",
+						DbTables::waitlist(),
+						$session_id,
+						$guest_email
+					)
+				);
+			}
+
+			// Step 4c — Authoritative duplicate re-check (concurrency audit).
+			// Step 2's pre-flight duplicate check is a non-locking read OUTSIDE
+			// this transaction: two simultaneous submits (double-click, two
+			// tabs) both pass it, then serialize on the Step 4 session lock and
+			// BOTH insert — a duplicate booking, a double-counted seat, and on
+			// a card class potentially two charges. Re-check here, AFTER the
+			// lock, as a LOCKING read (FOR UPDATE) so it reads the latest
+			// committed state rather than this transaction's snapshot — the
+			// first submit's committed row is therefore always visible.
+			// Also covers 'pending_approval' (Step 2 checks only 'confirmed'):
+			// a double-submit on a requires-approval class must not mint two
+			// charged pending rows. Failed-payment retries stay allowed (their
+			// stuck rows are payment_status='pending', excluded below).
+			if ( null !== $client_id && $client_id > 0 ) {
+				$dup = (int) $wpdb->get_var(
+					$wpdb->prepare(
+						"SELECT id FROM %i
+						 WHERE session_id = %d
+						   AND client_id = %d
+						   AND status IN ( 'confirmed', 'pending_approval' )
+						   AND payment_status != 'pending'
+						 LIMIT 1
+						 FOR UPDATE",
+						DbTables::bookings(),
+						$session_id,
+						$client_id
+					)
+				);
+				if ( $dup > 0 ) {
+					$wpdb->query( 'ROLLBACK' );
+					return $this->error_result( __( 'You are already booked for this session.', 'gather-grove-booking' ) );
+				}
+			} elseif ( '' !== $guest_email ) {
+				$dup = (int) $wpdb->get_var(
+					$wpdb->prepare(
+						"SELECT id FROM %i
+						 WHERE session_id = %d
+						   AND guest_email = %s
+						   AND status IN ( 'confirmed', 'pending_approval' )
+						   AND payment_status != 'pending'
+						 LIMIT 1
+						 FOR UPDATE",
+						DbTables::bookings(),
+						$session_id,
+						$guest_email
+					)
+				);
+				if ( $dup > 0 ) {
+					$wpdb->query( 'ROLLBACK' );
+					return $this->error_result( __( 'You are already booked for this session.', 'gather-grove-booking' ) );
+				}
+			}
+
+			// Step 5 — Re-check capacity inside the transaction (authoritative check).
+			// Skipped when the booker has a held seat — the hold already
+			// reserves their slot inside seats_taken. Also skipped when the
+			// caller passes `bypass_capacity = true` (instructor walk-in
+			// override — never exposed to public endpoints). In that case
+			// seats_taken may legitimately exceed capacity for this session.
+			//
+			// Group booking (v0.7.65, rule 130): the group requests
+			// $group_size contiguous seats, so the check compares
+			// `seats_taken + group_size > capacity`. group_size=1 keeps the
+			// original `seats_taken >= capacity` semantics. Group bookings
+			// (>1) where capacity is partial-fillable get an explicit error
+			// rather than auto-waitlisting — group-waitlist UX is its own
+			// piece of work (deferred).
+			// Unlimited sessions (capacity 0, ClassService contract) always
+			// admit — PHP_INT_MAX keeps the group_size comparison valid.
+			$seats_available = CapacityService::is_unlimited( (int) $session->capacity )
+				? PHP_INT_MAX
+				: max( 0, (int) $session->capacity - (int) $session->seats_taken );
+			if ( ! $bypass_capacity && ! $has_held_seat && $seats_available < $group_size ) {
+				$wpdb->query( 'ROLLBACK' );
+
+				if ( $group_size > 1 ) {
+					return [
+						'status'     => 'capacity',
+						'booking_id' => 0,
+						'message'    => sprintf(
+							/* translators: 1: number of seats requested 2: number of seats actually available */
+							_n(
+								'You requested %1$d seat but only %2$d remains on this session.',
+								'You requested %1$d seats but only %2$d remain on this session.',
+								$group_size,
+								'gather-grove-booking'
+							),
+							$group_size,
+							$seats_available
+						),
+						'data'       => [
+							'requested'      => $group_size,
+							'available'      => $seats_available,
+							'capacity_full'  => 0 === $seats_available,
+						],
+					];
+				}
+
+				// Single-seat path — preserve the existing waitlist UX unless the
+				// caller opted out. `bypass_waitlist` is server-set only — never
+				// trusted from REST input — matching the existing
+				// `bypass_capacity` / `bypass_membership_check` pattern.
+				if ( ! empty( $args['bypass_waitlist'] ) ) {
+					return [
+						'status'     => 'capacity',
+						'booking_id' => 0,
+						'message'    => __( 'This session is full.', 'gather-grove-booking' ),
+						'data'       => [
+							'available'     => 0,
+							'capacity_full' => true,
+						],
+					];
+				}
+
+				$waitlist_service = new WaitlistService();
+				$waitlist_id      = $waitlist_service->add_to_waitlist(
+					$session_id,
+					$client_id,
+					$guest_email,
+					$guest_name
+				);
+
+				return [
+					'status'     => 'waitlisted',
+					'booking_id' => 0,
+					'message'    => __( 'This session is full. You have been added to the waitlist.', 'gather-grove-booking' ),
+					'data'       => [ 'waitlist_id' => $waitlist_id ],
+				];
+			}
+
+			// Step 6 — Seat is available. Insert the booking row.
+
+			// Determine payment status at insert time.
+			$class_id = (int) $session->class_id;
+
+			// Admin manual bookings explicitly pass payment_status='comp' or 'paid'
+			// and should never be reclassified by the auto-detect logic below.
+			$explicit_status    = isset( $args['payment_status'] ) ? sanitize_key( $args['payment_status'] ) : '';
+			$is_admin_override  = in_array( $explicit_status, [ 'comp', 'paid' ], true );
+
+			// Rule 33: when paying with an owned package credit, force
+			// payment_method AND booking_type to 'package' regardless of
+			// what the JS sent. The frontend booking JS does not send
+			// booking_type, so without this override the column defaults
+			// to 'dropin' and corrupts type-based reporting.
+			if ( ! empty( $client_package_id ) && $client_package_id > 0 ) {
+				$booking_type   = 'package';
+				$payment_method = 'package';
+			}
+
+			if ( $is_admin_override ) {
+				$payment_status = $explicit_status;
+			} elseif ( ! empty( $client_package_id ) && $client_package_id > 0 ) {
+				// Package bookings are always free.
+				$payment_status = 'free';
+			} elseif ( 'package' === $payment_method ) {
+				$payment_status = 'free';
+			} elseif ( 'balance' === $payment_method ) {
+				// Pay-with-balance bookings settle inline below via
+				// BalanceService::debit_within_tx(). At INSERT time we
+				// optimistically mark 'paid' — the in-transaction debit
+				// either succeeds (in which case the status stays correct)
+				// or fails (in which case the whole transaction ROLLBACKs).
+				$payment_status = 'paid';
+			} elseif ( 'balance_and_card' === $payment_method ) {
+				// Split payment (rule 126 + rule 85): the card portion was
+				// charged synchronously by BookingsController BEFORE this call
+				// (charge-then-book); the balance portion is debited inline in
+				// Step 7b. The row records the FULL price as amount_paid with the
+				// card PaymentIntent as transaction_id. Settled at insert.
+				$payment_status = 'paid';
+			} elseif ( 'stripe' === $payment_method ) {
+				// Will be updated to 'completed' after Stripe confirms.
+				$payment_status = 'pending';
+			} elseif ( empty( $payment_method ) ) {
+				$payment_status = 'free';
+			} else {
+				$payment_status = 'pending';
+			}
+
+			// Override for $0 drop-in sessions regardless of payment method — except
+			// when the admin has explicitly set payment_status (comp / paid).
+			if ( ! $is_admin_override ) {
+				$dropin_price = (float) get_post_meta( $class_id, 'gg_class_price_dropin', true );
+				if ( 0.0 === $dropin_price && 'package' !== $payment_method ) {
+					$payment_status = 'free';
+					$payment_method = 'free';
+				}
+			}
+
+			// Demo Mode runtime gate (Phase 4a). Supersedes everything the
+			// resolution above decided: a demo booking is always comp — never
+			// touches Stripe, a package credit, or a stored balance — and is
+			// stamped is_demo=1 on the row below. Nulling client_package_id here
+			// keeps the rule-33 package-force (already run) inert at the
+			// post-commit package-deduct (Step 9), and forcing payment_method to
+			// 'comp' makes the Step 7b balance debit a no-op.
+			if ( $is_demo ) {
+				$client_package_id = null;
+				$booking_type      = 'dropin';
+				$payment_method    = 'comp';
+				$payment_status    = 'comp';
+				$transaction_id    = 'comp';
+				$amount_paid       = 0.00;
+			}
+
+			// Approval gate (rule 125). When the subject (class OR service)
+			// has *_requires_approval=1 and the caller hasn't bypassed
+			// the gate (admin manual booking), the booking lands in
+			// 'pending_approval' status. Payment still settles normally;
+			// the instructor / admin approves or rejects post-hoc and the
+			// status flips on that action.
+			$subject_for_approval     = $this->resolve_booking_subject( $session );
+			$class_id_for_approval    = $subject_for_approval['post_id'];
+			$approval_meta_key        = $subject_for_approval['meta_prefix'] . 'requires_approval';
+			$requires_approval        = ! $bypass_approval
+				&& ! $is_demo
+				&& 1 === (int) get_post_meta( $class_id_for_approval, $approval_meta_key, true );
+
+			$booking_status = $requires_approval ? 'pending_approval' : 'confirmed';
+
+			$booking_data = [
+				'uuid'               => Uuid::generate(),
+				'session_id'         => $session_id,
+				'client_id'          => $client_id,
+				'guest_name'         => '' !== $guest_name  ? $guest_name  : null,
+				'guest_email'        => '' !== $guest_email ? $guest_email : null,
+				'guest_phone'        => '' !== $guest_phone ? $guest_phone : null,
+				'booking_type'       => $booking_type,
+				'client_package_id'  => $client_package_id,
+				'group_size'         => $group_size,
+				'amount_paid'        => number_format( $amount_paid, 2, '.', '' ),
+				'total_amount'       => null === $total_amount ? null : number_format( $total_amount, 2, '.', '' ),
+				'payment_status'     => $payment_status,
+				'payment_method'     => $payment_method ?: null,
+				'transaction_id'     => $transaction_id ?: null,
+				'status'             => $booking_status,
+				'is_demo'            => $is_demo ? 1 : 0,
+				'notes'              => '' !== $notes ? $notes : null,
+				'tnc_accepted'       => $tnc_accepted,
+				'intake_entry_uuid'  => '' !== $intake_entry_uuid_verified ? $intake_entry_uuid_verified : null,
+				'created_at'         => current_time( 'mysql', true ), // UTC
+				'updated_at'         => current_time( 'mysql', true ),
+			];
+
+			$insert_result = $wpdb->insert( DbTables::bookings(), $booking_data );
+
+			if ( false === $insert_result ) {
+				$wpdb->query( 'ROLLBACK' );
+				Logger::error( 'Booking INSERT failed', [
+					'session_id' => $session_id,
+					'client_id'  => $client_id,
+					'error'      => $wpdb->last_error,
+				] );
+				return $this->error_result( __( 'Booking could not be saved. Please try again.', 'gather-grove-booking' ) );
+			}
+
+			$booking_id = (int) $wpdb->insert_id;
+
+			// Step 7 — Increment seats_taken atomically.
+			// Skipped when the booker already has a held seat (notified
+			// waitlist row) — WaitlistService::promote_next() incremented
+			// seats_taken at offer time, so incrementing again here would
+			// double-count and push the session past capacity. The paired
+			// accept_for_client() call in post-commit flips the notified
+			// row to 'accepted', keeping the
+			//   seats_taken = confirmed_bookings + notified_rows
+			// invariant intact.
+			if ( ! $has_held_seat ) {
+				// Group booking (v0.7.65): increment by group_size, not 1.
+				// Held-seat path still increments by 1 because the original
+				// waitlist promotion always offers a single seat.
+				$update_result = $wpdb->query(
+					$wpdb->prepare(
+						"UPDATE %i
+						 SET seats_taken = seats_taken + %d,
+						     updated_at  = UTC_TIMESTAMP()
+						 WHERE id = %d",
+						DbTables::sessions(),
+						$group_size,
+						$session_id
+					)
+				);
+
+				if ( false === $update_result ) {
+					$wpdb->query( 'ROLLBACK' );
+					Logger::error( 'seats_taken UPDATE failed', [
+						'session_id' => $session_id,
+						'booking_id' => $booking_id,
+						'error'      => $wpdb->last_error,
+					] );
+					return $this->error_result( __( 'Booking could not be completed. Please try again.', 'gather-grove-booking' ) );
+				}
+			}
+
+			// Step 7-guests — Me + Guests fan-out (rule 130 extension). One $0
+			// child row per named guest, linked via parent_booking_id, status
+			// mirroring the parent (incl. pending_approval). group_size=0 keeps
+			// the seat audit invariant: the parent's group_size already accounts
+			// for every seat. Same-transaction so a mid-fanout failure rolls the
+			// whole group back. Guests require a resolved buyer client row (the
+			// household_parent_id anchor); an unresolved buyer skips the fan-out
+			// rather than failing the paid booking.
+			$guest_seats = [];
+			if ( ! empty( $guests ) && null !== $client_id && $client_id > 0 && $group_size > 1 ) {
+				$guests = array_slice( $guests, 0, $group_size - 1 );
+
+				foreach ( $guests as $guest ) {
+					$guest_client_id = \GatherGrove\Booking\Services\ClientService::create_guest_attendee(
+						(int) $client_id,
+						$guest['name'],
+						$guest['email']
+					);
+
+					if ( is_wp_error( $guest_client_id ) ) {
+						$wpdb->query( 'ROLLBACK' );
+						return $this->error_result( $guest_client_id->get_error_message() );
+					}
+
+					// Guests are never present at checkout — flag their unsigned
+					// waivers on the child row (same note contract as walk-ins);
+					// the guest signs via the emailed link or at the door.
+					$guest_notes        = null;
+					$guest_unsigned_ids = \GatherGrove\Booking\Services\WaiverService::unsigned_waiver_ids_for(
+						(int) $guest_client_id,
+						$class_id_for_approval
+					);
+					if ( ! empty( $guest_unsigned_ids ) ) {
+						$guest_notes = sprintf(
+							/* translators: %s: comma-separated waiver IDs */
+							__( '⚠ Waiver pending (guest seat) — unsigned waiver ID(s): %s', 'gather-grove-booking' ),
+							implode( ', ', array_map( 'intval', $guest_unsigned_ids ) )
+						);
+					}
+
+					$child_inserted = $wpdb->insert(
+						DbTables::bookings(),
+						[
+							'uuid'              => Uuid::generate(),
+							'session_id'        => $session_id,
+							'client_id'         => (int) $guest_client_id,
+							'parent_booking_id' => $booking_id,
+							'booking_type'      => 'dropin',
+							'group_size'        => 0, // Seat is accounted on the parent.
+							'amount_paid'       => 0.00,
+							'payment_status'    => 'paid',
+							'payment_method'    => 'group',
+							'transaction_id'    => 'group:' . $booking_id,
+							'status'            => $booking_status,
+							'is_demo'           => $is_demo ? 1 : 0,
+							'notes'             => $guest_notes,
+							'created_at'        => current_time( 'mysql', true ),
+							'updated_at'        => current_time( 'mysql', true ),
+						]
+					);
+
+					if ( false === $child_inserted ) {
+						$wpdb->query( 'ROLLBACK' );
+						Logger::error( 'Guest seat INSERT failed mid-fanout', [
+							'parent_booking_id' => $booking_id,
+							'guest_client_id'   => $guest_client_id,
+							'error'             => $wpdb->last_error,
+						] );
+						return $this->error_result( __( 'Booking could not be saved. Please try again.', 'gather-grove-booking' ) );
+					}
+
+					$guest_seats[] = [
+						'booking_id'   => (int) $wpdb->insert_id,
+						'client_id'    => (int) $guest_client_id,
+						'name'         => $guest['name'],
+						'email'        => $guest['email'],
+						'unsigned_ids' => $guest_unsigned_ids,
+					];
+				}
+			}
+
+			// Step 7a — Session-credit consume (spec §5.2). After the seat is
+			// held, within the SAME transaction, try to draw a session credit
+			// (FIFO-by-expiry) for this client + the session's class type. On
+			// success the booking is credit-paid: record the lot id on the row,
+			// mark it free/session_credit, zero the amount, and skip every
+			// downstream charge (balance debit, package deduct).
+			//
+			// Only attempted for the "would otherwise be charged" path: a real
+			// client, not demo, not a package booking, and not an admin
+			// comp/paid override (those are deliberate explicit states). A $0
+			// free drop-in already needs no payment, so consuming a credit on
+			// it would waste an entitlement — skip when already free.
+			$session_credit_id = null;
+			$credit_eligible   =
+				null !== $client_id && $client_id > 0
+				&& ! $is_demo
+				&& ! $is_admin_override
+				&& ( null === $client_package_id || $client_package_id <= 0 )
+				&& 'package' !== $payment_method
+				&& 'free' !== $payment_status;
+
+			if ( $credit_eligible ) {
+				$class_type_id = $this->resolve_session_class_type_id( $session );
+				if ( $class_type_id > 0 ) {
+					$consumed_lot_id = \GatherGrove\Booking\Services\SessionCreditService::consume_within_tx(
+						(int) $client_id,
+						$class_type_id
+					);
+
+					if ( null !== $consumed_lot_id ) {
+						$session_credit_id = $consumed_lot_id;
+
+						$credit_update = $wpdb->update(
+							DbTables::bookings(),
+							[
+								'session_credit_id' => $session_credit_id,
+								'payment_status'    => 'free',
+								'payment_method'    => 'session_credit',
+								'amount_paid'       => number_format( 0, 2, '.', '' ),
+								'updated_at'        => current_time( 'mysql', true ),
+							],
+							[ 'id' => $booking_id ],
+							[ '%d', '%s', '%s', '%s', '%s' ],
+							[ '%d' ]
+						);
+
+						if ( false === $credit_update ) {
+							$wpdb->query( 'ROLLBACK' );
+							Logger::error( 'Booking session-credit settle UPDATE failed', [
+								'booking_id'        => $booking_id,
+								'session_credit_id' => $session_credit_id,
+								'error'             => $wpdb->last_error,
+							] );
+							return $this->error_result( __( 'Booking could not be completed. Please try again.', 'gather-grove-booking' ) );
+						}
+
+						// The booking is now credit-paid; reflect that in the
+						// in-memory values the post-commit steps key off so the
+						// balance debit + package deduct are skipped and the
+						// confirmation email still fires (free is settled).
+						$payment_status = 'free';
+						$payment_method = 'session_credit';
+						$amount_paid    = 0.00;
+					}
+				}
+			}
+
+			// Step 7b — Pay-with-balance debit (Stage 2.C / rule 126).
+			// Runs INSIDE the booking transaction via debit_within_tx()
+			// so insufficient balance rolls back the booking + seat
+			// increment atomically. The transaction log row is written
+			// post-commit so a logging failure can never roll back a
+			// successful debit (rule 7).
+			$pay_with_balance_debit = null;
+			// Resolve the debit target: the explicit balance_client_id (a household
+			// payer spending their own balance on a member, rule 126 / spec §4.2)
+			// or, by default, the booked client paying from their own balance.
+			$debit_client_id = $balance_client_id ?? $client_id;
+			// Split payment (rule 85) is a balance debit too — of the explicit
+			// balance portion the controller sized to the available credit, with
+			// the card already covering the remainder.
+			$is_split_payment = ( 'balance_and_card' === $payment_method );
+			if ( 'balance' === $payment_method || $is_split_payment ) {
+				if ( null === $debit_client_id || $debit_client_id <= 0 ) {
+					$wpdb->query( 'ROLLBACK' );
+					return $this->error_result( __( 'Pay with balance requires a logged-in client account.', 'gather-grove-booking' ) );
+				}
+
+				// Pure balance debits the full booking amount; a split debits
+				// only the balance portion (the card portion is already charged).
+				$debit_amount = $is_split_payment
+					? (float) ( $balance_debit_amount ?? 0.0 )
+					: $amount_paid;
+
+				if ( $debit_amount <= 0 ) {
+					$wpdb->query( 'ROLLBACK' );
+					return $this->error_result( __( 'Pay with balance requires a non-zero booking amount.', 'gather-grove-booking' ) );
+				}
+
+				if ( $is_split_payment ) {
+					// Split never overdrafts — the card covered the shortfall, so
+					// the balance portion is sized to exactly what's available. If
+					// the balance was drained between the controller's read and this
+					// locked debit, this fails and the whole booking rolls back; the
+					// controller then refunds the card (rule 85).
+					$allow_overdraft = false;
+				} else {
+					// Stage 2.D: subject-level "book now, pay later" toggle
+					// (rule 126). When enabled, the debit is allowed to drive
+					// the balance negative; otherwise insufficient balance
+					// rolls back the whole booking transaction. Reads
+					// gg_class_allow_balance_overdraft for class sessions,
+					// gg_service_allow_balance_overdraft for service-bound
+					// sessions (rule 127).
+					$subject_for_overdraft = $this->resolve_booking_subject( $session );
+					$allow_overdraft = (bool) get_post_meta(
+						$subject_for_overdraft['post_id'],
+						$subject_for_overdraft['meta_prefix'] . 'allow_balance_overdraft',
+						true
+					);
+				}
+
+				$pay_with_balance_debit = \GatherGrove\Booking\Services\BalanceService::debit_within_tx(
+					$debit_client_id,
+					$debit_amount,
+					[
+						'booking_id'      => $booking_id,
+						'allow_overdraft' => $allow_overdraft,
+					]
+				);
+
+				if ( 'ok' !== ( $pay_with_balance_debit['status'] ?? '' ) ) {
+					$wpdb->query( 'ROLLBACK' );
+					return $this->error_result( (string) $pay_with_balance_debit['message'] );
+				}
+			}
+
+			// Step 8 — Commit the transaction.
+			$wpdb->query( 'COMMIT' );
+
+		} catch ( \Throwable $e ) {
+			// On any exception inside the critical section, roll back and surface the error.
+			$wpdb->query( 'ROLLBACK' );
+			Logger::error( 'Booking transaction failed', [
+				'session_id' => $session_id,
+				'client_id'  => $client_id,
+				'error'      => $e->getMessage(),
+			] );
+			return $this->error_result( __( 'An unexpected error occurred. Please try again.', 'gather-grove-booking' ) );
+		}
+
+		// -----------------------------------------------------------------------
+		// Step 9 — POST-COMMIT actions (must never run inside the transaction).
+		// -----------------------------------------------------------------------
+
+		// Log the balance debit audit row (rule 7: side effects outside
+		// the DB transaction). The balance change itself was durable at
+		// COMMIT; this just writes the gg_transactions audit entry.
+		if ( null !== $pay_with_balance_debit && ( $balance_client_id ?? $client_id ) ) {
+			\GatherGrove\Booking\Services\BalanceService::log_balance_transaction(
+				(int) ( $balance_client_id ?? $client_id ),
+				$pay_with_balance_debit,
+				'debit',
+				sprintf(
+					/* translators: %d: booking ID */
+					__( 'Booking payment #%d', 'gather-grove-booking' ),
+					$booking_id
+				),
+				// Record the booked member when a payer funded the booking, so
+				// the audit row makes the cross-account spend explicit.
+				( null !== $balance_client_id && $balance_client_id !== $client_id )
+					? [ 'booking_id' => $booking_id, 'booked_client_id' => $client_id ]
+					: [ 'booking_id' => $booking_id ]
+			);
+		}
+
+		// Notify listeners (seat is held; instructor notifications, admin
+		// suppressor transients, etc. hook here regardless of payment outcome).
+		do_action( 'gather_grove_booking_confirmed', $booking_id, $session_id, $client_id ?? 0 );
+
+		// Approval workflow (rule 125): pending_approval bookings DO settle
+		// payment normally (caller's payment_status reflects that) but the
+		// client-facing confirmation email is deferred — payment_confirmed
+		// fires later from ApprovalService::approve() once the instructor /
+		// admin clicks Approve. Until then we fire a separate
+		// pending_approval action which NotificationService maps to the
+		// instructor approval-request email.
+		if ( 'pending_approval' === $booking_status ) {
+			do_action(
+				'gather_grove_booking_pending_approval',
+				$booking_id,
+				$session_id,
+				$client_id ?? 0,
+				$class_id_for_approval
+			);
+		} elseif ( in_array( $payment_status, [ 'free', 'comp', 'paid', 'completed' ], true ) ) {
+			// For bookings that are already settled at insert time
+			// (package/free/comp/paid), fire the payment-confirmed action
+			// immediately so the confirmation email goes out. Stripe drop-in
+			// bookings are inserted with payment_status='pending' and fire
+			// this later — from the webhook on payment_intent.succeeded, or
+			// from BookingsController when a pre-confirmed payment_intent_id
+			// is supplied.
+			do_action(
+				'gather_grove_booking_payment_confirmed',
+				$booking_id,
+				$session_id,
+				$client_id ?? 0,
+				$payment_status
+			);
+
+			// Bundle-handshakes §2.8 activity stream — `session.booked`
+			// fires alongside the payment-confirmed hook so subscribers see
+			// the same trigger that drives client-confirmation emails.
+			ActivityEmitter::session_booked(
+				ActivityEmitter::resolve_user_id_from_client_id( $client_id ?? 0 ),
+				$session_id,
+				$booking_id
+			);
+		}
+
+		// Deduct from package if applicable — also post-commit per CLAUDE.md.
+		// Group booking (v0.7.65, rule 130): debit N sessions for an N-seat
+		// booking. The package gate above already validated the package has
+		
+		// PackageService is stripped from the free build and client_package_id is
+		// always null there (no package payment option), so the call is guarded.
+		
+
+		// If this booker had a 'waiting' or 'notified' waitlist row for this
+		// session, mark it accepted so it drops off the admin waitlist panel
+		// and the client's "My Waitlist" dashboard section. accept_for_client
+		// tries client_id first, then falls back to guest_email — covers
+		// guest-waitlist → authenticated-booking transitions and token-
+		// verified guest bookings where the client_id was resolved at
+		// Step 1b but the original waitlist row was email-only.
+		( new WaitlistService() )->accept_for_client(
+			$session_id,
+			null !== $client_id ? (int) $client_id : 0,
+			$booking_id,
+			$guest_email
+		);
+
+		// Me + Guests: announce each named guest seat (rule 7 — post-commit).
+		// NotificationService sends the guest their "you've been added" email
+		// (with a waiver signing link when one is pending and an email exists).
+		// Approval-gated bookings defer this until ApprovalService::approve()
+		// flips the group — a guest must not hear about a seat the studio may
+		// still reject.
+		if ( 'pending_approval' !== $booking_status ) {
+			foreach ( $guest_seats as $seat ) {
+				do_action(
+					'gather_grove_guest_seat_created',
+					$seat['booking_id'],
+					$seat['client_id'],
+					$booking_id,
+					$session_id
+				);
+			}
+		}
+
+		// -----------------------------------------------------------------------
+		// Step 10 — Return success.
+		// -----------------------------------------------------------------------
+
+		$booking_row = Booking::find( $booking_id );
+
+		$data = $booking_row ? (array) $booking_row : [];
+		if ( ! empty( $guest_seats ) ) {
+			$data['guest_seats'] = array_map(
+				static fn( array $seat ): array => [
+					'booking_id' => $seat['booking_id'],
+					'name'       => $seat['name'],
+				],
+				$guest_seats
+			);
+		}
+
+		// Approval honesty (audit D1 F6): a requires-approval booking must
+		// not be reported "confirmed" — the booker was previously told
+		// "Booking confirmed." while the row sat pending_approval, making a
+		// later rejection+refund a surprise. Callers treat both values as
+		// success; only the messaging differs.
+		if ( 'pending_approval' === $booking_status ) {
+			return [
+				'status'     => 'pending_approval',
+				'booking_id' => $booking_id,
+				'message'    => __( 'Booking received — this class requires studio approval. You\'ll get an email as soon as it\'s reviewed.', 'gather-grove-booking' ),
+				'data'       => $data,
+			];
+		}
+
+		return [
+			'status'     => 'confirmed',
+			'booking_id' => $booking_id,
+			'message'    => __( 'Booking confirmed.', 'gather-grove-booking' ),
+			'data'       => $data,
+		];
+	}
+
+	// ---------------------------------------------------------------------------
+	// Cancellation
+	// ---------------------------------------------------------------------------
+
+	/**
+	 * Cancels a confirmed booking and opens the seat for the next waitlisted person.
+	 *
+	 * Uses a DB transaction wrapping the booking status update and the atomic
+	 * seats_taken decrement.  Post-commit: fires the cancellation action and
+	 * calls WaitlistService::promote_next().
+	 *
+	 * @param int    $booking_id    Booking to cancel.
+	 * @param string $reason        Optional human-readable cancellation reason.
+	 * @param int    $cancelled_by  WP user ID of the staff member, or 0 for self-cancel.
+	 *
+	 * @return bool  True on success, false on failure.
+	 */
+	public function cancel_booking( int $booking_id, string $reason = '', int $cancelled_by = 0 ): bool {
+		global $wpdb;
+
+		if ( $booking_id <= 0 ) {
+			return false;
+		}
+
+		// Pre-flight check — booking must exist and be confirmed.
+		$booking = Booking::find( $booking_id );
+
+		if ( null === $booking ) {
+			Logger::error( 'cancel_booking: booking not found', [ 'booking_id' => $booking_id ] );
+			return false;
+		}
+
+		if ( 'confirmed' !== $booking->status ) {
+			Logger::error( 'cancel_booking: booking is not confirmed', [
+				'booking_id' => $booking_id,
+				'status'     => $booking->status,
+			] );
+			return false;
+		}
+
+		$session_id = (int) $booking->session_id;
+
+		try {
+
+			$wpdb->query( 'START TRANSACTION' );
+
+			// Update booking status — record who cancelled and why.
+			$updated = $wpdb->update(
+				DbTables::bookings(),
+				[
+					'status'               => 'cancelled',
+					'cancellation_reason'  => sanitize_textarea_field( $reason ),
+					'cancelled_at'         => current_time( 'mysql', true ),
+					'updated_at'           => current_time( 'mysql', true ),
+				],
+				[ 'id' => $booking_id ]
+			);
+
+			if ( false === $updated ) {
+				$wpdb->query( 'ROLLBACK' );
+				Logger::error( 'cancel_booking: booking UPDATE failed', [
+					'booking_id' => $booking_id,
+					'error'      => $wpdb->last_error,
+				] );
+				return false;
+			}
+
+			// Me + Guests cascades (rule 130 extension).
+			$is_guest_child = ! empty( $booking->parent_booking_id );
+
+			if ( $is_guest_child ) {
+				// Cancelling ONE guest seat: its seat is accounted in the
+				// PARENT's group_size, so hand it back there — the seat
+				// decrement below restores exactly 1 (max(1, group_size=0)),
+				// and shrinking the parent keeps a later parent-cancel from
+				// over-restoring. Floor of 1 = the buyer's own seat.
+				// No automatic money/package return on a freed guest seat
+				// (v1) — the studio refunds at its discretion.
+				$wpdb->query(
+					$wpdb->prepare(
+						"UPDATE %i
+						 SET group_size = GREATEST( 1, group_size - 1 ),
+						     updated_at = UTC_TIMESTAMP()
+						 WHERE id = %d",
+						DbTables::bookings(),
+						(int) $booking->parent_booking_id
+					)
+				);
+			} else {
+				// Cancelling the buyer's (parent) booking: named guests can't
+				// attend a booking that no longer exists — cascade the child
+				// rows. Status-only: the parent's group_size restore below
+				// returns EVERY seat, and no per-child cancellation action
+				// fires (the buyer's own notification covers the group; the
+				// waitlist promotes off the parent's freed seats).
+				$wpdb->query(
+					$wpdb->prepare(
+						"UPDATE %i
+						 SET status = 'cancelled',
+						     cancellation_reason = %s,
+						     cancelled_at = %s,
+						     updated_at = %s
+						 WHERE parent_booking_id = %d
+						   AND status IN ( 'confirmed', 'pending_approval' )",
+						DbTables::bookings(),
+						__( 'Group booking cancelled', 'gather-grove-booking' ),
+						current_time( 'mysql', true ),
+						current_time( 'mysql', true ),
+						$booking_id
+					)
+				);
+			}
+
+			// Decrement seats_taken atomically; GREATEST prevents going below 0.
+			// Group booking (v0.7.65, rule 130): cancellation restores ALL
+			// seats from this booking — single row covers the whole group.
+			// Pre-v0.7.65 rows default to group_size=1 (column default), so
+			// existing bookings decrement by 1 unchanged. A guest child row
+			// (group_size=0) restores exactly 1 via the max() floor.
+			$group_size_to_restore = max( 1, (int) ( $booking->group_size ?? 1 ) );
+			$decremented = $wpdb->query(
+				$wpdb->prepare(
+					"UPDATE %i
+					 SET seats_taken = GREATEST( 0, seats_taken - %d ),
+					     updated_at  = UTC_TIMESTAMP()
+					 WHERE id = %d",
+					DbTables::sessions(),
+					$group_size_to_restore,
+					$session_id
+				)
+			);
+
+			if ( false === $decremented ) {
+				$wpdb->query( 'ROLLBACK' );
+				Logger::error( 'cancel_booking: seats_taken decrement failed', [
+					'booking_id' => $booking_id,
+					'session_id' => $session_id,
+					'error'      => $wpdb->last_error,
+				] );
+				return false;
+			}
+
+			$wpdb->query( 'COMMIT' );
+
+		} catch ( \Throwable $e ) {
+			$wpdb->query( 'ROLLBACK' );
+			Logger::error( 'cancel_booking: transaction failed', [
+				'booking_id' => $booking_id,
+				'session_id' => $session_id,
+				'error'      => $e->getMessage(),
+			] );
+			return false;
+		}
+
+		// Post-commit: refund the session credit, if this booking was credit-
+		// paid (spec §5.3). refund() manages its own SELECT … FOR UPDATE
+		// transaction; running it post-commit keeps the credit mutation out of
+		// the booking transaction (rule 7) and avoids nesting transactions.
+		// No-op when the lot is already full or has since expired — expiry is
+		// final and a refund does not resurrect an expired credit (spec §6).
+		$session_credit_id = isset( $booking->session_credit_id ) ? (int) $booking->session_credit_id : 0;
+		if ( $session_credit_id > 0 ) {
+			\GatherGrove\Booking\Services\SessionCreditService::refund( $session_credit_id );
+		}
+
+		// Post-commit: fire cancellation action (NotificationService hooks here).
+		do_action( 'gather_grove_booking_cancelled', $booking_id, $reason );
+
+		// Bundle-handshakes §2.8 activity stream — `session.cancelled`.
+		// Actor = the current WP user (admin/member/instructor); 0 for
+		// system contexts (BookingCleanupJob sweep, etc.). Per
+		// activity-events.md §2, a single `session.cancelled` kind covers
+		// every actor — `context.actor_id` is how subscribers distinguish.
+		ActivityEmitter::session_cancelled(
+			ActivityEmitter::resolve_user_id_from_client_id( (int) ( $booking->client_id ?? 0 ) ),
+			$session_id,
+			$booking_id,
+			get_current_user_id(),
+			$reason
+		);
+
+		// Post-commit: advance the waitlist — one seat just opened up.
+		$waitlist_service = new WaitlistService();
+		$waitlist_service->promote_next( $session_id );
+
+		return true;
+	}
+
+	// ---------------------------------------------------------------------------
+	// Read helpers
+	// ---------------------------------------------------------------------------
+
+	/**
+	 * Returns a single booking row by primary key, or null if not found.
+	 *
+	 * @param int $booking_id  Row ID in gg_bookings.
+	 *
+	 * @return object|null
+	 */
+	public function get_booking( int $booking_id ): ?object {
+		return Booking::find( $booking_id );
+	}
+
+	/**
+	 * Returns booking rows for a session, optionally filtered by status.
+	 *
+	 * Validates $status against known values before using it in a query.
+	 *
+	 * @param int    $session_id  Row ID in gg_sessions.
+	 * @param string $status      Status filter; defaults to 'confirmed'.
+	 *
+	 * @return object[]
+	 */
+	public function get_bookings_for_session( int $session_id, string $status = 'confirmed' ): array {
+		if ( '' !== $status && ! in_array( $status, self::VALID_BOOKING_STATUSES, true ) ) {
+			Logger::error( 'get_bookings_for_session: invalid status filter', [ 'status' => $status ] );
+			return [];
+		}
+
+		return Booking::find_by_session( $session_id, $status );
+	}
+
+	/**
+	 * Returns bookings for a client, optionally filtered by status.
+	 *
+	 * Orders by the session's start_datetime DESC via a JOIN on gg_sessions so
+	 * the most recent (or upcoming) sessions appear first.
+	 *
+	 * @param int    $client_id  gg_clients.id.
+	 * @param string $status     Optional status filter; empty string = all statuses.
+	 *
+	 * @return object[]
+	 */
+	public function get_bookings_for_client( int $client_id, string $status = '' ): array {
+		global $wpdb;
+
+		if ( $client_id <= 0 ) {
+			return [];
+		}
+
+		if ( '' !== $status && ! in_array( $status, self::VALID_BOOKING_STATUSES, true ) ) {
+			Logger::error( 'get_bookings_for_client: invalid status filter', [ 'status' => $status ] );
+			return [];
+		}
+
+		// The optional status filter is a bound flag: '' switches it off, so the
+		// statement is one literal (wp.org Round 12).
+		$results = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT b.*
+				 FROM %i b
+				 INNER JOIN %i s ON s.id = b.session_id
+				 WHERE b.client_id = %d
+				   AND ( %s = '' OR b.status = %s )
+				 ORDER BY s.start_datetime DESC",
+				DbTables::bookings(),
+				DbTables::sessions(),
+				$client_id,
+				$status,
+				$status
+			)
+		);
+
+		return $results ?: [];
+	}
+
+	// ---------------------------------------------------------------------------
+	// Private helpers
+	// ---------------------------------------------------------------------------
+
+	/**
+	 * Builds a standardised error result array.
+	 *
+	 * @param string               $message    Human-readable error description.
+	 * @param string               $error_code Optional machine-readable code
+	 *                                         (e.g. 'membership_required') so
+	 *                                         REST callers can render tailored
+	 *                                         UI. Defaults to empty.
+	 * @param array<string, mixed> $data       Optional supporting data for the
+	 *                                         caller (e.g. required_package_ids).
+	 *
+	 * @return array{status: string, booking_id: int, message: string, error_code: string, data: array<string, mixed>}
+	 */
+	private function error_result( string $message, string $error_code = '', array $data = [] ): array {
+		return [
+			'status'     => 'error',
+			'booking_id' => 0,
+			'message'    => $message,
+			'error_code' => $error_code,
+			'data'       => $data,
+		];
+	}
+
+	/**
+	 * Resolves the "booking subject" for a session: either the ggrove_class
+	 * or the ggrove_service the session is bound to. Used by every booking
+	 * gate (mode / membership / waiver / approval / overdraft) so
+	 * service-bound sessions honour gg_service_* meta instead of
+	 * gg_class_* meta. See Appointments arc Rule 127.
+	 *
+	 * For class-bound sessions, this is a no-op — falls back to class_id
+	 * with the gg_class_ meta prefix, identical to pre-Stage-3.B behaviour.
+	 *
+	 * @return array{post_id:int,kind:string,meta_prefix:string}
+	 */
+	private function resolve_booking_subject( ?object $session ): array {
+		$class_id   = (int) ( $session->class_id   ?? 0 );
+		$service_id = (int) ( $session->service_id ?? 0 );
+
+		if ( $service_id > 0 ) {
+			return [
+				'post_id'     => $service_id,
+				'kind'        => 'service',
+				'meta_prefix' => 'gg_service_',
+			];
+		}
+
+		return [
+			'post_id'     => $class_id,
+			'kind'        => 'class',
+			'meta_prefix' => 'gg_class_',
+		];
+	}
+
+	/**
+	 * Resolves the ggrove_class_type term id for a session, used to look up
+	 * matching session credits (spec §5.2 — "class-type match is exact").
+	 *
+	 * Sessions don't carry a class_type_id column; the type is the
+	 * ggrove_class_type taxonomy term assigned to the session's class CPT. Only
+	 * class sessions can draw session credits — service-bound appointments
+	 * return 0 (no class type, never credit-eligible). Returns the first
+	 * assigned term id, or 0 when none.
+	 *
+	 * @param object $session A locked gg_sessions row (has class_id/service_id).
+	 */
+	private function resolve_session_class_type_id( object $session ): int {
+		$subject = $this->resolve_booking_subject( $session );
+		if ( 'class' !== $subject['kind'] || $subject['post_id'] <= 0 ) {
+			return 0;
+		}
+
+		$terms = get_the_terms( $subject['post_id'], 'ggrove_class_type' );
+		if ( empty( $terms ) || is_wp_error( $terms ) ) {
+			return 0;
+		}
+
+		$first = reset( $terms );
+		return isset( $first->term_id ) ? (int) $first->term_id : 0;
+	}
+}

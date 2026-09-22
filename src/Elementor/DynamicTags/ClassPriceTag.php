@@ -1,0 +1,88 @@
+<?php
+/**
+ * Elementor dynamic tag — outputs the current class drop-in price.
+ */
+
+declare( strict_types=1 );
+
+namespace GatherGrove\Booking\Elementor\DynamicTags;
+
+use GatherGrove\Booking\Utilities\ClassPrice;
+
+defined( 'ABSPATH' ) || exit;
+
+final class ClassPriceTag extends \Elementor\Core\DynamicTags\Tag {
+
+	public function get_name(): string {
+		return 'gg_class_price';
+	}
+
+	public function get_title(): string {
+		return esc_html__( 'Class: Price', 'gather-grove-booking' );
+	}
+
+	public function get_group(): string {
+		return 'gather-grove-booking';
+	}
+
+	public function get_categories(): array {
+		return [ \Elementor\Modules\DynamicTags\Module::TEXT_CATEGORY ];
+	}
+
+	public function get_placeholder(): string {
+		return '$18.00';
+	}
+
+	protected function render(): void {
+		// Show placeholder in editor.
+		if ( \Elementor\Plugin::$instance->editor->is_edit_mode() ) {
+			echo wp_kses_post( $this->get_placeholder() );
+			return;
+		}
+
+		$post_id = get_the_ID();
+		if ( ! $post_id ) {
+			return;
+		}
+
+		// Fallback to queried object for Theme Builder.
+		if ( 'ggrove_class' !== get_post_type( $post_id ) ) {
+			$queried = get_queried_object();
+			if ( $queried instanceof \WP_Post && 'ggrove_class' === $queried->post_type ) {
+				$post_id = $queried->ID;
+			} else {
+				return;
+			}
+		}
+
+		// Resolve through the canonical reader so enrollment courses (priced
+		// from gg_class_course_price) and Pay-What-You-Want classes display
+		// correctly — reading gg_class_price_dropin alone rendered nothing on
+		// every enrollment class (rule 109 / rule 135).
+		if ( ! ClassPrice::is_configured( $post_id ) ) {
+			return;
+		}
+
+		$currency = (string) \GatherGrove\Booking\Admin\Settings\SettingsManager::get( 'general.currency', 'USD' );
+
+		$symbol = '$';
+		if ( 'EUR' === $currency ) {
+			$symbol = '€';
+		} elseif ( 'GBP' === $currency ) {
+			$symbol = '£';
+		}
+
+		if ( ClassPrice::is_pwyw( $post_id ) ) {
+			echo esc_html(
+				sprintf(
+					/* translators: %s: minimum/suggested price with currency symbol */
+					__( 'From %s', 'gather-grove-booking' ),
+					$symbol . number_format( ClassPrice::pwyw_floor( $post_id ), 2 )
+				)
+			);
+			return;
+		}
+
+		echo esc_html( $symbol . number_format( ClassPrice::amount( $post_id ), 2 ) );
+	}
+}

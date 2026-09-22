@@ -1,0 +1,266 @@
+<?php
+/**
+ * REST controller for promo code validation.
+ *
+ * Route: POST /gather-grove/v1/promo/validate
+ * Public endpoint — used by the checkout UI to validate promo codes.
+ * Rate-limited by IP to prevent brute-force code guessing.
+ */
+
+declare( strict_types=1 );
+
+namespace GatherGrove\Booking\REST\Controllers;
+
+defined( 'ABSPATH' ) || exit;
+
+use GatherGrove\Booking\Models\DbTables;
+use GatherGrove\Booking\Services\PromoCodeService;
+use GatherGrove\Booking\Services\PromoGrantService;
+
+final class PromoController {
+
+	private const NAMESPACE = 'gather-grove/v1';
+
+	/**
+	 * Registers REST routes for this controller.
+	 */
+	public function register_routes(): void {
+		// Intentionally public (__return_true): promo codes must be validatable
+		// by logged-out guests during checkout. The endpoint reveals only
+		// whether a code is valid for a given amount/context (no private data),
+		// re-validates everything server-side at apply time (never trusts the
+		// client), and IP-rate-limits to 10 requests / 60s inside validate()
+		// to deter code-guessing.
+		register_rest_route( self::NAMESPACE, '/promo/validate', [
+			[
+				'methods'             => \WP_REST_Server::CREATABLE,
+				'callback'            => [ $this, 'validate' ],
+				'permission_callback' => '__return_true',
+				'args'                => [
+					'code' => [
+						'required'          => true,
+						'sanitize_callback' => 'sanitize_text_field',
+					],
+					'context' => [
+						'required'          => true,
+						'sanitize_callback' => 'sanitize_key',
+						'validate_callback' => function ( $value ): bool {
+							return in_array( $value, [ 'dropin', 'packages', 'memberships' ], true );
+						},
+					],
+					'amount' => [
+						'required'          => true,
+						'validate_callback' => function ( $value ): bool {
+							return is_numeric( $value ) && (float) $value > 0;
+						},
+						'sanitize_callback' => function ( $value ): float {
+							return (float) $value;
+						},
+					],
+					'class_id' => [
+						'required'          => false,
+						'sanitize_callback' => 'absint',
+						'default'           => 0,
+					],
+					'email' => [
+						'required'          => false,
+						'sanitize_callback' => 'sanitize_email',
+						'default'           => '',
+					],
+					'quantity' => [
+						'required'          => false,
+						'sanitize_callback' => 'absint',
+						'default'           => 1,
+					],
+				],
+			],
+		] );
+
+		// Family Promo (Option A): issue a capped, single-redemption grant for a
+		// multi-member family booking. Logged-in only (multi-member is a logged-in
+		// payer flow, rule 126); the handler IP-rate-limits + validates the code
+		// once, then PromoGrantService stores the server-side order.
+		register_rest_route( self::NAMESPACE, '/promo/family-grant', [
+			[
+				'methods'             => \WP_REST_Server::CREATABLE,
+				'callback'            => [ $this, 'family_grant' ],
+				'permission_callback' => function (): bool {
+					return is_user_logged_in();
+				},
+				'args'                => [
+					'code'         => [
+						'required'          => true,
+						'sanitize_callback' => 'sanitize_text_field',
+					],
+					'session_id'   => [
+						'required'          => true,
+						'sanitize_callback' => 'absint',
+					],
+					'member_count' => [
+						'required'          => true,
+						'sanitize_callback' => 'absint',
+					],
+					'amount'       => [
+						'required'          => true,
+						'validate_callback' => function ( $value ): bool {
+							return is_numeric( $value ) && (float) $value > 0;
+						},
+						'sanitize_callback' => function ( $value ): float {
+							return (float) $value;
+						},
+					],
+				],
+			],
+		] );
+	}
+
+	/**
+	 * POST /gather-grove/v1/promo/validate
+	 *
+	 * @param \WP_REST_Request $request
+	 * @return \WP_REST_Response|\WP_Error
+	 */
+	public function validate( \WP_REST_Request $request ) {
+		// Rate limiting by IP — max 10 attempts per 60 seconds.
+		$ip_hash       = md5( sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0' ) ) );
+		$transient_key = 'gather_grove_promo_rl_' . $ip_hash;
+		$attempts      = (int) get_transient( $transient_key );
+
+		if ( $attempts >= 10 ) {
+			return new \WP_Error(
+				'rate_limited',
+				__( 'Too many attempts. Please wait a moment and try again.', 'gather-grove-booking' ),
+				[ 'status' => 429 ]
+			);
+		}
+
+		set_transient( $transient_key, $attempts + 1, 60 );
+
+		$code     = (string) $request->get_param( 'code' );
+		$context  = (string) $request->get_param( 'context' );
+		$amount   = (float) $request->get_param( 'amount' );
+		$class_id = absint( $request->get_param( 'class_id' ) );
+		$email    = (string) $request->get_param( 'email' );
+		$quantity = max( 1, absint( $request->get_param( 'quantity' ) ) );
+
+		// Resolve email + client_id for logged-in users when not supplied.
+		$client_id = 0;
+		if ( is_user_logged_in() ) {
+			$current = wp_get_current_user();
+			if ( '' === $email && $current && $current->user_email ) {
+				$email = $current->user_email;
+			}
+			global $wpdb;
+			$client_id = (int) $wpdb->get_var(
+				$wpdb->prepare(
+					"SELECT id FROM %i WHERE user_id = %d",
+					DbTables::clients(),
+					$current->ID
+				)
+			);
+		}
+
+		$result = PromoCodeService::validate( $code, $context, $amount, $class_id, $email, $client_id, $quantity );
+
+		if ( $result['valid'] ) {
+			return new \WP_REST_Response( $result, 200 );
+		}
+
+		return new \WP_Error(
+			'invalid_promo',
+			$result['message'],
+			[ 'status' => 422 ]
+		);
+	}
+
+	/**
+	 * POST /gather-grove/v1/promo/family-grant
+	 *
+	 * Validates a promo ONCE for a whole family order and returns a signed,
+	 * capped grant token the booking form then spends one slot from per member
+	 * (Family Promo Option A — one redemption, every member discounted). See
+	 * PromoGrantService for the security model.
+	 *
+	 * @param \WP_REST_Request $request
+	 * @return \WP_REST_Response|\WP_Error
+	 */
+	public function family_grant( \WP_REST_Request $request ) {
+		// Shared IP rate limit with /promo/validate (anti brute-force).
+		$ip_hash       = md5( sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0' ) ) );
+		$transient_key = 'gather_grove_promo_rl_' . $ip_hash;
+		$attempts      = (int) get_transient( $transient_key );
+
+		if ( $attempts >= 10 ) {
+			return new \WP_Error(
+				'rate_limited',
+				__( 'Too many attempts. Please wait a moment and try again.', 'gather-grove-booking' ),
+				[ 'status' => 429 ]
+			);
+		}
+
+		set_transient( $transient_key, $attempts + 1, 60 );
+
+		$code         = (string) $request->get_param( 'code' );
+		$session_id   = absint( $request->get_param( 'session_id' ) );
+		$member_count = max( 1, absint( $request->get_param( 'member_count' ) ) );
+		$amount       = (float) $request->get_param( 'amount' );
+
+		global $wpdb;
+
+		// Resolve class_id from the session (for restriction checks) — the same
+		// lookup BookingsController uses for its promo validation.
+		$class_id = 0;
+		if ( $session_id > 0 ) {
+			$class_id = (int) $wpdb->get_var(
+				$wpdb->prepare(
+					"SELECT class_id FROM %i WHERE id = %d",
+					DbTables::sessions(),
+					$session_id
+				)
+			);
+		}
+
+		// The PAYER is the redeemer (rule 82) — always the logged-in user.
+		$current   = wp_get_current_user();
+		$email     = ( $current && $current->user_email ) ? (string) $current->user_email : '';
+		$client_id = (int) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT id FROM %i WHERE user_id = %d",
+				DbTables::clients(),
+				$current->ID
+			)
+		);
+
+		// Validate ONCE for the whole order — full gates (rule 68). The per-member
+		// bookings then skip the gates and just re-derive the discount. member_count
+		// is the order quantity, so a group-discount "N+" code is gated here for the
+		// whole family (the per-member bookings book single-seat and skip the gate).
+		$result = PromoCodeService::validate( $code, 'dropin', $amount, $class_id, $email, $client_id, $member_count );
+		if ( empty( $result['valid'] ) ) {
+			return new \WP_Error(
+				'invalid_promo',
+				$result['message'] ?? __( 'Invalid promo code.', 'gather-grove-booking' ),
+				[ 'status' => 422 ]
+			);
+		}
+
+		$grant               = PromoGrantService::issue(
+			(int) $result['promo_id'],
+			$member_count,
+			$amount,
+			$class_id,
+			$email,
+			$client_id
+		);
+		$per_member_discount = (float) $result['discount'];
+
+		return new \WP_REST_Response( [
+			'valid'               => true,
+			'grant'               => $grant['token'],
+			'discount_per_member' => $per_member_discount,
+			'total_discount'      => round( $per_member_discount * $member_count, 2 ),
+			'member_count'        => $member_count,
+			'label'               => $result['label'] ?? '',
+		], 200 );
+	}
+}

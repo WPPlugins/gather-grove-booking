@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Gather Grove leaf-drop brand mark — Sage fill.
+  Companion to the admin-menu icon (rule 70, src/Admin/Admin.php) which uses
+  #000 fills required by WordPress's admin menu CSS mask recolor pipeline.
+  This Sage version is for contexts that need a coloured brand asset:
+  PNG export footer, future Branding tab, favicon-style applications.
+  viewBox matches the admin icon for asset interchangeability.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" aria-hidden="true">
+	<circle cx="5.5" cy="6.5" r="2.5" fill="#8EB18C"/>
+	<path d="M1 14 Q1 11 5.5 11 Q10 11 10 14 Z" fill="#8EB18C"/>
+	<circle cx="10" cy="5.5" r="2.8" fill="#8EB18C"/>
+	<path d="M5 13 Q5 9.5 10 9.5 Q15 9.5 15 13 Z" fill="#8EB18C"/>
+	<circle cx="14.5" cy="6.5" r="2.5" fill="#8EB18C"/>
+	<path d="M10 14 Q10 11 14.5 11 Q19 11 19 14 Z" fill="#8EB18C"/>
+	<path d="M10 13 Q10 16 8.5 16.5 Q7 16 8.5 14.5 Q9 14 10 13 Z" fill="#8EB18C"/>
+	<path d="M10 13 Q10 16 11.5 16.5 Q13 16 11.5 14.5 Q11 14 10 13 Z" fill="#8EB18C" opacity="0.4"/>
+</svg>

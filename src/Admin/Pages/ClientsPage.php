@@ -1,0 +1,4039 @@
+<?php
+/**
+ * Gather Grove Clients admin page.
+ *
+ * Renders a WP_List_Table for all clients and a read-only detail view.
+ *
+ * Slugs:
+ *   List   → admin.php?page=gg-booking-clients
+ *   Detail → admin.php?page=gg-booking-clients&view=detail&user_id=X
+ */
+
+declare( strict_types=1 );
+
+namespace GatherGrove\Booking\Admin\Pages;
+
+defined( 'ABSPATH' ) || exit;
+
+use GatherGrove\Booking\Admin\Settings\SettingsManager;
+use GatherGrove\Booking\Models\DbTables;
+use GatherGrove\Booking\Services\BalanceService;
+use GatherGrove\Booking\Services\ClientService;
+use GatherGrove\Booking\Services\NotificationService;
+use GatherGrove\Booking\Services\PackageService;
+use GatherGrove\Booking\Services\SessionCreditService;
+use GatherGrove\Booking\Utilities\BookingAmountDisplay;
+use GatherGrove\Booking\Utilities\CurrencyHelper;
+use GatherGrove\Booking\Utilities\DateTimeHelper;
+
+if ( ! class_exists( 'WP_List_Table' ) ) {
+	require_once ABSPATH . 'wp-admin/includes/class-wp-list-table.php';
+}
+
+// =============================================================================
+// List Table
+// =============================================================================
+
+/**
+ * WP_List_Table implementation for the clients list.
+ *
+ * @internal Used only by ClientsPage.
+ */
+final class Clients_List_Table extends \WP_List_Table {
+
+	/** @var string Date format from settings. */
+	private string $date_format;
+
+	/** @var string Currency code. */
+	private string $currency;
+
+	/** Allowed client filter values. */
+	private const ALLOWED_FILTERS = [
+		'all',
+		'has_package',
+		'has_credit',
+		'guests_only',
+		'hide_staff',
+	];
+
+	public function __construct() {
+		parent::__construct( [
+			'singular' => 'client',
+			'plural'   => 'clients',
+			'ajax'     => false,
+		] );
+
+		$this->date_format = SettingsManager::get( 'general.date_format', get_option( 'date_format', 'F j, Y' ) );
+		$this->currency    = SettingsManager::get( 'general.currency', 'USD' );
+	}
+
+	public function get_columns(): array {
+		return [
+			'name'           => esc_html__( 'Name', 'gather-grove-booking' ),
+			'email'          => esc_html__( 'Email', 'gather-grove-booking' ),
+			'phone'          => esc_html__( 'Phone', 'gather-grove-booking' ),
+			'total_bookings' => esc_html__( 'Bookings', 'gather-grove-booking' ),
+			'last_booking'   => esc_html__( 'Last Booking', 'gather-grove-booking' ),
+			'active_packages'=> esc_html__( 'Packages', 'gather-grove-booking' ),
+			'studio_credit'  => esc_html__( 'Credit', 'gather-grove-booking' ),
+			'member_since'   => esc_html__( 'Member Since', 'gather-grove-booking' ),
+			'actions'        => '',
+		];
+	}
+
+	public function get_sortable_columns(): array {
+		return [
+			'name'         => [ 'display_name', false ],
+			'member_since' => [ 'user_registered', true ],
+		];
+	}
+
+	/**
+	 * @param object $item
+	 * @param string $column_name
+	 */
+	protected function column_default( $item, $column_name ): string {
+		switch ( $column_name ) {
+			case 'name':
+				return $this->render_name_cell( $item );
+
+			case 'email':
+				$out = '<a href="' . esc_url( 'mailto:' . $item->user_email ) . '">'
+					. esc_html( $item->user_email ) . '</a>';
+				// Surface unverified emails inline (v0.7.64). Verified emails
+				// render bare — only the exception needs a visual flag.
+				if ( '1' !== (string) ( $item->email_verified ?? '0' ) ) {
+					$out .= ' <span class="gg-badge gg-badge--unverified" title="' .
+						esc_attr__( "This client's email address has not been verified.", 'gather-grove-booking' ) .
+						'">' . esc_html__( 'Unverified', 'gather-grove-booking' ) . '</span>';
+				}
+				return $out;
+
+			case 'phone':
+				return esc_html( $item->phone ?? '—' );
+
+			case 'total_bookings':
+				return esc_html( (string) absint( $item->total_bookings ) );
+
+			case 'last_booking':
+				return esc_html( $this->format_date( $item->last_booking ?? '' ) );
+
+			case 'active_packages':
+				return esc_html( (string) absint( $item->active_packages ) );
+
+			case 'studio_credit':
+				return esc_html(
+					CurrencyHelper::format( (float) ( $item->studio_credit_balance ?? 0 ), $this->currency )
+				);
+
+			case 'member_since':
+				return esc_html( $this->format_date( $item->user_registered ?? '' ) );
+
+			case 'actions':
+				return $this->render_actions_cell( $item );
+
+			default:
+				return '';
+		}
+	}
+
+	public function prepare_items(): void {
+		$this->_column_headers = [
+			$this->get_columns(),
+			[],
+			$this->get_sortable_columns(),
+		];
+
+		$per_page     = 25;
+		$current_page = $this->get_pagenum();
+		$offset       = ( $current_page - 1 ) * $per_page;
+
+		[ $like, $has_package, $has_credit, $guests_only, $hide_staff ] = $this->filter_values();
+
+		global $wpdb;
+
+		// Whitelisted ORDER BY, bound as %i.%i.
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$raw_orderby = sanitize_key( wp_unslash( $_GET['orderby'] ?? 'user_registered' ) );
+		$orderby_map = [
+			'display_name'    => [ 'u', 'display_name' ],
+			'user_registered' => [ 'u', 'user_registered' ],
+		];
+		[ $order_alias, $order_col ] = $orderby_map[ $raw_orderby ] ?? [ 'u', 'user_registered' ];
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$raw_order = strtoupper( sanitize_key( wp_unslash( $_GET['order'] ?? 'desc' ) ) );
+		$desc      = 'ASC' !== $raw_order;
+
+		// Search and the client filter are folded into ONE fixed statement
+		// via bindable flags ( %s = '' OR … ) / ( %d = 0 OR … ); the staff
+		// exclusion binds the capability meta key and role patterns.
+		$cap_key    = $wpdb->prefix . 'capabilities';
+		$admin_like = '%"administrator"%';
+		$instr_like = '%"gg_instructor"%';
+
+		// COUNT — wrap base query in subquery for correct count with GROUP BY.
+		$total_items = (int) $wpdb->get_var( $wpdb->prepare(
+			"SELECT COUNT(*) FROM (
+			   SELECT u.ID
+			   FROM {$wpdb->users} u
+			   LEFT JOIN %i gc ON gc.user_id = u.ID
+			   LEFT JOIN %i b
+			     ON b.client_id = gc.id AND b.status = 'confirmed'
+			   LEFT JOIN %i cp
+			     ON cp.client_id = gc.id AND cp.status = 'active'
+			   WHERE gc.id IS NOT NULL
+			     AND ( %s = '' OR ( u.display_name LIKE %s OR u.user_email LIKE %s ) )
+			     AND ( %d = 0 OR gc.studio_credit_balance > 0 )
+			     AND ( %d = 0 OR gc.is_guest = 1 )
+			     AND ( %d = 0 OR u.ID NOT IN (
+			           SELECT user_id FROM {$wpdb->usermeta}
+			           WHERE meta_key = %s
+			             AND ( meta_value LIKE %s OR meta_value LIKE %s )
+			         ) )
+			   GROUP BY u.ID, gc.id
+			   HAVING ( %d = 0 OR COUNT( DISTINCT cp.id ) > 0 )
+			 ) as t",
+			[
+				DbTables::clients(),
+				DbTables::bookings(),
+				DbTables::client_packages(),
+				$like, $like, $like,
+				$has_credit,
+				$guests_only,
+				$hide_staff, $cap_key, $admin_like, $instr_like,
+				$has_package,
+			]
+		) );
+
+		// Data query. The sort direction cannot be bound, so the two
+		// directions are two complete literal statements.
+		if ( $desc ) {
+			$this->items = $wpdb->get_results( $wpdb->prepare(
+				"SELECT u.ID, u.display_name, u.user_email, u.user_registered,
+				        gc.phone, gc.studio_credit_balance, gc.is_guest, gc.email_verified,
+				        COUNT( DISTINCT b.id )  AS total_bookings,
+				        MAX( b.created_at )     AS last_booking,
+				        COUNT( DISTINCT cp.id ) AS active_packages
+				 FROM {$wpdb->users} u
+				 LEFT JOIN %i gc ON gc.user_id = u.ID
+				 LEFT JOIN %i b
+				   ON b.client_id = gc.id AND b.status = 'confirmed'
+				 LEFT JOIN %i cp
+				   ON cp.client_id = gc.id AND cp.status = 'active'
+				 WHERE gc.id IS NOT NULL
+				   AND ( %s = '' OR ( u.display_name LIKE %s OR u.user_email LIKE %s ) )
+				   AND ( %d = 0 OR gc.studio_credit_balance > 0 )
+				   AND ( %d = 0 OR gc.is_guest = 1 )
+				   AND ( %d = 0 OR u.ID NOT IN (
+				         SELECT user_id FROM {$wpdb->usermeta}
+				         WHERE meta_key = %s
+				           AND ( meta_value LIKE %s OR meta_value LIKE %s )
+				       ) )
+				 GROUP BY u.ID, gc.id
+				 HAVING ( %d = 0 OR COUNT( DISTINCT cp.id ) > 0 )
+				 ORDER BY %i.%i DESC
+				 LIMIT %d OFFSET %d",
+				[
+					DbTables::clients(),
+					DbTables::bookings(),
+					DbTables::client_packages(),
+					$like, $like, $like,
+					$has_credit,
+					$guests_only,
+					$hide_staff, $cap_key, $admin_like, $instr_like,
+					$has_package,
+					$order_alias, $order_col,
+					$per_page, $offset,
+				]
+			) );
+		} else {
+			$this->items = $wpdb->get_results( $wpdb->prepare(
+				"SELECT u.ID, u.display_name, u.user_email, u.user_registered,
+				        gc.phone, gc.studio_credit_balance, gc.is_guest, gc.email_verified,
+				        COUNT( DISTINCT b.id )  AS total_bookings,
+				        MAX( b.created_at )     AS last_booking,
+				        COUNT( DISTINCT cp.id ) AS active_packages
+				 FROM {$wpdb->users} u
+				 LEFT JOIN %i gc ON gc.user_id = u.ID
+				 LEFT JOIN %i b
+				   ON b.client_id = gc.id AND b.status = 'confirmed'
+				 LEFT JOIN %i cp
+				   ON cp.client_id = gc.id AND cp.status = 'active'
+				 WHERE gc.id IS NOT NULL
+				   AND ( %s = '' OR ( u.display_name LIKE %s OR u.user_email LIKE %s ) )
+				   AND ( %d = 0 OR gc.studio_credit_balance > 0 )
+				   AND ( %d = 0 OR gc.is_guest = 1 )
+				   AND ( %d = 0 OR u.ID NOT IN (
+				         SELECT user_id FROM {$wpdb->usermeta}
+				         WHERE meta_key = %s
+				           AND ( meta_value LIKE %s OR meta_value LIKE %s )
+				       ) )
+				 GROUP BY u.ID, gc.id
+				 HAVING ( %d = 0 OR COUNT( DISTINCT cp.id ) > 0 )
+				 ORDER BY %i.%i ASC
+				 LIMIT %d OFFSET %d",
+				[
+					DbTables::clients(),
+					DbTables::bookings(),
+					DbTables::client_packages(),
+					$like, $like, $like,
+					$has_credit,
+					$guests_only,
+					$hide_staff, $cap_key, $admin_like, $instr_like,
+					$has_package,
+					$order_alias, $order_col,
+					$per_page, $offset,
+				]
+			) );
+		}
+
+		if ( ! is_array( $this->items ) ) {
+			$this->items = [];
+		}
+
+		$this->set_pagination_args( [
+			'total_items' => $total_items,
+			'per_page'    => $per_page,
+		] );
+	}
+
+	protected function extra_tablenav( $which ): void {
+		if ( 'top' !== $which ) {
+			return;
+		}
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$current_filter = sanitize_text_field( wp_unslash( $_GET['client_filter'] ?? 'all' ) );
+		if ( ! in_array( $current_filter, self::ALLOWED_FILTERS, true ) ) {
+			$current_filter = 'all';
+		}
+
+		$filter_labels = [
+			'all'         => __( 'All Clients', 'gather-grove-booking' ),
+			'has_package' => __( 'Has Active Package', 'gather-grove-booking' ),
+			'has_credit'  => __( 'Has Credit Balance', 'gather-grove-booking' ),
+			'guests_only' => __( 'Guests Only', 'gather-grove-booking' ),
+			'hide_staff'  => __( 'Hide Staff', 'gather-grove-booking' ),
+		];
+
+		echo '<div class="alignleft actions">';
+		echo '<select name="client_filter">';
+		foreach ( $filter_labels as $val => $label ) {
+			printf(
+				'<option value="%s"%s>%s</option>',
+				esc_attr( $val ),
+				selected( $current_filter, $val, false ),
+				esc_html( $label )
+			);
+		}
+		echo '</select>';
+		submit_button( esc_html__( 'Filter', 'gather-grove-booking' ), 'button', 'filter_action', false );
+		echo '</div>';
+	}
+
+	// ── Private helpers ──────────────────────────────────────────────────────
+
+	/**
+	 * Resolves the search box and the client filter into flat, bindable
+	 * values for the fixed statements in prepare_items() and the CSV export.
+	 *
+	 * The LIKE pattern is '' when there is no search; exactly one of the
+	 * four filter flags is 1 (none for "all"). Each flag disables its clause
+	 * when 0 via ( %d = 0 OR … ).
+	 *
+	 * @return array{0: string, 1: int, 2: int, 3: int, 4: int} [ search LIKE, has_package, has_credit, guests_only, hide_staff ].
+	 */
+	public function filter_values(): array {
+		global $wpdb;
+
+		// Search by name or email.
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$search = sanitize_text_field( wp_unslash( $_GET['s'] ?? '' ) );
+		$like   = '' !== $search ? '%' . $wpdb->esc_like( $search ) . '%' : '';
+
+		// Client filter.
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$client_filter = sanitize_text_field( wp_unslash( $_GET['client_filter'] ?? 'all' ) );
+		if ( ! in_array( $client_filter, self::ALLOWED_FILTERS, true ) ) {
+			$client_filter = 'all';
+		}
+
+		return [
+			$like,
+			'has_package' === $client_filter ? 1 : 0,
+			'has_credit' === $client_filter ? 1 : 0,
+			'guests_only' === $client_filter ? 1 : 0,
+			'hide_staff' === $client_filter ? 1 : 0,
+		];
+	}
+
+	/** @param object $item */
+	private function render_name_cell( object $item ): string {
+		$detail_url = add_query_arg(
+			[
+				'page'    => 'gg-booking-clients',
+				'view'    => 'detail',
+				'user_id' => absint( $item->ID ),
+			],
+			admin_url( 'admin.php' )
+		);
+		$name = esc_html( $item->display_name ?: __( '(no name)', 'gather-grove-booking' ) );
+		$out  = '<a href="' . esc_url( $detail_url ) . '" class="row-title">' . $name . '</a>';
+
+		if ( ! empty( $item->is_guest ) ) {
+			$out .= ' <span class="gg-badge gg-badge--free">' . esc_html__( 'Guest', 'gather-grove-booking' ) . '</span>';
+		} else {
+			$role_badge = self::role_badge_for_user( absint( $item->ID ) );
+			if ( '' !== $role_badge ) {
+				$out .= ' ' . $role_badge;
+			}
+		}
+
+		return $out;
+	}
+
+	/**
+	 * Returns a single role badge (Admin or Instructor) or empty string.
+	 * Admin takes priority over Instructor when a user has both roles.
+	 */
+	public static function role_badge_for_user( int $user_id ): string {
+		if ( $user_id <= 0 ) {
+			return '';
+		}
+		$user = get_userdata( $user_id );
+		if ( ! $user ) {
+			return '';
+		}
+		$roles = (array) $user->roles;
+		if ( in_array( 'administrator', $roles, true ) ) {
+			return '<span class="gg-badge gg-badge--admin">' . esc_html__( 'Admin', 'gather-grove-booking' ) . '</span>';
+		}
+		if ( in_array( 'gg_instructor', $roles, true ) ) {
+			return '<span class="gg-badge gg-badge--instructor">' . esc_html__( 'Instructor', 'gather-grove-booking' ) . '</span>';
+		}
+		return '';
+	}
+
+	/** @param object $item */
+	private function render_actions_cell( object $item ): string {
+		$user_id    = absint( $item->ID );
+		$detail_url = add_query_arg(
+			[
+				'page'    => 'gg-booking-clients',
+				'view'    => 'detail',
+				'user_id' => $user_id,
+				'tab'     => 'bookings',
+			],
+			admin_url( 'admin.php' )
+		);
+		$edit_url = get_edit_user_link( $user_id );
+
+		$actions = [
+			'view'   => '<a href="' . esc_url( $detail_url ) . '">' . esc_html__( 'View', 'gather-grove-booking' ) . '</a>',
+			'edit'   => '<a href="' . esc_url( $edit_url ) . '">' . esc_html__( 'Edit', 'gather-grove-booking' ) . '</a>',
+			'delete' => '<a href="#"'
+				. ' class="gg-booking-delete-client-link gg-booking-action-link gg-booking-action-link--danger"'
+				. ' data-user-id="' . $user_id . '"'
+				. ' data-name="' . esc_attr( $item->display_name ?: __( 'this client', 'gather-grove-booking' ) ) . '"'
+				. ' data-nonce="' . esc_attr( wp_create_nonce( 'gather_grove_delete_client_' . $user_id ) ) . '">'
+				. esc_html__( 'Delete', 'gather-grove-booking' )
+				. '</a>',
+		];
+
+		return $this->row_actions( $actions );
+	}
+
+	private function format_date( string $datetime ): string {
+		if ( empty( $datetime ) || '0000-00-00 00:00:00' === $datetime ) {
+			return '—';
+		}
+		try {
+			$dt = new \DateTimeImmutable( $datetime, new \DateTimeZone( 'UTC' ) );
+			return $dt->format( $this->date_format );
+		} catch ( \Exception $e ) {
+			return $datetime;
+		}
+	}
+}
+
+// =============================================================================
+// Page class
+// =============================================================================
+
+final class ClientsPage {
+
+	/**
+	 * Registers AJAX handlers. Called from Admin::init().
+	 */
+	public function init(): void {
+		add_action( 'wp_ajax_gather_grove_admin_cancel_membership', [ $this, 'ajax_cancel_membership' ] );
+		add_action( 'wp_ajax_gather_grove_admin_save_client_profile', [ $this, 'ajax_save_client_profile' ] );
+		add_action( 'wp_ajax_gather_grove_admin_save_client_notes', [ $this, 'ajax_save_client_notes' ] );
+		add_action( 'wp_ajax_gather_grove_refund_package_purchase',  [ $this, 'ajax_refund_package_purchase' ] );
+		add_action( 'wp_ajax_gather_grove_expire_client_package',    [ $this, 'ajax_expire_client_package' ] );
+		add_action( 'wp_ajax_gather_grove_refund_membership_charge', [ $this, 'ajax_refund_membership_charge' ] );
+		add_action( 'wp_ajax_gather_grove_admin_add_client',         [ $this, 'ajax_add_client' ] );
+		add_action( 'wp_ajax_gather_grove_admin_delete_client',      [ $this, 'ajax_delete_client' ] );
+		add_action( 'wp_ajax_gather_grove_admin_credit_balance',     [ $this, 'ajax_credit_balance' ] );
+		add_action( 'wp_ajax_gather_grove_admin_debit_balance',      [ $this, 'ajax_debit_balance' ] );
+		add_action( 'wp_ajax_gather_grove_admin_grant_session_credit', [ $this, 'ajax_grant_session_credit' ] );
+		add_action( 'wp_ajax_gather_grove_adjust_package_sessions',  [ $this, 'ajax_adjust_package_sessions' ] );
+		add_action( 'wp_ajax_gather_grove_admin_resend_verification', [ $this, 'ajax_resend_verification' ] );
+		add_action( 'wp_ajax_gather_grove_household_add_dependent',  [ $this, 'ajax_household_add_dependent' ] );
+		add_action( 'wp_ajax_gather_grove_household_link_member',    [ $this, 'ajax_household_link_member' ] );
+		add_action( 'wp_ajax_gather_grove_household_unlink_member',  [ $this, 'ajax_household_unlink_member' ] );
+
+		// Priority 20 so the 'gather-grove-admin' style handle (registered by
+		// Admin::enqueue_assets at the default priority) exists when we attach.
+		add_action( 'admin_enqueue_scripts', [ $this, 'get_column_widths' ], 20 );
+	}
+
+	/**
+	 * Emits inline CSS to constrain the Actions column width on the Clients
+	 * list screen. Keeps the row-actions cell from stretching the layout.
+	 */
+	public function get_column_widths(): void {
+		$screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
+		if ( ! $screen || false === strpos( (string) $screen->id, 'gg-booking-clients' ) ) {
+			return;
+		}
+		wp_add_inline_style( 'gather-grove-admin', '.wp-list-table .column-actions { width: 120px; }' );
+	}
+
+	/**
+	 * AJAX: save client profile fields from admin detail page.
+	 */
+	public function ajax_save_client_profile(): void {
+		check_ajax_referer( 'gather_grove_admin_client_profile', 'nonce' );
+
+		if ( ! current_user_can( 'gg_manage_bookings' ) ) {
+			wp_send_json_error(
+				[ 'message' => __( 'Permission denied.', 'gather-grove-booking' ) ],
+				403
+			);
+		}
+
+		$user_id    = absint( $_POST['user_id'] ?? 0 );
+		$first_name = sanitize_text_field( wp_unslash( $_POST['first_name'] ?? '' ) );
+		$last_name  = sanitize_text_field( wp_unslash( $_POST['last_name'] ?? '' ) );
+		$phone      = sanitize_text_field( wp_unslash( $_POST['phone'] ?? '' ) );
+		$birthday   = sanitize_text_field( wp_unslash( $_POST['birthday'] ?? '' ) );
+		if ( $birthday && ! preg_match( '/^\d{4}-\d{2}-\d{2}$/', $birthday ) ) {
+			$birthday = '';
+		}
+		$bio             = sanitize_textarea_field( wp_unslash( $_POST['bio'] ?? '' ) );
+		$address_1       = sanitize_text_field( wp_unslash( $_POST['address_1'] ?? '' ) );
+		$address_2       = sanitize_text_field( wp_unslash( $_POST['address_2'] ?? '' ) );
+		$city            = sanitize_text_field( wp_unslash( $_POST['city'] ?? '' ) );
+		$state           = sanitize_text_field( wp_unslash( $_POST['state'] ?? '' ) );
+		$zip             = sanitize_text_field( wp_unslash( $_POST['zip'] ?? '' ) );
+		$country         = sanitize_text_field( wp_unslash( $_POST['country'] ?? 'US' ) );
+		$emergency_name  = sanitize_text_field( wp_unslash( $_POST['emergency_contact_name'] ?? '' ) );
+		$emergency_phone = sanitize_text_field( wp_unslash( $_POST['emergency_contact_phone'] ?? '' ) );
+
+		$target = $user_id ? get_userdata( $user_id ) : false;
+		if ( ! $target ) {
+			wp_send_json_error(
+				[ 'message' => __( 'Client not found.', 'gather-grove-booking' ) ],
+				404
+			);
+		}
+
+		// The WordPress account's own name fields change only when the
+		// account exists for the plugin's sake (every role a Gather Grove
+		// role). For an account that also holds a WordPress role, only the
+		// Gather Grove client record below is updated (wp.org Round 12).
+		if ( \GatherGrove\Booking\Services\PluginAccounts::is_plugin_managed( $target ) ) {
+			wp_update_user( [
+				'ID'           => $user_id,
+				'first_name'   => $first_name,
+				'last_name'    => $last_name,
+				'display_name' => trim( $first_name . ' ' . $last_name ) ?: $target->display_name,
+			] );
+		}
+
+		// Custom client fields (v0.7.68 / rule 133). Pulls the studio-
+		// defined schema, sanitizes per-type, and JSON-encodes. Empty
+		// schema → empty array → stored as NULL (column default state).
+		$custom_fields = self::sanitize_custom_fields_from_post();
+		$custom_fields_json = empty( $custom_fields ) ? null : wp_json_encode( $custom_fields );
+
+		// Custom client badges (v0.7.69 / rule 134). Assigned slugs are
+		// whitelisted against the current schema by the sanitizer; empty
+		// payload stays NULL so the column doesn't accumulate stale data.
+		$badges = self::sanitize_badges_from_post();
+		$badges_json = empty( $badges ) ? null : wp_json_encode( $badges );
+
+		global $wpdb;
+		$wpdb->update(
+			DbTables::clients(),
+			[
+				'phone'                   => $phone,
+				'birthday'                => $birthday ?: null,
+				'bio'                     => $bio,
+				'address_1'               => $address_1,
+				'address_2'               => $address_2,
+				'city'                    => $city,
+				'state'                   => $state,
+				'zip'                     => $zip,
+				'country'                 => $country,
+				'emergency_contact_name'  => $emergency_name,
+				'emergency_contact_phone' => $emergency_phone,
+				'custom_fields'           => $custom_fields_json,
+				'badges'                  => $badges_json,
+			],
+			[ 'user_id' => $user_id ],
+			[ '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s' ],
+			[ '%d' ]
+		);
+
+		wp_send_json_success( [
+			'message' => __( 'Profile saved.', 'gather-grove-booking' ),
+		] );
+	}
+
+	/**
+	 * AJAX: credit a client's balance from the admin Adjust Balance
+	 * modal. Rule 126: amounts are positive; type field disambiguates
+	 * direction. Admin manual adjustments are studio-driven so they
+	 * bypass overdraft guards (i.e., a debit that goes negative is
+	 * fine when the admin explicitly chose it).
+	 */
+	public function ajax_credit_balance(): void {
+		$this->handle_balance_mutation( 'credit' );
+	}
+
+	/**
+	 * AJAX: debit a client's balance from the admin Adjust Balance
+	 * modal. See ajax_credit_balance() for the contract.
+	 */
+	public function ajax_debit_balance(): void {
+		$this->handle_balance_mutation( 'debit' );
+	}
+
+	/**
+	 * AJAX: re-send the email-verification message for a specific client
+	 * (v0.7.64). Always-on regardless of the global verification setting —
+	 * studios can hand-deliver a fresh link to a specific person even
+	 * when auto-send is off. Nonce is per-client to prevent a stale nonce
+	 * from sending to the wrong account.
+	 */
+	public function ajax_resend_verification(): void {
+		$client_id = absint( $_POST['client_id'] ?? 0 );
+
+		check_ajax_referer( 'gather_grove_admin_resend_verification_' . $client_id, 'nonce' );
+
+		if ( ! current_user_can( 'gg_manage_bookings' ) && ! current_user_can( 'gg_manage_clients' ) ) {
+			wp_send_json_error(
+				[ 'message' => __( 'Permission denied.', 'gather-grove-booking' ) ],
+				403
+			);
+		}
+
+		if ( $client_id <= 0 ) {
+			wp_send_json_error( [ 'message' => __( 'Invalid client ID.', 'gather-grove-booking' ) ], 400 );
+		}
+
+		if ( ClientService::is_email_verified( $client_id ) ) {
+			wp_send_json_error(
+				[ 'message' => __( "That client's email is already verified.", 'gather-grove-booking' ) ],
+				400
+			);
+		}
+
+		( new NotificationService() )->send_verification_email( $client_id );
+
+		wp_send_json_success( [
+			'message' => __( 'Verification email re-sent.', 'gather-grove-booking' ),
+		] );
+	}
+
+	// ── Family & Household Accounts (Phase 0) ─────────────────────────────────
+
+	/**
+	 * Shared guard for the three household AJAX actions: verifies the nonce, the
+	 * gg_clients.id from the request. Sends a JSON error + exits on any failure.
+	 *
+	 * Studio staff manage any client's household (cap is the authorization), so
+	 * the payer client_id is taken from the request — unlike the frontend
+	 * book-for-member path (Phase 1) which uses ClientService::can_manage().
+	 */
+	private function household_request_guard(): int {
+		check_ajax_referer( 'gather_grove_household_manage', 'nonce' );
+
+		if ( ! current_user_can( 'gg_manage_bookings' ) && ! current_user_can( 'gg_manage_clients' ) ) {
+			wp_send_json_error( [ 'message' => __( 'Permission denied.', 'gather-grove-booking' ) ], 403 );
+		}
+
+		if ( ! ClientService::household_enabled() ) {
+			// Neutral wording — this branch ships in the free build, where
+			
+			wp_send_json_error(
+				[ 'message' => __( 'Family & Household Accounts is not enabled on this site.', 'gather-grove-booking' ) ],
+				403
+			);
+		}
+
+		$payer_client_id = absint( $_POST['payer_client_id'] ?? 0 );
+		if ( $payer_client_id <= 0 ) {
+			wp_send_json_error( [ 'message' => __( 'Invalid payer.', 'gather-grove-booking' ) ], 400 );
+		}
+
+		return $payer_client_id;
+	}
+
+	/**
+	 * Maps a ClientService WP_Error onto a JSON error response (honouring its
+	 * `status` data), or returns void to let the caller send success.
+	 */
+	private function household_send_error( \WP_Error $error ): void {
+		$status = (int) ( $error->get_error_data()['status'] ?? 400 );
+		wp_send_json_error( [ 'message' => $error->get_error_message() ], $status > 0 ? $status : 400 );
+	}
+
+	public function ajax_household_add_dependent(): void {
+		// The guard verifies this too; repeating it here keeps the nonce beside the reads below.
+		check_ajax_referer( 'gather_grove_household_manage', 'nonce' );
+		$payer = $this->household_request_guard();
+
+		$name = sanitize_text_field( wp_unslash( $_POST['name'] ?? '' ) );
+		$dob  = sanitize_text_field( wp_unslash( $_POST['date_of_birth'] ?? '' ) );
+
+		$result = ClientService::create_dependent( $payer, $name, [ 'date_of_birth' => $dob ] );
+		if ( is_wp_error( $result ) ) {
+			$this->household_send_error( $result );
+		}
+
+		wp_send_json_success( [
+			'member_client_id' => (int) $result,
+			'message'          => __( 'Household member added.', 'gather-grove-booking' ),
+		] );
+	}
+
+	public function ajax_household_link_member(): void {
+		// The guard verifies this too; repeating it here keeps the nonce beside the reads below.
+		check_ajax_referer( 'gather_grove_household_manage', 'nonce' );
+		$payer = $this->household_request_guard();
+
+		$email = sanitize_email( wp_unslash( $_POST['email'] ?? '' ) );
+
+		$result = ClientService::link_existing_adult( $payer, $email );
+		if ( is_wp_error( $result ) ) {
+			$this->household_send_error( $result );
+		}
+
+		wp_send_json_success( [
+			'member_client_id' => (int) $result,
+			'message'          => __( 'Member linked to the household.', 'gather-grove-booking' ),
+		] );
+	}
+
+	public function ajax_household_unlink_member(): void {
+		// The guard verifies this too; repeating it here keeps the nonce beside the reads below.
+		check_ajax_referer( 'gather_grove_household_manage', 'nonce' );
+		$payer = $this->household_request_guard();
+
+		$member = absint( $_POST['member_client_id'] ?? 0 );
+
+		$result = ClientService::unlink_member( $payer, $member );
+		if ( is_wp_error( $result ) ) {
+			$this->household_send_error( $result );
+		}
+
+		wp_send_json_success( [
+			'message' => __( 'Member removed from the household.', 'gather-grove-booking' ),
+		] );
+	}
+
+	/**
+	 * Shared credit/debit AJAX handler. Both endpoints share the same
+	 * nonce + capability + payload shape — only the BalanceService
+	 * method differs.
+	 *
+	 * @param string $direction 'credit' | 'debit'.
+	 */
+	private function handle_balance_mutation( string $direction ): void {
+		check_ajax_referer( 'gather_grove_admin_balance_action', 'nonce' );
+
+		if ( ! current_user_can( 'gg_manage_bookings' ) && ! current_user_can( 'gg_manage_clients' ) ) {
+			wp_send_json_error(
+				[ 'message' => __( 'Permission denied.', 'gather-grove-booking' ) ],
+				403
+			);
+		}
+
+		$client_id = absint( $_POST['client_id'] ?? 0 );
+		$amount    = floatval( wp_unslash( $_POST['amount'] ?? 0 ) );
+		$reason    = sanitize_text_field( wp_unslash( $_POST['reason'] ?? '' ) );
+
+		if ( $client_id <= 0 ) {
+			wp_send_json_error( [ 'message' => __( 'Invalid client ID.', 'gather-grove-booking' ) ], 400 );
+		}
+		if ( $amount <= 0 ) {
+			wp_send_json_error( [ 'message' => __( 'Amount must be greater than zero.', 'gather-grove-booking' ) ], 400 );
+		}
+
+		$result = 'credit' === $direction
+			? BalanceService::credit( $client_id, $amount, $reason, [ 'source' => 'admin_manual' ] )
+			: BalanceService::debit( $client_id, $amount, $reason, [
+				'source'          => 'admin_manual',
+				// Admin manual debits are explicit overrides — allow
+				// negative balances. The "book now, pay later"
+				// public-booking path (Stage 2.D) will gate on this
+				// flag at the class level.
+				'allow_overdraft' => true,
+			] );
+
+		if ( 'ok' !== ( $result['status'] ?? '' ) ) {
+			wp_send_json_error( [ 'message' => $result['message'] ?? '' ], 400 );
+		}
+
+		$currency = (string) SettingsManager::get( 'general.currency', 'USD' );
+
+		wp_send_json_success( [
+			'message'           => $result['message'],
+			'balance'           => (float) $result['balance'],
+			'balance_formatted' => CurrencyHelper::format( (float) $result['balance'], $currency ),
+			'transaction_id'    => (int) $result['transaction_id'],
+		] );
+	}
+
+	/**
+	 * AJAX: manually grant a session-credit lot from the client detail page
+	 * (spec §7 — manual admin-grant UI, the 1.0 minimum). Server-enforces
+	 * gg_manage_bookings. source = 'admin_grant', source_ref = granting admin's
+	 * user id (no idempotency collapsing across separate admin grants — each
+	 * deliberate grant gets its own ref so distinct grants stack).
+	 */
+	public function ajax_grant_session_credit(): void {
+		check_ajax_referer( 'gather_grove_admin_session_credit_action', 'nonce' );
+
+		if ( ! current_user_can( 'gg_manage_bookings' ) ) {
+			wp_send_json_error( [ 'message' => __( 'Permission denied.', 'gather-grove-booking' ) ], 403 );
+		}
+
+		$client_id     = absint( $_POST['client_id'] ?? 0 );
+		$class_type_id = absint( $_POST['class_type_id'] ?? 0 );
+		$count         = absint( $_POST['count'] ?? 0 );
+		$expires_raw   = sanitize_text_field( wp_unslash( $_POST['expires_at'] ?? '' ) );
+
+		if ( $client_id <= 0 ) {
+			wp_send_json_error( [ 'message' => __( 'Invalid client ID.', 'gather-grove-booking' ) ], 400 );
+		}
+		if ( $class_type_id <= 0 ) {
+			wp_send_json_error( [ 'message' => __( 'Please choose a class type.', 'gather-grove-booking' ) ], 400 );
+		}
+		if ( $count <= 0 ) {
+			wp_send_json_error( [ 'message' => __( 'Count must be at least 1.', 'gather-grove-booking' ) ], 400 );
+		}
+
+		// Normalise an optional Y-m-d date to a UTC end-of-day datetime; reject
+		// a malformed value rather than silently granting a never-expiring lot.
+		$expires_at = null;
+		if ( '' !== $expires_raw ) {
+			if ( ! preg_match( '/^\d{4}-\d{2}-\d{2}$/', $expires_raw ) ) {
+				wp_send_json_error( [ 'message' => __( 'Invalid expiry date.', 'gather-grove-booking' ) ], 400 );
+			}
+			$expires_at = $expires_raw . ' 23:59:59';
+		}
+
+		// Per-admin, per-action ref so repeated explicit grants stack (the
+		// idempotency guard is for re-fired sync events, not manual grants).
+		$source_ref = 'admin:' . get_current_user_id() . ':' . time();
+
+		$lot_id = SessionCreditService::grant(
+			$client_id,
+			$class_type_id,
+			$count,
+			SessionCreditService::SOURCE_ADMIN_GRANT,
+			$source_ref,
+			$expires_at
+		);
+
+		if ( $lot_id <= 0 ) {
+			wp_send_json_error( [ 'message' => __( 'Could not grant session credits.', 'gather-grove-booking' ) ], 400 );
+		}
+
+		wp_send_json_success( [
+			'message' => __( 'Session credits granted.', 'gather-grove-booking' ),
+			'lot_id'  => $lot_id,
+			'balance' => SessionCreditService::balance_for( $client_id, $class_type_id ),
+		] );
+	}
+
+	/**
+	 * AJAX: save internal client notes + tags.
+	 */
+	public function ajax_save_client_notes(): void {
+		check_ajax_referer( 'gather_grove_admin_client_notes', 'nonce' );
+
+		if ( ! current_user_can( 'gg_manage_bookings' ) ) {
+			wp_send_json_error(
+				[ 'message' => __( 'Permission denied.', 'gather-grove-booking' ) ],
+				403
+			);
+		}
+
+		$user_id = absint( $_POST['user_id'] ?? 0 );
+		$notes   = sanitize_textarea_field( wp_unslash( $_POST['internal_notes'] ?? '' ) );
+		$tags    = sanitize_text_field( wp_unslash( $_POST['internal_tags'] ?? '' ) );
+
+		if ( ! $user_id ) {
+			wp_send_json_error(
+				[ 'message' => __( 'Invalid client.', 'gather-grove-booking' ) ],
+				400
+			);
+		}
+
+		global $wpdb;
+		$wpdb->update(
+			DbTables::clients(),
+			[
+				'internal_notes' => $notes,
+				'internal_tags'  => $tags,
+			],
+			[ 'user_id' => $user_id ],
+			[ '%s', '%s' ],
+			[ '%d' ]
+		);
+
+		wp_send_json_success( [
+			'message' => __( 'Notes saved.', 'gather-grove-booking' ),
+		] );
+	}
+
+	/**
+	 * AJAX handler: admin-initiated immediate membership cancellation.
+	 */
+	public function ajax_cancel_membership(): void {
+		if ( ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['nonce'] ?? '' ) ), 'gather_grove_cancel_membership' ) ) {
+			wp_send_json_error( [ 'message' => esc_html__( 'Security check failed.', 'gather-grove-booking' ) ] );
+		}
+
+		if ( ! current_user_can( 'gg_manage_clients' ) ) {
+			wp_send_json_error( [ 'message' => esc_html__( 'Permission denied.', 'gather-grove-booking' ) ] );
+		}
+
+		$client_package_id = absint( $_POST['client_package_id'] ?? 0 );
+		if ( ! $client_package_id ) {
+			wp_send_json_error( [ 'message' => esc_html__( 'Invalid membership.', 'gather-grove-booking' ) ] );
+		}
+
+		
+		// the free WordPress.org build; memberships don't exist there. Neutral
+		// wording — this negated guard IS the free-build path (wp.org Round 9).
+					wp_send_json_error( [ 'message' => esc_html__( 'Memberships are not available on this site.', 'gather-grove-booking' ) ] );
+		
+
+		
+		// strips it from the free build (the negated guard above dies there).
+		
+	}
+
+	/**
+	 * AJAX: create a new client from the Clients list page modal.
+	 *
+	 * Creates (or reuses) a WP user, ensures a gg_clients row exists with
+	 * is_guest = 0, then returns the detail-view URL for redirect.
+	 */
+	public function ajax_add_client(): void {
+		check_ajax_referer( 'gather_grove_add_client', 'nonce' );
+
+		if ( ! current_user_can( 'gg_manage_clients' ) ) {
+			wp_send_json_error(
+				[ 'message' => esc_html__( 'Permission denied.', 'gather-grove-booking' ) ],
+				403
+			);
+		}
+
+		$first_name = sanitize_text_field( wp_unslash( $_POST['first_name'] ?? '' ) );
+		$last_name  = sanitize_text_field( wp_unslash( $_POST['last_name'] ?? '' ) );
+		$email      = sanitize_email( wp_unslash( $_POST['email'] ?? '' ) );
+		$phone      = sanitize_text_field( wp_unslash( $_POST['phone'] ?? '' ) );
+
+		if ( '' === $first_name || '' === $last_name ) {
+			wp_send_json_error(
+				[ 'message' => esc_html__( 'First name and last name are required.', 'gather-grove-booking' ) ],
+				400
+			);
+		}
+
+		if ( '' === $email || ! is_email( $email ) ) {
+			wp_send_json_error(
+				[ 'message' => esc_html__( 'Please enter a valid email address.', 'gather-grove-booking' ) ],
+				400
+			);
+		}
+
+		global $wpdb;
+		$clients_t = DbTables::clients();
+
+		$existing_user = get_user_by( 'email', $email );
+
+		if ( $existing_user ) {
+			$user_id = (int) $existing_user->ID;
+		} else {
+			$username = sanitize_user( $email, true );
+			if ( username_exists( $username ) ) {
+				$username = $username . '-' . wp_generate_password( 4, false, false );
+			}
+			$password = wp_generate_password( 16 );
+
+			$new_user_id = wp_create_user( $username, $password, $email );
+
+			if ( is_wp_error( $new_user_id ) ) {
+				wp_send_json_error(
+					[ 'message' => $new_user_id->get_error_message() ],
+					500
+				);
+			}
+
+			$user_id = (int) $new_user_id;
+		}
+
+		wp_update_user( [
+			'ID'           => $user_id,
+			'first_name'   => $first_name,
+			'last_name'    => $last_name,
+			'display_name' => trim( $first_name . ' ' . $last_name ) ?: $email,
+		] );
+
+		$wp_user = new \WP_User( $user_id );
+		if ( ! in_array( 'gg_client', (array) $wp_user->roles, true ) ) {
+			$wp_user->add_role( 'gg_client' );
+		}
+
+		( new \GatherGrove\Booking\Services\ClientService() )->get_or_create( $user_id, false, 'admin_invite' );
+
+		// If the existing client row was a guest, promote it and sync contact fields.
+		$update_data  = [ 'is_guest' => 0 ];
+		$update_format = [ '%d' ];
+		if ( '' !== $phone ) {
+			$update_data['phone']   = $phone;
+			$update_format[]        = '%s';
+		}
+		$update_data['name']   = trim( $first_name . ' ' . $last_name ) ?: $email;
+		$update_format[]       = '%s';
+
+		// Custom client fields (v0.7.68 / rule 133) — if the Add Client
+		// modal collected any studio-defined values, JSON-encode and
+		// persist alongside the standard fields.
+		$custom_fields = self::sanitize_custom_fields_from_post();
+		if ( ! empty( $custom_fields ) ) {
+			$update_data['custom_fields'] = wp_json_encode( $custom_fields );
+			$update_format[]              = '%s';
+		}
+
+		$wpdb->update(
+			$clients_t,
+			$update_data,
+			[ 'user_id' => $user_id ],
+			$update_format,
+			[ '%d' ]
+		);
+
+		// Send the studio-branded account-handoff email so the new client can
+		// set their password. GuestAccountWelcomeEmail mirrors WP's password-
+		// setup link shape but uses the plugin's branded layout + sender
+		// (rather than WordPress's sterile "Login Details" copy sent from the
+		// wordpress@ system address).
+		if ( ! $existing_user ) {
+			( new \GatherGrove\Booking\Notifications\GuestAccountWelcomeEmail( $user_id ) )->send();
+		}
+
+		\GatherGrove\Booking\Utilities\Logger::info( 'Admin created client', [
+			'user_id' => $user_id,
+			'email'   => $email,
+		] );
+
+		$redirect_url = add_query_arg(
+			[
+				'page'    => 'gg-booking-clients',
+				'view'    => 'detail',
+				'user_id' => $user_id,
+			],
+			admin_url( 'admin.php' )
+		);
+
+		wp_send_json_success( [
+			'message'      => esc_html__( 'Client created.', 'gather-grove-booking' ),
+			'redirect_url' => $redirect_url,
+		] );
+	}
+
+	/**
+	 * AJAX: delete a client from the Clients list page.
+	 *
+	 * Orphans bookings (preserving history with snapshotted name/email),
+	 * removes the gg_clients row, then deletes the WP user. Administrators
+	 * cannot be deleted through this endpoint.
+	 */
+	public function ajax_delete_client(): void {
+		$user_id = absint( $_POST['user_id'] ?? 0 );
+
+		check_ajax_referer( 'gather_grove_delete_client_' . $user_id, 'nonce' );
+
+		if ( ! current_user_can( 'gg_manage_clients' ) ) {
+			wp_send_json_error(
+				[ 'message' => esc_html__( 'Permission denied.', 'gather-grove-booking' ) ],
+				403
+			);
+		}
+
+		if ( $user_id <= 0 ) {
+			wp_send_json_error(
+				[ 'message' => esc_html__( 'Invalid client.', 'gather-grove-booking' ) ],
+				400
+			);
+		}
+
+		$user = get_userdata( $user_id );
+		if ( ! $user ) {
+			wp_send_json_error(
+				[ 'message' => esc_html__( 'Client not found.', 'gather-grove-booking' ) ],
+				404
+			);
+		}
+
+		if ( in_array( 'administrator', (array) $user->roles, true ) ) {
+			wp_send_json_error(
+				[ 'message' => esc_html__( 'Administrator accounts cannot be deleted.', 'gather-grove-booking' ) ],
+				403
+			);
+		}
+
+		global $wpdb;
+
+		// This endpoint removes CLIENTS. An account with no client record is
+		// not ours to touch, whatever roles it holds (wp.org Round 12).
+		$client_row_id = (int) $wpdb->get_var(
+			$wpdb->prepare( 'SELECT id FROM %i WHERE user_id = %d LIMIT 1', DbTables::clients(), $user_id )
+		);
+		if ( $client_row_id <= 0 ) {
+			wp_send_json_error(
+				[ 'message' => esc_html__( 'Client not found.', 'gather-grove-booking' ) ],
+				404
+			);
+		}
+
+		// The WordPress account itself goes only when it exists for the
+		// plugin's sake — every role on it is a Gather Grove role. An account
+		// that also holds a WordPress role (editor, author, subscriber, …) keeps
+		// its login; only the Gather Grove client record is removed, and the
+		// WordPress Users screen remains the one place such an account can be
+		// deleted.
+		$delete_account = \GatherGrove\Booking\Services\PluginAccounts::is_plugin_managed( $user );
+
+		$guest_name  = $user->display_name;
+		$guest_email = $user->user_email;
+
+		// Orphan bookings: null the FK, snapshot identity onto each row.
+		$wpdb->update(
+			DbTables::bookings(),
+			[
+				'client_id'   => null,
+				'guest_name'  => $guest_name,
+				'guest_email' => $guest_email,
+			],
+			[ 'client_id' => $user_id ],
+			[ null, '%s', '%s' ],
+			[ '%d' ]
+		);
+
+		$wpdb->delete(
+			DbTables::clients(),
+			[ 'user_id' => $user_id ],
+			[ '%d' ]
+		);
+
+		if ( ! $delete_account ) {
+			\GatherGrove\Booking\Utilities\Logger::info( 'Client record removed by admin; WordPress account kept (holds non-plugin roles)', [
+				'user_id'    => $user_id,
+				'removed_by' => get_current_user_id(),
+			] );
+
+			wp_send_json_success( [
+				'message' => esc_html__( 'Client record removed. The WordPress account was kept because it also has a WordPress role; delete it from Users if that is what you want.', 'gather-grove-booking' ),
+			] );
+		}
+
+		if ( ! function_exists( 'wp_delete_user' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/user.php';
+		}
+		// Reassign any authored content to the acting user rather than
+		// destroying it (a client-only account has none; this is a guard).
+		wp_delete_user( $user_id, get_current_user_id() );
+
+		\GatherGrove\Booking\Utilities\Logger::info( 'Client deleted by admin', [
+			'deleted_user_id' => $user_id,
+			'deleted_by'      => get_current_user_id(),
+		] );
+
+		wp_send_json_success( [
+			'message' => esc_html__( 'Client deleted.', 'gather-grove-booking' ),
+		] );
+	}
+
+	/**
+	 * Renders the Clients list or detail view depending on GET params.
+	 */
+	public function render(): void {
+		if ( ! current_user_can( 'gg_manage_clients' ) ) {
+			wp_die( esc_html__( 'You do not have permission to access this page.', 'gather-grove-booking' ) );
+		}
+
+		// CSV export — direct-stream, before any output.
+		if ( isset( $_POST['gather_grove_export_clients'] ) ) {
+			check_admin_referer( 'gather_grove_export_clients', 'gg_export_clients_nonce' );
+			if ( current_user_can( 'gg_manage_clients' ) ) {
+				$this->stream_clients_csv();
+			}
+			return;
+		}
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$view    = sanitize_key( wp_unslash( $_GET['view'] ?? '' ) );
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$user_id = absint( $_GET['user_id'] ?? 0 );
+
+		if ( 'detail' === $view && $user_id > 0 ) {
+			$this->render_detail( $user_id );
+			return;
+		}
+
+		$this->render_list();
+	}
+
+	// ── CSV export ───────────────────────────────────────────────────────────
+
+	/**
+	 * Streams the current client list (respecting active search / filter) as CSV.
+	 *
+	 * Must run before any output. Terminates the request via exit.
+	 */
+	private function stream_clients_csv(): void {
+		global $wpdb;
+
+		$list_table = new Clients_List_Table();
+
+		[ $like, $has_package, $has_credit, $guests_only, $hide_staff ] = $list_table->filter_values();
+
+		// Same fixed WHERE/HAVING shape as Clients_List_Table::prepare_items().
+		$rows = $wpdb->get_results( $wpdb->prepare(
+			"SELECT u.ID, u.display_name, u.user_email,
+			        gc.phone, gc.is_guest, gc.studio_credit_balance,
+			        gc.internal_tags, gc.created_at,
+			        COUNT( DISTINCT cp.id ) AS package_count,
+			        MAX( b.created_at )    AS last_booking
+			 FROM {$wpdb->users} u
+			 INNER JOIN %i gc ON gc.user_id = u.ID
+			 LEFT JOIN %i cp
+			   ON cp.client_id = gc.id AND cp.status IN ( 'active', 'pending' )
+			 LEFT JOIN %i b ON b.client_id = gc.id
+			 WHERE gc.id IS NOT NULL
+			   AND ( %s = '' OR ( u.display_name LIKE %s OR u.user_email LIKE %s ) )
+			   AND ( %d = 0 OR gc.studio_credit_balance > 0 )
+			   AND ( %d = 0 OR gc.is_guest = 1 )
+			   AND ( %d = 0 OR u.ID NOT IN (
+			         SELECT user_id FROM {$wpdb->usermeta}
+			         WHERE meta_key = %s
+			           AND ( meta_value LIKE %s OR meta_value LIKE %s )
+			       ) )
+			 GROUP BY u.ID
+			 HAVING ( %d = 0 OR COUNT( DISTINCT cp.id ) > 0 )
+			 ORDER BY u.display_name ASC",
+			[
+				DbTables::clients(),
+				DbTables::client_packages(),
+				DbTables::bookings(),
+				$like, $like, $like,
+				$has_credit,
+				$guests_only,
+				$hide_staff, $wpdb->prefix . 'capabilities', '%"administrator"%', '%"gg_instructor"%',
+				$has_package,
+			]
+		) );
+
+		if ( ! is_array( $rows ) ) {
+			$rows = [];
+		}
+
+		nocache_headers();
+		header( 'Content-Type: text/csv; charset=utf-8' );
+		header( 'Content-Disposition: attachment; filename=clients-' . gmdate( 'Y-m-d' ) . '.csv' );
+		header( 'Pragma: no-cache' );
+
+		$out = fopen( 'php://output', 'w' );
+
+		fputcsv( $out, [
+			__( 'Name', 'gather-grove-booking' ),
+			__( 'Email', 'gather-grove-booking' ),
+			__( 'Phone', 'gather-grove-booking' ),
+			__( 'Type', 'gather-grove-booking' ),
+			__( 'Active Packages', 'gather-grove-booking' ),
+			__( 'Studio Credit', 'gather-grove-booking' ),
+			__( 'Tags', 'gather-grove-booking' ),
+			__( 'Joined', 'gather-grove-booking' ),
+		] );
+
+		foreach ( $rows as $row ) {
+			$joined = '';
+			if ( ! empty( $row->created_at ) && '0000-00-00 00:00:00' !== $row->created_at ) {
+				$joined = substr( (string) $row->created_at, 0, 10 );
+			}
+
+			$type = __( 'Client', 'gather-grove-booking' );
+			if ( ! empty( $row->is_guest ) ) {
+				$type = __( 'Guest', 'gather-grove-booking' );
+			} else {
+				$user = get_userdata( absint( $row->ID ) );
+				if ( $user ) {
+					$roles = (array) $user->roles;
+					if ( in_array( 'administrator', $roles, true ) ) {
+						$type = __( 'Admin', 'gather-grove-booking' );
+					} elseif ( in_array( 'gg_instructor', $roles, true ) ) {
+						$type = __( 'Instructor', 'gather-grove-booking' );
+					}
+				}
+			}
+
+			fputcsv( $out, [
+				(string) ( $row->display_name ?? '' ),
+				(string) ( $row->user_email ?? '' ),
+				(string) ( $row->phone ?? '' ),
+				$type,
+				(int) ( $row->package_count ?? 0 ),
+				(string) ( $row->studio_credit_balance ?? '0.00' ),
+				(string) ( $row->internal_tags ?? '' ),
+				$joined,
+			] );
+		}
+
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- streaming CSV to php://output; WP_Filesystem cannot stream.
+		fclose( $out );
+		exit;
+	}
+
+	// ── List view ────────────────────────────────────────────────────────────
+
+	private function render_list(): void {
+		$list_table = new Clients_List_Table();
+		$list_table->prepare_items();
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$current_search = sanitize_text_field( wp_unslash( $_GET['s'] ?? '' ) );
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$current_filter = sanitize_text_field( wp_unslash( $_GET['client_filter'] ?? 'all' ) );
+
+		$is_empty_state = empty( $list_table->items )
+			&& '' === $current_search
+			&& ( '' === $current_filter || 'all' === $current_filter );
+
+		?>
+		<div class="wrap">
+			<h1 class="wp-heading-inline"><?php esc_html_e( 'Clients', 'gather-grove-booking' ); ?></h1>
+			<?php if ( ! $is_empty_state ) : ?>
+			<a href="#" id="gg-booking-add-client-btn" class="page-title-action" data-nonce="<?php echo esc_attr( wp_create_nonce( 'gather_grove_add_client' ) ); ?>"><?php esc_html_e( 'Add Client', 'gather-grove-booking' ); ?></a>
+			<?php endif; ?>
+			<hr class="wp-header-end">
+
+			<?php if ( $is_empty_state ) : ?>
+				<div class="gg-empty-state">
+					<span class="gg-empty-state__icon" aria-hidden="true">👥</span>
+					<h3 class="gg-empty-state__title"><?php esc_html_e( 'No clients yet.', 'gather-grove-booking' ); ?></h3>
+					<p class="gg-empty-state__description"><?php esc_html_e( 'Clients are created automatically when someone books a class. You can also add one manually to get started.', 'gather-grove-booking' ); ?></p>
+					<a href="#" id="gg-booking-add-client-btn"
+					   class="button button-primary"
+					   data-nonce="<?php echo esc_attr( wp_create_nonce( 'gather_grove_add_client' ) ); ?>">
+						<?php esc_html_e( 'Add Your First Client', 'gather-grove-booking' ); ?>
+					</a>
+				</div>
+			<?php else : ?>
+				<!-- Export CSV (POST form, respects current search/filter) -->
+				<form method="post" style="display:inline; float:right; margin-top:-38px;">
+					<?php wp_nonce_field( 'gather_grove_export_clients', 'gg_export_clients_nonce' ); ?>
+					<input type="hidden" name="gather_grove_export_clients" value="1">
+					<?php if ( '' !== $current_search ) : ?>
+						<input type="hidden" name="s" value="<?php echo esc_attr( $current_search ); ?>">
+					<?php endif; ?>
+					<?php if ( '' !== $current_filter && 'all' !== $current_filter ) : ?>
+						<input type="hidden" name="client_filter" value="<?php echo esc_attr( $current_filter ); ?>">
+					<?php endif; ?>
+					<button type="submit" class="button">
+						<?php esc_html_e( 'Export CSV', 'gather-grove-booking' ); ?>
+					</button>
+				</form>
+
+				<!-- Search (GET form) -->
+				<form method="get" action="<?php echo esc_url( admin_url( 'admin.php' ) ); ?>">
+					<input type="hidden" name="page" value="gg-booking-clients">
+					<?php $list_table->search_box( esc_html__( 'Search Clients', 'gather-grove-booking' ), 'client-search' ); ?>
+				</form>
+
+				<!-- List table -->
+				<form id="gg-booking-clients-filter" method="get" action="<?php echo esc_url( admin_url( 'admin.php' ) ); ?>">
+					<input type="hidden" name="page" value="gg-booking-clients">
+					<?php $list_table->display(); ?>
+				</form>
+			<?php endif; ?>
+
+			<!-- Add Client modal -->
+			<div id="gg-booking-add-client-modal" class="gg-booking-admin-modal" style="display:none;">
+				<div class="gg-booking-admin-modal__overlay">
+					<div class="gg-booking-admin-modal__box" role="dialog" aria-modal="true" aria-labelledby="gg-booking-add-client-title">
+						<div class="gg-booking-admin-modal__header">
+							<h2 id="gg-booking-add-client-title"><?php esc_html_e( 'Add New Client', 'gather-grove-booking' ); ?></h2>
+						</div>
+						<div class="gg-booking-admin-modal__body">
+							<table class="form-table" role="presentation">
+								<tbody>
+									<tr>
+										<th scope="row"><label for="gg-booking-add-client-first-name"><?php esc_html_e( 'First Name', 'gather-grove-booking' ); ?> <span class="gg-booking-required" aria-hidden="true">*</span></label></th>
+										<td><input type="text" id="gg-booking-add-client-first-name" name="first_name" class="regular-text" required></td>
+									</tr>
+									<tr>
+										<th scope="row"><label for="gg-booking-add-client-last-name"><?php esc_html_e( 'Last Name', 'gather-grove-booking' ); ?> <span class="gg-booking-required" aria-hidden="true">*</span></label></th>
+										<td><input type="text" id="gg-booking-add-client-last-name" name="last_name" class="regular-text" required></td>
+									</tr>
+									<tr>
+										<th scope="row"><label for="gg-booking-add-client-email"><?php esc_html_e( 'Email', 'gather-grove-booking' ); ?> <span class="gg-booking-required" aria-hidden="true">*</span></label></th>
+										<td><input type="email" id="gg-booking-add-client-email" name="email" class="regular-text" required></td>
+									</tr>
+									<tr>
+										<th scope="row"><label for="gg-booking-add-client-phone"><?php esc_html_e( 'Phone', 'gather-grove-booking' ); ?></label></th>
+										<td><input type="tel" id="gg-booking-add-client-phone" name="phone" class="regular-text"></td>
+									</tr>
+									<?php
+									// Studio-defined custom client fields (v0.7.68 / rule 133).
+									// Static call so the modal markup can pull the same rows
+									// the Profile tab uses. Renders nothing when the studio
+									// hasn't configured any fields.
+									self::render_custom_fields_rows( null );
+									?>
+								</tbody>
+							</table>
+							<div id="gg-booking-add-client-error" style="display:none; color:#b91c1c; margin-top:8px;"></div>
+						</div>
+						<div class="gg-booking-admin-modal__footer">
+							<button type="button" class="button button-primary" id="gg-booking-add-client-confirm"><?php esc_html_e( 'Add Client', 'gather-grove-booking' ); ?></button>
+							<button type="button" class="button" id="gg-booking-add-client-dismiss"><?php esc_html_e( 'Cancel', 'gather-grove-booking' ); ?></button>
+						</div>
+					</div>
+				</div>
+			</div>
+
+			<!-- Delete Client modal -->
+			<div id="gg-booking-delete-client-modal" class="gg-booking-admin-modal" style="display:none;">
+				<div class="gg-booking-admin-modal__overlay">
+					<div class="gg-booking-admin-modal__box" role="dialog" aria-modal="true" aria-labelledby="gg-booking-delete-client-title">
+						<div class="gg-booking-admin-modal__header">
+							<h2 id="gg-booking-delete-client-title"><?php esc_html_e( 'Delete Client', 'gather-grove-booking' ); ?></h2>
+							<button type="button" class="gg-booking-admin-modal__close" id="gg-booking-delete-client-dismiss-x" aria-label="<?php esc_attr_e( 'Close', 'gather-grove-booking' ); ?>">&times;</button>
+						</div>
+						<div class="gg-booking-admin-modal__body">
+							<p>
+								<?php
+								printf(
+									/* translators: %s: client name, wrapped in <strong> */
+									esc_html__( 'Are you sure you want to delete %s? This will permanently remove their account. Their booking history will be preserved with their name and email retained on each booking.', 'gather-grove-booking' ),
+									'<strong id="gg-booking-delete-client-name"></strong>'
+								);
+								?>
+							</p>
+						</div>
+						<div class="gg-booking-admin-modal__footer">
+							<button type="button" class="button gg-booking-button--danger" id="gg-booking-delete-client-confirm"><?php esc_html_e( 'Delete Client', 'gather-grove-booking' ); ?></button>
+							<button type="button" class="button" id="gg-booking-delete-client-dismiss"><?php esc_html_e( 'Cancel', 'gather-grove-booking' ); ?></button>
+						</div>
+					</div>
+				</div>
+			</div>
+		</div>
+		<?php
+	}
+
+	// ── Detail view ──────────────────────────────────────────────────────────
+
+	/**
+	 * Renders the tabbed client detail view.
+	 *
+	 * @param int $user_id WP user ID.
+	 */
+	private function render_detail( int $user_id ): void {
+		$user = get_userdata( $user_id );
+		if ( ! $user ) {
+			wp_die( esc_html__( 'Client not found.', 'gather-grove-booking' ) );
+		}
+
+		global $wpdb;
+
+		$clients_t      = DbTables::clients();
+		$bookings_t     = DbTables::bookings();
+		$sessions_t     = DbTables::sessions();
+		$packages_t     = DbTables::client_packages();
+		$transactions_t = DbTables::transactions();
+
+		$client_record = $wpdb->get_row(
+			$wpdb->prepare(
+				"SELECT * FROM %i WHERE user_id = %d",
+				$clients_t,
+				$user_id
+			)
+		);
+
+		// gg_clients.id for all gg_bookings / gg_client_packages / gg_transactions
+		// queries below. 0 if the user has no gg_clients row yet.
+		$gg_client_id = $client_record ? (int) $client_record->id : 0;
+
+		$timezone = DateTimeHelper::get_site_timezone();
+		$date_format = SettingsManager::get( 'general.date_format', get_option( 'date_format', 'F j, Y' ) );
+		$time_format = SettingsManager::get( 'general.time_format', get_option( 'time_format', 'g:i a' ) );
+		$currency    = SettingsManager::get( 'general.currency', 'USD' );
+
+		$list_url = admin_url( 'admin.php?page=gg-booking-clients' );
+
+		// Active tab.
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$active_tab   = sanitize_key( wp_unslash( $_GET['tab'] ?? 'overview' ) );
+		$allowed_tabs = [ 'overview', 'bookings', 'packages', 'memberships', 'purchases', 'invoices', 'documents', 'profile', 'household', 'notes' ];
+		if ( ! in_array( $active_tab, $allowed_tabs, true ) ) {
+			$active_tab = 'overview';
+		}
+
+		$tab_url = static function ( string $tab ) use ( $user_id ): string {
+			return add_query_arg(
+				[
+					'page'    => 'gg-booking-clients',
+					'view'    => 'detail',
+					'user_id' => $user_id,
+					'tab'     => $tab,
+				],
+				admin_url( 'admin.php' )
+			);
+		};
+
+		// Header photo + stats.
+		$photo_url = '';
+		if ( ! empty( $client_record->photo_id ) ) {
+			$photo_url = wp_get_attachment_image_url( (int) $client_record->photo_id, 'thumbnail' ) ?: '';
+		}
+
+		$total_bookings = (int) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COUNT(*) FROM %i WHERE client_id = %d",
+				$bookings_t,
+				$gg_client_id
+			)
+		);
+
+		$lifetime_spend = max(
+			0.0,
+			(float) $wpdb->get_var(
+				$wpdb->prepare(
+					"SELECT COALESCE( SUM( amount ), 0 )
+					 FROM %i
+					 WHERE client_id = %d
+					   AND status = 'completed'
+					   AND type NOT IN ( 'refund', 'cancellation' )",
+					$transactions_t,
+					$gg_client_id
+				)
+			)
+		);
+
+		$active_packages = (int) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COUNT(*) FROM %i
+				 WHERE client_id = %d
+				   AND status IN ( 'active', 'pending' )",
+				$packages_t,
+				$gg_client_id
+			)
+		);
+
+		$status_badge_map = [
+			'active'    => 'gg-badge--confirmed',
+			'expired'   => 'gg-badge--cancelled',
+			'exhausted' => 'gg-badge--cancelled',
+			'paused'    => 'gg-badge--pending',
+			'cancelled' => 'gg-badge--cancelled',
+			'refunded'  => 'gg-badge--cancelled',
+		];
+
+		$tabs = [
+			'overview'    => __( 'Overview', 'gather-grove-booking' ),
+			'bookings'    => __( 'Bookings', 'gather-grove-booking' ),
+			'packages'    => __( 'Packages', 'gather-grove-booking' ),
+			'memberships' => __( 'Memberships', 'gather-grove-booking' ),
+			'purchases'   => __( 'Purchases', 'gather-grove-booking' ),
+			'invoices'    => __( 'Invoices', 'gather-grove-booking' ),
+			'documents'   => __( 'Documents', 'gather-grove-booking' ),
+			'profile'     => __( 'Profile', 'gather-grove-booking' ),
+			'notes'       => __( 'Notes', 'gather-grove-booking' ),
+		];
+
+		
+		// detail tabs in the free WordPress.org build (no packages exist there).
+					unset( $tabs['packages'], $tabs['memberships'] );
+		
+
+		
+		
+		// household data stays in the DB on lapse (own-your-data §5.5) — only
+		// the management surface gates off. Placed before Notes.
+		if ( ClientService::household_enabled() ) {
+			$notes_label = $tabs['notes'] ?? __( 'Notes', 'gather-grove-booking' );
+			unset( $tabs['notes'] );
+			$tabs['household'] = __( 'Household', 'gather-grove-booking' );
+			$tabs['notes']     = $notes_label;
+		}
+
+		?>
+		<div class="wrap">
+			<a href="<?php echo esc_url( $list_url ); ?>" class="gg-booking-back-link">
+				&larr; <?php esc_html_e( 'Back to Clients', 'gather-grove-booking' ); ?>
+			</a>
+			<?php // Anchor so WordPress floats admin notices here, above the header card — not inside it. ?>
+			<hr class="wp-header-end">
+
+			<!-- Header -->
+			<div class="gg-booking-client-header">
+				<?php if ( $photo_url ) : ?>
+					<img src="<?php echo esc_url( $photo_url ); ?>" class="gg-booking-client-header__photo" alt="">
+				<?php else : ?>
+					<div class="gg-booking-client-header__photo-placeholder">
+						<span class="dashicons dashicons-admin-users"></span>
+					</div>
+				<?php endif; ?>
+
+				<div class="gg-booking-client-header__info">
+					<h1><?php echo esc_html( $user->display_name ); ?></h1>
+					<?php
+					// Studio-defined badges (v0.7.69 / rule 134). Renders only
+					// when at least one badge is assigned; orphan slugs (badges
+					// removed from the schema after assignment) are filtered
+					// out by render_assigned_badges itself.
+					self::render_assigned_badges( $client_record );
+					?>
+					<p>
+						<?php echo esc_html( $user->user_email ); ?>
+						<?php if ( '1' === (string) ( $client_record->email_verified ?? '0' ) ) : ?>
+							<span class="gg-badge gg-badge--verified"<?php
+								if ( ! empty( $client_record->email_verified_at ) ) {
+									echo ' title="' . esc_attr( sprintf(
+										/* translators: %s: ISO timestamp when email was verified */
+										__( 'Verified on %s', 'gather-grove-booking' ),
+										(string) $client_record->email_verified_at
+									) ) . '"';
+								}
+							?>><?php esc_html_e( 'Verified', 'gather-grove-booking' ); ?></span>
+						<?php else : ?>
+							<span class="gg-badge gg-badge--unverified"><?php esc_html_e( 'Unverified', 'gather-grove-booking' ); ?></span>
+							<?php if ( $gg_client_id > 0 ) : ?>
+								<button type="button"
+									class="button-link gg-booking-resend-verification"
+									data-client-id="<?php echo esc_attr( (string) $gg_client_id ); ?>"
+									data-nonce="<?php echo esc_attr( wp_create_nonce( 'gather_grove_admin_resend_verification_' . $gg_client_id ) ); ?>">
+									<?php esc_html_e( 'Resend verification email', 'gather-grove-booking' ); ?>
+								</button>
+							<?php endif; ?>
+						<?php endif; ?>
+					</p>
+					<?php if ( ! empty( $client_record->phone ) ) : ?>
+						<p><?php echo esc_html( $client_record->phone ); ?></p>
+					<?php endif; ?>
+				</div>
+
+				<div class="gg-booking-client-header__stats">
+					<div class="gg-booking-stat">
+						<span class="gg-booking-stat__value"><?php echo esc_html( (string) $total_bookings ); ?></span>
+						<span class="gg-booking-stat__label"><?php esc_html_e( 'Bookings', 'gather-grove-booking' ); ?></span>
+					</div>
+					<div class="gg-booking-stat">
+						<span class="gg-booking-stat__value"><?php echo esc_html( CurrencyHelper::format( $lifetime_spend, $currency ) ); ?></span>
+						<span class="gg-booking-stat__label"><?php esc_html_e( 'Lifetime Spend', 'gather-grove-booking' ); ?></span>
+					</div>
+					<div class="gg-booking-stat">
+						<span class="gg-booking-stat__value"><?php echo esc_html( (string) $active_packages ); ?></span>
+						<span class="gg-booking-stat__label"><?php esc_html_e( 'Active Packages', 'gather-grove-booking' ); ?></span>
+					</div>
+					<div class="gg-booking-stat">
+						<span class="gg-booking-stat__label"><?php esc_html_e( 'Member Since', 'gather-grove-booking' ); ?></span>
+						<span class="gg-booking-stat__value"><?php echo esc_html( wp_date( $date_format, strtotime( $user->user_registered ) ) ); ?></span>
+					</div>
+				</div>
+			</div>
+
+			<!-- Tabs -->
+			<nav class="gg-booking-admin-tabs">
+				<?php foreach ( $tabs as $slug => $label ) : ?>
+					<a href="<?php echo esc_url( $tab_url( $slug ) ); ?>"
+					   class="gg-booking-admin-tabs__tab<?php echo $active_tab === $slug ? ' gg-booking-admin-tabs__tab--active' : ''; ?>">
+						<?php echo esc_html( $label ); ?>
+					</a>
+				<?php endforeach; ?>
+			</nav>
+
+			<div class="gg-booking-tab-panel">
+				<?php
+				switch ( $active_tab ) {
+					case 'overview':
+						$this->render_tab_overview( $user_id, $user, $client_record, $currency, $date_format, $time_format, $timezone, $status_badge_map );
+						break;
+					case 'bookings':
+						$this->render_tab_bookings( $user_id, $currency, $date_format, $time_format, $timezone );
+						break;
+					case 'packages':
+						$this->render_tab_packages( $user_id, $currency, $date_format, $status_badge_map );
+						break;
+					case 'memberships':
+						$this->render_tab_memberships( $user_id, $date_format, $status_badge_map );
+						break;
+					case 'purchases':
+						$this->render_tab_purchases( $user_id, $currency, $date_format, $time_format, $timezone );
+						break;
+					case 'invoices':
+						$this->render_tab_invoices( $user_id, $currency, $date_format, $timezone );
+						break;
+					case 'documents':
+						$this->render_tab_documents( $user_id, $client_record, $date_format, $timezone );
+						break;
+					case 'profile':
+						$this->render_tab_profile( $user_id, $user, $client_record );
+						break;
+					case 'household':
+						$this->render_tab_household( $user_id );
+						break;
+					case 'notes':
+						$this->render_tab_notes( $user_id, $client_record );
+						break;
+				}
+				?>
+			</div>
+		</div>
+		<?php
+	}
+
+	// ── Tab renderers ─────────────────────────────────────────────────────────
+
+	/**
+	 * Resolves gg_clients.id from a WP user_id. Returns 0 when no gg_clients row
+	 * exists — callers that only read may short-circuit on 0 rather than
+	 * auto-creating a row. Used by every tab renderer that queries a table
+	 * with a client_id column.
+	 */
+	private function resolve_gg_client_id( int $user_id ): int {
+		global $wpdb;
+		if ( $user_id <= 0 ) {
+			return 0;
+		}
+		return (int) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT id FROM %i WHERE user_id = %d",
+				DbTables::clients(),
+				$user_id
+			)
+		);
+	}
+
+
+	/**
+	 * @param object|null $client_record
+	 * @param array<string,string> $status_badge_map
+	 */
+	private function render_tab_overview(
+		int $user_id,
+		\WP_User $user,
+		$client_record,
+		string $currency,
+		string $date_format,
+		string $time_format,
+		string $timezone,
+		array $status_badge_map
+	): void {
+		global $wpdb;
+
+		$bookings_t   = DbTables::bookings();
+		$sessions_t   = DbTables::sessions();
+		$packages_t   = DbTables::client_packages();
+		$gg_client_id = $this->resolve_gg_client_id( $user_id );
+
+		$recent = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT b.id, b.booking_type, b.amount_paid, b.payment_status,
+				        b.client_package_id,
+				        b.status, b.created_at,
+				        s.start_datetime, p.post_title AS class_name,
+				        e.purchase_price AS enrollment_price,
+				        e.total_sessions AS enrollment_sessions
+				 FROM %i b
+				 LEFT JOIN %i s ON s.id = b.session_id
+				 LEFT JOIN {$wpdb->posts} p ON p.ID = s.class_id
+				 LEFT JOIN %i e ON e.id = b.enrollment_id
+				 WHERE b.client_id = %d
+				 ORDER BY b.created_at DESC
+				 LIMIT 5",
+				$bookings_t,
+				$sessions_t,
+				DbTables::enrollments(),
+				$gg_client_id
+			)
+		);
+
+		$active_pkgs = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT cp.*, p.post_title AS package_name
+				 FROM %i cp
+				 LEFT JOIN {$wpdb->posts} p ON p.ID = cp.package_id
+				 WHERE cp.client_id = %d
+				   AND cp.status IN ( 'active', 'pending' )
+				 ORDER BY cp.purchased_at DESC",
+				$packages_t,
+				$gg_client_id
+			)
+		);
+
+		// Balance section (Stage 2.B). Skip the entire block when the
+		// user has no gg_clients row yet — balance is meaningless for a
+		// not-yet-resolved client and the "Adjust" button would 400 on
+		// submit.
+		$transactions_t      = DbTables::transactions();
+		$current_balance     = $gg_client_id > 0 ? BalanceService::get_balance( $gg_client_id ) : 0.00;
+		$balance_transactions = [];
+		if ( $gg_client_id > 0 ) {
+			$balance_transactions = $wpdb->get_results(
+				$wpdb->prepare(
+					"SELECT id, type, amount, description, meta, created_at
+					 FROM %i
+					 WHERE client_id = %d
+					   AND type IN ( 'balance_credit', 'balance_debit' )
+					 ORDER BY created_at DESC
+					 LIMIT 5",
+					$transactions_t,
+					$gg_client_id
+				)
+			);
+		}
+		$balance_nonce = wp_create_nonce( 'gather_grove_admin_balance_action' );
+		?>
+		<?php if ( $gg_client_id > 0 ) : ?>
+		<h2><?php esc_html_e( 'Studio Credit Balance', 'gather-grove-booking' ); ?></h2>
+		<div class="gg-booking-balance-card">
+			<div class="gg-booking-balance-card__amount <?php echo $current_balance < 0 ? 'gg-booking-balance-card__amount--negative' : 'gg-booking-balance-card__amount--positive'; ?>">
+				<?php echo esc_html( CurrencyHelper::format( $current_balance, $currency ) ); ?>
+			</div>
+			<p class="gg-booking-balance-card__hint">
+				<?php if ( $current_balance < 0 ) : ?>
+					<?php esc_html_e( 'Negative balance — the client owes the studio (book-now-pay-later style).', 'gather-grove-booking' ); ?>
+				<?php elseif ( $current_balance > 0 ) : ?>
+					<?php esc_html_e( 'Credit on file. Used automatically as a payment option on the booking form (coming in Stage 2.C).', 'gather-grove-booking' ); ?>
+				<?php else : ?>
+					<?php esc_html_e( 'No credit balance.', 'gather-grove-booking' ); ?>
+				<?php endif; ?>
+			</p>
+			<p>
+				<button type="button"
+					class="button button-primary gg-booking-balance-adjust-btn"
+					data-client-id="<?php echo esc_attr( (string) $gg_client_id ); ?>"
+					data-currency="<?php echo esc_attr( $currency ); ?>"
+					data-balance="<?php echo esc_attr( (string) $current_balance ); ?>"
+					data-nonce="<?php echo esc_attr( $balance_nonce ); ?>">
+					<?php esc_html_e( 'Adjust Balance', 'gather-grove-booking' ); ?>
+				</button>
+			</p>
+
+			<?php if ( ! empty( $balance_transactions ) ) : ?>
+				<h3 style="font-size:14px;margin-top:18px;"><?php esc_html_e( 'Recent balance activity', 'gather-grove-booking' ); ?></h3>
+				<table class="wp-list-table widefat fixed striped">
+					<thead>
+						<tr>
+							<th style="width:130px;"><?php esc_html_e( 'Date', 'gather-grove-booking' ); ?></th>
+							<th style="width:90px;"><?php esc_html_e( 'Direction', 'gather-grove-booking' ); ?></th>
+							<th style="width:120px;"><?php esc_html_e( 'Amount', 'gather-grove-booking' ); ?></th>
+							<th><?php esc_html_e( 'Reason', 'gather-grove-booking' ); ?></th>
+						</tr>
+					</thead>
+					<tbody>
+					<?php foreach ( $balance_transactions as $tx ) :
+						try {
+							$tx_local = DateTimeHelper::to_local(
+								DateTimeHelper::from_db( $tx->created_at ),
+								$timezone
+							);
+							$tx_date_str = $tx_local->format( $date_format . ' ' . $time_format );
+						} catch ( \Exception $e ) {
+							$tx_date_str = $tx->created_at;
+						}
+						$is_credit = 'balance_credit' === $tx->type;
+					?>
+						<tr>
+							<td><?php echo esc_html( $tx_date_str ); ?></td>
+							<td>
+								<span class="gg-badge <?php echo $is_credit ? 'gg-badge--confirmed' : 'gg-badge--warning'; ?>">
+									<?php echo esc_html( $is_credit ? __( 'Credit', 'gather-grove-booking' ) : __( 'Debit', 'gather-grove-booking' ) ); ?>
+								</span>
+							</td>
+							<td><?php
+								$sign = $is_credit ? '+' : '−';
+								echo esc_html( $sign . ' ' . CurrencyHelper::format( (float) $tx->amount, $currency ) );
+							?></td>
+							<td><?php echo esc_html( $tx->description ?? '' ); ?></td>
+						</tr>
+					<?php endforeach; ?>
+					</tbody>
+				</table>
+			<?php endif; ?>
+		</div>
+
+			<?php
+			// Session-credits ledger (spec §7). Lists the client's lots per
+			// class type + a manual grant form. Server-enforces gg_manage_bookings
+			// on the AJAX grant handler; the UI is read-mostly here.
+			$session_credit_lots = $wpdb->get_results(
+				$wpdb->prepare(
+					"SELECT id, class_type_id, count_granted, count_remaining, granted_at, expires_at, source
+					 FROM %i
+					 WHERE client_id = %d
+					 ORDER BY ( expires_at IS NULL ), expires_at ASC, id ASC",
+					DbTables::session_credits(),
+					$gg_client_id
+				)
+			);
+			$class_type_terms     = get_terms( [ 'taxonomy' => 'ggrove_class_type', 'hide_empty' => false ] );
+			$class_type_names     = [];
+			if ( ! is_wp_error( $class_type_terms ) ) {
+				foreach ( $class_type_terms as $ct_term ) {
+					$class_type_names[ (int) $ct_term->term_id ] = $ct_term->name;
+				}
+			}
+			$session_credit_nonce = wp_create_nonce( 'gather_grove_admin_session_credit_action' );
+			?>
+			<h2><?php esc_html_e( 'Session Credits', 'gather-grove-booking' ); ?></h2>
+			<div class="gg-booking-session-credits-card">
+				<p class="description">
+					<?php esc_html_e( 'Per-class-type bookable session entitlements. A valid credit is consumed automatically when the client books a matching class type.', 'gather-grove-booking' ); ?>
+				</p>
+
+				<?php if ( ! empty( $session_credit_lots ) ) : ?>
+					<table class="wp-list-table widefat fixed striped">
+						<thead>
+							<tr>
+								<th><?php esc_html_e( 'Class Type', 'gather-grove-booking' ); ?></th>
+								<th style="width:90px;"><?php esc_html_e( 'Remaining', 'gather-grove-booking' ); ?></th>
+								<th style="width:90px;"><?php esc_html_e( 'Granted', 'gather-grove-booking' ); ?></th>
+								<th style="width:150px;"><?php esc_html_e( 'Expires', 'gather-grove-booking' ); ?></th>
+								<th style="width:140px;"><?php esc_html_e( 'Source', 'gather-grove-booking' ); ?></th>
+							</tr>
+						</thead>
+						<tbody>
+						<?php foreach ( $session_credit_lots as $lot ) :
+							$type_name = $class_type_names[ (int) $lot->class_type_id ]
+								?? sprintf( /* translators: %d: term id */ __( 'Type #%d', 'gather-grove-booking' ), (int) $lot->class_type_id );
+							if ( null === $lot->expires_at ) {
+								$expires_str = __( 'Never', 'gather-grove-booking' );
+							} else {
+								try {
+									$expires_str = DateTimeHelper::to_local(
+										DateTimeHelper::from_db( $lot->expires_at ),
+										$timezone
+									)->format( $date_format );
+								} catch ( \Exception $e ) {
+									$expires_str = $lot->expires_at;
+								}
+							}
+						?>
+							<tr>
+								<td><?php echo esc_html( $type_name ); ?></td>
+								<td><?php echo esc_html( (string) (int) $lot->count_remaining ); ?></td>
+								<td><?php echo esc_html( (string) (int) $lot->count_granted ); ?></td>
+								<td><?php echo esc_html( $expires_str ); ?></td>
+								<td><?php echo esc_html( (string) $lot->source ); ?></td>
+							</tr>
+						<?php endforeach; ?>
+						</tbody>
+					</table>
+				<?php else : ?>
+					<p class="gg-booking-empty-row"><?php esc_html_e( 'No session credits on file.', 'gather-grove-booking' ); ?></p>
+				<?php endif; ?>
+
+				<?php if ( current_user_can( 'gg_manage_bookings' ) && ! empty( $class_type_names ) ) : ?>
+					<form class="gg-booking-session-credit-grant-form" style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;">
+						<input type="hidden" name="client_id" value="<?php echo esc_attr( (string) $gg_client_id ); ?>" />
+						<input type="hidden" name="nonce" value="<?php echo esc_attr( $session_credit_nonce ); ?>" />
+						<label>
+							<?php esc_html_e( 'Class type', 'gather-grove-booking' ); ?><br />
+							<select name="class_type_id" required>
+								<?php foreach ( $class_type_names as $ct_id => $ct_name ) : ?>
+									<option value="<?php echo esc_attr( (string) $ct_id ); ?>"><?php echo esc_html( $ct_name ); ?></option>
+								<?php endforeach; ?>
+							</select>
+						</label>
+						<label>
+							<?php esc_html_e( 'Count', 'gather-grove-booking' ); ?><br />
+							<input type="number" name="count" min="1" step="1" value="1" required style="width:80px;" />
+						</label>
+						<label>
+							<?php esc_html_e( 'Expires (optional)', 'gather-grove-booking' ); ?><br />
+							<input type="date" name="expires_at" />
+						</label>
+						<button type="submit" class="button button-primary gg-booking-session-credit-grant-btn">
+							<?php esc_html_e( 'Grant credits', 'gather-grove-booking' ); ?>
+						</button>
+						<span class="gg-booking-session-credit-grant-msg" style="margin-left:8px;"></span>
+					</form>
+					<?php $this->enqueue_session_credit_grant_js(); ?>
+				<?php endif; ?>
+			</div>
+		<?php endif; ?>
+
+		<h2><?php esc_html_e( 'Recent Bookings', 'gather-grove-booking' ); ?></h2>
+		<?php if ( empty( $recent ) ) : ?>
+			<p class="gg-booking-empty-row"><?php esc_html_e( 'No bookings yet.', 'gather-grove-booking' ); ?></p>
+		<?php else : ?>
+			<table class="wp-list-table widefat fixed striped">
+				<thead>
+					<tr>
+						<th><?php esc_html_e( 'Class', 'gather-grove-booking' ); ?></th>
+						<th><?php esc_html_e( 'Session', 'gather-grove-booking' ); ?></th>
+						<th><?php esc_html_e( 'Amount', 'gather-grove-booking' ); ?></th>
+						<th><?php esc_html_e( 'Status', 'gather-grove-booking' ); ?></th>
+					</tr>
+				</thead>
+				<tbody>
+				<?php foreach ( $recent as $b ) :
+					try {
+						$session_local = empty( $b->start_datetime ) ? null : DateTimeHelper::to_local(
+							DateTimeHelper::from_db( $b->start_datetime ),
+							$timezone
+						);
+					} catch ( \Exception $e ) {
+						$session_local = null;
+					}
+				?>
+					<tr>
+						<td><?php echo esc_html( $b->class_name ?? '—' ); ?></td>
+						<td><?php echo $session_local ? esc_html( $session_local->format( $date_format . ' ' . $time_format ) ) : '—'; ?></td>
+						<td><?php
+							$amount_cell = BookingAmountDisplay::enrollment_cell( $b, $currency )
+								?? BookingAmountDisplay::coverage_cell( $b );
+							echo null !== $amount_cell
+								? wp_kses( $amount_cell, BookingAmountDisplay::ALLOWED_HTML )
+								: esc_html( CurrencyHelper::format( (float) $b->amount_paid, $currency ) );
+						?></td>
+						<td><?php echo wp_kses( $this->render_badge( $b->status ?? '' ), [ 'span' => [ 'class' => [] ] ] ); ?></td>
+					</tr>
+				<?php endforeach; ?>
+				</tbody>
+			</table>
+			<p>
+				<a href="<?php echo esc_url( add_query_arg( [ 'page' => 'gg-booking-clients', 'view' => 'detail', 'user_id' => $user_id, 'tab' => 'bookings' ], admin_url( 'admin.php' ) ) ); ?>">
+					<?php esc_html_e( 'View all bookings →', 'gather-grove-booking' ); ?>
+				</a>
+			</p>
+		<?php endif; ?>
+
+		<h2><?php esc_html_e( 'Active Packages', 'gather-grove-booking' ); ?></h2>
+		<?php if ( empty( $active_pkgs ) ) : ?>
+			<p class="gg-booking-empty-row"><?php esc_html_e( 'No active packages.', 'gather-grove-booking' ); ?></p>
+		<?php else : ?>
+			<table class="wp-list-table widefat fixed striped">
+				<thead>
+					<tr>
+						<th><?php esc_html_e( 'Package', 'gather-grove-booking' ); ?></th>
+						<th><?php esc_html_e( 'Sessions Remaining', 'gather-grove-booking' ); ?></th>
+						<th><?php esc_html_e( 'Expires', 'gather-grove-booking' ); ?></th>
+					</tr>
+				</thead>
+				<tbody>
+				<?php foreach ( $active_pkgs as $pkg ) :
+					$remaining = null === $pkg->sessions_remaining
+						? __( 'Unlimited', 'gather-grove-booking' )
+						: (string) absint( $pkg->sessions_remaining );
+					$expires = empty( $pkg->expires_at )
+						? __( 'No expiry', 'gather-grove-booking' )
+						: wp_date( $date_format, strtotime( $pkg->expires_at ) );
+				?>
+					<tr>
+						<td><?php echo esc_html( $pkg->package_name ?? '—' ); ?></td>
+						<td><?php echo esc_html( $remaining ); ?></td>
+						<td><?php echo esc_html( $expires ); ?></td>
+					</tr>
+				<?php endforeach; ?>
+				</tbody>
+			</table>
+			<p>
+				<a href="<?php echo esc_url( add_query_arg( [ 'page' => 'gg-booking-clients', 'view' => 'detail', 'user_id' => $user_id, 'tab' => 'packages' ], admin_url( 'admin.php' ) ) ); ?>">
+					<?php esc_html_e( 'View all packages →', 'gather-grove-booking' ); ?>
+				</a>
+			</p>
+		<?php endif; ?>
+		<?php
+	}
+
+	/**
+	 * Session-credit grant handler JS, attached to the already-enqueued admin
+	 * handle. Lives in its own method so the ob_start()/ob_get_clean() pair
+	 * sits at top level of one function scope — never inside a template
+	 * conditional (wp.org Round 8).
+	 */
+	private function enqueue_session_credit_grant_js(): void {
+		ob_start();
+		?>
+		( function () {
+			var form = document.querySelector( '.gg-booking-session-credit-grant-form' );
+			if ( ! form ) { return; }
+			form.addEventListener( 'submit', function ( e ) {
+				e.preventDefault();
+				var msg = form.querySelector( '.gg-booking-session-credit-grant-msg' );
+				var fd  = new FormData( form );
+				fd.append( 'action', 'gather_grove_admin_grant_session_credit' );
+				fetch( ajaxurl, { method: 'POST', credentials: 'same-origin', body: fd } )
+					.then( function ( r ) { return r.json(); } )
+					.then( function ( res ) {
+						if ( res && res.success ) {
+							if ( msg ) { msg.textContent = ( res.data && res.data.message ) || <?php echo wp_json_encode( __( 'Granted.', 'gather-grove-booking' ) ); ?>; }
+							window.location.reload();
+						} else {
+							var m = ( res && res.data && res.data.message ) || <?php echo wp_json_encode( __( 'Error.', 'gather-grove-booking' ) ); ?>;
+							if ( msg ) { msg.textContent = m; }
+						}
+					} )
+					.catch( function () {
+						if ( msg ) { msg.textContent = <?php echo wp_json_encode( __( 'Request failed.', 'gather-grove-booking' ) ); ?>; }
+					} );
+			} );
+		} )();
+		<?php
+		$inline_js = (string) ob_get_clean();
+		wp_add_inline_script( 'gather-grove-admin', $inline_js );
+	}
+
+	private function render_tab_bookings(
+		int $user_id,
+		string $currency,
+		string $date_format,
+		string $time_format,
+		string $timezone
+	): void {
+		global $wpdb;
+
+		$bookings_t   = DbTables::bookings();
+		$sessions_t   = DbTables::sessions();
+		$gg_client_id = $this->resolve_gg_client_id( $user_id );
+
+		$bookings = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT b.id, b.booking_type, b.amount_paid, b.payment_status,
+				        b.payment_method, b.client_package_id, b.status, b.created_at,
+				        s.start_datetime, p.post_title AS class_name,
+				        e.purchase_price AS enrollment_price,
+				        e.total_sessions AS enrollment_sessions
+				 FROM %i b
+				 LEFT JOIN %i s ON s.id = b.session_id
+				 LEFT JOIN {$wpdb->posts} p ON p.ID = s.class_id
+				 LEFT JOIN %i e ON e.id = b.enrollment_id
+				 WHERE b.client_id = %d
+				 ORDER BY b.created_at DESC",
+				$bookings_t,
+				$sessions_t,
+				DbTables::enrollments(),
+				$gg_client_id
+			)
+		);
+
+		$wp_user      = get_userdata( $user_id );
+		$display_name = $wp_user ? (string) $wp_user->display_name : '';
+
+		?>
+		<h2><?php esc_html_e( 'Booking History', 'gather-grove-booking' ); ?></h2>
+
+		<?php if ( current_user_can( 'gg_manage_bookings' ) ) : ?>
+			<div style="margin-bottom:16px;">
+				<button type="button"
+					class="button button-primary gg-booking-open-manual-book"
+					data-client-id="<?php echo esc_attr( (string) $gg_client_id ); ?>"
+					data-client-label="<?php echo esc_attr( $display_name ); ?>">
+					<?php esc_html_e( '+ Book Session', 'gather-grove-booking' ); ?>
+				</button>
+			</div>
+		<?php endif; ?>
+
+		<?php if ( empty( $bookings ) ) : ?>
+			<p class="gg-booking-empty-row"><?php esc_html_e( 'No bookings found for this client.', 'gather-grove-booking' ); ?></p>
+		<?php else : ?>
+			<table class="wp-list-table widefat fixed striped">
+				<thead>
+					<tr>
+						<th><?php esc_html_e( 'Class', 'gather-grove-booking' ); ?></th>
+						<th><?php esc_html_e( 'Session', 'gather-grove-booking' ); ?></th>
+						<th><?php esc_html_e( 'Type', 'gather-grove-booking' ); ?></th>
+						<th><?php esc_html_e( 'Amount', 'gather-grove-booking' ); ?></th>
+						<th><?php esc_html_e( 'Payment', 'gather-grove-booking' ); ?></th>
+						<th><?php esc_html_e( 'Status', 'gather-grove-booking' ); ?></th>
+						<th><?php esc_html_e( 'Booked', 'gather-grove-booking' ); ?></th>
+						<th><?php esc_html_e( 'Actions', 'gather-grove-booking' ); ?></th>
+					</tr>
+				</thead>
+				<tbody>
+				<?php foreach ( $bookings as $booking ) :
+					try {
+						$session_local = empty( $booking->start_datetime ) ? null : DateTimeHelper::to_local(
+							DateTimeHelper::from_db( $booking->start_datetime ),
+							$timezone
+						);
+					} catch ( \Exception $e ) {
+						$session_local = null;
+					}
+					$can_refund = ! in_array( $booking->payment_status ?? '', [ 'refunded', 'free' ], true )
+						&& 'confirmed' === ( $booking->status ?? '' )
+						&& in_array( $booking->payment_method ?? '', [ 'stripe', 'package' ], true );
+
+					$can_cancel = 'confirmed' === ( $booking->status ?? '' );
+				?>
+					<tr>
+						<td><?php echo esc_html( $booking->class_name ?? '—' ); ?></td>
+						<td>
+							<?php echo $session_local
+								? esc_html( $session_local->format( $date_format . ' ' . $time_format ) )
+								: '—'; ?>
+						</td>
+						<td>
+							<?php echo wp_kses(
+								$this->render_badge( $booking->booking_type ?? '' ),
+								[ 'span' => [ 'class' => [] ] ]
+							); ?>
+						</td>
+						<td><?php
+							$amount_cell = BookingAmountDisplay::enrollment_cell( $booking, $currency )
+								?? BookingAmountDisplay::coverage_cell( $booking );
+							echo null !== $amount_cell
+								? wp_kses( $amount_cell, BookingAmountDisplay::ALLOWED_HTML )
+								: esc_html( CurrencyHelper::format( (float) $booking->amount_paid, $currency ) );
+						?></td>
+						<td>
+							<?php echo wp_kses(
+								$this->render_badge( BookingAmountDisplay::payment_badge_value( $booking ) ),
+								[ 'span' => [ 'class' => [] ] ]
+							); ?>
+						</td>
+						<td>
+							<?php echo wp_kses(
+								$this->render_badge( $booking->status ?? '' ),
+								[ 'span' => [ 'class' => [] ] ]
+							); ?>
+						</td>
+						<td><?php echo esc_html( wp_date( $date_format, strtotime( $booking->created_at ) ) ); ?></td>
+						<td>
+							<?php if ( $can_cancel ) : ?>
+								<button type="button"
+									class="button button-small gg-booking-cancel-booking"
+									data-booking-id="<?php echo esc_attr( (string) $booking->id ); ?>"
+									data-nonce="<?php echo esc_attr( wp_create_nonce( 'gather_grove_admin_booking_action' ) ); ?>">
+									<?php esc_html_e( 'Cancel', 'gather-grove-booking' ); ?>
+								</button>
+							<?php endif; ?>
+							<?php if ( $can_refund ) : ?>
+								<button type="button"
+									class="button button-small gg-booking-refund-btn"
+									data-booking-id="<?php echo esc_attr( (string) $booking->id ); ?>"
+									data-nonce="<?php echo esc_attr( wp_create_nonce( 'gather_grove_process_refund' ) ); ?>">
+									<?php esc_html_e( 'Refund', 'gather-grove-booking' ); ?>
+								</button>
+								<span class="gg-booking-refund-feedback" style="margin-left:8px;display:none;"></span>
+							<?php elseif ( 'refunded' === ( $booking->payment_status ?? '' ) ) : ?>
+								<span class="gg-badge gg-badge--cancelled">
+									<?php esc_html_e( 'Refunded', 'gather-grove-booking' ); ?>
+								</span>
+							<?php elseif ( ! $can_cancel ) : ?>
+								—
+							<?php endif; ?>
+						</td>
+					</tr>
+				<?php endforeach; ?>
+				</tbody>
+			</table>
+		<?php endif; ?>
+		<?php
+	}
+
+	/**
+	 * @param array<string,string> $status_badge_map
+	 */
+	private function render_tab_packages(
+		int $user_id,
+		string $currency,
+		string $date_format,
+		array $status_badge_map
+	): void {
+		global $wpdb;
+
+		$packages_t   = DbTables::client_packages();
+		$gg_client_id = $this->resolve_gg_client_id( $user_id );
+
+		$client_packages = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT cp.*, p.post_title AS package_name, pm.meta_value AS package_type
+				 FROM %i cp
+				 LEFT JOIN {$wpdb->posts} p ON p.ID = cp.package_id
+				 LEFT JOIN {$wpdb->postmeta} pm
+				   ON pm.post_id = cp.package_id AND pm.meta_key = %s
+				 WHERE cp.client_id = %d
+				 ORDER BY cp.purchased_at DESC",
+				$packages_t,
+				'gg_package_type',
+				$gg_client_id
+			)
+		);
+
+		?>
+		<h2><?php esc_html_e( 'Packages', 'gather-grove-booking' ); ?></h2>
+
+		<?php if ( empty( $client_packages ) ) : ?>
+			<p class="gg-booking-empty-row"><?php esc_html_e( 'No packages purchased yet.', 'gather-grove-booking' ); ?></p>
+		<?php else : ?>
+			<table class="wp-list-table widefat fixed striped">
+				<thead>
+					<tr>
+						<th><?php esc_html_e( 'Package', 'gather-grove-booking' ); ?></th>
+						<th><?php esc_html_e( 'Type', 'gather-grove-booking' ); ?></th>
+						<th><?php esc_html_e( 'Sessions Remaining', 'gather-grove-booking' ); ?></th>
+						<th><?php esc_html_e( 'Sessions Used', 'gather-grove-booking' ); ?></th>
+						<th><?php esc_html_e( 'Price', 'gather-grove-booking' ); ?></th>
+						<th><?php esc_html_e( 'Purchased', 'gather-grove-booking' ); ?></th>
+						<th><?php esc_html_e( 'Expires', 'gather-grove-booking' ); ?></th>
+						<th><?php esc_html_e( 'Status', 'gather-grove-booking' ); ?></th>
+						<th><?php esc_html_e( 'Actions', 'gather-grove-booking' ); ?></th>
+					</tr>
+				</thead>
+				<tbody>
+				<?php
+				$pkg_action_nonce = wp_create_nonce( 'gather_grove_package_action' );
+				foreach ( $client_packages as $pkg ) :
+					$remaining = null === $pkg->sessions_remaining
+						? __( 'Unlimited', 'gather-grove-booking' )
+						: (string) absint( $pkg->sessions_remaining );
+					$expires_display = empty( $pkg->expires_at )
+						? __( 'No expiry', 'gather-grove-booking' )
+						: wp_date( $date_format, strtotime( $pkg->expires_at ) );
+					$pkg_status   = (string) ( $pkg->status ?? '' );
+					$status_class = $status_badge_map[ $pkg_status ] ?? 'gg-badge';
+					$pkg_type     = (string) ( $pkg->package_type ?? '' );
+				?>
+					<tr>
+						<td><?php echo esc_html( $pkg->package_name ?? '—' ); ?></td>
+						<td>
+							<span class="gg-badge">
+								<?php echo esc_html( '' === $pkg_type ? '—' : ucwords( str_replace( '_', ' ', $pkg_type ) ) ); ?>
+							</span>
+						</td>
+						<td><?php echo esc_html( $remaining ); ?></td>
+						<td><?php echo esc_html( (string) absint( $pkg->sessions_used ?? 0 ) ); ?></td>
+						<td><?php echo esc_html( CurrencyHelper::format( (float) $pkg->purchase_price, $currency ) ); ?></td>
+						<td><?php echo esc_html( wp_date( $date_format, strtotime( $pkg->purchased_at ) ) ); ?></td>
+						<td><?php echo esc_html( $expires_display ); ?></td>
+						<td>
+							<span class="<?php echo esc_attr( 'gg-badge ' . $status_class ); ?>">
+								<?php echo esc_html( '' === $pkg_status ? '—' : ucwords( $pkg_status ) ); ?>
+							</span>
+						</td>
+						<?php
+						$can_pkg_refund = in_array( $pkg->status ?? '', [ 'active', 'pending' ], true )
+							&& (float) ( $pkg->purchase_price ?? 0 ) > 0
+							&& 'free' !== ( $pkg->payment_status ?? '' );
+						$can_pkg_expire = in_array( $pkg->status ?? '', [ 'active', 'pending' ], true );
+						// Adjust button shows for capped packages (NULL sessions_remaining
+						// means unlimited — nothing to add to / subtract from). Active /
+						// pending / exhausted all permit adjustment; exhausted packages
+						// can be revived by adding sessions back.
+						$can_pkg_adjust = null !== $pkg->sessions_remaining
+							&& in_array( $pkg->status ?? '', [ 'active', 'pending', 'exhausted' ], true );
+						?>
+						<td>
+							<?php if ( $can_pkg_adjust ) : ?>
+								<button type="button"
+									class="button button-small gg-booking-adjust-package-btn"
+									data-client-package-id="<?php echo esc_attr( (string) $pkg->id ); ?>"
+									data-package-name="<?php echo esc_attr( (string) ( $pkg->package_name ?? '' ) ); ?>"
+									data-sessions-remaining="<?php echo esc_attr( (string) absint( $pkg->sessions_remaining ) ); ?>"
+									data-nonce="<?php echo esc_attr( $pkg_action_nonce ); ?>">
+									<?php esc_html_e( 'Adjust', 'gather-grove-booking' ); ?>
+								</button>
+							<?php endif; ?>
+							<?php if ( $can_pkg_refund ) : ?>
+								<button type="button"
+									class="button button-small gg-booking-refund-package-btn"
+									style="margin-left:4px;"
+									data-client-package-id="<?php echo esc_attr( (string) $pkg->id ); ?>"
+									data-nonce="<?php echo esc_attr( $pkg_action_nonce ); ?>">
+									<?php esc_html_e( 'Refund', 'gather-grove-booking' ); ?>
+								</button>
+							<?php endif; ?>
+							<?php if ( $can_pkg_expire ) : ?>
+								<button type="button"
+									class="button button-small gg-booking-expire-package-btn"
+									style="margin-left:4px;"
+									data-client-package-id="<?php echo esc_attr( (string) $pkg->id ); ?>"
+									data-nonce="<?php echo esc_attr( $pkg_action_nonce ); ?>">
+									<?php esc_html_e( 'Expire', 'gather-grove-booking' ); ?>
+								</button>
+							<?php endif; ?>
+							<?php if ( ! $can_pkg_refund && ! $can_pkg_expire && ! $can_pkg_adjust ) : ?>
+								—
+							<?php endif; ?>
+							<span class="gg-booking-package-action-feedback" style="display:none;margin-left:6px;"></span>
+						</td>
+					</tr>
+				<?php endforeach; ?>
+				</tbody>
+			</table>
+		<?php endif; ?>
+		<?php
+	}
+
+	/**
+	 * @param array<string,string> $status_badge_map
+	 */
+	private function render_tab_memberships(
+		int $user_id,
+		string $date_format,
+		array $status_badge_map
+	): void {
+		global $wpdb;
+
+		$packages_t   = DbTables::client_packages();
+		$gg_client_id = $this->resolve_gg_client_id( $user_id );
+
+		$memberships = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT cp.*, p.post_title AS package_name
+				 FROM %i cp
+				 INNER JOIN {$wpdb->posts} p ON p.ID = cp.package_id
+				 INNER JOIN {$wpdb->postmeta} pm
+				   ON pm.post_id = cp.package_id
+				   AND pm.meta_key = %s
+				   AND pm.meta_value = 'membership'
+				 WHERE cp.client_id = %d
+				 ORDER BY cp.purchased_at DESC",
+				$packages_t,
+				'gg_package_type',
+				$gg_client_id
+			)
+		);
+
+		?>
+		<h2><?php esc_html_e( 'Memberships', 'gather-grove-booking' ); ?></h2>
+
+		<?php if ( empty( $memberships ) ) : ?>
+			<p class="gg-booking-empty-row"><?php esc_html_e( 'No memberships found.', 'gather-grove-booking' ); ?></p>
+		<?php else : ?>
+			<table class="wp-list-table widefat fixed striped">
+				<thead>
+					<tr>
+						<th><?php esc_html_e( 'Package', 'gather-grove-booking' ); ?></th>
+						<th><?php esc_html_e( 'Status', 'gather-grove-booking' ); ?></th>
+						<th><?php esc_html_e( 'Billing', 'gather-grove-booking' ); ?></th>
+						<th><?php esc_html_e( 'Next Billing', 'gather-grove-booking' ); ?></th>
+						<th><?php esc_html_e( 'Sessions Remaining', 'gather-grove-booking' ); ?></th>
+						<th><?php esc_html_e( 'Purchased', 'gather-grove-booking' ); ?></th>
+						<th><?php esc_html_e( 'Actions', 'gather-grove-booking' ); ?></th>
+					</tr>
+				</thead>
+				<tbody>
+				<?php
+				$interval_labels = [
+					'week'  => __( 'Weekly', 'gather-grove-booking' ),
+					'month' => __( 'Monthly', 'gather-grove-booking' ),
+					'year'  => __( 'Annual', 'gather-grove-booking' ),
+				];
+				$cancel_nonce     = wp_create_nonce( 'gather_grove_cancel_membership' );
+				$mem_action_nonce = wp_create_nonce( 'gather_grove_package_action' );
+
+				foreach ( $memberships as $mem ) :
+					$mem_status       = (string) ( $mem->status ?? '' );
+					$mem_status_class = $status_badge_map[ $mem_status ] ?? 'gg-badge';
+					$billing_label    = $interval_labels[ $mem->billing_interval ?? '' ] ?? esc_html( (string) ( $mem->billing_interval ?? '—' ) );
+					$next_billing     = empty( $mem->next_billing_date )
+						? '—'
+						: wp_date( $date_format, strtotime( $mem->next_billing_date ) );
+					$remaining        = null === $mem->sessions_monthly_allowance
+						? __( 'Unlimited', 'gather-grove-booking' )
+						: (string) absint( $mem->sessions_remaining ?? 0 );
+				?>
+					<tr>
+						<td><?php echo esc_html( $mem->package_name ?? '—' ); ?></td>
+						<td>
+							<span class="<?php echo esc_attr( 'gg-badge ' . $mem_status_class ); ?>">
+								<?php echo esc_html( '' === $mem_status ? '—' : ucwords( $mem_status ) ); ?>
+							</span>
+							<?php if ( ! empty( $mem->cancelled_at ) && 'active' === $mem_status ) : ?>
+								<br>
+								<span class="gg-badge gg-badge--warning" style="font-size:11px;margin-top:4px;display:inline-block;">
+									<?php esc_html_e( 'Cancels at period end', 'gather-grove-booking' ); ?>
+								</span>
+								<?php if ( ! empty( $mem->next_billing_date ) ) : ?>
+									<br>
+									<small style="color:#6b7280;font-size:11px;">
+										<?php
+										echo esc_html(
+											sprintf(
+												/* translators: %s: date */
+												__( 'Access until %s', 'gather-grove-booking' ),
+												wp_date( $date_format, strtotime( $mem->next_billing_date ) )
+											)
+										);
+										?>
+									</small>
+								<?php endif; ?>
+							<?php endif; ?>
+						</td>
+						<td><?php echo esc_html( $billing_label ); ?></td>
+						<td><?php echo esc_html( $next_billing ); ?></td>
+						<td><?php echo esc_html( $remaining ); ?></td>
+						<td><?php echo esc_html( wp_date( $date_format, strtotime( $mem->purchased_at ) ) ); ?></td>
+						<?php
+						$can_mem_cancel = empty( $mem->cancelled_at )
+							&& in_array( $mem_status, [ 'active', 'pending' ], true );
+						$can_mem_refund = in_array( $mem->status ?? '', [ 'active', 'pending' ], true )
+							&& ! empty( $mem->stripe_subscription_id );
+						// Adjust sessions: only for capped allowance memberships
+						// (sessions_monthly_allowance NOT NULL means there's a
+						// per-period cap to adjust against). Unlimited memberships
+						// have nothing to add/subtract.
+						$can_mem_adjust = null !== $mem->sessions_monthly_allowance
+							&& null !== $mem->sessions_remaining
+							&& in_array( $mem_status, [ 'active', 'pending' ], true );
+						?>
+						<td>
+							<div style="display:flex;flex-direction:column;gap:6px;align-items:flex-start;">
+								<?php if ( $can_mem_adjust ) : ?>
+									<button type="button"
+										class="button button-small gg-booking-adjust-package-btn"
+										data-client-package-id="<?php echo esc_attr( (string) $mem->id ); ?>"
+										data-package-name="<?php echo esc_attr( (string) ( $mem->package_name ?? '' ) ); ?>"
+										data-sessions-remaining="<?php echo esc_attr( (string) absint( $mem->sessions_remaining ?? 0 ) ); ?>"
+										data-is-membership="1"
+										data-nonce="<?php echo esc_attr( $mem_action_nonce ); ?>">
+										<?php esc_html_e( 'Adjust Sessions', 'gather-grove-booking' ); ?>
+									</button>
+								<?php endif; ?>
+								<?php if ( $can_mem_cancel ) : ?>
+									<button type="button"
+										class="button button-small gg-booking-admin-cancel-membership"
+										data-id="<?php echo absint( $mem->id ); ?>"
+										data-nonce="<?php echo esc_attr( $cancel_nonce ); ?>">
+										<?php esc_html_e( 'Cancel Now', 'gather-grove-booking' ); ?>
+									</button>
+								<?php endif; ?>
+								<?php if ( $can_mem_refund ) : ?>
+									<button type="button"
+										class="button button-small gg-booking-refund-membership-btn"
+										data-client-package-id="<?php echo esc_attr( (string) $mem->id ); ?>"
+										data-nonce="<?php echo esc_attr( wp_create_nonce( 'gather_grove_refund_membership' ) ); ?>">
+										<?php esc_html_e( 'Refund Last Charge', 'gather-grove-booking' ); ?>
+									</button>
+								<?php endif; ?>
+								<?php if ( ! $can_mem_cancel && ! $can_mem_refund && ! $can_mem_adjust ) : ?>
+									—
+								<?php endif; ?>
+							</div>
+						</td>
+					</tr>
+				<?php endforeach; ?>
+				</tbody>
+			</table>
+		<?php endif; ?>
+		<?php
+	}
+
+	/**
+	 * Renders the Purchases tab — chronological ledger of all gg_transactions
+	 * for a client with per-row refund actions for eligible transactions.
+	 */
+	private function render_tab_purchases(
+		int $user_id,
+		string $currency,
+		string $date_format,
+		string $time_format,
+		string $timezone
+	): void {
+		global $wpdb;
+
+		$gg_client_id = $this->resolve_gg_client_id( $user_id );
+		$transactions = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT t.*,
+				        p.post_title AS package_name,
+				        b_session.start_datetime,
+				        b_class.post_title AS class_name
+				 FROM %i t
+				 LEFT JOIN {$wpdb->posts} p
+				    ON t.package_id = p.ID
+				 LEFT JOIN %i bk
+				    ON t.booking_id = bk.id
+				 LEFT JOIN %i b_session
+				    ON bk.session_id = b_session.id
+				 LEFT JOIN {$wpdb->posts} b_class
+				    ON b_session.class_id = b_class.ID
+				 WHERE t.client_id = %d
+				 ORDER BY t.created_at DESC",
+				DbTables::transactions(),
+				DbTables::bookings(),
+				DbTables::sessions(),
+				$gg_client_id
+			)
+		);
+
+		$refund_nonce = wp_create_nonce( 'gather_grove_process_refund' );
+		$pkg_nonce    = wp_create_nonce( 'gather_grove_package_action' );
+		$mem_nonce    = wp_create_nonce( 'gather_grove_refund_membership' );
+
+		?>
+		<h2><?php esc_html_e( 'All Purchases & Transactions', 'gather-grove-booking' ); ?></h2>
+
+		<?php if ( empty( $transactions ) ) : ?>
+			<p class="gg-booking-empty-row">
+				<?php esc_html_e( 'No transactions found for this client.', 'gather-grove-booking' ); ?>
+			</p>
+		<?php else : ?>
+			<table class="wp-list-table widefat fixed striped">
+				<thead>
+					<tr>
+						<th style="width:120px"><?php esc_html_e( 'Date', 'gather-grove-booking' ); ?></th>
+						<th><?php esc_html_e( 'Description', 'gather-grove-booking' ); ?></th>
+						<th style="width:130px"><?php esc_html_e( 'Type', 'gather-grove-booking' ); ?></th>
+						<th style="width:100px"><?php esc_html_e( 'Amount', 'gather-grove-booking' ); ?></th>
+						<th style="width:100px"><?php esc_html_e( 'Status', 'gather-grove-booking' ); ?></th>
+						<th style="width:120px"><?php esc_html_e( 'Actions', 'gather-grove-booking' ); ?></th>
+					</tr>
+				</thead>
+				<tbody>
+				<?php foreach ( $transactions as $txn ) :
+
+					$txn_type   = (string) ( $txn->type ?? '' );
+					$txn_status = (string) ( $txn->status ?? 'completed' );
+					$txn_amount = (float)  ( $txn->amount ?? 0 );
+					$txn_date   = wp_date( $date_format, strtotime( $txn->created_at ) );
+
+					$description = (string) ( $txn->description ?? '' );
+					if ( '' === $description ) {
+						if ( ! empty( $txn->class_name ) ) {
+							$description = (string) $txn->class_name;
+						} elseif ( ! empty( $txn->package_name ) ) {
+							$description = (string) $txn->package_name;
+						} else {
+							$description = ucwords( str_replace( '_', ' ', $txn_type ) );
+						}
+					}
+
+					// Agreement Terms acknowledgment (recorded on the purchase row's
+					// meta JSON at checkout — version frozen onto the order).
+					$txn_meta      = json_decode( (string) ( $txn->meta ?? '' ), true );
+					$agreement_ack = '';
+					if ( is_array( $txn_meta ) && ! empty( $txn_meta['agreement_acknowledged'] ) ) {
+						$ack_version = (string) ( $txn_meta['agreement_version'] ?? '' );
+						$ack_at_raw  = (string) ( $txn_meta['agreement_agreed_at'] ?? '' );
+						$ack_at      = '' !== $ack_at_raw ? wp_date( $date_format, strtotime( $ack_at_raw ) ) : '';
+						$agreement_ack = trim( sprintf(
+							/* translators: 1: terms version, 2: date agreed */
+							__( 'Terms v%1$s agreed %2$s', 'gather-grove-booking' ),
+							'' !== $ack_version ? $ack_version : '1',
+							$ack_at
+						) );
+					}
+
+					$is_positive   = $txn_amount > 0;
+					$not_refunded  = 'refunded' !== $txn_status;
+					$is_stripe     = 'stripe' === ( $txn->payment_method ?? '' );
+					$has_stripe_id = ! empty( $txn->stripe_id );
+
+					$can_refund_txn = $is_positive && $not_refunded && $is_stripe && $has_stripe_id;
+
+					$amount_display = $txn_amount < 0
+						? '−' . CurrencyHelper::format( abs( $txn_amount ), $currency )
+						: CurrencyHelper::format( $txn_amount, $currency );
+
+					$amount_class = $txn_amount < 0 ? 'gg-booking-amount--negative' : '';
+
+					$type_class = match ( $txn_type ) {
+						'purchase'            => 'gg-badge--confirmed',
+						'membership',
+						'membership_renewal'  => 'gg-badge--pending',
+						'refund'              => 'gg-badge--cancelled',
+						'free', 'comp'        => 'gg-badge--type',
+						default               => 'gg-badge',
+					};
+
+					$status_class = match ( $txn_status ) {
+						'completed' => 'gg-badge--confirmed',
+						'refunded'  => 'gg-badge--cancelled',
+						'failed'    => 'gg-badge--cancelled',
+						default     => 'gg-badge',
+					};
+
+				?>
+					<tr>
+						<td><?php echo esc_html( $txn_date ); ?></td>
+						<td>
+							<?php echo esc_html( $description ); ?>
+							<?php if ( '' !== $agreement_ack ) : ?>
+								<span class="gg-badge gg-badge--type" style="display:inline-block;margin-top:4px;font-size:11px;">
+									<?php echo esc_html( $agreement_ack ); ?>
+								</span>
+							<?php endif; ?>
+						</td>
+						<td>
+							<span class="gg-badge <?php echo esc_attr( $type_class ); ?>"
+								style="white-space:normal;word-break:break-word;display:inline-block;">
+								<?php echo esc_html( ucwords( str_replace( '_', ' ', $txn_type ) ) ); ?>
+							</span>
+						</td>
+						<td class="<?php echo esc_attr( $amount_class ); ?>">
+							<?php echo esc_html( $amount_display ); ?>
+						</td>
+						<td>
+							<span class="gg-badge <?php echo esc_attr( $status_class ); ?>">
+								<?php echo esc_html( ucwords( $txn_status ) ); ?>
+							</span>
+						</td>
+						<td>
+							<?php if ( $can_refund_txn ) : ?>
+								<?php if ( ! empty( $txn->booking_id ) ) : ?>
+									<button type="button"
+										class="button button-small gg-booking-refund-btn"
+										data-booking-id="<?php echo esc_attr( (string) $txn->booking_id ); ?>"
+										data-nonce="<?php echo esc_attr( $refund_nonce ); ?>">
+										<?php esc_html_e( 'Refund', 'gather-grove-booking' ); ?>
+									</button>
+								<?php elseif ( ! empty( $txn->client_package_id ) && in_array( $txn_type, [ 'purchase', 'free' ], true ) ) : ?>
+									<button type="button"
+										class="button button-small gg-booking-refund-package-btn"
+										data-client-package-id="<?php echo esc_attr( (string) $txn->client_package_id ); ?>"
+										data-nonce="<?php echo esc_attr( $pkg_nonce ); ?>">
+										<?php esc_html_e( 'Refund', 'gather-grove-booking' ); ?>
+									</button>
+								<?php elseif ( ! empty( $txn->client_package_id ) && in_array( $txn_type, [ 'membership', 'membership_renewal' ], true ) ) : ?>
+									<button type="button"
+										class="button button-small gg-booking-refund-membership-btn"
+										data-client-package-id="<?php echo esc_attr( (string) $txn->client_package_id ); ?>"
+										data-nonce="<?php echo esc_attr( $mem_nonce ); ?>">
+										<?php esc_html_e( 'Refund', 'gather-grove-booking' ); ?>
+									</button>
+								<?php endif; ?>
+							<?php else : ?>
+								—
+							<?php endif; ?>
+							<span class="gg-booking-txn-feedback" style="display:none;margin-left:6px;font-size:12px;"></span>
+						</td>
+					</tr>
+				<?php endforeach; ?>
+				</tbody>
+			</table>
+		<?php endif; ?>
+		<?php
+	}
+
+	/**
+	 * AJAX: refund a package purchase. Finds the original Stripe payment intent
+	 * from gg_transactions and issues a full refund, marking package + transaction
+	 * as refunded and logging a negative refund transaction.
+	 */
+	public function ajax_refund_package_purchase(): void {
+		check_ajax_referer( 'gather_grove_package_action', 'nonce' );
+
+		if ( ! current_user_can( 'gg_manage_clients' ) ) {
+			wp_send_json_error( [ 'message' => __( 'Permission denied.', 'gather-grove-booking' ) ] );
+		}
+
+		global $wpdb;
+
+		$client_package_id = absint( $_POST['client_package_id'] ?? 0 );
+		if ( ! $client_package_id ) {
+			wp_send_json_error( [ 'message' => __( 'Invalid package.', 'gather-grove-booking' ) ] );
+		}
+
+		$cp = $wpdb->get_row(
+			$wpdb->prepare(
+				"SELECT * FROM %i WHERE id = %d",
+				DbTables::client_packages(),
+				$client_package_id
+			)
+		);
+
+		if ( ! $cp ) {
+			wp_send_json_error( [ 'message' => __( 'Package not found.', 'gather-grove-booking' ) ] );
+		}
+
+		if ( 'refunded' === ( $cp->status ?? '' ) ) {
+			wp_send_json_error( [ 'message' => __( 'Package already refunded.', 'gather-grove-booking' ) ] );
+		}
+
+		$transaction = $wpdb->get_row(
+			$wpdb->prepare(
+				"SELECT * FROM %i
+				 WHERE client_package_id = %d
+				   AND type IN ('purchase', 'free', 'comp')
+				   AND status = 'completed'
+				 ORDER BY created_at ASC
+				 LIMIT 1",
+				DbTables::transactions(),
+				$client_package_id
+			)
+		);
+
+		if ( ! $transaction ) {
+			wp_send_json_error( [ 'message' => __( 'No refundable transaction found for this package.', 'gather-grove-booking' ) ] );
+		}
+
+		$refund_amount = (float) $transaction->amount;
+		$refund_id     = '';
+
+		if ( $refund_amount > 0 && ! empty( $transaction->stripe_id ) ) {
+			$gateway = new \GatherGrove\Booking\Payments\Gateways\StripeGateway();
+			$result  = $gateway->refund( $transaction->stripe_id, null, 'requested_by_customer' );
+
+			if ( ! $result['success'] ) {
+				wp_send_json_error( [ 'message' => $result['error'] ] );
+			}
+
+			$refund_id = $result['refund_id'];
+		}
+
+		$wpdb->update(
+			DbTables::client_packages(),
+			[ 'status' => 'refunded' ],
+			[ 'id' => $client_package_id ],
+			[ '%s' ],
+			[ '%d' ]
+		);
+
+		$wpdb->update(
+			DbTables::transactions(),
+			[ 'status' => 'refunded' ],
+			[ 'id' => (int) $transaction->id ],
+			[ '%s' ],
+			[ '%d' ]
+		);
+
+		\GatherGrove\Booking\Services\TransactionService::log(
+			'refund',
+			(int) $cp->client_id,
+			-$refund_amount,
+			[
+				'client_package_id' => $client_package_id,
+				'package_id'        => (int) $cp->package_id,
+				'stripe_id'         => $refund_id,
+				'payment_method'    => 'stripe',
+				'status'            => 'completed',
+				'description'       => sprintf(
+					/* translators: %s: package name */
+					__( 'Refund: %s', 'gather-grove-booking' ),
+					get_the_title( (int) $cp->package_id )
+				),
+			]
+		);
+
+		\GatherGrove\Booking\Utilities\Logger::info( 'Package purchase refunded', [
+			'client_package_id' => $client_package_id,
+			'amount'            => $refund_amount,
+		] );
+
+		wp_send_json_success( [
+			'message' => sprintf(
+				/* translators: %s: refund amount */
+				__( 'Refund of %s processed successfully.', 'gather-grove-booking' ),
+				\GatherGrove\Booking\Utilities\CurrencyHelper::format( $refund_amount, 'USD' )
+			),
+		] );
+	}
+
+	/**
+	 * AJAX: mark a client package as expired immediately. No refund is issued.
+	 */
+	public function ajax_expire_client_package(): void {
+		check_ajax_referer( 'gather_grove_package_action', 'nonce' );
+
+		if ( ! current_user_can( 'gg_manage_clients' ) ) {
+			wp_send_json_error( [ 'message' => __( 'Permission denied.', 'gather-grove-booking' ) ] );
+		}
+
+		global $wpdb;
+
+		$client_package_id = absint( $_POST['client_package_id'] ?? 0 );
+		if ( ! $client_package_id ) {
+			wp_send_json_error( [ 'message' => __( 'Invalid package.', 'gather-grove-booking' ) ] );
+		}
+
+		$updated = $wpdb->update(
+			DbTables::client_packages(),
+			[
+				'status'     => 'expired',
+				'expires_at' => current_time( 'mysql', true ),
+			],
+			[ 'id' => $client_package_id ],
+			[ '%s', '%s' ],
+			[ '%d' ]
+		);
+
+		if ( false === $updated ) {
+			wp_send_json_error( [ 'message' => __( 'Could not expire package.', 'gather-grove-booking' ) ] );
+		}
+
+		\GatherGrove\Booking\Utilities\Logger::info( 'Package expired by admin', [
+			'client_package_id' => $client_package_id,
+			'expired_by'        => get_current_user_id(),
+		] );
+
+		wp_send_json_success( [ 'message' => __( 'Package expired.', 'gather-grove-booking' ) ] );
+	}
+
+	/**
+	 * AJAX: manually adjust sessions_remaining on a client package or
+	 * membership. Used to gift sessions, forgive a no-show, or correct
+	 * a data entry mistake. Delegates to PackageService::adjust_sessions()
+	 * for the transactional mutation + audit trail.
+	 */
+	public function ajax_adjust_package_sessions(): void {
+		check_ajax_referer( 'gather_grove_package_action', 'nonce' );
+
+		if ( ! current_user_can( 'gg_manage_bookings' ) && ! current_user_can( 'gg_manage_clients' ) ) {
+			wp_send_json_error(
+				[ 'message' => __( 'Permission denied.', 'gather-grove-booking' ) ],
+				403
+			);
+		}
+
+		$client_package_id = absint( $_POST['client_package_id'] ?? 0 );
+		$delta             = intval( wp_unslash( $_POST['delta'] ?? 0 ) );
+		$reason            = sanitize_text_field( wp_unslash( $_POST['reason'] ?? '' ) );
+
+		if ( $client_package_id <= 0 ) {
+			wp_send_json_error( [ 'message' => __( 'Invalid package.', 'gather-grove-booking' ) ], 400 );
+		}
+		if ( 0 === $delta ) {
+			wp_send_json_error( [ 'message' => __( 'Adjustment amount must be non-zero.', 'gather-grove-booking' ) ], 400 );
+		}
+		if ( $delta < -999 || $delta > 999 ) {
+			wp_send_json_error( [ 'message' => __( 'Adjustment must be between -999 and +999.', 'gather-grove-booking' ) ], 400 );
+		}
+
+		
+		// the free WordPress.org build; packages don't exist there. Neutral
+		// wording — this negated guard IS the free-build path (wp.org Round 9).
+					wp_send_json_error( [ 'message' => __( 'Packages are not available on this site.', 'gather-grove-booking' ) ], 400 );
+		
+
+		
+		// it from the free build (the negated guard above dies there).
+		
+	}
+
+	/**
+	 * AJAX: refund the most recent completed membership charge.
+	 */
+	public function ajax_refund_membership_charge(): void {
+		check_ajax_referer( 'gather_grove_refund_membership', 'nonce' );
+
+		if ( ! current_user_can( 'gg_manage_clients' ) ) {
+			wp_send_json_error( [ 'message' => __( 'Permission denied.', 'gather-grove-booking' ) ] );
+		}
+
+		global $wpdb;
+
+		$client_package_id = absint( $_POST['client_package_id'] ?? 0 );
+		if ( ! $client_package_id ) {
+			wp_send_json_error( [ 'message' => __( 'Invalid membership.', 'gather-grove-booking' ) ] );
+		}
+
+		$transaction = $wpdb->get_row(
+			$wpdb->prepare(
+				"SELECT * FROM %i
+				 WHERE client_package_id = %d
+				   AND type IN ('membership', 'membership_renewal')
+				   AND status = 'completed'
+				   AND amount > 0
+				   AND stripe_id IS NOT NULL
+				 ORDER BY created_at DESC
+				 LIMIT 1",
+				DbTables::transactions(),
+				$client_package_id
+			)
+		);
+
+		if ( ! $transaction ) {
+			wp_send_json_error( [ 'message' => __( 'No refundable membership charge found.', 'gather-grove-booking' ) ] );
+		}
+
+		$refund_amount = (float) $transaction->amount;
+		$gateway       = new \GatherGrove\Booking\Payments\Gateways\StripeGateway();
+		$result        = $gateway->refund( $transaction->stripe_id, null, 'requested_by_customer' );
+
+		if ( ! $result['success'] ) {
+			wp_send_json_error( [ 'message' => $result['error'] ] );
+		}
+
+		$wpdb->update(
+			DbTables::transactions(),
+			[ 'status' => 'refunded' ],
+			[ 'id' => (int) $transaction->id ],
+			[ '%s' ],
+			[ '%d' ]
+		);
+
+		\GatherGrove\Booking\Services\TransactionService::log(
+			'refund',
+			(int) $transaction->client_id,
+			-$refund_amount,
+			[
+				'client_package_id' => $client_package_id,
+				'stripe_id'         => $result['refund_id'],
+				'payment_method'    => 'stripe',
+				'status'            => 'completed',
+				'description'       => __( 'Membership charge refunded', 'gather-grove-booking' ),
+			]
+		);
+
+		\GatherGrove\Booking\Utilities\Logger::info( 'Membership charge refunded', [
+			'client_package_id' => $client_package_id,
+			'amount'            => $refund_amount,
+		] );
+
+		wp_send_json_success( [
+			'message' => sprintf(
+				/* translators: %s: refund amount */
+				__( 'Refund of %s processed.', 'gather-grove-booking' ),
+				\GatherGrove\Booking\Utilities\CurrencyHelper::format( $refund_amount, 'USD' )
+			),
+		] );
+	}
+
+	/**
+	 * @param object|null $client_record
+	 */
+	private function render_tab_profile( int $user_id, \WP_User $user, $client_record ): void {
+		?>
+		<form id="gg-booking-client-profile-form">
+			<input type="hidden" name="user_id" value="<?php echo absint( $user_id ); ?>">
+			<input type="hidden" name="nonce" value="<?php echo esc_attr( wp_create_nonce( 'gather_grove_admin_client_profile' ) ); ?>">
+
+			<table class="form-table">
+				<tr>
+					<th><?php esc_html_e( 'First Name', 'gather-grove-booking' ); ?></th>
+					<td>
+						<input type="text" name="first_name" class="regular-text"
+							value="<?php echo esc_attr( $user->first_name ); ?>">
+					</td>
+				</tr>
+				<tr>
+					<th><?php esc_html_e( 'Last Name', 'gather-grove-booking' ); ?></th>
+					<td>
+						<input type="text" name="last_name" class="regular-text"
+							value="<?php echo esc_attr( $user->last_name ); ?>">
+					</td>
+				</tr>
+				<tr>
+					<th><?php esc_html_e( 'Email', 'gather-grove-booking' ); ?></th>
+					<td>
+						<input type="email" class="regular-text"
+							value="<?php echo esc_attr( $user->user_email ); ?>" readonly style="opacity:0.7;">
+						<p class="description">
+							<?php esc_html_e( 'Email is managed via WordPress user settings.', 'gather-grove-booking' ); ?>
+						</p>
+					</td>
+				</tr>
+				<tr>
+					<th><?php esc_html_e( 'Phone', 'gather-grove-booking' ); ?></th>
+					<td>
+						<input type="tel" name="phone" class="regular-text"
+							value="<?php echo esc_attr( $client_record->phone ?? '' ); ?>">
+					</td>
+				</tr>
+				<tr>
+					<th><?php esc_html_e( 'Birthday', 'gather-grove-booking' ); ?></th>
+					<td>
+						<input type="date" name="birthday"
+							value="<?php echo esc_attr( $client_record->birthday ?? '' ); ?>">
+					</td>
+				</tr>
+				<tr>
+					<th><?php esc_html_e( 'Bio', 'gather-grove-booking' ); ?></th>
+					<td>
+						<textarea name="bio" rows="4" class="large-text"><?php echo esc_textarea( $client_record->bio ?? '' ); ?></textarea>
+					</td>
+				</tr>
+			</table>
+
+			<h3><?php esc_html_e( 'Address', 'gather-grove-booking' ); ?></h3>
+			<table class="form-table">
+				<tr>
+					<th><?php esc_html_e( 'Address Line 1', 'gather-grove-booking' ); ?></th>
+					<td>
+						<input type="text" name="address_1" class="regular-text"
+							value="<?php echo esc_attr( $client_record->address_1 ?? '' ); ?>">
+					</td>
+				</tr>
+				<tr>
+					<th><?php esc_html_e( 'Address Line 2', 'gather-grove-booking' ); ?></th>
+					<td>
+						<input type="text" name="address_2" class="regular-text"
+							value="<?php echo esc_attr( $client_record->address_2 ?? '' ); ?>">
+					</td>
+				</tr>
+				<tr>
+					<th><?php esc_html_e( 'City', 'gather-grove-booking' ); ?></th>
+					<td>
+						<input type="text" name="city" class="regular-text"
+							value="<?php echo esc_attr( $client_record->city ?? '' ); ?>">
+					</td>
+				</tr>
+				<tr>
+					<th><?php esc_html_e( 'State', 'gather-grove-booking' ); ?></th>
+					<td>
+						<input type="text" name="state" class="regular-text"
+							value="<?php echo esc_attr( $client_record->state ?? '' ); ?>">
+					</td>
+				</tr>
+				<tr>
+					<th><?php esc_html_e( 'ZIP', 'gather-grove-booking' ); ?></th>
+					<td>
+						<input type="text" name="zip" class="regular-text"
+							value="<?php echo esc_attr( $client_record->zip ?? '' ); ?>">
+					</td>
+				</tr>
+				<tr>
+					<th><?php esc_html_e( 'Country', 'gather-grove-booking' ); ?></th>
+					<td>
+						<input type="text" name="country" class="regular-text"
+							value="<?php echo esc_attr( $client_record->country ?? 'US' ); ?>">
+					</td>
+				</tr>
+			</table>
+
+			<h3><?php esc_html_e( 'Emergency Contact', 'gather-grove-booking' ); ?></h3>
+			<table class="form-table">
+				<tr>
+					<th><?php esc_html_e( 'Name', 'gather-grove-booking' ); ?></th>
+					<td>
+						<input type="text" name="emergency_contact_name" class="regular-text"
+							value="<?php echo esc_attr( $client_record->emergency_contact_name ?? '' ); ?>">
+					</td>
+				</tr>
+				<tr>
+					<th><?php esc_html_e( 'Phone', 'gather-grove-booking' ); ?></th>
+					<td>
+						<input type="tel" name="emergency_contact_phone" class="regular-text"
+							value="<?php echo esc_attr( $client_record->emergency_contact_phone ?? '' ); ?>">
+					</td>
+				</tr>
+			</table>
+
+			<?php $this->render_custom_fields_form( $client_record ); ?>
+
+			<?php $this->render_badges_picker( $client_record ); ?>
+
+			<p>
+				<button type="button" id="gg-booking-save-client-profile" class="button button-primary">
+					<?php esc_html_e( 'Save Profile', 'gather-grove-booking' ); ?>
+				</button>
+				<span id="gg-booking-profile-save-feedback" style="margin-left:8px;display:none;"></span>
+			</p>
+		</form>
+
+		<?php $this->render_client_notification_prefs_summary( $client_record ); ?>
+		<?php
+	}
+
+	/**
+	 * Renders the Profile-tab "Custom Fields" section (v0.7.68 / rule 133).
+	 * Wraps the row helper in its own <h3> + <table> so the profile tab
+	 * gets a clean visual break from the built-in fields above.
+	 */
+	private function render_custom_fields_form( ?object $client_record ): void {
+		$schema = self::get_custom_fields_schema();
+		if ( empty( $schema ) ) {
+			return;
+		}
+		?>
+		<h3><?php esc_html_e( 'Custom Fields', 'gather-grove-booking' ); ?></h3>
+		<table class="form-table">
+			<?php self::render_custom_fields_rows( $client_record ); ?>
+		</table>
+		<?php
+	}
+
+	/**
+	 * Renders just the `<tr>` rows for the configured custom fields.
+	 * Caller wraps in their own `<table>` so the same markup can drop
+	 * into the Profile tab (with its own h3 + table) and the Add Client
+	 * modal (which uses a single table for ALL fields).
+	 *
+	 * Static so the Add Client modal renderer can call it without an
+	 * instance.
+	 *
+	 * @param object|null $client_record gg_clients row, or null for new
+	 *                                   client (Add Client modal context).
+	 */
+	public static function render_custom_fields_rows( ?object $client_record ): void {
+		$schema = self::get_custom_fields_schema();
+		if ( empty( $schema ) ) {
+			return;
+		}
+
+		$values = is_object( $client_record ) && ! empty( $client_record->custom_fields )
+			? ( json_decode( (string) $client_record->custom_fields, true ) ?: [] )
+			: [];
+		$values = is_array( $values ) ? $values : [];
+
+		foreach ( $schema as $field ) {
+			$slug  = (string) $field['slug'];
+			$label = (string) $field['label'];
+			$type  = (string) $field['type'];
+			$value = $values[ $slug ] ?? '';
+			$name  = 'custom_fields[' . $slug . ']';
+			$id    = 'gg-booking-cf-' . sanitize_html_class( $slug );
+			?>
+			<tr>
+				<th><label for="<?php echo esc_attr( $id ); ?>"><?php echo esc_html( $label ); ?></label></th>
+				<td>
+					<?php switch ( $type ) :
+						case 'textarea': ?>
+							<textarea id="<?php echo esc_attr( $id ); ?>" name="<?php echo esc_attr( $name ); ?>" rows="3" class="large-text gg-booking-cf-input"><?php echo esc_textarea( (string) $value ); ?></textarea>
+							<?php break;
+						case 'select': ?>
+							<select id="<?php echo esc_attr( $id ); ?>" name="<?php echo esc_attr( $name ); ?>" class="regular-text gg-booking-cf-input">
+								<option value=""><?php esc_html_e( '— Select —', 'gather-grove-booking' ); ?></option>
+								<?php foreach ( ( $field['options'] ?? [] ) as $opt ) : ?>
+									<option value="<?php echo esc_attr( $opt ); ?>" <?php selected( (string) $value, $opt ); ?>>
+										<?php echo esc_html( $opt ); ?>
+									</option>
+								<?php endforeach; ?>
+							</select>
+							<?php break;
+						case 'checkbox': ?>
+							<label><input type="checkbox" id="<?php echo esc_attr( $id ); ?>" name="<?php echo esc_attr( $name ); ?>" value="1" class="gg-booking-cf-input" <?php checked( '1' === (string) $value ); ?> /> <?php esc_html_e( 'Yes', 'gather-grove-booking' ); ?></label>
+							<?php break;
+						case 'number': ?>
+							<input type="number" id="<?php echo esc_attr( $id ); ?>" name="<?php echo esc_attr( $name ); ?>" value="<?php echo esc_attr( (string) $value ); ?>" class="regular-text gg-booking-cf-input" />
+							<?php break;
+						default: ?>
+							<input type="text" id="<?php echo esc_attr( $id ); ?>" name="<?php echo esc_attr( $name ); ?>" value="<?php echo esc_attr( (string) $value ); ?>" class="regular-text gg-booking-cf-input" />
+							<?php break;
+					endswitch; ?>
+				</td>
+			</tr>
+			<?php
+		}
+	}
+
+	/**
+	 * Returns the studio-defined custom field schema (v0.7.68 / rule 133).
+	 * Single read point for both the form renderer and the AJAX save
+	 * handlers — so a schema change at settings save time is visible to
+	 * everything immediately on next page load.
+	 *
+	 * @return array<int, array{slug:string, label:string, type:string, options:array<int,string>}>
+	 */
+	public static function get_custom_fields_schema(): array {
+		$schema = SettingsManager::get( 'general.custom_client_fields', [] );
+		return is_array( $schema ) ? $schema : [];
+	}
+
+	// ---------------------------------------------------------------------------
+	// Custom client badges (v0.7.69 / rule 134)
+	// ---------------------------------------------------------------------------
+
+	/**
+	 * Returns the studio-defined badge schema. Same single-read pattern
+	 * as the custom-fields schema — both the picker, the chip renderer,
+	 * and the sanitize-from-POST helper read through this so a settings
+	 * save propagates everywhere on next page load.
+	 *
+	 * @return array<int, array{slug:string, label:string, emoji:string, color:string}>
+	 */
+	public static function get_badges_schema(): array {
+		$schema = SettingsManager::get( 'general.custom_client_badges', [] );
+		return is_array( $schema ) ? $schema : [];
+	}
+
+	/**
+	 * Decodes the per-client assigned badge slugs from a gg_clients row.
+	 * Returns an empty array when the column is NULL / malformed JSON.
+	 *
+	 * @return array<int, string> Badge slugs (raw — caller is
+	 *                            responsible for filtering against the
+	 *                            current schema if stale slugs should
+	 *                            disappear from rendering).
+	 */
+	public static function get_client_assigned_badges( ?object $client_record ): array {
+		if ( ! is_object( $client_record ) || empty( $client_record->badges ) ) {
+			return [];
+		}
+		$decoded = json_decode( (string) $client_record->badges, true );
+		if ( ! is_array( $decoded ) ) {
+			return [];
+		}
+		return array_values( array_filter( array_map( 'strval', $decoded ) ) );
+	}
+
+	/**
+	 * Extracts + sanitizes the assigned-badge slugs from $_POST['badges'].
+	 * Whitelists against the configured schema so a stale or smuggled
+	 * slug never makes it into the JSON blob.
+	 *
+	 * @return array<int, string>
+	 */
+	public static function sanitize_badges_from_post(): array {
+		$schema = self::get_badges_schema();
+		if ( empty( $schema ) ) {
+			return [];
+		}
+
+		$valid_slugs = array_column( $schema, 'slug' );
+		// Sanitized at intake (map_deep) and again element-wise via sanitize_key()
+		// below; nonce is verified by the calling save handler.
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- nonce checked in caller.
+		$raw         = isset( $_POST['badges'] ) ? map_deep( wp_unslash( $_POST['badges'] ), 'sanitize_text_field' ) : [];
+
+		if ( ! is_array( $raw ) ) {
+			return [];
+		}
+
+		$out = [];
+		foreach ( $raw as $slug ) {
+			$slug = sanitize_key( (string) $slug );
+			if ( '' !== $slug && in_array( $slug, $valid_slugs, true ) && ! in_array( $slug, $out, true ) ) {
+				$out[] = $slug;
+			}
+		}
+
+		return $out;
+	}
+
+	/**
+	 * Renders the assigned-badges chip row (used on the client detail
+	 * header). Filters orphaned slugs (badges removed from the schema
+	 * after the assignment was made) so the UI only ever shows live
+	 * badges. Returns nothing when no badges are assigned — caller can
+	 * conditionally render a divider/wrapper.
+	 */
+	public static function render_assigned_badges( ?object $client_record ): void {
+		$schema = self::get_badges_schema();
+		if ( empty( $schema ) ) {
+			return;
+		}
+
+		$assigned = self::get_client_assigned_badges( $client_record );
+		if ( empty( $assigned ) ) {
+			return;
+		}
+
+		// Index schema by slug for O(1) lookup.
+		$by_slug = [];
+		foreach ( $schema as $b ) {
+			$by_slug[ $b['slug'] ] = $b;
+		}
+
+		echo '<div class="gg-booking-client-badges">';
+		foreach ( $assigned as $slug ) {
+			if ( ! isset( $by_slug[ $slug ] ) ) {
+				continue; // Orphaned slug — silently hidden.
+			}
+			$b     = $by_slug[ $slug ];
+			$color = (string) ( $b['color'] ?? '#e0e7ff' );
+			printf(
+				'<span class="gg-booking-client-badge" style="background-color:%s;color:%s;">',
+				esc_attr( $color ),
+				esc_attr( self::contrast_text_color( $color ) )
+			);
+			if ( ! empty( $b['emoji'] ) ) {
+				echo '<span class="gg-booking-client-badge__emoji">' . esc_html( (string) $b['emoji'] ) . '</span>';
+			}
+			echo '<span class="gg-booking-client-badge__label">' . esc_html( (string) $b['label'] ) . '</span>';
+			echo '</span>';
+		}
+		echo '</div>';
+	}
+
+	/**
+	 * Renders the badge picker for the Profile tab. Checkbox list of
+	 * all defined badges with the assigned ones pre-checked. The
+	 * `name="badges[]"` array shape lets `sanitize_badges_from_post`
+	 * read directly from $_POST.
+	 */
+	private function render_badges_picker( ?object $client_record ): void {
+		$schema = self::get_badges_schema();
+		if ( empty( $schema ) ) {
+			return;
+		}
+
+		$assigned = array_flip( self::get_client_assigned_badges( $client_record ) );
+		?>
+		<h3><?php esc_html_e( 'Badges', 'gather-grove-booking' ); ?></h3>
+		<table class="form-table">
+			<tr>
+				<th><?php esc_html_e( 'Assigned', 'gather-grove-booking' ); ?></th>
+				<td>
+					<div class="gg-booking-badge-picker">
+					<?php foreach ( $schema as $b ) :
+						$slug  = (string) $b['slug'];
+						$color = (string) ( $b['color'] ?? '#e0e7ff' );
+						$id    = 'gg-booking-bg-pick-' . sanitize_html_class( $slug );
+						?>
+						<label class="gg-booking-badge-picker__item" for="<?php echo esc_attr( $id ); ?>">
+							<input type="checkbox"
+								id="<?php echo esc_attr( $id ); ?>"
+								name="badges[]"
+								value="<?php echo esc_attr( $slug ); ?>"
+								<?php checked( isset( $assigned[ $slug ] ) ); ?> />
+							<span class="gg-booking-client-badge" style="background-color:<?php echo esc_attr( $color ); ?>;color:<?php echo esc_attr( self::contrast_text_color( $color ) ); ?>;">
+								<?php if ( ! empty( $b['emoji'] ) ) : ?>
+									<span class="gg-booking-client-badge__emoji"><?php echo esc_html( (string) $b['emoji'] ); ?></span>
+								<?php endif; ?>
+								<span class="gg-booking-client-badge__label"><?php echo esc_html( (string) $b['label'] ); ?></span>
+							</span>
+						</label>
+					<?php endforeach; ?>
+					</div>
+				</td>
+			</tr>
+		</table>
+		<?php
+	}
+
+	/**
+	 * Picks black or white text given a background hex, using a basic
+	 * relative-luminance threshold. Keeps badge labels readable across
+	 * the studio's chosen palette without needing to ask them for a
+	 * separate text color. Falls back to dark text for unknown / empty
+	 * input.
+	 */
+	private static function contrast_text_color( string $hex ): string {
+		$hex = ltrim( $hex, '#' );
+		if ( 3 === strlen( $hex ) ) {
+			$hex = $hex[0] . $hex[0] . $hex[1] . $hex[1] . $hex[2] . $hex[2];
+		}
+		if ( 6 !== strlen( $hex ) || ! ctype_xdigit( $hex ) ) {
+			return '#1d2327';
+		}
+		$r = hexdec( substr( $hex, 0, 2 ) );
+		$g = hexdec( substr( $hex, 2, 2 ) );
+		$b = hexdec( substr( $hex, 4, 2 ) );
+		// Perceptual luminance — coefficients from Rec. 709.
+		$lum = ( 0.2126 * $r + 0.7152 * $g + 0.0722 * $b ) / 255;
+		return $lum > 0.6 ? '#1d2327' : '#ffffff';
+	}
+
+	/**
+	 * Extracts and sanitizes custom-field values from $_POST['custom_fields']
+	 * against the configured schema. Unknown slugs (anything not in the
+	 * schema) are silently dropped — this is the server-side enforcement
+	 * that a client can't smuggle arbitrary keys into the JSON blob.
+	 * Empty values are stored as empty strings (NOT omitted) so the
+	 * studio's "this field was intentionally blanked" intent persists.
+	 *
+	 * @return array<string, string|int> JSON-ready map keyed by slug.
+	 */
+	public static function sanitize_custom_fields_from_post(): array {
+		$schema = self::get_custom_fields_schema();
+		if ( empty( $schema ) ) {
+			return [];
+		}
+
+		// Unslashed + sanitized at intake (map_deep); re-validated per-type in the
+		// loop below; nonce is verified by the calling save handler.
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- nonce checked in caller.
+		$raw = isset( $_POST['custom_fields'] ) ? map_deep( wp_unslash( $_POST['custom_fields'] ), 'sanitize_textarea_field' ) : [];
+		if ( ! is_array( $raw ) ) {
+			return [];
+		}
+
+		$out = [];
+		foreach ( $schema as $field ) {
+			$slug  = (string) $field['slug'];
+			$type  = (string) $field['type'];
+			$value = $raw[ $slug ] ?? '';
+			$value = is_scalar( $value ) ? (string) $value : '';
+
+			switch ( $type ) {
+				case 'textarea':
+					$out[ $slug ] = sanitize_textarea_field( $value );
+					break;
+				case 'select':
+					$opts         = is_array( $field['options'] ?? null ) ? $field['options'] : [];
+					$out[ $slug ] = in_array( $value, $opts, true ) ? $value : '';
+					break;
+				case 'checkbox':
+					$out[ $slug ] = ( '' !== $value && '0' !== $value ) ? '1' : '0';
+					break;
+				case 'number':
+					// Allow decimals — sanitize via PHP's filter that accepts
+					// floats; empty stays empty.
+					if ( '' === $value ) {
+						$out[ $slug ] = '';
+					} else {
+						$out[ $slug ] = is_numeric( $value ) ? (string) $value : '';
+					}
+					break;
+				default:
+					$out[ $slug ] = sanitize_text_field( $value );
+					break;
+			}
+		}
+
+		return $out;
+	}
+
+	/**
+	 * Read-only summary of the client's automation notification prefs.
+	 *
+	 * Editing happens client-side via the REST endpoint
+	 * `POST /gather-grove/v1/profile/notification-prefs` — admins can
+	 * see at a glance whether a client has customized their preferences,
+	 * which marketing-class types they have disabled, and their global
+	 * marketing opt-in status.
+	 *
+	 * @param object|null $client_record
+	 */
+	private function render_client_notification_prefs_summary( $client_record ): void {
+		$opt_in   = $client_record ? (int) ( $client_record->marketing_opt_in ?? 0 ) === 1 : true;
+		$prefs    = [];
+		$raw      = $client_record ? (string) ( $client_record->notification_prefs ?? '' ) : '';
+		if ( '' !== $raw ) {
+			$decoded = json_decode( $raw, true );
+			if ( is_array( $decoded ) ) {
+				foreach ( $decoded as $k => $v ) {
+					$prefs[ (string) $k ] = (bool) $v;
+				}
+			}
+		}
+
+		$disabled = [];
+		foreach ( \GatherGrove\Booking\Automations\AutomationType::all() as $type => $meta ) {
+			if ( 'client' !== $meta['audience'] ) {
+				continue;
+			}
+			if ( $meta['force_send'] ) {
+				continue;
+			}
+			if ( array_key_exists( $type, $prefs ) && false === $prefs[ $type ] ) {
+				$disabled[] = (string) $meta['label'];
+			}
+		}
+		?>
+		<h3 style="margin-top:32px;"><?php esc_html_e( 'Notification Preferences', 'gather-grove-booking' ); ?></h3>
+		<table class="form-table">
+			<tr>
+				<th><?php esc_html_e( 'Marketing Opt-In', 'gather-grove-booking' ); ?></th>
+				<td>
+					<?php if ( $opt_in ) : ?>
+						<span style="color:#1a8754;font-weight:600;"><?php esc_html_e( 'Subscribed', 'gather-grove-booking' ); ?></span>
+					<?php else : ?>
+						<span style="color:#c0392b;font-weight:600;"><?php esc_html_e( 'Opted out', 'gather-grove-booking' ); ?></span>
+					<?php endif; ?>
+					<p class="description">
+						<?php esc_html_e( 'When opted out, every marketing-class automation skips this client. Operational notifications (booking changes, package expiry, membership renewal) still send.', 'gather-grove-booking' ); ?>
+					</p>
+				</td>
+			</tr>
+			<tr>
+				<th><?php esc_html_e( 'Custom Per-Type Settings', 'gather-grove-booking' ); ?></th>
+				<td>
+					<?php if ( empty( $disabled ) ) : ?>
+						<em style="color:#666;"><?php esc_html_e( 'Using defaults.', 'gather-grove-booking' ); ?></em>
+					<?php else : ?>
+						<p style="margin:0 0 6px;">
+							<?php esc_html_e( 'Disabled by client:', 'gather-grove-booking' ); ?>
+						</p>
+						<ul style="margin:0 0 0 18px;list-style:disc;">
+							<?php foreach ( $disabled as $label ) : ?>
+								<li><?php echo esc_html( $label ); ?></li>
+							<?php endforeach; ?>
+						</ul>
+					<?php endif; ?>
+					<p class="description" style="margin-top:8px;">
+						<?php esc_html_e( 'Clients edit these via their account dashboard. To change them as an admin, use the REST endpoint /gather-grove/v1/profile/notification-prefs while logged in as the client, or update gg_clients.notification_prefs directly.', 'gather-grove-booking' ); ?>
+					</p>
+				</td>
+			</tr>
+		</table>
+		<?php
+	}
+
+	/**
+	 * @param object|null $client_record
+	 */
+	private function render_tab_invoices( int $user_id, string $currency, string $date_format, string $timezone ): void {
+		$invoices = \GatherGrove\Booking\Models\Invoice::find_by_client( $user_id );
+
+		$create_url = add_query_arg( [
+			'page'      => 'gg-booking-invoices',
+			'action'    => 'create',
+			'client_id' => $user_id,
+		], admin_url( 'admin.php' ) );
+
+		?>
+		<div style="margin-bottom:16px;">
+			<a href="<?php echo esc_url( $create_url ); ?>" class="button button-primary">
+				<?php esc_html_e( 'Create Invoice', 'gather-grove-booking' ); ?>
+			</a>
+		</div>
+
+		<?php if ( empty( $invoices ) ) : ?>
+			<p class="description"><?php esc_html_e( 'No invoices for this client.', 'gather-grove-booking' ); ?></p>
+		<?php else : ?>
+			<table class="wp-list-table widefat fixed striped">
+				<thead>
+					<tr>
+						<th><?php esc_html_e( 'Invoice #', 'gather-grove-booking' ); ?></th>
+						<th><?php esc_html_e( 'Amount', 'gather-grove-booking' ); ?></th>
+						<th><?php esc_html_e( 'Status', 'gather-grove-booking' ); ?></th>
+						<th><?php esc_html_e( 'Created', 'gather-grove-booking' ); ?></th>
+						<th><?php esc_html_e( 'Actions', 'gather-grove-booking' ); ?></th>
+					</tr>
+				</thead>
+				<tbody>
+				<?php foreach ( $invoices as $inv ) : ?>
+					<?php
+					$detail_url = add_query_arg( [
+						'page'       => 'gg-booking-invoices',
+						'action'     => 'edit',
+						'invoice_id' => $inv->id,
+					], admin_url( 'admin.php' ) );
+
+					$status_label = \GatherGrove\Booking\Models\Invoice::status_label( $inv->post_status );
+					$badge_class  = 'gg-badge gg-badge--invoice-' . str_replace( 'gg_', '', $inv->post_status );
+					?>
+					<tr>
+						<td><a href="<?php echo esc_url( $detail_url ); ?>"><?php echo esc_html( $inv->gg_invoice_number ); ?></a></td>
+						<td><?php echo esc_html( \GatherGrove\Booking\Utilities\CurrencyHelper::format( $inv->gg_invoice_amount, $currency ) ); ?></td>
+						<td><span class="<?php echo esc_attr( $badge_class ); ?>"><?php echo esc_html( $status_label ); ?></span></td>
+						<td>
+							<?php
+							// to_local() takes a DateTimeImmutable (from_db), not a
+							// raw string — the old 3-arg string call was a TypeError
+							// fatal that broke this row as soon as a client had an
+							// invoice.
+							try {
+								$inv_created = \GatherGrove\Booking\Utilities\DateTimeHelper::to_local(
+									\GatherGrove\Booking\Utilities\DateTimeHelper::from_db( $inv->post_date ),
+									$timezone
+								)->format( $date_format );
+							} catch ( \Throwable $e ) {
+								$inv_created = (string) $inv->post_date;
+							}
+							echo esc_html( $inv_created );
+							?>
+						</td>
+						<td>
+							<a href="<?php echo esc_url( $detail_url ); ?>" class="button button-small"><?php esc_html_e( 'View', 'gather-grove-booking' ); ?></a>
+							<?php if ( '' !== (string) $inv->gg_invoice_stripe_link_url ) : ?>
+								<button type="button" class="button button-small gg-booking-copy-url" data-url="<?php echo esc_attr( $inv->gg_invoice_stripe_link_url ); ?>">
+									<?php esc_html_e( 'Copy URL', 'gather-grove-booking' ); ?>
+								</button>
+							<?php endif; ?>
+						</td>
+					</tr>
+				<?php endforeach; ?>
+				</tbody>
+			</table>
+		<?php endif;
+	}
+
+	private function render_tab_documents(
+		int $user_id,
+		$client_record,
+		string $date_format,
+		string $timezone
+	): void {
+		$client_id = $client_record ? (int) $client_record->id : 0;
+		if ( $client_id <= 0 ) {
+			echo '<p class="description">' . esc_html__( 'No client record found.', 'gather-grove-booking' ) . '</p>';
+			return;
+		}
+
+		$docs      = \GatherGrove\Booking\Models\ClientDocument::get_for_client( $client_id );
+		$sigs      = \GatherGrove\Booking\Models\WaiverSignature::get_for_client( $client_id );
+		$nonce     = wp_create_nonce( 'gather_grove_documents_nonce' );
+		$tz        = \GatherGrove\Booking\Utilities\DateTimeHelper::get_site_timezone();
+
+		// Active waivers for the manual-sign modal selector.
+		$waivers = get_posts( [
+			'post_type'      => 'ggrove_waiver',
+			'post_status'    => 'publish',
+			'posts_per_page' => -1,
+			'orderby'        => 'title',
+			'order'          => 'ASC',
+			'meta_query'     => [
+				[
+					'key'     => 'gg_waiver_active',
+					'value'   => '1',
+					'compare' => '=',
+				],
+			],
+		] );
+
+		?>
+		<div id="gg-booking-documents-tab" data-client-id="<?php echo esc_attr( (string) $client_id ); ?>" data-nonce="<?php echo esc_attr( $nonce ); ?>">
+
+			<!-- Signed Waivers -->
+			<div class="gg-booking-documents-section">
+				<div class="gg-booking-documents-section__header">
+					<h3><?php esc_html_e( 'Signed Waivers', 'gather-grove-booking' ); ?></h3>
+					<button type="button" class="button" id="gg-booking-manual-sign-trigger">
+						<?php esc_html_e( 'Mark as Manually Signed', 'gather-grove-booking' ); ?>
+					</button>
+				</div>
+
+				<?php if ( empty( $sigs ) ) : ?>
+					<p class="description"><?php esc_html_e( 'No waivers signed yet.', 'gather-grove-booking' ); ?></p>
+				<?php else : ?>
+					<table class="wp-list-table widefat fixed striped gg-booking-documents-table">
+						<thead>
+							<tr>
+								<th><?php esc_html_e( 'Waiver', 'gather-grove-booking' ); ?></th>
+								<th><?php esc_html_e( 'Version', 'gather-grove-booking' ); ?></th>
+								<th><?php esc_html_e( 'Signed', 'gather-grove-booking' ); ?></th>
+								<th><?php esc_html_e( 'Method', 'gather-grove-booking' ); ?></th>
+								<th><?php esc_html_e( 'IP', 'gather-grove-booking' ); ?></th>
+							</tr>
+						</thead>
+						<tbody>
+						<?php foreach ( $sigs as $sig ) :
+							$signed_local = \GatherGrove\Booking\Utilities\DateTimeHelper::to_local(
+								\GatherGrove\Booking\Utilities\DateTimeHelper::from_db( $sig->signed_at ),
+								$tz
+							);
+						?>
+							<tr>
+								<td><?php echo esc_html( $sig->waiver_title ?? '' ); ?></td>
+								<td><?php echo esc_html( $sig->version_signed ); ?></td>
+								<td><?php echo esc_html( $signed_local->format( $date_format . ' g:i a' ) ); ?></td>
+								<td><?php echo 'manual' === $sig->method
+									? '<span class="gg-badge gg-badge--pending">' . esc_html__( 'Manual', 'gather-grove-booking' ) . '</span>'
+									: '<span class="gg-badge gg-badge--confirmed">' . esc_html__( 'Online', 'gather-grove-booking' ) . '</span>';
+								?></td>
+								<td><?php echo esc_html( 'manual' === $sig->method ? '—' : $sig->ip_address ); ?></td>
+							</tr>
+						<?php endforeach; ?>
+						</tbody>
+					</table>
+				<?php endif; ?>
+			</div>
+
+			<!-- Uploaded Files -->
+			<div class="gg-booking-documents-section" style="margin-top:32px;">
+				<div class="gg-booking-documents-section__header">
+					<h3><?php esc_html_e( 'Files', 'gather-grove-booking' ); ?></h3>
+				</div>
+
+				<!-- Upload form -->
+				<div class="gg-booking-document-upload-form">
+					<input type="text" id="gg-booking-doc-label" placeholder="<?php esc_attr_e( 'Label (e.g. Liability Waiver 2025)', 'gather-grove-booking' ); ?>" style="width:260px;">
+					<input type="file" id="gg-booking-doc-file" accept=".pdf,.jpg,.jpeg,.png,.gif,.webp,.doc,.docx,.txt">
+					<button type="button" class="button button-primary" id="gg-booking-upload-doc-btn">
+						<?php esc_html_e( 'Upload File', 'gather-grove-booking' ); ?>
+					</button>
+					<span id="gg-booking-upload-feedback" style="margin-left:8px;display:none;"></span>
+				</div>
+
+				<?php if ( empty( $docs ) ) : ?>
+					<p class="description" id="gg-booking-docs-empty"><?php esc_html_e( 'No files uploaded yet.', 'gather-grove-booking' ); ?></p>
+					<table class="wp-list-table widefat fixed striped gg-booking-documents-table" id="gg-booking-docs-table" hidden>
+				<?php else : ?>
+					<p class="description" id="gg-booking-docs-empty" hidden></p>
+					<table class="wp-list-table widefat fixed striped gg-booking-documents-table" id="gg-booking-docs-table">
+				<?php endif; ?>
+						<thead>
+							<tr>
+								<th><?php esc_html_e( 'Label', 'gather-grove-booking' ); ?></th>
+								<th><?php esc_html_e( 'Filename', 'gather-grove-booking' ); ?></th>
+								<th><?php esc_html_e( 'Type', 'gather-grove-booking' ); ?></th>
+								<th><?php esc_html_e( 'Size', 'gather-grove-booking' ); ?></th>
+								<th><?php esc_html_e( 'Uploaded', 'gather-grove-booking' ); ?></th>
+								<th><?php esc_html_e( 'By', 'gather-grove-booking' ); ?></th>
+								<th><?php esc_html_e( 'Actions', 'gather-grove-booking' ); ?></th>
+							</tr>
+						</thead>
+						<tbody id="gg-booking-docs-tbody">
+						<?php foreach ( $docs as $doc ) :
+							$uploaded_local = \GatherGrove\Booking\Utilities\DateTimeHelper::to_local(
+								\GatherGrove\Booking\Utilities\DateTimeHelper::from_db( $doc->uploaded_at ),
+								$tz
+							);
+							$download_url = add_query_arg( [
+								'gg_download_doc' => $doc->id,
+								'nonce'           => wp_create_nonce( 'gather_grove_download_doc_' . $doc->id ),
+							], home_url( '/' ) );
+							$size_kb = number_format( $doc->file_size / 1024, 1 );
+						?>
+							<tr id="gg-booking-doc-row-<?php echo esc_attr( (string) $doc->id ); ?>">
+								<td><?php echo esc_html( $doc->label ?: '—' ); ?></td>
+								<td><?php echo esc_html( $doc->original_name ); ?></td>
+								<td><?php echo esc_html( $doc->file_type ); ?></td>
+								<td><?php echo esc_html( $size_kb . ' KB' ); ?></td>
+								<td><?php echo esc_html( $uploaded_local->format( $date_format ) ); ?></td>
+								<td><?php echo esc_html( $doc->uploaded_by_name ?? '—' ); ?></td>
+								<td>
+									<a href="<?php echo esc_url( $download_url ); ?>" target="_blank">
+										<?php esc_html_e( 'View', 'gather-grove-booking' ); ?>
+									</a>
+									&nbsp;|&nbsp;
+									<a href="#" class="gg-booking-delete-doc gg-booking-action-link--danger" data-id="<?php echo esc_attr( (string) $doc->id ); ?>">
+										<?php esc_html_e( 'Delete', 'gather-grove-booking' ); ?>
+									</a>
+								</td>
+							</tr>
+						<?php endforeach; ?>
+						</tbody>
+					</table>
+			</div>
+
+			<!-- Manual Sign Modal -->
+			<div id="gg-booking-manual-sign-modal" class="gg-booking-admin-modal" style="display:none;">
+				<div class="gg-booking-admin-modal__overlay">
+					<div class="gg-booking-admin-modal__box" role="dialog" aria-modal="true" aria-labelledby="gg-booking-manual-sign-title">
+						<div class="gg-booking-admin-modal__header">
+							<h2 id="gg-booking-manual-sign-title"><?php esc_html_e( 'Record Manual Signature', 'gather-grove-booking' ); ?></h2>
+							<button type="button" class="gg-booking-admin-modal__close" id="gg-booking-manual-sign-x" aria-label="<?php esc_attr_e( 'Close', 'gather-grove-booking' ); ?>">&times;</button>
+						</div>
+						<div class="gg-booking-admin-modal__body">
+							<p class="description"><?php esc_html_e( 'Use this to record a paper waiver signed in person.', 'gather-grove-booking' ); ?></p>
+
+							<p>
+								<label for="gg-booking-manual-waiver-select"><strong><?php esc_html_e( 'Waiver', 'gather-grove-booking' ); ?></strong></label><br>
+								<select id="gg-booking-manual-waiver-select" class="large-text">
+									<option value="0"><?php esc_html_e( '— Select a waiver —', 'gather-grove-booking' ); ?></option>
+									<?php foreach ( $waivers as $waiver ) : ?>
+										<option value="<?php echo esc_attr( (string) $waiver->ID ); ?>">
+											<?php echo esc_html( $waiver->post_title ); ?>
+										</option>
+									<?php endforeach; ?>
+								</select>
+							</p>
+
+							<div id="gg-booking-manual-sign-feedback" style="display:none;"></div>
+						</div>
+						<div class="gg-booking-admin-modal__footer">
+							<button type="button" class="button" id="gg-booking-manual-sign-cancel">
+								<?php esc_html_e( 'Cancel', 'gather-grove-booking' ); ?>
+							</button>
+							<button type="button" class="button button-primary" id="gg-booking-manual-sign-confirm">
+								<?php esc_html_e( 'Record Signature', 'gather-grove-booking' ); ?>
+							</button>
+						</div>
+					</div>
+				</div>
+			</div>
+
+		</div><!-- /#gg-booking-documents-tab -->
+		<?php
+	}
+
+	private function render_tab_notes( int $user_id, $client_record ): void {
+		?>
+		<div class="gg-booking-admin-notes">
+			<p class="description">
+				<?php esc_html_e( 'Internal notes — only visible to studio staff.', 'gather-grove-booking' ); ?>
+			</p>
+
+			<label><?php esc_html_e( 'Tags', 'gather-grove-booking' ); ?></label>
+			<input type="text" id="gg-booking-client-tags" class="regular-text"
+				placeholder="<?php esc_attr_e( 'e.g. VIP, Injured, New Student', 'gather-grove-booking' ); ?>"
+				value="<?php echo esc_attr( $client_record->internal_tags ?? '' ); ?>">
+
+			<label style="margin-top:16px;display:block;">
+				<?php esc_html_e( 'Notes', 'gather-grove-booking' ); ?>
+			</label>
+			<textarea id="gg-booking-client-notes" rows="8" class="large-text"><?php echo esc_textarea( $client_record->internal_notes ?? '' ); ?></textarea>
+
+			<input type="hidden" id="gg-booking-notes-user-id" value="<?php echo absint( $user_id ); ?>">
+			<input type="hidden" id="gg-booking-notes-nonce" value="<?php echo esc_attr( wp_create_nonce( 'gather_grove_admin_client_notes' ) ); ?>">
+
+			<p style="margin-top:12px;">
+				<button type="button" id="gg-booking-save-client-notes" class="button button-primary">
+					<?php esc_html_e( 'Save Notes', 'gather-grove-booking' ); ?>
+				</button>
+				<span id="gg-booking-notes-feedback" style="margin-left:8px;display:none;"></span>
+			</p>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Household tab — Family & Household Accounts (Phase 0).
+	 *
+	 * Shows, for the client being viewed (resolved to their gg_clients.id):
+	 *   - a "Managed by {payer}" banner when this client is themselves a
+	 *     household member;
+	 *   - the household roster (members whose household_parent_id is this
+	 *     client), each removable;
+	 *   - controls to add a login-less dependent or link an existing adult.
+	 *
+	 * gg_manage_clients) manage any client's household; the per-action AJAX
+	 * handlers re-check the cap + nonce. See docs/family-accounts-spec.md §6.
+	 */
+	private function render_tab_household( int $user_id ): void {
+		if ( ! ClientService::household_enabled() ) {
+			
+			
+			
+			echo '<div class="notice notice-info inline"><p>'
+				. esc_html__( 'Family & Household Accounts is not enabled on this site.', 'gather-grove-booking' )
+				. '</p></div>';
+			return;
+		}
+
+		$client_id = ClientService::get_or_create( $user_id );
+		if ( $client_id <= 0 ) {
+			echo '<div class="notice notice-error inline"><p>'
+				. esc_html__( 'This client has no account record yet. Household management becomes available once their client record exists.', 'gather-grove-booking' )
+				. '</p></div>';
+			return;
+		}
+
+		$managed_by = ClientService::household_parent_of( $client_id );
+		$members    = ClientService::household_members( $client_id );
+		$nonce      = wp_create_nonce( 'gather_grove_household_manage' );
+
+		$detail_url = static function ( int $member_user_id ): string {
+			return add_query_arg(
+				[
+					'page'    => 'gg-booking-clients',
+					'view'    => 'detail',
+					'user_id' => $member_user_id,
+					'tab'     => 'household',
+				],
+				admin_url( 'admin.php' )
+			);
+		};
+		?>
+		<div class="gg-booking-admin-household" id="gg-household-panel" data-payer-client-id="<?php echo absint( $client_id ); ?>" data-nonce="<?php echo esc_attr( $nonce ); ?>">
+
+			<?php if ( $managed_by > 0 ) :
+				global $wpdb;
+				$payer = $wpdb->get_row( $wpdb->prepare(
+					"SELECT name, user_id FROM %i WHERE id = %d LIMIT 1",
+					DbTables::clients(),
+					$managed_by
+				) );
+				$payer_name = $payer && '' !== (string) $payer->name ? (string) $payer->name : __( '(unnamed)', 'gather-grove-booking' );
+				?>
+				<div class="notice notice-info inline" style="margin:0 0 16px;">
+					<p>
+						<span class="dashicons dashicons-groups" style="vertical-align:text-bottom;"></span>
+						<?php
+						if ( $payer && null !== $payer->user_id ) {
+							printf(
+								/* translators: %s: payer name (link). */
+								esc_html__( 'This client is a household member managed by %s.', 'gather-grove-booking' ),
+								'<a href="' . esc_url( $detail_url( (int) $payer->user_id ) ) . '"><strong>' . esc_html( $payer_name ) . '</strong></a>'
+							);
+						} else {
+							printf(
+								/* translators: %s: payer name. */
+								esc_html__( 'This client is a household member managed by %s.', 'gather-grove-booking' ),
+								'<strong>' . esc_html( $payer_name ) . '</strong>'
+							);
+						}
+						?>
+					</p>
+				</div>
+			<?php endif; ?>
+
+			<h2 style="margin-top:0;"><?php esc_html_e( 'Household members', 'gather-grove-booking' ); ?></h2>
+			<p class="description">
+				<?php esc_html_e( 'People this client books for. Dependents have no login of their own; linked adults keep their own account.', 'gather-grove-booking' ); ?>
+			</p>
+
+			<table class="widefat striped gg-household-roster" style="margin:12px 0 24px;">
+				<thead>
+					<tr>
+						<th><?php esc_html_e( 'Name', 'gather-grove-booking' ); ?></th>
+						<th><?php esc_html_e( 'Type', 'gather-grove-booking' ); ?></th>
+						<th><?php esc_html_e( 'Date of birth', 'gather-grove-booking' ); ?></th>
+						<th style="width:1%;"></th>
+					</tr>
+				</thead>
+				<tbody>
+					<?php if ( empty( $members ) ) : ?>
+						<tr class="gg-household-empty">
+							<td colspan="4"><?php esc_html_e( 'No household members yet. Add a dependent or link an adult below.', 'gather-grove-booking' ); ?></td>
+						</tr>
+					<?php else : ?>
+						<?php foreach ( $members as $member ) : ?>
+							<tr>
+								<td>
+									<?php if ( ! $member['is_dependent'] && null !== $member['user_id'] ) : ?>
+										<a href="<?php echo esc_url( $detail_url( (int) $member['user_id'] ) ); ?>"><?php echo esc_html( '' !== $member['name'] ? $member['name'] : $member['email'] ); ?></a>
+									<?php else : ?>
+										<?php echo esc_html( '' !== $member['name'] ? $member['name'] : __( '(unnamed)', 'gather-grove-booking' ) ); ?>
+									<?php endif; ?>
+								</td>
+								<td>
+									<?php if ( $member['is_dependent'] ) : ?>
+										<span class="gg-badge gg-badge--pending"><?php esc_html_e( 'Dependent', 'gather-grove-booking' ); ?></span>
+									<?php else : ?>
+										<span class="gg-badge gg-badge--confirmed"><?php esc_html_e( 'Linked adult', 'gather-grove-booking' ); ?></span>
+									<?php endif; ?>
+								</td>
+								<td><?php echo esc_html( '' !== $member['date_of_birth'] ? $member['date_of_birth'] : '—' ); ?></td>
+								<td>
+									<button type="button" class="button button-small button-link-delete gg-household-remove" data-member-id="<?php echo absint( $member['client_id'] ); ?>">
+										<?php esc_html_e( 'Remove', 'gather-grove-booking' ); ?>
+									</button>
+								</td>
+							</tr>
+						<?php endforeach; ?>
+					<?php endif; ?>
+				</tbody>
+			</table>
+
+			<div class="gg-household-add" style="display:flex;flex-wrap:wrap;gap:32px;">
+				<div style="min-width:280px;">
+					<h3><?php esc_html_e( 'Add a dependent', 'gather-grove-booking' ); ?></h3>
+					<p class="description"><?php esc_html_e( 'For a child or anyone without their own login.', 'gather-grove-booking' ); ?></p>
+					<p>
+						<label style="display:block;font-weight:600;"><?php esc_html_e( 'Name', 'gather-grove-booking' ); ?></label>
+						<input type="text" class="regular-text" id="gg-household-dep-name" autocomplete="off">
+					</p>
+					<p>
+						<label style="display:block;font-weight:600;"><?php esc_html_e( 'Date of birth (optional)', 'gather-grove-booking' ); ?></label>
+						<input type="date" id="gg-household-dep-dob">
+					</p>
+					<p>
+						<button type="button" class="button button-primary" id="gg-household-add-dependent">
+							<?php esc_html_e( 'Add dependent', 'gather-grove-booking' ); ?>
+						</button>
+					</p>
+				</div>
+
+				<div style="min-width:280px;">
+					<h3><?php esc_html_e( 'Link an existing adult', 'gather-grove-booking' ); ?></h3>
+					<p class="description"><?php esc_html_e( 'For a partner or family member who already has their own account. Enter the email on their account.', 'gather-grove-booking' ); ?></p>
+					<p>
+						<label style="display:block;font-weight:600;"><?php esc_html_e( 'Account email', 'gather-grove-booking' ); ?></label>
+						<input type="email" class="regular-text" id="gg-household-link-email" autocomplete="off">
+					</p>
+					<p>
+						<button type="button" class="button button-primary" id="gg-household-link-adult">
+							<?php esc_html_e( 'Link member', 'gather-grove-booking' ); ?>
+						</button>
+					</p>
+				</div>
+			</div>
+
+			<p id="gg-household-feedback" class="notice inline" style="display:none;"></p>
+		</div>
+		<?php
+		// Household panel behaviour lives in assets/admin/js/gather-grove-admin.js
+		// (self-contained IIFE keyed off #gg-household-panel data-* attributes) —
+		// moved out of an inline <script> for wp.org compliance.
+	}
+
+	private function render_badge( string $status ): string {
+		return sprintf(
+			'<span class="%s">%s</span>',
+			esc_attr( 'gg-badge gg-badge--' . $status ),
+			esc_html( ucwords( str_replace( '_', ' ', $status ) ) )
+		);
+	}
+}

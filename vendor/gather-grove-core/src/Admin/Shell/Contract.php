@@ -1,0 +1,78 @@
+<?php
+/**
+ * Admin Shell — Contract constants.
+ *
+ * Hook names + lifecycle priorities for the Gather Grove Admin Shell.
+ * See ../../../gather-grove-core/docs/admin-shell-contract.md.
+ *
+ * Phase A: skeleton only. No user-facing change.
+ */
+
+declare( strict_types=1 );
+
+namespace GatherGrove\Core\Admin\Shell;
+
+defined( 'ABSPATH' ) || exit;
+
+final class Contract {
+
+	/** Siblings fire this action to register themselves. */
+	public const HOOK_REGISTER_MODULE   = 'gather_grove/register_module';
+
+	/** Shell fires this once registration is closed. Payload: Registry instance. */
+	public const HOOK_ADMIN_SHELL_READY = 'gather_grove/admin_shell_ready';
+
+	/* ------------------------------------------------------------------
+	 * Lifecycle priorities — see admin-shell-contract.md §7.
+	 * ------------------------------------------------------------------ */
+
+	/** plugins_loaded priority for sibling registrations. */
+	public const PRIORITY_SIBLINGS_REGISTER  = 20;
+
+	/** plugins_loaded priority at which the shell stops accepting registrations. */
+	public const PRIORITY_REGISTRATION_CLOSE = 30;
+
+	/** plugins_loaded priority for the admin_shell_ready dispatch. */
+	public const PRIORITY_SHELL_READY        = 31;
+
+	/** init priority for shell REST route registration (Phase B). */
+	public const PRIORITY_REST_INIT          = 10;
+
+	/** admin_menu priority for the shell menu build (Phase B). */
+	public const PRIORITY_ADMIN_MENU         = 9;
+
+	/** wp_dashboard_setup priority for the GG dashboard widget (Phase B). */
+	public const PRIORITY_DASHBOARD_SETUP    = 10;
+
+	/** plugins_loaded priority at which core boots the shell host. */
+	public const PRIORITY_HOST_BOOT          = 10;
+
+	/* ------------------------------------------------------------------
+	 * Module placement values.
+	 * ------------------------------------------------------------------ */
+
+	public const PLACEMENT_TOP_LEVEL = 'top_level';
+	public const PLACEMENT_SUBMENU   = 'submenu';
+
+	/** @var list<string> Allowed values for the placement field. */
+	public const VALID_PLACEMENTS = [
+		self::PLACEMENT_TOP_LEVEL,
+		self::PLACEMENT_SUBMENU,
+	];
+
+	/** @var list<string> Required keys on every module registration. */
+	public const REQUIRED_FIELDS = [
+		'id',
+		'label',
+		'version',
+		'capability',
+		'placement',
+		'menu_callback',
+	];
+
+	/** Default value used when a module omits the `order` key. */
+	public const DEFAULT_ORDER = 50;
+
+	/** Suppress instantiation — constants only. */
+	private function __construct() {}
+}

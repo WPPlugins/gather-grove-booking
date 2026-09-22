@@ -1,0 +1,2159 @@
+<?php
+/**
+ * Client account management.
+ *
+ * Creates client records, handles guest-to-member conversion, and manages
+ * studio credit balances.
+ */
+
+declare( strict_types=1 );
+
+namespace GatherGrove\Booking\Services;
+
+defined( 'ABSPATH' ) || exit;
+
+use GatherGrove\Booking\Admin\Settings\SettingsManager;
+use GatherGrove\Booking\Models\DbTables;
+use GatherGrove\Booking\Utilities\Logger;
+use GatherGrove\Booking\Utilities\Uuid;
+
+final class ClientService {
+
+	/**
+	 * Control-channel hook: a Member record was just created — a fresh
+	 * gg_clients insert linked to a WP user (core ADR 0012, payload P1).
+	 * Fired alongside the `member.created` activity kind from the single
+	 * insert choke point in {@see self::get_or_create()}. Communities
+	 * provisions profile/settings rows on it. Import/backfill paths do
+	 * not fire it (no replayed welcome flows), and login-less household
+	 * dependents never do (no WP user identity).
+	 *
+	 * @param int   $member_id   WP user ID.
+	 * @param array $member_data { client_id, email, name, is_guest, created_via }
+	 */
+	public const HOOK_MEMBER_CREATED = 'gather_grove/member_created';
+
+	// ---------------------------------------------------------------------------
+	// Phone requirement (booking.require_phone) — shared across every
+	// participant-creating flow: registration, class booking, enrollment,
+	// appointment, package/membership purchase. The gate always applies to the
+	// person making the booking/purchase (the booker), never to gifted
+	// recipients or group "friend" seats (those have no individual client
+	// record). See CLAUDE.md require_phone notes.
+	// ---------------------------------------------------------------------------
+
+	/** Whether the studio requires a phone number (default on). */
+	public static function phone_required(): bool {
+		return (bool) SettingsManager::get( 'booking.require_phone', true );
+	}
+
+	/** Reads a client's stored phone (empty string when none / invalid id). */
+	public static function get_phone( int $client_id ): string {
+		global $wpdb;
+		if ( $client_id <= 0 ) {
+			return '';
+		}
+		return (string) $wpdb->get_var(
+			$wpdb->prepare( "SELECT phone FROM %i WHERE id = %d", DbTables::clients(), $client_id )
+		);
+	}
+
+	/** Whether a client row already has a non-empty phone on file. */
+	public static function client_has_phone( int $client_id ): bool {
+		global $wpdb;
+		if ( $client_id <= 0 ) {
+			return false;
+		}
+		$phone = (string) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT phone FROM %i WHERE id = %d",
+				DbTables::clients(),
+				$client_id
+			)
+		);
+		return '' !== trim( $phone );
+	}
+
+	/**
+	 * Persists a phone number onto a client row when supplied (capped at 30
+	 * chars to match the column). Non-destructive: a blank value is ignored so
+	 * a stored number is never wiped by an empty submit.
+	 */
+	public static function save_phone( int $client_id, string $phone ): void {
+		global $wpdb;
+		$phone = trim( $phone );
+		if ( $client_id <= 0 || '' === $phone ) {
+			return;
+		}
+		$wpdb->update(
+			DbTables::clients(),
+			[ 'phone' => substr( $phone, 0, 30 ) ],
+			[ 'id' => $client_id ],
+			[ '%s' ],
+			[ '%d' ]
+		);
+	}
+
+	/**
+	 * Creates or retrieves the gg_clients row for a WP user.
+	 *
+	 * Single source of truth for gg_clients row creation. Idempotent — safe
+	 * to call multiple times for the same user_id.
+	 *
+	 * A brand-new insert (not a found row, not an orphan reclaim) announces
+	 * the Member: the HOOK_MEMBER_CREATED control hook + the `member.created`
+	 * activity kind (core ADR 0012, P1) — except when `$created_via` is
+	 * 'import' (backfills and migrations must not replay welcome flows).
+	 *
+	 * @param int    $user_id     WP users.ID.
+	 * @param bool   $is_guest    Whether this is a guest record.
+	 * @param string $created_via Entry point per activity-events.md §2
+	 *                            ('wp_registration' | 'booking_checkout' |
+	 *                            'course_enrollment' | 'admin_invite' |
+	 *                            'import'). Callers that don't pass one fall
+	 *                            back to 'booking_checkout' — the lazy
+	 *                            create-on-first-commerce paths.
+	 *
+	 * @return int  gg_clients row ID, or 0 on failure.
+	 */
+	public static function get_or_create( int $user_id, bool $is_guest = false, string $created_via = '' ): int {
+		global $wpdb;
+
+		if ( $user_id <= 0 ) {
+			return 0;
+		}
+
+		$existing = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT id FROM %i WHERE user_id = %d LIMIT 1",
+				DbTables::clients(),
+				$user_id
+			)
+		);
+
+		if ( $existing ) {
+			return (int) $existing;
+		}
+
+		$user = get_userdata( $user_id );
+		if ( ! $user ) {
+			return 0;
+		}
+
+		// Reclaim an orphan row left behind when the previous WP user was
+		// deleted (Plugin::boot_user_deletion_cleanup nulls gg_clients.user_id
+		// on `deleted_user`). Matching by email preserves the client's
+		// booking / transaction history instead of creating a duplicate.
+		$orphan_id = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT id FROM %i WHERE user_id IS NULL AND email = %s LIMIT 1",
+				DbTables::clients(),
+				$user->user_email
+			)
+		);
+
+		if ( $orphan_id ) {
+			$wpdb->update(
+				DbTables::clients(),
+				[ 'user_id' => $user_id ],
+				[ 'id'      => (int) $orphan_id ],
+				[ '%d' ],
+				[ '%d' ]
+			);
+
+			Logger::info( 'ClientService: reclaimed orphan client row by email', [
+				'client_id'   => (int) $orphan_id,
+				'new_user_id' => $user_id,
+				'email'       => $user->user_email,
+			] );
+
+			return (int) $orphan_id;
+		}
+
+		$inserted = $wpdb->insert(
+			DbTables::clients(),
+			[
+				'uuid'       => Uuid::generate(),
+				'user_id'    => $user_id,
+				'email'      => $user->user_email,
+				'name'       => $user->display_name,
+				'is_guest'   => $is_guest ? 1 : 0,
+				'created_at' => current_time( 'mysql', true ),
+			],
+			[ '%s', '%d', '%s', '%s', '%d', '%s' ]
+		);
+
+		if ( ! $inserted ) {
+			// A concurrent request may have inserted the row between our
+			// SELECT and this INSERT (first-boot upgrader backfill running on
+			// two simultaneous requests; simultaneous checkout + login). The
+			// UNIQUE key on user_id makes the losing INSERT fail — re-select
+			// and treat as success instead of logging a spurious ERROR.
+			$winner = $wpdb->get_var(
+				$wpdb->prepare(
+					"SELECT id FROM %i WHERE user_id = %d LIMIT 1",
+					DbTables::clients(),
+					$user_id
+				)
+			);
+
+			if ( $winner ) {
+				return (int) $winner;
+			}
+
+			Logger::error( 'ClientService: failed to create gg_clients row', [
+				'user_id' => $user_id,
+				'error'   => $wpdb->last_error,
+			] );
+			return 0;
+		}
+
+		$client_id = (int) $wpdb->insert_id;
+
+		Logger::info( 'ClientService: client record created', [
+			'user_id'   => $user_id,
+			'client_id' => $client_id,
+		] );
+
+		if ( 'import' !== $created_via ) {
+			$created_via = '' !== $created_via ? $created_via : 'booking_checkout';
+
+			do_action(
+				self::HOOK_MEMBER_CREATED,
+				$user_id,
+				[
+					'client_id'   => $client_id,
+					'email'       => $user->user_email,
+					'name'        => $user->display_name,
+					'is_guest'    => $is_guest,
+					'created_via' => $created_via,
+				]
+			);
+
+			ActivityEmitter::member_created( $user_id, $created_via );
+		}
+
+		return $client_id;
+	}
+
+	/**
+	 * Searches gg_clients by name, email, or phone substring.
+	 *
+	 * The discovery read-seam for client lookup. Queries gg_clients directly so
+	 * **pure guest clients** — rows with no WP user account — are found, which a
+	 * WordPress-user search (get_users) cannot reach. Returns lightweight rows;
+	 * the caller resolves balances and performs its own capability check (no
+	 * internal cap checks here — same contract as the other read seams).
+	 *
+	 * @param string $query Substring matched (case-insensitively) against
+	 *                      name, email, and phone. Trimmed; a blank query
+	 *                      returns an empty array.
+	 * @param int    $limit Maximum rows. Clamped to 1–100. Default 20.
+	 *
+	 * @return array<int, array{client_id:int, user_id:?int, name:string, email:string, phone:string}>
+	 *         Matches ordered by name then id. Distinct by client id (the
+	 *         primary key), so never duplicated.
+	 */
+	public static function search( string $query, int $limit = 20 ): array {
+		global $wpdb;
+
+		$query = trim( $query );
+		if ( '' === $query ) {
+			return [];
+		}
+
+		$limit = max( 1, min( 100, $limit ) );
+		$like  = '%' . $wpdb->esc_like( $query ) . '%';
+
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT id, user_id, name, email, phone FROM %i WHERE name LIKE %s OR email LIKE %s OR phone LIKE %s" .
+				" ORDER BY name ASC, id ASC LIMIT %d",
+				DbTables::clients(),
+				$like,
+				$like,
+				$like,
+				$limit
+			)
+		);
+
+		if ( ! is_array( $rows ) ) {
+			return [];
+		}
+
+		return array_map(
+			static function ( $row ): array {
+				return [
+					'client_id' => (int) $row->id,
+					'user_id'   => null === $row->user_id ? null : (int) $row->user_id,
+					'name'      => (string) $row->name,
+					'email'     => (string) $row->email,
+					'phone'     => (string) $row->phone,
+				];
+			},
+			$rows
+		);
+	}
+
+	/**
+	 * Resolves or creates a WP user + gg_clients row by email.
+	 *
+	 * The canonical email-keyed account bootstrap used by every guest /
+	 * for-someone-else checkout flow (bookings, appointments, walk-ins,
+	 * enrollment, package purchases). Lives here in ClientService (rule 34 —
+	 * client creation is centralized) rather than on a feature controller, so
+	 * the free build's booking flows can call it even when the memberships /
+	 * packages feature is stripped. Fires `gather_grove_client_created_for`
+	 * (docs/booking-contract.md) on a freshly-created account; must not send a
+	 * user-visible email directly (rule 39 — pre-payment).
+	 *
+	 * @param string $email       Recipient email.
+	 * @param string $name        Recipient display name (optional).
+	 * @param string $context     Context for the welcome email: 'package' or 'booking'. Default 'package'.
+	 * @param bool   $is_gift     Whether this account is being created for a gift recipient.
+	 * @param string $created_via Passed through to {@see self::get_or_create()}
+	 *                            for the member-created announcement; defaults
+	 *                            there to 'booking_checkout' (this method IS
+	 *                            the guest/checkout bootstrap).
+	 *
+	 * @return int gg_clients row ID, or 0 on failure.
+	 */
+	public static function get_or_create_by_email( string $email, string $name = '', string $context = 'package', bool $is_gift = false, string $created_via = '' ): int {
+		$user = get_user_by( 'email', $email );
+
+		if ( ! $user ) {
+			// Use the full email address as the username — cleaner for studio
+			// clients and avoids confusing auto-generated suffixes. Email
+			// uniqueness is already guaranteed by the get_user_by check above.
+			$username = sanitize_user( $email, true );
+
+			// Fallback: if sanitize_user strips the email to empty (rare edge
+			// case with unusual characters), use the local part + random suffix.
+			if ( '' === $username ) {
+				$username = sanitize_user(
+					explode( '@', $email )[0] . '_' . wp_generate_password( 4, false )
+				);
+			}
+
+			$user_id = wp_create_user(
+				$username,
+				wp_generate_password( 16 ),
+				$email
+			);
+
+			if ( is_wp_error( $user_id ) ) {
+				Logger::error( 'Failed to create user for recipient', [
+					'email' => $email,
+					'error' => $user_id->get_error_message(),
+				] );
+				return 0;
+			}
+
+			$name_parts = explode( ' ', $name );
+
+			wp_update_user( [
+				'ID'           => $user_id,
+				'display_name' => $name ?: $email,
+				'first_name'   => $name_parts[0] ?? '',
+				'last_name'    => $name_parts[1] ?? '',
+			] );
+
+			$wp_user = new \WP_User( $user_id );
+			$wp_user->add_role( 'gg_client' );
+
+			do_action( 'gather_grove_client_created_for', $user_id, $email, $name, $context, $is_gift );
+
+			Logger::info( 'New client created for recipient', [
+				'user_id' => $user_id,
+				'email'   => $email,
+			] );
+		} else {
+			$user_id = $user->ID;
+		}
+
+		return self::get_or_create( (int) $user_id, false, $created_via );
+	}
+
+	/**
+	 * Creates a self-service client account from the in-modal register flow
+	 * (rule 148 register state). Distinct from get_or_create_by_email() — the
+	 * guest / checkout bootstrap that assigns a random password and never logs
+	 * the visitor in. Here the visitor chooses their OWN password and the
+	 * caller (AuthController::register) signs them in immediately after.
+	 *
+	 * Creates the WP user with the chosen password, assigns the gg_client role,
+	 * mirrors the name onto the user record, and creates the gg_clients row via
+	 * get_or_create() (rule 34 — the only path to a gg_clients row). Does NOT
+	 * fire gather_grove_client_created_for: the caller signs the user in right
+	 * after, and on_wp_login() passively verifies the email (rule 129), so a
+	 * verification email would be redundant.
+	 *
+	 * @param string $email    New account email (already validated by the caller).
+	 * @param string $password Chosen password (already length-checked by the caller).
+	 * @param string $name     Optional display name.
+	 *
+	 * @return int|\WP_Error WP users.ID on success, WP_Error on failure
+	 *                       (code 'gg_register_email_exists' when the email is
+	 *                       already registered).
+	 */
+	public static function create_self_registered( string $email, string $password, string $name = '', string $phone = '' ) {
+		if ( get_user_by( 'email', $email ) ) {
+			return new \WP_Error(
+				'gg_register_email_exists',
+				__( 'An account already exists for that email address. Please log in instead.', 'gather-grove-booking' )
+			);
+		}
+
+		// Use the full email as the username for parity with
+		// get_or_create_by_email(). Fall back to a suffixed local-part if
+		// sanitize_user() empties it or the username is already taken.
+		$username = sanitize_user( $email, true );
+		if ( '' === $username || username_exists( $username ) ) {
+			$username = sanitize_user(
+				explode( '@', $email )[0] . '_' . wp_generate_password( 4, false )
+			);
+		}
+
+		$user_id = wp_create_user( $username, $password, $email );
+
+		if ( is_wp_error( $user_id ) ) {
+			Logger::error( 'Self-registration failed to create user', [
+				'email' => $email,
+				'error' => $user_id->get_error_message(),
+			] );
+			return $user_id;
+		}
+
+		$name       = trim( $name );
+		$name_parts = '' !== $name ? preg_split( '/\s+/', $name, 2 ) : [];
+
+		wp_update_user( [
+			'ID'           => $user_id,
+			'display_name' => '' !== $name ? $name : $email,
+			'first_name'   => $name_parts[0] ?? '',
+			'last_name'    => $name_parts[1] ?? '',
+		] );
+
+		( new \WP_User( $user_id ) )->add_role( 'gg_client' );
+
+		$client_id = self::get_or_create( (int) $user_id, false, 'wp_registration' );
+
+		// Persist the phone on the gg_clients row when supplied (the register
+		// form collects it when booking.require_phone is on).
+		self::save_phone( $client_id, $phone );
+
+		Logger::info( 'Self-registered client created', [
+			'user_id' => $user_id,
+			'email'   => $email,
+		] );
+
+		return (int) $user_id;
+	}
+
+	/**
+	 * Flips an existing guest record to a full client record.
+	 *
+	 * Guarded so the UPDATE only runs — and the action only fires — when the
+	 * row is currently `is_guest = 1`. This keeps the hook idempotent: calling
+	 * it on every login is a cheap no-op for users who aren't guests (the
+	 * guard SELECT short-circuits before any write). Fires the
+	 * `gather_grove_guest_converted` action only on an actual 1 → 0 flip.
+	 *
+	 * @param int $user_id  WP users.ID of the user who just authenticated.
+	 *
+	 * @return bool True if a row was flipped this call, false otherwise.
+	 */
+	public static function convert_guest( int $user_id ): bool {
+		global $wpdb;
+
+		if ( $user_id <= 0 ) {
+			return false;
+		}
+
+		$is_guest = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT is_guest FROM %i WHERE user_id = %d LIMIT 1",
+				DbTables::clients(),
+				$user_id
+			)
+		);
+
+		if ( null === $is_guest || 0 === (int) $is_guest ) {
+			return false;
+		}
+
+		$updated = $wpdb->update(
+			DbTables::clients(),
+			[ 'is_guest' => 0 ],
+			[ 'user_id' => $user_id ],
+			[ '%d' ],
+			[ '%d' ]
+		);
+
+		if ( ! $updated ) {
+			return false;
+		}
+
+		do_action( 'gather_grove_guest_converted', $user_id );
+		Logger::info( 'Guest converted to client', [ 'user_id' => $user_id ] );
+
+		return true;
+	}
+
+	/**
+	 * Hook handler for `wp_login`. Promotes a guest `gg_clients` row to a full
+	 * client the first time the user authenticates — covers the password-set
+	 * flow (users log in immediately after setting their password) and any
+	 * future auth path. Idempotent for non-guests via convert_guest()'s guard.
+	 *
+	 * Also passively verifies the client's email: a successful login proves
+	 * the user owns the email address (they either remembered the password
+	 * set via the welcome email or successfully completed the reset flow).
+	 *
+	 * @param string   $user_login  Login name supplied by wp_login (unused).
+	 * @param \WP_User $user        The authenticated user object.
+	 */
+	public static function on_wp_login( string $user_login, \WP_User $user ): void {
+		self::convert_guest( (int) $user->ID );
+		self::verify_email_via_proof( (int) $user->ID, 'login' );
+	}
+
+	/**
+	 * Hook handler for `password_reset` (fires after the user completes the
+	 * password-reset flow). Same ownership-proof logic as wp_login —
+	 * completing the reset means the user could read the email address on
+	 * file, so passively flip them to verified.
+	 *
+	 * @param \WP_User $user      The user whose password was reset.
+	 * @param string   $new_pass  The new password (unused).
+	 */
+	public static function on_password_reset( \WP_User $user, string $new_pass ): void {
+		self::verify_email_via_proof( (int) $user->ID, 'password_reset' );
+	}
+
+	// ---------------------------------------------------------------------------
+	// Email verification (v0.7.64)
+	// ---------------------------------------------------------------------------
+
+	/**
+	 * Generates the signed verification token for a client. Mirrors rule 63's
+	 * invoice-token pattern: hash binds to a stable per-row field (created_at)
+	 * so the token survives across orphan-reclaim cycles (rule 34) but
+	 * naturally invalidates if the row is replaced. Empty string on lookup
+	 * failure — callers should treat that as "cannot generate, abort".
+	 */
+	public static function generate_verification_token( int $client_id ): string {
+		if ( $client_id <= 0 ) {
+			return '';
+		}
+
+		$row = self::fetch_client_for_verification( $client_id );
+		if ( null === $row ) {
+			return '';
+		}
+
+		return wp_hash( $client_id . '|' . $row->created_at . '|email_verify' );
+	}
+
+	/**
+	 * Validates a verification token and flips email_verified=1 on success.
+	 * Returns one of: 'verified' (just flipped), 'already' (was already
+	 * verified — idempotent success), 'invalid' (token mismatch, client
+	 * missing, or input out of bounds). Callers should branch their HTML
+	 * landing on the three states.
+	 */
+	public static function verify_email_with_token( int $client_id, string $token ): string {
+		if ( $client_id <= 0 || '' === $token ) {
+			return 'invalid';
+		}
+
+		$row = self::fetch_client_for_verification( $client_id );
+		if ( null === $row ) {
+			return 'invalid';
+		}
+
+		$expected = wp_hash( $client_id . '|' . $row->created_at . '|email_verify' );
+		if ( ! hash_equals( $expected, $token ) ) {
+			return 'invalid';
+		}
+
+		if ( 1 === (int) $row->email_verified ) {
+			return 'already';
+		}
+
+		return self::mark_email_verified( $client_id, 'token_click' ) ? 'verified' : 'invalid';
+	}
+
+	/**
+	 * Returns true when the given client row is marked verified. Reads
+	 * directly from gg_clients — no caching, no defaults — so callers always
+	 * see the live state. Returns false when the client_id is unknown.
+	 */
+	public static function is_email_verified( int $client_id ): bool {
+		global $wpdb;
+
+		if ( $client_id <= 0 ) {
+			return false;
+		}
+
+		$value = $wpdb->get_var( $wpdb->prepare(
+			"SELECT email_verified FROM %i WHERE id = %d LIMIT 1",
+			DbTables::clients(),
+			$client_id
+		) );
+
+		return 1 === (int) $value;
+	}
+
+	/**
+	 * Passive verification: marks the gg_clients row matching this WP user_id
+	 * as verified. Used by the wp_login and password_reset hooks — both
+	 * actions prove the user owns the email on file. No-ops when no client
+	 * row exists or the row is already verified. Logs at info level so
+	 * studios can audit the path that promoted each client to verified.
+	 */
+	public static function verify_email_via_proof( int $user_id, string $reason ): void {
+		global $wpdb;
+
+		if ( $user_id <= 0 ) {
+			return;
+		}
+
+		$client_id = (int) $wpdb->get_var( $wpdb->prepare(
+			"SELECT id FROM %i WHERE user_id = %d LIMIT 1",
+			DbTables::clients(),
+			$user_id
+		) );
+
+		if ( $client_id <= 0 ) {
+			return;
+		}
+
+		if ( self::is_email_verified( $client_id ) ) {
+			return;
+		}
+
+		self::mark_email_verified( $client_id, $reason );
+	}
+
+	/**
+	 * Internal helper. Flips email_verified to 1 and stamps email_verified_at
+	 * with the current UTC time. Logs at info level so studios can audit
+	 * which path verified each client (token click / login / password reset).
+	 */
+	private static function mark_email_verified( int $client_id, string $reason ): bool {
+		global $wpdb;
+
+		$updated = $wpdb->update(
+			DbTables::clients(),
+			[
+				'email_verified'    => 1,
+				'email_verified_at' => current_time( 'mysql', true ),
+			],
+			[ 'id' => $client_id ],
+			[ '%d', '%s' ],
+			[ '%d' ]
+		);
+
+		if ( false === $updated ) {
+			Logger::error( 'ClientService: failed to mark email verified', [
+				'client_id' => $client_id,
+				'error'     => $wpdb->last_error,
+			] );
+			return false;
+		}
+
+		Logger::info( 'ClientService: email verified', [
+			'client_id' => $client_id,
+			'reason'    => $reason,
+		] );
+
+		return true;
+	}
+
+	/**
+	 * Fetches the row fields needed for verification flows. Centralised so
+	 * the SELECT stays consistent between token generation and validation.
+	 */
+	private static function fetch_client_for_verification( int $client_id ): ?\stdClass {
+		global $wpdb;
+
+		$row = $wpdb->get_row( $wpdb->prepare(
+			"SELECT id, email, created_at, email_verified FROM %i WHERE id = %d LIMIT 1",
+			DbTables::clients(),
+			$client_id
+		) );
+
+		return $row instanceof \stdClass ? $row : null;
+	}
+
+	// ---------------------------------------------------------------------------
+	// Family & Household Accounts (Phase 0) — see docs/family-accounts-spec.md
+	//
+	// Semantics of gg_clients.household_parent_id:
+	//   NULL            → a normal, self-owned client (every existing row).
+	//   <parent client> → this client is a household MEMBER whose payer/manager
+	//                      is that parent client. Directional, single-parent,
+	//                      one level deep (decision §8.4 — a person is a payer
+	//                      XOR a member, never both, no nesting).
+	//
+	// ClientService is the only legitimate writer of gg_clients rows (rule 34),
+	// so the household roster lives here too. The two MUTATORS (create_dependent,
+	
+	// READERS (household_members, can_manage) are NOT gated, so a lapsed studio's
+	// existing data stays readable and booking-for-member resolution still works
+	// (own-your-data §5.5 — the booking path falls back to self when gated, it
+	// does not error).
+	// ---------------------------------------------------------------------------
+
+	/**
+	 * Fails closed (false) if the gate can't be resolved.
+	 */
+	public static function household_enabled(): bool {
+		$enabled = false;
+		
+		// (and every household mutation surface), so the method honestly
+		
+		
+		return $enabled;
+	}
+
+	/**
+	 * The authorization primitive (spec §2.3). True iff the target IS the actor,
+	 * or the target's household_parent_id equals the actor. A single,
+	 * non-recursive check — households are one level deep (decision §8.4). Every
+	 * "book for member X" path MUST call this server-side before trusting a
+	 * client-submitted target client_id. Intentionally ungated.
+	 */
+	public static function can_manage( int $actor_client_id, int $target_client_id ): bool {
+		if ( $actor_client_id <= 0 || $target_client_id <= 0 ) {
+			return false;
+		}
+		if ( $actor_client_id === $target_client_id ) {
+			return true;
+		}
+
+		global $wpdb;
+
+		$parent = $wpdb->get_var( $wpdb->prepare(
+			"SELECT household_parent_id FROM %i WHERE id = %d LIMIT 1",
+			DbTables::clients(),
+			$target_client_id
+		) );
+
+		return null !== $parent && (int) $parent === $actor_client_id;
+	}
+
+	/**
+	 * Returns the household roster — every client whose household_parent_id is
+	 * this payer. Lightweight rows; the caller does its own capability check.
+	 * Dependents (login-less members) have `user_id === null` /
+	 * `is_dependent === true`. Intentionally ungated (read seam).
+	 *
+	 * @return array<int, array{client_id:int, user_id:?int, name:string, email:string, date_of_birth:string, is_dependent:bool}>
+	 */
+	public static function household_members( int $parent_client_id ): array {
+		if ( $parent_client_id <= 0 ) {
+			return [];
+		}
+
+		global $wpdb;
+
+		// Guest attendees (Me + Guests, source='guest_attendee') share the
+		// household_parent_id linkage for can_manage()/email fallback but are
+		// NOT household members — keep them out of the family picker.
+		$rows = $wpdb->get_results( $wpdb->prepare(
+			"SELECT id, user_id, name, email, date_of_birth FROM %i WHERE household_parent_id = %d
+			   AND ( source IS NULL OR source != 'guest_attendee' )
+			 ORDER BY name ASC, id ASC",
+			DbTables::clients(),
+			$parent_client_id
+		) );
+
+		if ( ! is_array( $rows ) ) {
+			return [];
+		}
+
+		return array_map(
+			static function ( $row ): array {
+				return [
+					'client_id'     => (int) $row->id,
+					'user_id'       => null === $row->user_id ? null : (int) $row->user_id,
+					'name'          => (string) $row->name,
+					'email'         => (string) $row->email,
+					'date_of_birth' => null === $row->date_of_birth ? '' : (string) $row->date_of_birth,
+					'is_dependent'  => null === $row->user_id,
+				];
+			},
+			$rows
+		);
+	}
+
+	/**
+	 * Resolves the payer of a household member, or 0 when the client is
+	 * self-owned (not a member). Used by admin/dashboard surfaces to render
+	 * "Managed by → {payer}". Intentionally ungated (read seam).
+	 */
+	public static function household_parent_of( int $client_id ): int {
+		if ( $client_id <= 0 ) {
+			return 0;
+		}
+
+		global $wpdb;
+
+		$parent = $wpdb->get_var( $wpdb->prepare(
+			"SELECT household_parent_id FROM %i WHERE id = %d LIMIT 1",
+			DbTables::clients(),
+			$client_id
+		) );
+
+		return null === $parent ? 0 : (int) $parent;
+	}
+
+	/**
+	 * Returns a client's display name (gg_clients.name), or '' when unknown.
+	 * Intentionally ungated (read seam) — used by the Phase 2 funding picker to
+	 * label "{member}'s balance" / "use on {member}". First name only would be
+	 * friendlier but the column stores the full name; callers shorten if needed.
+	 *
+	 * @param int $client_id gg_clients.id.
+	 * @return string
+	 */
+	public static function display_name( int $client_id ): string {
+		if ( $client_id <= 0 ) {
+			return '';
+		}
+
+		global $wpdb;
+
+		$name = $wpdb->get_var( $wpdb->prepare(
+			"SELECT name FROM %i WHERE id = %d LIMIT 1",
+			DbTables::clients(),
+			$client_id
+		) );
+
+		return null === $name ? '' : (string) $name;
+	}
+
+	/**
+	 * Finds an EXISTING client by email. Read-only — never creates.
+	 *
+	 * The deliberate counterpart to `get_or_create_by_email()` (rule 34), for
+	 * callers that must not bring an account into being as a side effect:
+	 * account creation fires `gather_grove_client_created_for` and WordPress's
+	 * own password-setup mail, so a lookup that quietly provisions would email
+	 * a real person. Staff-facing screens that act on someone already known to
+	 * the studio should use this and report "not found" rather than inventing
+	 * them.
+	 *
+	 * Matches on the stored `gg_clients.email` or the linked WP user's email,
+	 * case-insensitively, preferring a row that still has a live user.
+	 *
+	 * @return int gg_clients.id, or 0 when no such client exists.
+	 */
+	/**
+	 * Read-only counterpart to `get_or_create()`.
+	 *
+	 * `get_or_create()` is the only sanctioned way to CREATE a client row
+	 * (rule 34), which makes it the wrong tool for a question that is merely
+	 * "does this logged-in user have one?". Authorisation checks in particular
+	 * must not provision: a read path that writes would create a client row
+	 * for every visitor who so much as probes a download URL.
+	 *
+	 * @return int gg_clients.id, or 0 when the user has no client row.
+	 */
+	public static function find_by_user_id( int $user_id ): int {
+		if ( $user_id <= 0 ) {
+			return 0;
+		}
+
+		global $wpdb;
+
+		$clients = DbTables::clients();
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		return (int) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT id FROM %i WHERE user_id = %d ORDER BY id ASC LIMIT 1",
+				$clients,
+				$user_id
+			)
+		);
+	}
+
+	public static function find_by_email( string $email ): int {
+		$email = strtolower( trim( $email ) );
+
+		if ( '' === $email || ! is_email( $email ) ) {
+			return 0;
+		}
+
+		global $wpdb;
+
+		$clients = DbTables::clients();
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$client_id = (int) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT c.id
+				 FROM %i c
+				 LEFT JOIN {$wpdb->users} u ON u.ID = c.user_id
+				 WHERE LOWER(c.email) = %s OR LOWER(u.user_email) = %s
+				 ORDER BY ( c.user_id IS NULL ) ASC, c.id ASC
+				 LIMIT 1",
+				$clients,
+				$email,
+				$email
+			)
+		);
+
+		return $client_id > 0 ? $client_id : 0;
+	}
+
+	/**
+	 * Resolves a deliverable email for a client, walking the household link when
+	 * the client has none of their own. Family Accounts (spec §5): a login-less
+	 * dependent (`user_id = NULL`) has no inbox, so confirmations/reminders for
+	 * their bookings route to the PAYER's email. A linked adult (own login) keeps
+	 * their own email. Returns '' when nothing deliverable exists.
+	 *
+	 * Resolution order: the client's own WP-user email → their stored gg_clients
+	 * email → the household payer's WP-user email → the payer's stored email.
+	 * Intentionally ungated (delivery is not a management action).
+	 *
+	 * @param int $client_id gg_clients.id.
+	 * @return string A valid email, or '' when none can be resolved.
+	 */
+	public static function deliverable_email( int $client_id ): string {
+		if ( $client_id <= 0 ) {
+			return '';
+		}
+
+		global $wpdb;
+
+		$row = $wpdb->get_row( $wpdb->prepare(
+			"SELECT user_id, email, household_parent_id FROM %i WHERE id = %d LIMIT 1",
+			DbTables::clients(),
+			$client_id
+		) );
+
+		if ( null === $row ) {
+			return '';
+		}
+
+		// The member's own email (WP user first, then the stored gg_clients copy).
+		if ( ! empty( $row->user_id ) ) {
+			$user = get_userdata( (int) $row->user_id );
+			if ( $user && is_email( $user->user_email ) ) {
+				return $user->user_email;
+			}
+		}
+		if ( ! empty( $row->email ) && is_email( (string) $row->email ) ) {
+			return (string) $row->email;
+		}
+
+		// Login-less dependent with no email of their own — walk to the payer.
+		$parent_id = null === $row->household_parent_id ? 0 : (int) $row->household_parent_id;
+		if ( $parent_id > 0 && $parent_id !== $client_id ) {
+			$parent = $wpdb->get_row( $wpdb->prepare(
+				"SELECT user_id, email FROM %i WHERE id = %d LIMIT 1",
+				DbTables::clients(),
+				$parent_id
+			) );
+			if ( null !== $parent ) {
+				if ( ! empty( $parent->user_id ) ) {
+					$puser = get_userdata( (int) $parent->user_id );
+					if ( $puser && is_email( $puser->user_email ) ) {
+						return $puser->user_email;
+					}
+				}
+				if ( ! empty( $parent->email ) && is_email( (string) $parent->email ) ) {
+					return (string) $parent->email;
+				}
+			}
+		}
+
+		return '';
+	}
+
+	/**
+	 * Creates a managed dependent — a login-less household member (a child, a
+	 * resident, anyone the payer books for who has no email/account). Inserts a
+	 * gg_clients row with `user_id = NULL`, `household_parent_id = $parent`,
+	 * `source = 'household'`. Booking/attendance/waiver history attaches to the
+	 * dependent's own client_id (rule 35), so per-member history stays separate.
+	 *
+	 * double-submit returns the existing member rather than creating a twin.
+	 *
+	 * @param int    $parent_client_id The payer's gg_clients.id.
+	 * @param string $name             The dependent's display name.
+	 * @param array  $profile          Optional: {date_of_birth:'Y-m-d', phone:string}.
+	 *
+	 * @return int|\WP_Error New (or existing) dependent client_id, or WP_Error
+	 *                       (`gg_feature_gated` 403 when gated; validation codes
+	 *                       otherwise).
+	 */
+	public static function create_dependent( int $parent_client_id, string $name, array $profile = [] ) {
+		$gated = self::household_gate_error();
+		if ( $gated instanceof \WP_Error ) {
+			return $gated;
+		}
+
+		global $wpdb;
+
+		$name = trim( $name );
+		if ( $parent_client_id <= 0 || '' === $name ) {
+			return new \WP_Error(
+				'gg_invalid_dependent',
+				__( 'A household member needs a name and a valid payer.', 'gather-grove-booking' ),
+				[ 'status' => 400 ]
+			);
+		}
+
+		$parent = self::fetch_household_row( $parent_client_id );
+		if ( null === $parent ) {
+			return new \WP_Error(
+				'gg_invalid_payer',
+				__( 'The household payer could not be found.', 'gather-grove-booking' ),
+				[ 'status' => 404 ]
+			);
+		}
+		// One level deep (§8.4) — a member cannot itself own members.
+		if ( null !== $parent->household_parent_id ) {
+			return new \WP_Error(
+				'gg_household_nesting',
+				__( 'A household member cannot manage their own members.', 'gather-grove-booking' ),
+				[ 'status' => 409 ]
+			);
+		}
+
+		// Idempotency — survive double-submits.
+		$existing = $wpdb->get_var( $wpdb->prepare(
+			"SELECT id FROM %i WHERE household_parent_id = %d AND name = %s LIMIT 1",
+			DbTables::clients(),
+			$parent_client_id,
+			$name
+		) );
+		if ( $existing ) {
+			return (int) $existing;
+		}
+
+		// user_id is intentionally omitted — the column is nullable and has no
+		// default, so the row lands with user_id = NULL (a login-less dependent).
+		$data = [
+			'uuid'                => Uuid::generate(),
+			'name'                => $name,
+			'household_parent_id' => $parent_client_id,
+			'is_guest'            => 0,
+			'source'              => 'household',
+			'created_at'          => current_time( 'mysql', true ),
+		];
+		$formats = [ '%s', '%s', '%d', '%d', '%s', '%s' ];
+
+		$dob = isset( $profile['date_of_birth'] ) ? self::sanitize_dob( (string) $profile['date_of_birth'] ) : '';
+		if ( '' !== $dob ) {
+			$data['date_of_birth'] = $dob;
+			$formats[]             = '%s';
+		}
+		if ( ! empty( $profile['phone'] ) ) {
+			$data['phone'] = substr( sanitize_text_field( (string) $profile['phone'] ), 0, 30 );
+			$formats[]     = '%s';
+		}
+
+		$inserted = $wpdb->insert( DbTables::clients(), $data, $formats );
+		if ( ! $inserted ) {
+			Logger::error( 'ClientService: failed to create dependent', [
+				'parent_client_id' => $parent_client_id,
+				'error'            => $wpdb->last_error,
+			] );
+			return new \WP_Error(
+				'gg_dependent_create_failed',
+				__( 'The household member could not be created. Please try again.', 'gather-grove-booking' ),
+				[ 'status' => 500 ]
+			);
+		}
+
+		$member_id = (int) $wpdb->insert_id;
+
+		Logger::info( 'ClientService: dependent created', [
+			'parent_client_id' => $parent_client_id,
+			'member_client_id' => $member_id,
+		] );
+
+		return $member_id;
+	}
+
+	/**
+	 * Creates (or reuses) a login-less "guest attendee" client row for the
+	 * Me + Guests flow (rule 130 extension): a named seat on a group booking.
+	 *
+	 * Shape mirrors create_dependent() — user_id = NULL, household_parent_id
+	 * = the buyer — so can_manage(), resolve_deliverable_email() (guest email
+	 * → else buyer's) and roster name display all work unchanged. Differences:
+	 *   - source = 'guest_attendee' + is_guest = 1, so household_members()
+	 *     EXCLUDES these rows: guests never appear in the family picker.
+	 *   - NOT Family-Accounts-gated — guests ride the group-booking feature.
+	 *   - No one-level-deep guard: a linked adult buying seats still attaches
+	 *     guests to themselves; guests are not household members, so the
+	 *     household nesting invariant is not violated in spirit.
+	 *
+	 * Idempotent on (buyer, name) among guest rows; a newly-supplied email
+	 * backfills a reused row that had none.
+	 *
+	 * @param int    $buyer_client_id The purchasing client (parent of the guest row).
+	 * @param string $name            Guest display name (required).
+	 * @param string $email           Optional contact email (waiver link delivery).
+	 * @return int|\WP_Error gg_clients.id of the guest row.
+	 */
+	public static function create_guest_attendee( int $buyer_client_id, string $name, string $email = '' ) {
+		global $wpdb;
+
+		$name  = trim( sanitize_text_field( $name ) );
+		$email = sanitize_email( $email );
+
+		if ( $buyer_client_id <= 0 || '' === $name ) {
+			return new \WP_Error(
+				'gg_invalid_guest',
+				__( 'Each guest needs a name.', 'gather-grove-booking' ),
+				[ 'status' => 400 ]
+			);
+		}
+
+		// Idempotency — reuse the buyer's existing guest row of the same name
+		// (repeat guests, double-submits). Backfill the email if we just
+		// learned it.
+		$existing = $wpdb->get_row( $wpdb->prepare(
+			"SELECT id, email FROM %i
+			 WHERE household_parent_id = %d AND name = %s AND source = 'guest_attendee'
+			 LIMIT 1",
+			DbTables::clients(),
+			$buyer_client_id,
+			$name
+		) );
+		if ( $existing ) {
+			if ( '' !== $email && empty( $existing->email ) ) {
+				$wpdb->update(
+					DbTables::clients(),
+					[ 'email' => $email ],
+					[ 'id' => (int) $existing->id ],
+					[ '%s' ],
+					[ '%d' ]
+				);
+			}
+			return (int) $existing->id;
+		}
+
+		// user_id intentionally omitted → NULL (login-less identity).
+		$data = [
+			'uuid'                => Uuid::generate(),
+			'name'                => $name,
+			'household_parent_id' => $buyer_client_id,
+			'is_guest'            => 1,
+			'source'              => 'guest_attendee',
+			'created_at'          => current_time( 'mysql', true ),
+		];
+		$formats = [ '%s', '%s', '%d', '%d', '%s', '%s' ];
+
+		if ( '' !== $email ) {
+			$data['email'] = $email;
+			$formats[]     = '%s';
+		}
+
+		$inserted = $wpdb->insert( DbTables::clients(), $data, $formats );
+		if ( ! $inserted ) {
+			Logger::error( 'ClientService: failed to create guest attendee', [
+				'buyer_client_id' => $buyer_client_id,
+				'error'           => $wpdb->last_error,
+			] );
+			return new \WP_Error(
+				'gg_guest_create_failed',
+				__( 'The guest could not be added. Please try again.', 'gather-grove-booking' ),
+				[ 'status' => 500 ]
+			);
+		}
+
+		$guest_id = (int) $wpdb->insert_id;
+
+		Logger::info( 'ClientService: guest attendee created', [
+			'buyer_client_id' => $buyer_client_id,
+			'guest_client_id' => $guest_id,
+		] );
+
+		return $guest_id;
+	}
+
+	/**
+	 * Links an EXISTING adult client (one who already has their own login) into
+	 * the payer's household by setting their household_parent_id. Never creates
+	 * an account — that is the for_someone / guest bootstrap, deliberately
+	 * separate (spec §1). Adult-linking is studio-mediated at MVP (decision
+	 * §8.3); a self-serve invite/accept flow is Phase 4.
+	 *
+	 * household (idempotent if already in THIS one), a target who themselves
+	 * owns a household, and a parent that is itself a member (one level deep).
+	 *
+	 * @return int|\WP_Error The linked member's client_id, or WP_Error.
+	 */
+	public static function link_existing_adult( int $parent_client_id, string $email ) {
+		$gated = self::household_gate_error();
+		if ( $gated instanceof \WP_Error ) {
+			return $gated;
+		}
+
+		global $wpdb;
+
+		$email = sanitize_email( trim( $email ) );
+		if ( $parent_client_id <= 0 || '' === $email || ! is_email( $email ) ) {
+			return new \WP_Error(
+				'gg_invalid_link',
+				__( 'A valid payer and the member’s email are required.', 'gather-grove-booking' ),
+				[ 'status' => 400 ]
+			);
+		}
+
+		$parent = self::fetch_household_row( $parent_client_id );
+		if ( null === $parent ) {
+			return new \WP_Error(
+				'gg_invalid_payer',
+				__( 'The household payer could not be found.', 'gather-grove-booking' ),
+				[ 'status' => 404 ]
+			);
+		}
+		if ( null !== $parent->household_parent_id ) {
+			return new \WP_Error(
+				'gg_household_nesting',
+				__( 'A household member cannot manage other members.', 'gather-grove-booking' ),
+				[ 'status' => 409 ]
+			);
+		}
+
+		// The adult must already have an account — linking never creates one.
+		$user = get_user_by( 'email', $email );
+		if ( ! $user ) {
+			return new \WP_Error(
+				'gg_member_not_found',
+				__( 'No account exists for that email yet. Send them an invitation instead — they can create an account and join your household from the link in the email.', 'gather-grove-booking' ),
+				[ 'status' => 404 ]
+			);
+		}
+
+		$target_id = self::get_or_create( (int) $user->ID );
+		if ( $target_id <= 0 ) {
+			return new \WP_Error(
+				'gg_member_resolve_failed',
+				__( 'That account could not be linked. Please try again.', 'gather-grove-booking' ),
+				[ 'status' => 500 ]
+			);
+		}
+
+		// Shared guard + UPDATE (self-link / other-household / owns-household /
+		// idempotent). Also used by the Phase-4 invite-accept path.
+		return self::attach_member( $parent_client_id, $target_id );
+	}
+
+	/**
+	 * The household-linking primitive shared by `link_existing_adult` (studio-
+	 * mediated) and `accept_invite` (self-serve consent). Sets the target's
+	 * household_parent_id to the payer after the one-level-deep guards. Assumes
+	 * the caller has already gate-checked and validated the payer is itself a
+	 * non-member. Idempotent: returns the target id unchanged when it is already
+	 * in THIS payer's household.
+	 *
+	 * @return int|\WP_Error The linked member's client_id, or WP_Error
+	 *                       (`gg_link_self` / `gg_member_other_household` /
+	 *                       `gg_member_is_payer` / `gg_link_failed`).
+	 */
+	private static function attach_member( int $parent_client_id, int $target_id ) {
+		global $wpdb;
+
+		if ( $target_id === $parent_client_id ) {
+			return new \WP_Error(
+				'gg_link_self',
+				__( 'You cannot add yourself as a household member.', 'gather-grove-booking' ),
+				[ 'status' => 409 ]
+			);
+		}
+
+		// Already linked somewhere?
+		$current_parent = $wpdb->get_var( $wpdb->prepare(
+			"SELECT household_parent_id FROM %i WHERE id = %d LIMIT 1",
+			DbTables::clients(),
+			$target_id
+		) );
+		if ( null !== $current_parent ) {
+			if ( (int) $current_parent === $parent_client_id ) {
+				return $target_id; // Idempotent.
+			}
+			return new \WP_Error(
+				'gg_member_other_household',
+				__( 'That person already belongs to another household.', 'gather-grove-booking' ),
+				[ 'status' => 409 ]
+			);
+		}
+
+		// Target must not themselves own a household (no nesting / merging).
+		$owns = (int) $wpdb->get_var( $wpdb->prepare(
+			"SELECT COUNT(*) FROM %i WHERE household_parent_id = %d",
+			DbTables::clients(),
+			$target_id
+		) );
+		if ( $owns > 0 ) {
+			return new \WP_Error(
+				'gg_member_is_payer',
+				__( 'That person manages their own household and cannot be linked as a member.', 'gather-grove-booking' ),
+				[ 'status' => 409 ]
+			);
+		}
+
+		$updated = $wpdb->update(
+			DbTables::clients(),
+			[ 'household_parent_id' => $parent_client_id ],
+			[ 'id' => $target_id ],
+			[ '%d' ],
+			[ '%d' ]
+		);
+		if ( false === $updated ) {
+			return new \WP_Error(
+				'gg_link_failed',
+				__( 'Linking the member failed. Please try again.', 'gather-grove-booking' ),
+				[ 'status' => 500 ]
+			);
+		}
+
+		Logger::info( 'ClientService: linked adult into household', [
+			'parent_client_id' => $parent_client_id,
+			'member_client_id' => $target_id,
+		] );
+
+		return $target_id;
+	}
+
+	/**
+	 * Removes a member from a household by clearing household_parent_id (the row
+	 * itself is preserved — rule 11; it simply becomes self-owned again). Works
+	 * the member must currently belong to this payer.
+	 *
+	 * @return true|\WP_Error
+	 */
+	public static function unlink_member( int $parent_client_id, int $member_client_id ) {
+		$gated = self::household_gate_error();
+		if ( $gated instanceof \WP_Error ) {
+			return $gated;
+		}
+
+		if ( $parent_client_id <= 0 || $member_client_id <= 0 || ! self::can_manage( $parent_client_id, $member_client_id ) || $parent_client_id === $member_client_id ) {
+			return new \WP_Error(
+				'gg_not_household_member',
+				__( 'That person is not a member of this household.', 'gather-grove-booking' ),
+				[ 'status' => 403 ]
+			);
+		}
+
+		global $wpdb;
+
+		$updated = $wpdb->update(
+			DbTables::clients(),
+			[ 'household_parent_id' => null ],
+			[ 'id' => $member_client_id ],
+			[ '%d' ],
+			[ '%d' ]
+		);
+		if ( false === $updated ) {
+			return new \WP_Error(
+				'gg_unlink_failed',
+				__( 'Removing the member failed. Please try again.', 'gather-grove-booking' ),
+				[ 'status' => 500 ]
+			);
+		}
+
+		Logger::info( 'ClientService: member unlinked from household', [
+			'parent_client_id' => $parent_client_id,
+			'member_client_id' => $member_client_id,
+		] );
+
+		return true;
+	}
+
+	/**
+	 * Renames a household member. DEPENDENTS ONLY — a linked adult's name mirrors
+	 * their WP user (rule 98 profile_update sync), so the payer must not overwrite
+	 * it from here; only a login-less dependent (user_id IS NULL) is renamable.
+	 *
+	 * @return true|\WP_Error
+	 */
+	public static function rename_member( int $parent_client_id, int $member_client_id, string $name ) {
+		$gated = self::household_gate_error();
+		if ( $gated instanceof \WP_Error ) {
+			return $gated;
+		}
+
+		$name = trim( $name );
+		if ( '' === $name ) {
+			return new \WP_Error(
+				'gg_invalid_member_name',
+				__( 'A name is required.', 'gather-grove-booking' ),
+				[ 'status' => 400 ]
+			);
+		}
+
+		if ( $parent_client_id <= 0 || $member_client_id <= 0 || $parent_client_id === $member_client_id || ! self::can_manage( $parent_client_id, $member_client_id ) ) {
+			return new \WP_Error(
+				'gg_not_household_member',
+				__( 'That person is not a member of this household.', 'gather-grove-booking' ),
+				[ 'status' => 403 ]
+			);
+		}
+
+		$row = self::fetch_household_row( $member_client_id );
+		if ( null === $row || null !== $row->user_id ) {
+			// Linked adult (has a login) — they own their own name.
+			return new \WP_Error(
+				'gg_member_not_renamable',
+				__( 'This member has their own account and manages their own name.', 'gather-grove-booking' ),
+				[ 'status' => 409 ]
+			);
+		}
+
+		global $wpdb;
+
+		$updated = $wpdb->update(
+			DbTables::clients(),
+			[ 'name' => sanitize_text_field( $name ) ],
+			[ 'id' => $member_client_id ],
+			[ '%s' ],
+			[ '%d' ]
+		);
+		if ( false === $updated ) {
+			return new \WP_Error(
+				'gg_rename_failed',
+				__( 'Renaming the member failed. Please try again.', 'gather-grove-booking' ),
+				[ 'status' => 500 ]
+			);
+		}
+
+		return true;
+	}
+
+	/**
+	 * The dependent profile fields a household payer may edit.
+	 *
+	 * 📧 **Email is deliberately absent, and that is the only real exclusion.**
+	 * Everything else here is the family's own information and there is no
+	 * reason to make them phone the studio to correct a postcode. Email is
+	 * different in kind: it is an identity and delivery address, not a detail.
+	 * `resolve_deliverable_email()` falls back through it for waivers and
+	 * booking mail, `get_or_create_by_email()` keys accounts on it, and letting
+	 * a payer point a dependent's email anywhere would redirect that member's
+	 * mail with no consent step. Changing it stays a studio action.
+	 *
+	 * Also absent, for a plainer reason: `bio` and `photo_id` render on the
+	 * member directory and profile pages, which need a WP login to exist — a
+	 * dependent has none, so setting them here would write data nothing shows.
+	 * System columns (badges, custom_fields, marketing/SMS flags, waiver stamps)
+	 * are not profile details and are owned by the flows that write them.
+	 */
+	private const EDITABLE_MEMBER_FIELDS = [
+		'name',
+		'date_of_birth',
+		'phone',
+		'address_1',
+		'address_2',
+		'city',
+		'state',
+		'zip',
+		'country',
+	];
+
+	/**
+	 * The dependent fields a payer may edit, for callers that need to build a
+	 * form or filter a request without duplicating the list.
+	 *
+	 * @return string[]
+	 */
+	public static function editable_member_fields(): array {
+		return self::EDITABLE_MEMBER_FIELDS;
+	}
+
+	/**
+	 * Updates a dependent's own profile details on behalf of their payer.
+	 *
+	 * ⚠️ **Why this had to exist.** A dependent's details could only ever be
+	 * set at the moment they were created — `create_dependent()` takes them in
+	 * `$profile` and nothing could change them afterwards. The household panel
+	 * offered Rename and Remove and nothing else, and `HouseholdController`
+	 * registered no update route at all. So a studio that added families
+	 * without birthdays (an import, a phone call, a form that did not ask) had
+	 * no way to collect them later short of wp-admin, and no way to ask the
+	 * parents to do it themselves.
+	 *
+	 * `date_of_birth` is the BASE column — the one `create_dependent()`,
+	 * `household_members()`, the admin Clients page and `BirthdayGreetingSender`
+	 * all use. The sibling `birthday` column is the Upgrader-added profile/REST
+	 * field for people with their own login, and a dependent has none.
+	 * {@see BirthdayInAppNotifier}, which matches on
+	 * `COALESCE( birthday, date_of_birth )` precisely because both exist.
+	 *
+	 * Guards mirror `rename_member()`: household gate, one-level-deep
+	 * `can_manage()`, and a linked adult manages their own profile. Only keys
+	 * PRESENT in `$fields` are touched, so a caller sending one field cannot
+	 * blank the rest.
+	 *
+	 * @param int                  $parent_client_id The payer making the change.
+	 * @param int                  $member_client_id The dependent being edited.
+	 * @param array<string, mixed> $fields           Subset of EDITABLE_MEMBER_FIELDS.
+	 *
+	 * @return true|\WP_Error
+	 */
+	public static function update_member_profile( int $parent_client_id, int $member_client_id, array $fields ) {
+		$gated = self::household_gate_error();
+		if ( $gated instanceof \WP_Error ) {
+			return $gated;
+		}
+
+		if ( $parent_client_id <= 0 || $member_client_id <= 0 || $parent_client_id === $member_client_id || ! self::can_manage( $parent_client_id, $member_client_id ) ) {
+			return new \WP_Error(
+				'gg_not_household_member',
+				__( 'That person is not a member of this household.', 'gather-grove-booking' ),
+				[ 'status' => 403 ]
+			);
+		}
+
+		$row = self::fetch_household_row( $member_client_id );
+		if ( null === $row || null !== $row->user_id ) {
+			// Linked adult (has a login) — they own their own profile.
+			return new \WP_Error(
+				'gg_member_not_editable',
+				__( 'This member has their own account and manages their own details.', 'gather-grove-booking' ),
+				[ 'status' => 409 ]
+			);
+		}
+
+		$data    = [];
+		$formats = [];
+
+		foreach ( self::EDITABLE_MEMBER_FIELDS as $field ) {
+			// Absent means "leave alone". Present-but-empty means "clear".
+			if ( ! array_key_exists( $field, $fields ) ) {
+				continue;
+			}
+
+			$raw = trim( (string) $fields[ $field ] );
+
+			if ( 'name' === $field ) {
+				// The one field with no empty state — a member must be callable
+				// by something, and the roster renders this.
+				if ( '' === $raw ) {
+					return new \WP_Error(
+						'gg_invalid_member_name',
+						__( 'A name is required.', 'gather-grove-booking' ),
+						[ 'status' => 400 ]
+					);
+				}
+				$data['name'] = sanitize_text_field( $raw );
+				$formats[]    = '%s';
+				continue;
+			}
+
+			if ( 'date_of_birth' === $field ) {
+				$clean = self::sanitize_dob( $raw );
+
+				// sanitize_dob() returns '' for BOTH "cleared" and "malformed",
+				// which would silently wipe a birthday on a typo. Only an empty
+				// input means clear; anything unparseable is an error.
+				if ( '' === $clean && '' !== $raw ) {
+					return new \WP_Error(
+						'gg_invalid_date_of_birth',
+						__( 'Please enter the date of birth as YYYY-MM-DD.', 'gather-grove-booking' ),
+						[ 'status' => 400 ]
+					);
+				}
+
+				// A birth date in the future is a typo every time.
+				if ( '' !== $clean && $clean > gmdate( 'Y-m-d' ) ) {
+					return new \WP_Error(
+						'gg_invalid_date_of_birth',
+						__( 'That date is in the future — please check it.', 'gather-grove-booking' ),
+						[ 'status' => 400 ]
+					);
+				}
+
+				$data['date_of_birth'] = '' === $clean ? null : $clean;
+				$formats[]             = '%s';
+				continue;
+			}
+
+			$max = 'country' === $field ? 10 : ( 'phone' === $field ? 30 : ( 'zip' === $field ? 20 : ( 'city' === $field || 'state' === $field ? 100 : 200 ) ) );
+
+			$data[ $field ] = '' === $raw ? null : substr( sanitize_text_field( $raw ), 0, $max );
+			$formats[]      = '%s';
+		}
+
+		if ( ! $data ) {
+			return new \WP_Error(
+				'gg_nothing_to_update',
+				__( 'No details were supplied to change.', 'gather-grove-booking' ),
+				[ 'status' => 400 ]
+			);
+		}
+
+		global $wpdb;
+
+		$updated = $wpdb->update(
+			DbTables::clients(),
+			$data,
+			[ 'id' => $member_client_id ],
+			$formats,
+			[ '%d' ]
+		);
+
+		if ( false === $updated ) {
+			return new \WP_Error(
+				'gg_member_update_failed',
+				__( 'Saving those details failed. Please try again.', 'gather-grove-booking' ),
+				[ 'status' => 500 ]
+			);
+		}
+
+		Logger::info( 'ClientService: dependent profile updated', [
+			'parent_client_id' => $parent_client_id,
+			'member_client_id' => $member_client_id,
+			'fields'           => array_keys( $data ),
+		] );
+
+		return true;
+	}
+
+	// ---------------------------------------------------------------------------
+	// Adult invite/accept consent flow (Family Accounts Phase 4, spec §7).
+	//
+	// `link_existing_adult` links a client the payer/studio already knows without
+	// consent. The invite flow is the self-serve, two-sided handshake: the payer
+	// sends an invite to an email; the adult clicks the signed link, authenticates
+	// as that email (registering first if brand-new), and only then joins the
+	// household. A pending invite is stored in gg_household_invites; the accept
+	// token is wp_hash(id | created_at | 'household_invite') — no token column.
+	// ---------------------------------------------------------------------------
+
+	/** Default invite lifetime, in days. */
+	private const INVITE_EXPIRY_DAYS = 14;
+
+	/**
+	 * Generates the signed accept/decline token for an invite. Mirrors the
+	 * approval/waitlist/email-verify pattern: binds to the immutable created_at
+	 * so the token survives but invalidates if the row is replaced. Empty string
+	 * on lookup failure.
+	 */
+	public static function generate_invite_token( int $invite_id ): string {
+		if ( $invite_id <= 0 ) {
+			return '';
+		}
+		$row = self::fetch_invite_row( $invite_id );
+		if ( null === $row ) {
+			return '';
+		}
+		return wp_hash( $invite_id . '|' . $row->created_at . '|household_invite' );
+	}
+
+	/**
+	 * Creates a pending invite for an adult to join the payer's household. The
+	 * adult need NOT already be a client — if no account exists yet they will
+	 * register on accept (Phase 4 headline). When an account DOES exist, the
+	 * upfront guards give a clear error rather than a dead-end on accept.
+	 *
+	 * is returned rather than duplicated, so "invite again" is a safe re-send.
+	 *
+	 * @return array<string,mixed>|\WP_Error The invite row shape on success, or
+	 *         WP_Error (`gg_feature_gated` 403; `gg_invalid_invite` 400;
+	 *         `gg_invalid_payer` 404; `gg_household_nesting` 409;
+	 *         `gg_link_self` 409; `gg_already_in_household` 409;
+	 *         `gg_member_other_household` 409; `gg_member_is_payer` 409;
+	 *         `gg_invite_failed` 500).
+	 */
+	public static function invite_adult( int $parent_client_id, string $email, string $name = '' ) {
+		$gated = self::household_gate_error();
+		if ( $gated instanceof \WP_Error ) {
+			return $gated;
+		}
+
+		global $wpdb;
+
+		$email = strtolower( sanitize_email( trim( $email ) ) );
+		$name  = sanitize_text_field( trim( $name ) );
+		if ( $parent_client_id <= 0 || '' === $email || ! is_email( $email ) ) {
+			return new \WP_Error(
+				'gg_invalid_invite',
+				__( 'A valid payer and the adult’s email are required.', 'gather-grove-booking' ),
+				[ 'status' => 400 ]
+			);
+		}
+
+		$parent = self::fetch_household_row( $parent_client_id );
+		if ( null === $parent ) {
+			return new \WP_Error(
+				'gg_invalid_payer',
+				__( 'The household payer could not be found.', 'gather-grove-booking' ),
+				[ 'status' => 404 ]
+			);
+		}
+		// One level deep (§8.4) — a member cannot invite their own members.
+		if ( null !== $parent->household_parent_id ) {
+			return new \WP_Error(
+				'gg_household_nesting',
+				__( 'A household member cannot invite other members.', 'gather-grove-booking' ),
+				[ 'status' => 409 ]
+			);
+		}
+		// Can't invite yourself.
+		if ( strtolower( (string) self::client_primary_email( $parent_client_id ) ) === $email ) {
+			return new \WP_Error(
+				'gg_link_self',
+				__( 'You cannot invite yourself to your own household.', 'gather-grove-booking' ),
+				[ 'status' => 409 ]
+			);
+		}
+
+		// If the email already maps to a client, surface a clear upfront error
+		// for the dead-end cases (already linked / in another household / a payer).
+		// A brand-new adult (no account) falls through and gets a pending invite.
+		$user = get_user_by( 'email', $email );
+		if ( $user ) {
+			$target_id = self::get_or_create( (int) $user->ID );
+			if ( $target_id === $parent_client_id ) {
+				return new \WP_Error(
+					'gg_link_self',
+					__( 'You cannot invite yourself to your own household.', 'gather-grove-booking' ),
+					[ 'status' => 409 ]
+				);
+			}
+			$existing_parent = self::household_parent_of( $target_id );
+			if ( $existing_parent === $parent_client_id ) {
+				return new \WP_Error(
+					'gg_already_in_household',
+					__( 'That person is already a member of your household.', 'gather-grove-booking' ),
+					[ 'status' => 409 ]
+				);
+			}
+			if ( $existing_parent > 0 ) {
+				return new \WP_Error(
+					'gg_member_other_household',
+					__( 'That person already belongs to another household.', 'gather-grove-booking' ),
+					[ 'status' => 409 ]
+				);
+			}
+			$owns = (int) $wpdb->get_var( $wpdb->prepare(
+				"SELECT COUNT(*) FROM %i WHERE household_parent_id = %d",
+				DbTables::clients(),
+				$target_id
+			) );
+			if ( $owns > 0 ) {
+				return new \WP_Error(
+					'gg_member_is_payer',
+					__( 'That person manages their own household and cannot be invited as a member.', 'gather-grove-booking' ),
+					[ 'status' => 409 ]
+				);
+			}
+		}
+
+		// Reuse a live pending invite (idempotent re-send).
+		$now      = current_time( 'mysql', true );
+		$existing = $wpdb->get_var( $wpdb->prepare(
+			"SELECT id FROM %i WHERE payer_client_id = %d AND email = %s AND status = 'pending' AND ( expires_at IS NULL OR expires_at > %s ) LIMIT 1",
+			DbTables::household_invites(),
+			$parent_client_id,
+			$email,
+			$now
+		) );
+		if ( $existing ) {
+			return self::get_invite( (int) $existing );
+		}
+
+		$expires = gmdate( 'Y-m-d H:i:s', time() + ( self::INVITE_EXPIRY_DAYS * DAY_IN_SECONDS ) );
+		$inserted = $wpdb->insert(
+			DbTables::household_invites(),
+			[
+				'uuid'            => Uuid::generate(),
+				'payer_client_id' => $parent_client_id,
+				'email'           => $email,
+				'invited_name'    => $name,
+				'status'          => 'pending',
+				'created_at'      => $now,
+				'expires_at'      => $expires,
+			],
+			[ '%s', '%d', '%s', '%s', '%s', '%s', '%s' ]
+		);
+		if ( ! $inserted ) {
+			Logger::error( 'ClientService: failed to create household invite', [
+				'parent_client_id' => $parent_client_id,
+				'error'            => $wpdb->last_error,
+			] );
+			return new \WP_Error(
+				'gg_invite_failed',
+				__( 'The invitation could not be created. Please try again.', 'gather-grove-booking' ),
+				[ 'status' => 500 ]
+			);
+		}
+
+		$invite_id = (int) $wpdb->insert_id;
+		Logger::info( 'ClientService: household invite created', [
+			'parent_client_id' => $parent_client_id,
+			'invite_id'        => $invite_id,
+		] );
+
+		return self::get_invite( $invite_id );
+	}
+
+	/**
+	 * Validates the signed token and links the accepting client into the inviting
+	 * payer's household. The CALLER (controller) is responsible for resolving the
+	 * accepting client from the logged-in user and for the "must be logged in /
+	 * registered" gate — this method only completes the link once an identity is
+	 * present, after re-confirming the accepter's email matches the invite.
+	 *
+	 * Returns a state string for the landing page:
+	 *  - 'accepted'       — just linked (or already linked to this payer)
+	 *  - 'already'        — invite was already accepted
+	 *  - 'email_mismatch' — the logged-in user is not the invited email
+	 *  - 'expired'        — past the accept window (row flipped to 'expired')
+	 *  - 'cancelled'      — the payer cancelled the invite
+	 *  - 'declined'       — the invite was declined
+	 *  - 'conflict'       — couldn't link (now in another household / a payer)
+	 *  - 'gated'          — the studio's family-accounts feature is unavailable
+	 *  - 'invalid'        — bad token / unknown invite
+	 */
+	public static function accept_invite( int $invite_id, string $token, int $accepting_client_id ): string {
+		if ( $invite_id <= 0 || '' === $token || $accepting_client_id <= 0 ) {
+			return 'invalid';
+		}
+
+		$row = self::fetch_invite_row( $invite_id );
+		if ( null === $row ) {
+			return 'invalid';
+		}
+
+		$expected = wp_hash( $invite_id . '|' . $row->created_at . '|household_invite' );
+		if ( ! hash_equals( $expected, $token ) ) {
+			return 'invalid';
+		}
+
+		if ( 'accepted' === $row->status ) {
+			return 'already';
+		}
+		if ( 'cancelled' === $row->status ) {
+			return 'cancelled';
+		}
+		if ( 'declined' === $row->status ) {
+			return 'declined';
+		}
+		if ( 'pending' !== $row->status ) {
+			return 'invalid';
+		}
+
+		// Expiry — flip the row and report.
+		if ( ! empty( $row->expires_at ) && $row->expires_at < current_time( 'mysql', true ) ) {
+			self::set_invite_status( $invite_id, 'expired' );
+			return 'expired';
+		}
+
+		// Linking is a management action — honour the install-wide gate.
+		if ( ! self::household_enabled() ) {
+			return 'gated';
+		}
+
+		// The payer must still be a top-level payer. Acceptance is deferred (up
+		// to the expiry window), so the payer may have been linked into another
+		// household since the invite was sent — completing the link now would
+		// build a 2-level chain, violating the one-level-deep invariant (§8.4).
+		if ( 0 !== self::household_parent_of( (int) $row->payer_client_id ) ) {
+			return 'conflict';
+		}
+
+		// The accepter must be the invited email.
+		$accepter_email = strtolower( (string) self::client_primary_email( $accepting_client_id ) );
+		if ( '' === $accepter_email || $accepter_email !== strtolower( (string) $row->email ) ) {
+			return 'email_mismatch';
+		}
+
+		$linked = self::attach_member( (int) $row->payer_client_id, $accepting_client_id );
+		if ( $linked instanceof \WP_Error ) {
+			return 'conflict';
+		}
+
+		self::set_invite_status( $invite_id, 'accepted', $accepting_client_id );
+		Logger::info( 'ClientService: household invite accepted', [
+			'invite_id'        => $invite_id,
+			'parent_client_id' => (int) $row->payer_client_id,
+			'member_client_id' => $accepting_client_id,
+		] );
+
+		return 'accepted';
+	}
+
+	/**
+	 * Declines an invite via the signed token. No login required — controlling
+	 * the inbox is enough to say "no" (declining grants nothing). Returns
+	 * 'declined' on success, 'already' if it was already accepted/declined, or
+	 * 'invalid' on a bad token / unknown invite.
+	 */
+	public static function decline_invite( int $invite_id, string $token ): string {
+		if ( $invite_id <= 0 || '' === $token ) {
+			return 'invalid';
+		}
+		$row = self::fetch_invite_row( $invite_id );
+		if ( null === $row ) {
+			return 'invalid';
+		}
+		$expected = wp_hash( $invite_id . '|' . $row->created_at . '|household_invite' );
+		if ( ! hash_equals( $expected, $token ) ) {
+			return 'invalid';
+		}
+		if ( in_array( $row->status, [ 'accepted', 'declined', 'cancelled', 'expired' ], true ) ) {
+			return 'already';
+		}
+		self::set_invite_status( $invite_id, 'declined' );
+		return 'declined';
+	}
+
+	/**
+	 * Lists the payer's live (pending, unexpired) invites for the dashboard
+	 * "Pending invites" section. Intentionally ungated read seam; the controller
+	 * passes the resolved payer so a caller only ever sees their own.
+	 *
+	 * @return array<int, array<string,mixed>>
+	 */
+	public static function list_pending_invites( int $parent_client_id ): array {
+		if ( $parent_client_id <= 0 ) {
+			return [];
+		}
+
+		global $wpdb;
+
+		$now  = current_time( 'mysql', true );
+		$rows = $wpdb->get_results( $wpdb->prepare(
+			"SELECT id, email, invited_name, status, created_at, expires_at FROM %i WHERE payer_client_id = %d AND status = 'pending' AND ( expires_at IS NULL OR expires_at > %s ) ORDER BY created_at DESC",
+			DbTables::household_invites(),
+			$parent_client_id,
+			$now
+		) );
+
+		if ( ! is_array( $rows ) ) {
+			return [];
+		}
+
+		return array_map(
+			static fn( $r ): array => [
+				'id'           => (int) $r->id,
+				'email'        => (string) $r->email,
+				'invited_name' => (string) $r->invited_name,
+				'status'       => (string) $r->status,
+				'created_at'   => (string) $r->created_at,
+				'expires_at'   => null === $r->expires_at ? '' : (string) $r->expires_at,
+			],
+			$rows
+		);
+	}
+
+	/**
+	 * Cancels a pending invite the payer owns (flips status to 'cancelled' — the
+	 *
+	 * @return true|\WP_Error
+	 */
+	public static function cancel_invite( int $parent_client_id, int $invite_id ) {
+		$gated = self::household_gate_error();
+		if ( $gated instanceof \WP_Error ) {
+			return $gated;
+		}
+
+		$row = self::fetch_invite_row( $invite_id );
+		if ( null === $row || (int) $row->payer_client_id !== $parent_client_id ) {
+			return new \WP_Error(
+				'gg_invite_not_found',
+				__( 'That invitation could not be found.', 'gather-grove-booking' ),
+				[ 'status' => 404 ]
+			);
+		}
+		if ( 'pending' !== $row->status ) {
+			return new \WP_Error(
+				'gg_invite_not_pending',
+				__( 'That invitation can no longer be cancelled.', 'gather-grove-booking' ),
+				[ 'status' => 409 ]
+			);
+		}
+
+		self::set_invite_status( $invite_id, 'cancelled' );
+		return true;
+	}
+
+	/**
+	 * Validates that a pending, unexpired invite belongs to the payer and returns
+	 *
+	 * @return array<string,mixed>|\WP_Error
+	 */
+	public static function resend_invite( int $parent_client_id, int $invite_id ) {
+		$gated = self::household_gate_error();
+		if ( $gated instanceof \WP_Error ) {
+			return $gated;
+		}
+
+		$row = self::fetch_invite_row( $invite_id );
+		if ( null === $row || (int) $row->payer_client_id !== $parent_client_id ) {
+			return new \WP_Error(
+				'gg_invite_not_found',
+				__( 'That invitation could not be found.', 'gather-grove-booking' ),
+				[ 'status' => 404 ]
+			);
+		}
+		if ( 'pending' !== $row->status || ( ! empty( $row->expires_at ) && $row->expires_at < current_time( 'mysql', true ) ) ) {
+			return new \WP_Error(
+				'gg_invite_not_pending',
+				__( 'That invitation is no longer active. Send a new one instead.', 'gather-grove-booking' ),
+				[ 'status' => 409 ]
+			);
+		}
+
+		// Refresh the window so the re-sent link gets a full lifetime (the token
+		// is bound to created_at, not expires_at, so it stays valid).
+		global $wpdb;
+		$wpdb->update(
+			DbTables::household_invites(),
+			[ 'expires_at' => gmdate( 'Y-m-d H:i:s', time() + ( self::INVITE_EXPIRY_DAYS * DAY_IN_SECONDS ) ) ],
+			[ 'id' => $invite_id ],
+			[ '%s' ],
+			[ '%d' ]
+		);
+
+		return self::get_invite( $invite_id );
+	}
+
+	/**
+	 * Returns the full invite row as an array for the email + landing controller,
+	 * or null when unknown. Intentionally ungated read seam — the caller verifies
+	 * ownership / token as appropriate.
+	 *
+	 * @return array<string,mixed>|null
+	 */
+	public static function get_invite( int $invite_id ): ?array {
+		$row = self::fetch_invite_row( $invite_id );
+		if ( null === $row ) {
+			return null;
+		}
+		return [
+			'id'                 => (int) $row->id,
+			'payer_client_id'    => (int) $row->payer_client_id,
+			'email'              => (string) $row->email,
+			'invited_name'       => (string) $row->invited_name,
+			'status'             => (string) $row->status,
+			'created_at'         => (string) $row->created_at,
+			'expires_at'         => null === $row->expires_at ? '' : (string) $row->expires_at,
+			'accepted_client_id' => null === $row->accepted_client_id ? 0 : (int) $row->accepted_client_id,
+		];
+	}
+
+	/** Fetches a raw invite row, or null when unknown. */
+	private static function fetch_invite_row( int $invite_id ): ?\stdClass {
+		if ( $invite_id <= 0 ) {
+			return null;
+		}
+		global $wpdb;
+		$row = $wpdb->get_row( $wpdb->prepare(
+			"SELECT id, payer_client_id, email, invited_name, status, created_at, expires_at, accepted_client_id FROM %i WHERE id = %d LIMIT 1",
+			DbTables::household_invites(),
+			$invite_id
+		) );
+		return $row instanceof \stdClass ? $row : null;
+	}
+
+	/** Flips an invite's status (and stamps acceptance when accepting). */
+	private static function set_invite_status( int $invite_id, string $status, int $accepted_client_id = 0 ): void {
+		global $wpdb;
+		$data    = [ 'status' => $status ];
+		$formats = [ '%s' ];
+		if ( 'accepted' === $status ) {
+			$data['accepted_at']        = current_time( 'mysql', true );
+			$data['accepted_client_id'] = $accepted_client_id;
+			$formats[]                  = '%s';
+			$formats[]                  = '%d';
+		}
+		$wpdb->update( DbTables::household_invites(), $data, [ 'id' => $invite_id ], $formats, [ '%d' ] );
+	}
+
+	/**
+	 * Resolves a client's OWN deliverable email (WP user first, then the stored
+	 * gg_clients copy). Distinct from `deliverable_email`, which walks to the
+	 * payer for login-less dependents — here we want only the client's own
+	 * address (for invite identity matching). Returns '' when none.
+	 */
+	private static function client_primary_email( int $client_id ): string {
+		if ( $client_id <= 0 ) {
+			return '';
+		}
+		global $wpdb;
+		$row = $wpdb->get_row( $wpdb->prepare(
+			"SELECT user_id, email FROM %i WHERE id = %d LIMIT 1",
+			DbTables::clients(),
+			$client_id
+		) );
+		if ( null === $row ) {
+			return '';
+		}
+		if ( ! empty( $row->user_id ) ) {
+			$user = get_userdata( (int) $row->user_id );
+			if ( $user && is_email( $user->user_email ) ) {
+				return $user->user_email;
+			}
+		}
+		return ! empty( $row->email ) && is_email( (string) $row->email ) ? (string) $row->email : '';
+	}
+
+	/**
+	 * Returns a `gg_feature_gated` (403) WP_Error when the family-accounts gate
+	 * is closed, or null when the management action may proceed. Centralises the
+	 * gate check shared by the household mutators.
+	 *
+	 * @return \WP_Error|null
+	 */
+	private static function household_gate_error() {
+		if ( self::household_enabled() ) {
+			return null;
+		}
+		// Neutral wording — this branch ships in the free build, where
+		
+		return new \WP_Error(
+			'gg_feature_gated',
+			__( 'Family & Household Accounts is not enabled on this site.', 'gather-grove-booking' ),
+			[ 'status' => 403 ]
+		);
+	}
+
+	/**
+	 * Fetches the minimal household fields for a client row, or null when the
+	 * id is unknown. household_parent_id is returned as-is (null or a string id
+	 * from $wpdb) so callers can distinguish self-owned from member rows.
+	 */
+	private static function fetch_household_row( int $client_id ): ?\stdClass {
+		global $wpdb;
+
+		$row = $wpdb->get_row( $wpdb->prepare(
+			"SELECT id, user_id, household_parent_id FROM %i WHERE id = %d LIMIT 1",
+			DbTables::clients(),
+			$client_id
+		) );
+
+		return $row instanceof \stdClass ? $row : null;
+	}
+
+	/**
+	 * Validates a 'Y-m-d' date string, returning it normalised or '' when
+	 * invalid. Used for the optional dependent date-of-birth.
+	 */
+	private static function sanitize_dob( string $dob ): string {
+		$dob = trim( $dob );
+		if ( '' === $dob ) {
+			return '';
+		}
+		$dt = \DateTime::createFromFormat( 'Y-m-d', $dob );
+		if ( ! $dt || $dt->format( 'Y-m-d' ) !== $dob ) {
+			return '';
+		}
+		return $dob;
+	}
+}

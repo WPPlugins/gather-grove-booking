@@ -1,0 +1,1048 @@
+<?php
+/**
+ * Registers the Email settings section and fields.
+ *
+ * Option stored as array in 'gather_grove_email'.
+ * SettingsManager keys: email.header_bg_color, email.header_text_color,
+ * email.body_bg_color, email.card_bg_color, email.body_text_color,
+ * email.link_color, email.button_bg_color, email.button_text_color,
+ * email.button_border_radius, email.font_family, email.base_font_size,
+ * email.footer_text_color, email.footer_text,
+ * email.templates.{key}.subject, email.templates.{key}.body.
+ */
+
+declare( strict_types=1 );
+
+namespace GatherGrove\Booking\Admin\Settings;
+
+use GatherGrove\Booking\Admin\Brand\ElementorVariablesBridge;
+use GatherGrove\Core\Email\Styles;
+
+defined( 'ABSPATH' ) || exit;
+
+final class EmailSettings {
+
+	private const OPTION_NAME      = 'gather_grove_email';
+	private const PAGE_SLUG        = 'gg-booking-settings-email';
+	private const SECTION_STYLE    = 'gg_email_style';
+	private const SECTION_SENDER   = 'gg_email_sender';
+
+	/**
+	 * Editable notification templates. Each entry:
+	 *   label         — accordion title in Settings UI
+	 *   subject       — default subject line (placeholder text in input)
+	 *   heading       — default top-of-email heading
+	 *   body          — default intro paragraph
+	 *   signoff       — default closing paragraph
+	 *   cta_label     — (automation types only) default button text
+	 *   cta_url       — (automation types only) default button URL — usually
+	 *                   resolved dynamically by the sender, leave blank to
+	 *                   inherit the sender's resolved value
+	 *   has_cta       — bool — whether to render cta_label/cta_url inputs
+	 *   placeholders  — comma-separated tokens shown as a hint
+	 *
+	 * Studios override any field by typing into the matching input on the
+	 * Templates accordion. Blank → fall back to the default.
+	 */
+	private const TEMPLATE_KEYS = [
+		'booking_confirmed'   => [
+			'label'        => 'Booking Confirmed',
+			'subject'      => 'Your booking is confirmed — {class_name}',
+			'heading'      => "You're booked, {client_name}!",
+			// Default body uses the new Custom Label merge tokens (rule 124).
+			// "{class_label_singular_lower}" resolves to "class" / "gathering"
+			// / "session" / etc. depending on the studio's Custom Labels
+			// override AND the assigned Class Type's per-type override.
+			'body'         => 'Your spot is confirmed. We look forward to seeing you at {class_label_singular_lower}.',
+			'extra_info'   => '',
+			'signoff'      => '',
+			'cta_label'    => 'Add to Google Calendar',
+			'cta_url'      => '',
+			'has_cta'      => true,
+			'placeholders' => '{client_name}, {class_name}, {session_date}, {session_time}, {location_name}, {instructor_name}, {class_label_singular}, {class_label_plural}, {class_label_singular_lower}, {class_label_plural_lower}, {instructor_label_singular}, {instructor_label_plural}',
+		],
+		'appointment_confirmed' => [
+			'label'        => 'Appointment Confirmed',
+			'subject'      => 'Your appointment is confirmed — {service_name}',
+			'heading'      => "You're booked, {client_name}!",
+			'body'         => 'Your appointment is confirmed. We look forward to seeing you.',
+			'extra_info'   => '',
+			'signoff'      => '',
+			'cta_label'    => 'Add to Google Calendar',
+			'cta_url'      => '',
+			'has_cta'      => true,
+			'placeholders' => '{client_name}, {service_name}, {session_date}, {session_time}, {location_name}, {instructor_name}, {deposit_paid}, {balance_due}, {total_amount}, {instructor_label_singular}, {instructor_label_plural}',
+		],
+		'booking_cancelled'   => [
+			'label'        => 'Booking Cancelled',
+			'subject'      => 'Your booking has been cancelled — {class_name}',
+			'heading'      => 'Your booking has been cancelled',
+			'body'         => 'Your booking for {class_name} on {session_date} has been cancelled.',
+			'extra_info'   => '',
+			'signoff'      => '',
+			'cta_label'    => 'Book another class',
+			'cta_url'      => '',
+			'has_cta'      => true,
+			'placeholders' => '{client_name}, {class_name}, {session_date}, {session_time}',
+		],
+		'booking_reminder'    => [
+			'label'        => 'Booking Reminder',
+			'subject'      => 'Reminder: {class_name} at {session_time}',
+			'heading'      => 'See you soon!',
+			'body'         => 'This is a friendly reminder about your upcoming class.',
+			'extra_info'   => "Arrive a few minutes early, bring water, and wear comfortable clothing. We're excited to see you!",
+			'signoff'      => '',
+			'cta_label'    => 'Join the class online',
+			'cta_url'      => '',
+			'has_cta'      => true,
+			'placeholders' => '{client_name}, {class_name}, {session_date}, {session_time}, {location_name}, {instructor_name}',
+		],
+		'session_cancelled'   => [
+			'label'        => 'Session Cancelled',
+			'subject'      => 'Class cancelled — {class_name} on {session_date}',
+			'heading'      => 'A class on your schedule was cancelled',
+			'body'         => "We're sorry to inform you that your upcoming class has been cancelled.",
+			'extra_info'   => '',
+			'signoff'      => 'We hope to see you at another class soon. Thank you for your understanding.',
+			'cta_label'    => 'View our schedule',
+			'cta_url'      => '',
+			'has_cta'      => true,
+			'placeholders' => '{client_name}, {class_name}, {session_date}',
+		],
+		'waitlist_joined'     => [
+			'label'        => 'Waitlist — Joined',
+			'subject'      => "You're on the waitlist for {class_name}",
+			'heading'      => "You're on the waitlist",
+			'body'         => "This class is currently full but we have you on the waitlist for {class_name} on {session_date}. We'll let you know if a spot opens.",
+			'extra_info'   => "If a spot opens, you'll get an email and have a limited window to claim it before it goes to the next person on the list. While you wait, take a peek at other sessions on our schedule.",
+			'signoff'      => '',
+			'cta_label'    => 'Browse Other Classes',
+			'cta_url'      => '',
+			'has_cta'      => true,
+			'placeholders' => '{client_name}, {class_name}, {session_date}, {session_time}, {position}',
+		],
+		'waitlist_notified'   => [
+			'label'        => 'Waitlist — Spot Available',
+			'subject'      => 'A spot opened up — {class_name}',
+			'heading'      => 'Good news — a spot opened up!',
+			'body'         => 'Good news — a spot has opened in {class_name} on {session_date}. Book now before it fills up.',
+			'extra_info'   => '',
+			'signoff'      => 'This spot cannot be held without completing the booking.',
+			'cta_label'    => 'Claim Your Spot',
+			'cta_url'      => '',
+			'has_cta'      => true,
+			'placeholders' => '{client_name}, {class_name}, {session_date}, {session_time}, {booking_url}',
+		],
+		'instructor_booking'  => [
+			'label'        => 'Instructor Booking Notification',
+			'subject'      => 'New booking: {class_name} on {session_date}',
+			'heading'      => 'A new booking just came in',
+			'body'         => 'You have a new booking for one of your classes.',
+			'extra_info'   => '',
+			'signoff'      => '',
+			'cta_label'    => 'View Attendance List',
+			'cta_url'      => '',
+			'has_cta'      => true,
+			'placeholders' => '{instructor_name}, {class_name}, {session_date}, {client_name}, {enrolled}, {capacity}',
+		],
+		'substitute_assigned' => [
+			'label'        => 'Substitute Assigned',
+			'subject'      => "You're covering {class_name} on {session_date}",
+			'heading'      => "You're covering a class",
+			'body'         => 'You have been assigned to cover a class.',
+			'extra_info'   => '',
+			'signoff'      => '',
+			'cta_label'    => 'View Class Roster',
+			'cta_url'      => '',
+			'has_cta'      => true,
+			'placeholders' => '{instructor_name}, {class_name}, {session_date}, {original_instructor_name}',
+		],
+		'substitute_cleared'  => [
+			'label'        => 'Substitute Cleared',
+			'subject'      => "You're back on the roster for {class_name}",
+			'heading'      => "You're back on the roster",
+			'body'         => "You're back on the roster for the following class.",
+			'extra_info'   => '',
+			'signoff'      => '',
+			'cta_label'    => 'View Class Roster',
+			'cta_url'      => '',
+			'has_cta'      => true,
+			'placeholders' => '{instructor_name}, {class_name}, {session_date}',
+		],
+		'invoice'             => [
+			'label'        => 'Invoice',
+			'subject'      => 'Invoice {invoice_number} from {studio_name}',
+			'heading'      => 'You have a new invoice',
+			'body'         => 'You have a new invoice. Please review the details below and click the button to complete your payment.',
+			'extra_info'   => '',
+			'signoff'      => 'Thank you.',
+			'cta_label'    => 'Pay Now',
+			'cta_url'      => '',
+			'has_cta'      => true,
+			'placeholders' => '{client_name}, {invoice_number}, {amount}, {description}, {payment_url}, {expires_date}, {studio_name}',
+		],
+		'email_verification'  => [
+			'label'        => 'Email Verification',
+			'subject'      => 'Confirm your email — {studio_name}',
+			'heading'      => 'One quick step',
+			'body'         => 'Hi {client_name} — thanks for signing up at {studio_name}. Please confirm your email address by clicking the button below.',
+			'extra_info'   => '',
+			'signoff'      => '',
+			'cta_label'    => 'Verify Email',
+			'cta_url'      => '',
+			'has_cta'      => true,
+			'placeholders' => '{client_name}, {studio_name}, {verify_url}',
+		],
+		'household_invite'    => [
+			'label'        => 'Household Invitation',
+			'subject'      => '{payer_name} invited you to their household',
+			'heading'      => "You've been invited to a household",
+			'body'         => 'Hi {invited_name} — {payer_name} would like to add you to their household at {studio_name}. To accept, sign in (or create an account) using this email address.',
+			'extra_info'   => '',
+			'signoff'      => '',
+			'cta_label'    => 'Accept invitation',
+			'cta_url'      => '',
+			'has_cta'      => true,
+			'placeholders' => '{invited_name}, {payer_name}, {studio_name}, {accept_url}',
+		],
+		'guest_account_welcome' => [
+			'label'        => 'Guest Account Welcome',
+			'subject'      => 'Welcome to {studio_name} — your account is ready',
+			'heading'      => 'Your account is ready',
+			'body'         => "Hi {client_name} — thanks for signing up with {studio_name}! We've set up a free account for you so you can manage your bookings and packages, see your class history, and book again with one click next time.",
+			'extra_info'   => '',
+			'signoff'      => '',
+			'cta_label'    => 'Set Your Password',
+			'cta_url'      => '',
+			'has_cta'      => true,
+			'placeholders' => '{client_name}, {studio_name}, {setup_url}',
+		],
+		// Sent by hand from the Waivers compliance screen — never scheduled.
+		// The body deliberately branches in the template (re-sign vs first
+		// ask), so this entry edits the framing around it, not that sentence.
+		'waiver_reminder'     => [
+			'label'        => 'Waiver Reminder',
+			'subject'      => 'We still need your signed waiver for {studio_name}',
+			'heading'      => 'A quick signature, please',
+			'body'         => '',
+			'extra_info'   => '',
+			'signoff'      => '',
+			'cta_label'    => 'Review and sign',
+			'cta_url'      => '',
+			'has_cta'      => false,
+			'placeholders' => '{client_name}, {studio_name}',
+		],
+
+		// ── Automation senders (Phase 1.2) ─────────────────────────────────────
+		'post_class_followup' => [
+			'label'        => 'Post-Class Follow-Up',
+			'subject'      => 'Thanks for joining {class_name}!',
+			'heading'      => 'Thanks for coming!',
+			'body'         => "Hi {client_name}, thanks for taking {class_name} today. We hope you enjoyed it — see you again soon.",
+			'extra_info'   => '',
+			'signoff'      => '',
+			'cta_label'    => 'Browse upcoming classes',
+			'cta_url'      => '',
+			'has_cta'      => true,
+			'placeholders' => '{client_name}, {class_name}, {session_date}, {session_time}, {instructor_name}, {studio_name}',
+		],
+		'first_class_followup' => [
+			'label'        => 'First-Class Follow-Up',
+			'subject'      => 'Welcome to {studio_name} — what comes next',
+			'heading'      => 'Welcome to the community!',
+			'body'         => "Hi {client_name}, congratulations on completing your first class with us! Here's how to keep the momentum going.",
+			'extra_info'   => '',
+			'signoff'      => '',
+			'cta_label'    => 'See upcoming classes',
+			'cta_url'      => '',
+			'has_cta'      => true,
+			'placeholders' => '{client_name}, {class_name}, {studio_name}',
+		],
+		'inactivity_winback' => [
+			'label'        => 'Inactivity Win-Back',
+			'subject'      => 'We miss you at {studio_name}',
+			'heading'      => 'We miss you',
+			'body'         => "Hi {client_name}, it's been a while — we'd love to see you back on the mat soon.",
+			'extra_info'   => '',
+			'signoff'      => '',
+			'cta_label'    => 'Find your next class',
+			'cta_url'      => '',
+			'has_cta'      => true,
+			'placeholders' => '{client_name}, {studio_name}, {days_inactive}',
+		],
+		'package_expiring_soon' => [
+			'label'        => 'Package Expiring Soon',
+			'subject'      => 'Your {package_name} expires {expires_date}',
+			'heading'      => 'Use it before it expires',
+			'body'         => "Hi {client_name}, you still have {sessions_remaining} session(s) left on your {package_name} — and it expires {expires_date}. Book a class before it's gone.",
+			'extra_info'   => '',
+			'signoff'      => '',
+			'cta_label'    => 'Book a class',
+			'cta_url'      => '',
+			'has_cta'      => true,
+			'placeholders' => '{client_name}, {package_name}, {sessions_remaining}, {expires_date}, {studio_name}',
+		],
+		'membership_renewal_reminder' => [
+			'label'        => 'Membership Renewal Reminder',
+			'subject'      => 'Your {package_name} renews {renews_date}',
+			'heading'      => 'Heads-up: your membership renews soon',
+			'body'         => "Hi {client_name}, just a heads up — your {package_name} will renew on {renews_date}.",
+			'extra_info'   => '',
+			'signoff'      => 'No action needed if you want to keep going. Reach out if you have any questions.',
+			'cta_label'    => '',
+			'cta_url'      => '',
+			'has_cta'      => true,
+			'placeholders' => '{client_name}, {package_name}, {renews_date}, {studio_name}',
+		],
+
+		// ── Automation senders (Phase 1.3) ─────────────────────────────────────
+		'package_completed' => [
+			'label'        => 'Package Completed',
+			'subject'      => 'You finished your {package_name} — what\'s next?',
+			'heading'      => 'You did it!',
+			'body'         => "Hi {client_name}, you finished your {package_name}! Ready to keep the practice going?",
+			'extra_info'   => '',
+			'signoff'      => '',
+			'cta_label'    => 'Renew your package',
+			'cta_url'      => '',
+			'has_cta'      => true,
+			'placeholders' => '{client_name}, {package_name}, {sessions_used}, {studio_name}',
+		],
+		'session_changed' => [
+			'label'        => 'Session Changed',
+			'subject'      => 'Update: your {class_name} booking has changed',
+			'heading'      => 'Your class has been updated',
+			'body'         => "Hi {client_name}, a class you're booked for has been updated. Here's what changed.",
+			'extra_info'   => '',
+			'signoff'      => 'Your spot is still saved. Reach out if the new details do not work for you.',
+			'cta_label'    => '',
+			'cta_url'      => '',
+			'has_cta'      => true,
+			'placeholders' => '{client_name}, {class_name}, {old_when}, {new_when}, {old_location}, {new_location}, {old_instructor}, {new_instructor}, {studio_name}',
+		],
+		'substitute_assigned_client' => [
+			'label'        => 'Substitute Assigned (Client)',
+			'subject'      => 'Heads-up: {instructor_name} is covering your {class_name} class',
+			'heading'      => 'A change behind the scenes',
+			'body'         => "Hi {client_name}, quick heads-up — {instructor_name} will be covering for {original_instructor_name} in your upcoming {class_name} class.",
+			'extra_info'   => '',
+			'signoff'      => 'Your spot is still saved. See you in class.',
+			'cta_label'    => '',
+			'cta_url'      => '',
+			'has_cta'      => true,
+			'placeholders' => '{client_name}, {class_name}, {session_when}, {instructor_name}, {original_instructor_name}, {studio_name}',
+		],
+
+		// ── Automation senders (Phase 1.4) ─────────────────────────────────────
+		'pre_class_roster' => [
+			'label'        => 'Pre-Class Roster (Instructor)',
+			'subject'      => 'Roster for {class_name} on {session_when}',
+			'heading'      => 'Your roster for today',
+			'body'         => "Hi {instructor_name}, here's who's signed up for {class_name}.",
+			'extra_info'   => '',
+			'signoff'      => '★ marks first-time attendees — say hi.',
+			'cta_label'    => '',
+			'cta_url'      => '',
+			'has_cta'      => true,
+			'placeholders' => '{instructor_name}, {class_name}, {session_when}, {location_name}, {count}, {capacity}, {studio_name}',
+		],
+		'class_full_alert' => [
+			'label'        => 'Class Full Alert (Admin)',
+			'subject'      => '[Alert] {percent_full}% full — {class_name}',
+			'heading'      => 'A class is filling up fast',
+			'body'         => "Heads-up — {class_name} on {session_when} has crossed {threshold}% capacity ({seats_taken}/{capacity}). Consider opening overflow or moving rooms.",
+			'extra_info'   => '',
+			'signoff'      => '',
+			'cta_label'    => '',
+			'cta_url'      => '',
+			'has_cta'      => true,
+			'placeholders' => '{class_name}, {session_when}, {location_name}, {capacity}, {seats_taken}, {percent_full}, {threshold}, {studio_name}',
+		],
+		'class_under_enrolled_alert' => [
+			'label'        => 'Class Under-Enrolled Alert (Admin)',
+			'subject'      => '[Heads-up] Low enrollment — {class_name} on {session_when}',
+			'heading'      => 'A class needs more bookings',
+			'body'         => "{class_name} on {session_when} has {booked} booking(s) — below your minimum of {threshold}. Consider promoting it or cancelling.",
+			'extra_info'   => '',
+			'signoff'      => '',
+			'cta_label'    => '',
+			'cta_url'      => '',
+			'has_cta'      => true,
+			'placeholders' => '{class_name}, {session_when}, {location_name}, {booked}, {capacity}, {threshold}, {studio_name}',
+		],
+
+		// ── Automation senders (Phase 1.5) ─────────────────────────────────────
+		'birthday_greeting' => [
+			'label'        => 'Birthday Greeting',
+			'subject'      => 'Happy birthday from all of us!',
+			'heading'      => 'Happy birthday!',
+			'body'         => "Hi {client_name} — happy birthday from everyone at {studio_name}!",
+			'extra_info'   => '',
+			'signoff'      => '',
+			'cta_label'    => '',
+			'cta_url'      => '',
+			'has_cta'      => true,
+			'placeholders' => '{client_name}, {studio_name}',
+		],
+		'booking_anniversary' => [
+			'label'        => 'Booking Anniversary',
+			'subject'      => "It's been {years} year(s) — thank you for practicing with us",
+			'heading'      => 'Cheers to you',
+			'body'         => "Hi {client_name} — {years} year(s) ago today you walked in for your first class at {studio_name}.",
+			'extra_info'   => '',
+			'signoff'      => '',
+			'cta_label'    => '',
+			'cta_url'      => '',
+			'has_cta'      => true,
+			'placeholders' => '{client_name}, {studio_name}, {years}',
+		],
+		'comeback_welcome' => [
+			'label'        => 'Comeback Welcome',
+			'subject'      => 'Welcome back!',
+			'heading'      => 'Welcome back',
+			'body'         => "Hi {client_name} — so glad to see you back after {days_away} days. We've got you on the schedule.",
+			'extra_info'   => '',
+			'signoff'      => '',
+			'cta_label'    => '',
+			'cta_url'      => '',
+			'has_cta'      => true,
+			'placeholders' => '{client_name}, {studio_name}, {days_away}',
+		],
+		'first_class_in_type' => [
+			'label'        => 'First Class in Type',
+			'subject'      => 'Excited for your first {type_name} class!',
+			'heading'      => 'Trying something new',
+			'body'         => "Hi {client_name} — looking forward to having you in {class_name}. It's your first {type_name} class with us.",
+			'extra_info'   => '',
+			'signoff'      => '',
+			'cta_label'    => '',
+			'cta_url'      => '',
+			'has_cta'      => true,
+			'placeholders' => '{client_name}, {class_name}, {type_name}, {studio_name}',
+		],
+		'milestone_class_count' => [
+			'label'        => 'Class Count Milestone',
+			'subject'      => "{milestone} classes — that's something to celebrate!",
+			'heading'      => '{milestone} classes strong',
+			'body'         => "Hi {client_name}, you just hit {milestone} attended classes with us. Keep it up!",
+			'extra_info'   => '',
+			'signoff'      => '',
+			'cta_label'    => '',
+			'cta_url'      => '',
+			'has_cta'      => true,
+			'placeholders' => '{client_name}, {milestone}, {studio_name}',
+		],
+		'no_show_followup' => [
+			'label'        => 'No-Show Follow-Up',
+			'subject'      => 'We missed you yesterday',
+			'heading'      => 'We missed you',
+			'body'         => "Hi {client_name}, we noticed you didn't make it to {class_name}. No worries at all — we hope everything is okay.",
+			'extra_info'   => '',
+			'signoff'      => '',
+			'cta_label'    => 'Browse upcoming classes',
+			'cta_url'      => '',
+			'has_cta'      => true,
+			'placeholders' => '{client_name}, {class_name}, {studio_name}',
+		],
+		'pre_class_prep' => [
+			'label'        => 'Pre-Class Prep (Client)',
+			'subject'      => 'Getting ready for {class_name}',
+			'heading'      => 'See you soon!',
+			'body'         => "Hi {client_name} — looking forward to seeing you at {class_name}. Just a quick reminder of the details.",
+			'extra_info'   => '',
+			'signoff'      => '',
+			'cta_label'    => '',
+			'cta_url'      => '',
+			'has_cta'      => true,
+			'placeholders' => '{client_name}, {class_name}, {session_when}, {location_name}, {location_address}, {virtual_url}, {studio_name}',
+		],
+		'review_request' => [
+			'label'        => 'Review Request',
+			'subject'      => "Mind sharing how it's going at {studio_name}?",
+			'heading'      => 'Got 30 seconds?',
+			'body'         => "Hi {client_name} — we've loved having you in class. If you've got a moment, would you share a quick review?",
+			'extra_info'   => '',
+			'signoff'      => 'Thank you — it really does mean a lot.',
+			'cta_label'    => 'Leave a review',
+			'cta_url'      => '',
+			'has_cta'      => true,
+			'placeholders' => '{client_name}, {studio_name}, {review_url}',
+		],
+
+		// ── Automation senders (Phase 1.6) ─────────────────────────────────────
+		'waitlist_expiry_reminder' => [
+			'label'        => 'Waitlist Expiry Reminder',
+			'subject'      => '{class_name} is approaching — still waiting?',
+			'heading'      => 'Still on the waitlist',
+			'body'         => "Hi {client_name} — {class_name} on {session_when} is coming up and you're still on the waitlist. We'll let you know if a spot opens.",
+			'extra_info'   => '',
+			'signoff'      => '',
+			'cta_label'    => 'Browse other sessions',
+			'cta_url'      => '',
+			'has_cta'      => true,
+			'placeholders' => '{client_name}, {class_name}, {session_when}, {position}, {studio_name}',
+		],
+		'new_class_announcement' => [
+			'label'        => 'New Class Announcement',
+			'subject'      => 'We just added a new class: {class_name}',
+			'heading'      => 'Something new on the schedule',
+			'body'         => "Hi {client_name} — we just added {class_name} to the schedule. Spots are filling up.",
+			'extra_info'   => '',
+			'signoff'      => '',
+			'cta_label'    => 'See the class',
+			'cta_url'      => '',
+			'has_cta'      => true,
+			'placeholders' => '{client_name}, {class_name}, {class_url}, {class_summary}, {studio_name}',
+		],
+	];
+
+	/**
+	 * Font family options — web-safe stacks only.
+	 */
+	private const FONT_FAMILIES = [
+		'Georgia, "Times New Roman", serif'           => 'Georgia (Serif)',
+		'"Palatino Linotype", Palatino, serif'         => 'Palatino (Serif)',
+		'Arial, Helvetica, sans-serif'                 => 'Arial (Sans-Serif)',
+		'"Trebuchet MS", Helvetica, sans-serif'        => 'Trebuchet (Sans-Serif)',
+		'Verdana, Geneva, sans-serif'                  => 'Verdana (Sans-Serif)',
+		'"Courier New", Courier, monospace'            => 'Courier New (Monospace)',
+	];
+
+	/**
+	 * Preview template selector options.
+	 */
+	private const PREVIEW_OPTIONS = [
+		'booking_confirmed'   => 'Booking Confirmed',
+		'booking_cancelled'   => 'Booking Cancelled',
+		'booking_reminder'    => 'Booking Reminder',
+		'instructor_booking'  => 'Instructor Booking Notification',
+		'session_cancelled'   => 'Session Cancelled',
+		'waitlist_joined'     => 'Waitlist — Joined',
+		'waitlist_notified'   => 'Waitlist — Spot Available',
+		'substitute_assigned' => 'Substitute Assigned',
+		'substitute_cleared'  => 'Substitute Cleared',
+	];
+
+	/**
+	 * Default values for all email.* style keys.
+	 *
+	 * @return array<string, mixed>
+	 */
+	public static function get_defaults(): array {
+		// The canonical email style bag now lives in gather-grove-core
+		// (GatherGrove\Core\Email\Styles::DEFAULTS) so every GG plugin's email
+		// chrome matches — the .io brand palette in flat hex (rule 54: email
+		// clients can't resolve CSS vars), Verdana for screen legibility.
+		// DEFAULTS only — studios that customised their email styles keep their
+		// saved values via get_styles().
+		return Styles::DEFAULTS;
+	}
+
+	/**
+	 * The footer line shown when a studio set no custom `footer_text` — Booking's
+	 * own copy, passed to the core {@see \GatherGrove\Core\Email\Layout::render()}
+	 * wrapper (which renders it when `footer_text` is empty, else falls back to a
+	 * neutral core default). Kept here so the Booking text + text domain stay
+	 * Booking-side.
+	 */
+	public static function footer_fallback( string $studio_name ): string {
+		return sprintf(
+			/* translators: %s: studio name */
+			__( 'You are receiving this email because you booked a class at %s.', 'gather-grove-booking' ),
+			$studio_name
+		);
+	}
+
+	/**
+	 * Returns the editable-template metadata (label, default subject, default
+	 * body, placeholder list) for use outside the class — e.g. the Templates
+	 * sub-tab on the Settings page renders the accordion directly from this.
+	 *
+	 * @return array<string, array{label:string, subject:string, body:string, placeholders:string}>
+	 */
+	public static function get_template_keys(): array {
+		return self::TEMPLATE_KEYS;
+	}
+
+	/**
+	 * Returns the FONT_FAMILIES constant for external validation.
+	 *
+	 * @return array<string, string>
+	 */
+	public static function get_font_families(): array {
+		return self::FONT_FAMILIES;
+	}
+
+	/**
+	 * Returns Elementor kit typography font-family values for use in the email
+	 * settings UI. Mirrors the kit lookup pattern used by get_elementor_globals()
+	 * but for typography_font_family instead of color values.
+	 *
+	 * Note: Google Fonts and other custom fonts do not render reliably in email
+	 * clients. These are exposed as convenience only — the rendered email falls
+	 * back to serif/sans-serif generics on receivers without the font installed.
+	 *
+	 * @return array<int, array{id:string, title:string, family:string}>
+	 */
+	public static function get_elementor_typography(): array {
+		if ( ! did_action( 'elementor/loaded' ) ) {
+			return [];
+		}
+
+		try {
+			$kit = \Elementor\Plugin::$instance->kits_manager->get_active_kit_for_frontend();
+			if ( ! $kit || ! $kit->get_id() ) {
+				return [];
+			}
+
+			$system_typography = $kit->get_settings_for_display( 'system_typography' );
+			$custom_typography = $kit->get_settings_for_display( 'custom_typography' );
+			$all               = array_merge(
+				is_array( $system_typography ) ? $system_typography : [],
+				is_array( $custom_typography ) ? $custom_typography : []
+			);
+
+			$result = [];
+			foreach ( $all as $typo ) {
+				if ( empty( $typo['_id'] ) || empty( $typo['typography_font_family'] ) ) {
+					continue;
+				}
+				$result[] = [
+					'id'     => sanitize_key( $typo['_id'] ),
+					'title'  => sanitize_text_field( $typo['title'] ?? $typo['_id'] ),
+					'family' => sanitize_text_field( $typo['typography_font_family'] ),
+				];
+			}
+			return $result;
+
+		} catch ( \Throwable ) {
+			return [];
+		}
+	}
+
+	/**
+	 * Returns Elementor kit global colors for use in the email settings UI.
+	 *
+	 * Mirrors the kit lookup pattern used by Frontend::inject_elementor_globals().
+	 * Returns an empty array when Elementor is inactive, no kit is available,
+	 * or any internal lookup throws — the email settings UI must stay
+	 * functional without Elementor.
+	 *
+	 * @return array<int, array{id:string, title:string, color:string}>
+	 */
+	public static function get_elementor_globals(): array {
+		if ( ! did_action( 'elementor/loaded' ) ) {
+			return [];
+		}
+
+		try {
+			$kit = \Elementor\Plugin::$instance->kits_manager->get_active_kit_for_frontend();
+			if ( ! $kit || ! $kit->get_id() ) {
+				return [];
+			}
+
+			// Skip inheritance when the studio has never customized their
+			// kit. Elementor's get_settings_for_display() returns its
+			// hardcoded stock palette (#6EC1E4 primary blue, etc.) for an
+			// untouched kit — those don't represent a studio's intended
+			// brand and would silently override our GG defaults on every
+			// fresh install. _elementor_page_settings is the postmeta key
+			// Elementor writes when Site Settings → Global Colors /
+			// Global Fonts is saved; missing or empty = untouched.
+			if ( empty( get_post_meta( $kit->get_id(), '_elementor_page_settings', true ) ) ) {
+				return [];
+			}
+
+			$system_colors = $kit->get_settings_for_display( 'system_colors' );
+			$custom_colors = $kit->get_settings_for_display( 'custom_colors' );
+			$all_colors    = array_merge(
+				is_array( $system_colors ) ? $system_colors : [],
+				is_array( $custom_colors ) ? $custom_colors : []
+			);
+
+			$result = [];
+			foreach ( $all_colors as $color ) {
+				if ( empty( $color['_id'] ) || empty( $color['color'] ) ) {
+					continue;
+				}
+				$hex = sanitize_hex_color( $color['color'] );
+				if ( ! $hex ) {
+					continue;
+				}
+				$result[] = [
+					'id'    => sanitize_key( $color['_id'] ),
+					'title' => sanitize_text_field( $color['title'] ?? $color['_id'] ),
+					'color' => $hex,
+				];
+			}
+			return $result;
+
+		} catch ( \Throwable ) {
+			return [];
+		}
+	}
+
+	/**
+	 * Maps each email style key to the Elementor system-color/typography ID
+	 * it should inherit from when the studio has not explicitly set a value
+	 * AND an active Elementor kit is configured.
+	 *
+	 * Empty string means "no Elementor inheritance — fall straight to the
+	 * Gather Grove hardcoded default." We deliberately keep neutral slots
+	 * (white text, light tints) hardcoded so brand colors do not bleed
+	 * into spots where they would hurt readability or break the visual
+	 * hierarchy of the email layout.
+	 *
+	 * @var array<string, string>
+	 */
+	private const ELEMENTOR_INHERIT_MAP = [
+		'header_bg_color'   => 'primary',
+		'header_text_color' => '',          // always white over brand color
+		'body_bg_color'     => '',          // neutral page background
+		'card_bg_color'     => '',          // neutral card tint
+		'body_text_color'   => 'text',
+		'link_color'        => 'accent',
+		'button_bg_color'   => 'primary',
+		'button_text_color' => '',          // always white on brand button
+		'footer_bg_color'   => '',          // neutral footer
+		'footer_text_color' => '',          // muted gray, not brand
+	];
+
+	/**
+	 * Single source of truth for resolved email style values passed into the core
+	 * email wrapper ({@see \GatherGrove\Core\Email\Layout}) and every content
+	 * template via $styles.
+	 *
+	 * Resolution priority for each color key (resolved to FLAT HEX at send time —
+	 * rule 54, email clients can't resolve CSS vars):
+	 *   1. per-email override stored under email.{key}
+	 *   2. unified brand source — the Brand-tab pin (style.{brand}) then the
+	 *      gg-brand-* Elementor Variable — for keys mapped in ELEMENTOR_INHERIT_MAP
+	 *   3. Elementor classic global named in ELEMENTOR_INHERIT_MAP
+	 *   4. Gather Grove hardcoded default
+	 *
+	 * Fonts follow the same chain, but the brand/Elementor-sourced family is mapped
+	 * to a web-safe stack by category (serif → Georgia, sans → Verdana): webfonts
+	 * don't render in email, so the brand choice informs the category, not the
+	 * literal family. An explicit email.font_family (web-safe dropdown) is used as-is.
+	 *
+	 * Studios who set up their brand (Variables or Brand-tab pins) — or who have an
+	 * Elementor kit — get email styling that matches their site automatically.
+	 *
+	 * @return array<string, mixed>
+	 */
+	public static function get_styles(): array {
+		$defaults = self::get_defaults();
+		$logo_id  = absint( SettingsManager::get( 'branding.studio_logo_id', 0 ) );
+
+		// The studio logo is NOT part of the gated branding — it renders in
+		// free emails too.
+		$defaults['studio_logo_url'] = $logo_id
+			? (string) wp_get_attachment_image_url( $logo_id, 'medium' )
+			: '';
+
+		
+		
+		// build entirely, so free emails always use the Gather Grove defaults
+		
+		// stored branding stays in the DB (rule 11), but rendered output
+		
+		
+
+		return $defaults;
+	}
+
+	/**
+	 * Memoized brand lookup maps: gg-brand-* Variables (vars), Elementor classic
+	 * global colors (colors), Elementor typography (fonts). Built once per request.
+	 *
+	 * @return array{vars: array<string, string>, colors: array<string, string>, fonts: array<string, string>}
+	 */
+	private static function brand_lookup_maps(): array {
+		static $maps = null;
+		if ( null !== $maps ) {
+			return $maps;
+		}
+
+		$colors = [];
+		foreach ( self::get_elementor_globals() as $c ) {
+			if ( ! empty( $c['id'] ) && ! empty( $c['color'] ) ) {
+				$colors[ (string) $c['id'] ] = (string) $c['color'];
+			}
+		}
+		$fonts = [];
+		foreach ( self::get_elementor_typography() as $t ) {
+			if ( ! empty( $t['id'] ) && ! empty( $t['family'] ) ) {
+				$fonts[ (string) $t['id'] ] = (string) $t['family'];
+			}
+		}
+
+		$maps = [
+			'vars'   => ( new ElementorVariablesBridge() )->read_all(),
+			'colors' => $colors,
+			'fonts'  => $fonts,
+		];
+		return $maps;
+	}
+
+	/**
+	 * Maps a brand font-family value to a web-safe email stack by category.
+	 * Webfonts (Montserrat, Red Hat Display, etc.) don't render in email clients
+	 * (rule 54), so the brand choice only informs serif vs sans vs mono. An
+	 * explicit generic in the value wins; otherwise a small keyword heuristic on
+	 * the family name decides, defaulting to sans.
+	 */
+	private static function map_font_to_websafe( string $family ): string {
+		$f = strtolower( $family );
+
+		if ( str_contains( $f, 'monospace' ) ) {
+			return '"Courier New", Courier, monospace';
+		}
+		if ( str_contains( $f, 'sans-serif' ) ) {
+			return 'Verdana, Geneva, sans-serif';
+		}
+		if ( str_contains( $f, 'serif' ) ) {
+			return 'Georgia, "Times New Roman", serif';
+		}
+
+		// No generic in the value — guess by known serif families, default to sans.
+		$serif_hints = [ 'georgia', 'times', 'garamond', 'playfair', 'merriweather', 'lora', 'baskerville', 'cambria', 'minion', 'noto serif', 'pt serif', 'source serif', 'slab', 'tinos' ];
+		foreach ( $serif_hints as $hint ) {
+			if ( str_contains( $f, $hint ) ) {
+				return 'Georgia, "Times New Roman", serif';
+			}
+		}
+
+		return 'Verdana, Geneva, sans-serif';
+	}
+
+	/**
+	 * Registers the admin_init hook. Called by Admin::boot_settings().
+	 */
+	public function init(): void {
+		add_action( 'admin_init', [ $this, 'register' ] );
+	}
+
+	/**
+	 * Registers the option, sections, and fields with the WordPress Settings API.
+	 */
+	public function register(): void {
+		register_setting(
+			self::OPTION_NAME,
+			self::OPTION_NAME,
+			[
+				'type'              => 'array',
+				'sanitize_callback' => [ $this, 'sanitize_options' ],
+				'default'           => [],
+			]
+		);
+
+		
+		
+		// preprocessor) so free studios never see style controls that can't
+		// take effect — get_styles() always returns Gather Grove defaults in
+		// the free build. (Block kept un-indented to minimise diff; it only
+		
+		 
+
+		// ── Sender/preview section ───────────────────────────────────────────
+		add_settings_section(
+			self::SECTION_SENDER,
+			esc_html__( 'Sender Settings', 'gather-grove-booking' ),
+			[ $this, 'render_sender_section_intro' ],
+			self::PAGE_SLUG
+		);
+
+		add_settings_field(
+			'preview_template',
+			esc_html__( 'Preview Template', 'gather-grove-booking' ),
+			[ $this, 'render_preview_template_field' ],
+			self::PAGE_SLUG,
+			self::SECTION_SENDER
+		);
+
+		// NOTE: there is intentionally NO "Notification Templates" settings-section.
+		// The template subject/body fields are rendered manually in the Templates
+		// sub-tab (SettingsPage accordion UI), which carries its own intro; the
+		// option group is registered by register_setting() above (a field-less
+		// section is not needed for that). Registering one here only caused its
+		// heading + intro to leak into the Style panel via do_settings_sections().
+		// sanitize_options() still handles the full templates array on submit.
+	}
+
+	// -------------------------------------------------------------------------
+	// Section intros
+	// -------------------------------------------------------------------------
+
+	public function render_sender_section_intro(): void {
+		echo '<p>' . esc_html__( 'Sender name and email address are configured in the Notifications tab.', 'gather-grove-booking' ) . '</p>';
+	}
+
+	// -------------------------------------------------------------------------
+	// Field renderers
+	// -------------------------------------------------------------------------
+
+	public function render_preview_template_field(): void {
+		// No name="" attribute — NOT submitted with the form.
+		echo '<select id="gg-booking-email-preview-template" style="min-width:260px;">';
+		foreach ( self::PREVIEW_OPTIONS as $key => $label ) {
+			printf(
+				'<option value="%s">%s</option>',
+				esc_attr( $key ),
+				esc_html( $label )
+			);
+		}
+		echo '</select>';
+		echo '<p class="description">' . esc_html__( 'Changes the template rendered in the live preview below.', 'gather-grove-booking' ) . '</p>';
+	}
+
+	/**
+	 * Renders the subject + body pair for a single template.
+	 *
+	 * @param array{template_key:string} $args
+	 */
+	public function render_template_field( array $args ): void {
+		$template_key = (string) ( $args['template_key'] ?? '' );
+		if ( ! isset( self::TEMPLATE_KEYS[ $template_key ] ) ) {
+			return;
+		}
+
+		$info    = self::TEMPLATE_KEYS[ $template_key ];
+		$options = $this->get_options();
+		$stored  = $options['templates'][ $template_key ] ?? [];
+		$subject = (string) ( $stored['subject'] ?? '' );
+		$body    = (string) ( $stored['body']    ?? '' );
+
+		printf(
+			'<label class="gg-booking-template-label gg-booking-template-label--block">%s</label>
+			 <input type="text" name="%s" value="%s" placeholder="%s" class="gg-booking-setting-input">
+			 <label class="gg-booking-template-label gg-booking-template-label--block gg-booking-template-label--spaced">%s</label>
+			 <textarea name="%s" rows="3" placeholder="%s" class="gg-booking-setting-input">%s</textarea>
+			 <p class="description">%s <code>%s</code></p>',
+			esc_html__( 'Subject', 'gather-grove-booking' ),
+			esc_attr( self::OPTION_NAME . '[templates][' . $template_key . '][subject]' ),
+			esc_attr( $subject ),
+			esc_attr( $info['subject'] ),
+			esc_html__( 'Body (intro paragraph)', 'gather-grove-booking' ),
+			esc_attr( self::OPTION_NAME . '[templates][' . $template_key . '][body]' ),
+			esc_attr( $info['body'] ),
+			esc_textarea( $body ),
+			esc_html__( 'Placeholders:', 'gather-grove-booking' ),
+			esc_html( $info['placeholders'] )
+		);
+	}
+
+	// -------------------------------------------------------------------------
+	// Sanitization
+	// -------------------------------------------------------------------------
+
+	/**
+	 * Sanitizes the email options array before it is persisted.
+	 *
+	 * @param mixed $input
+	 *
+	 * @return array<string, mixed>
+	 */
+	public function sanitize_options( mixed $input ): array {
+		if ( ! is_array( $input ) ) {
+			return [];
+		}
+
+		$defaults = self::get_defaults();
+		$clean    = [];
+
+		// Color fields — sanitize_hex_color() returns null for invalid.
+		$color_keys = [
+			'header_bg_color', 'header_text_color', 'body_bg_color', 'card_bg_color',
+			'body_text_color', 'link_color', 'button_bg_color', 'button_text_color',
+			'footer_bg_color', 'footer_text_color',
+		];
+		// Empty = "inherit from brand" (resolved to flat hex at send time); only a
+		// valid hex is stored as a per-email override. (Previously empty stored the
+		// GG default, which permanently divorced emails from the brand.)
+		foreach ( $color_keys as $k ) {
+			$raw         = trim( (string) ( $input[ $k ] ?? '' ) );
+			$clean[ $k ] = '' === $raw ? '' : (string) ( sanitize_hex_color( $raw ) ?? '' );
+		}
+
+		// Numeric fields.
+		$radius = absint( $input['button_border_radius'] ?? $defaults['button_border_radius'] );
+		$clean['button_border_radius'] = max( 0, min( 50, $radius ) );
+
+		$font_size = absint( $input['base_font_size'] ?? $defaults['base_font_size'] );
+		$clean['base_font_size'] = max( 12, min( 24, $font_size ) );
+
+		// Font family — empty = inherit the brand font (mapped to a web-safe stack
+		// at send time). Otherwise accept a web-safe preset OR a registered Elementor
+		// typography family; anything else falls back to inherit.
+		$font = trim( (string) ( $input['font_family'] ?? '' ) );
+		if ( '' === $font ) {
+			$clean['font_family'] = '';
+		} else {
+			$el_fonts = array_column( self::get_elementor_typography(), 'family' );
+			$clean['font_family'] = ( isset( self::FONT_FAMILIES[ $font ] ) || in_array( $font, $el_fonts, true ) ) ? $font : '';
+		}
+
+		// Footer text.
+		$clean['footer_text'] = sanitize_textarea_field( (string) ( $input['footer_text'] ?? '' ) );
+
+		// Templates — preserve placeholder tokens. Each entry carries seven
+		// editable fields uniformly: subject, heading, body, extra_info,
+		// signoff, cta_label, cta_url. cta_label / cta_url are only
+		// persisted when the template declares has_cta=true. Unknown
+		// fields are dropped.
+		$templates_clean = [];
+		$submitted       = is_array( $input['templates'] ?? null ) ? $input['templates'] : [];
+		foreach ( self::TEMPLATE_KEYS as $template_key => $info ) {
+			$entry = is_array( $submitted[ $template_key ] ?? null ) ? $submitted[ $template_key ] : [];
+			$row   = [
+				'subject'    => sanitize_text_field( (string) ( $entry['subject']    ?? '' ) ),
+				'heading'    => sanitize_text_field( (string) ( $entry['heading']    ?? '' ) ),
+				'body'       => sanitize_textarea_field( (string) ( $entry['body']       ?? '' ) ),
+				'extra_info' => sanitize_textarea_field( (string) ( $entry['extra_info'] ?? '' ) ),
+				'signoff'    => sanitize_textarea_field( (string) ( $entry['signoff']    ?? '' ) ),
+			];
+			if ( ! empty( $info['has_cta'] ) ) {
+				$row['cta_label'] = sanitize_text_field( (string) ( $entry['cta_label'] ?? '' ) );
+				$cta_url_raw      = trim( (string) ( $entry['cta_url'] ?? '' ) );
+				$row['cta_url']   = '' === $cta_url_raw ? '' : esc_url_raw( $cta_url_raw );
+			}
+			$templates_clean[ $template_key ] = $row;
+		}
+		$clean['templates'] = $templates_clean;
+
+		return $clean;
+	}
+
+	// -------------------------------------------------------------------------
+	// Private helpers
+	// -------------------------------------------------------------------------
+
+	/**
+	 * @return array<string, mixed>
+	 */
+	private function get_options(): array {
+		$stored = get_option( self::OPTION_NAME, [] );
+		return is_array( $stored ) ? $stored : [];
+	}
+
+	/**
+	 * Picks black or white text for a given background hex to preserve
+	 * readability on the Elementor global color swatches.
+	 */
+	private function contrast_text_color( string $hex ): string {
+		$hex = ltrim( $hex, '#' );
+		if ( 3 === strlen( $hex ) ) {
+			$hex = $hex[0] . $hex[0] . $hex[1] . $hex[1] . $hex[2] . $hex[2];
+		}
+		if ( 6 !== strlen( $hex ) || ! ctype_xdigit( $hex ) ) {
+			return '#000000';
+		}
+		$r = hexdec( substr( $hex, 0, 2 ) );
+		$g = hexdec( substr( $hex, 2, 2 ) );
+		$b = hexdec( substr( $hex, 4, 2 ) );
+		// Perceived luminance (ITU-R BT.601).
+		$luma = ( 0.299 * $r + 0.587 * $g + 0.114 * $b );
+		return $luma > 140 ? '#000000' : '#ffffff';
+	}
+}

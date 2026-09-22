@@ -1,0 +1,558 @@
+<?php
+/**
+ * Immutable value object representing a class recurrence rule.
+ *
+ * Parses and validates the JSON stored in gg_class_recurrence_rule post meta,
+ * then generates the concrete datetime occurrences that SessionGenerator inserts
+ * into gg_sessions.
+ *
+ * JSON format (from CLAUDE.md):
+ * {
+ *   "freq": "WEEKLY",
+ *   "byday": ["TU", "TH"],
+ *   "byhour": [9],
+ *   "byminute": [0],
+ *   "duration_minutes": 60,
+ *   "until": null
+ * }
+ *
+ * Notes:
+ *  - byhour / byminute are stored as single-element arrays in JSON but exposed
+ *    as scalar ints here — only one time-of-day per rule is supported.
+ *  - All returned DateTimeImmutable objects are in UTC.
+ *  - Strict validation is intentional: bad recurrence rules must fail loudly
+ *    at parse time, not silently insert wrong sessions.
+ */
+
+declare( strict_types=1 );
+
+namespace GatherGrove\Booking\Utilities;
+
+defined( 'ABSPATH' ) || exit;
+
+final class RecurrenceRule {
+
+	/** Allowed frequency values. */
+	private const VALID_FREQS = [ 'DAILY', 'WEEKLY', 'BIWEEKLY', 'MONTHLY', 'ONCE' ];
+
+	/** Allowed day abbreviations (RFC 5545 / iCalendar conventions). */
+	private const VALID_DAYS = [ 'MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU' ];
+
+	/**
+	 * Maps day abbreviations to PHP DateInterval day-of-week integers used
+	 * by date arithmetic. Not used directly here but kept for reference.
+	 */
+	private const DAY_MAP = [
+		'MO' => 'Monday',
+		'TU' => 'Tuesday',
+		'WE' => 'Wednesday',
+		'TH' => 'Thursday',
+		'FR' => 'Friday',
+		'SA' => 'Saturday',
+		'SU' => 'Sunday',
+	];
+
+	// -------------------------------------------------------------------------
+	// Properties
+	// -------------------------------------------------------------------------
+
+	/** @var string DAILY | WEEKLY | BIWEEKLY | MONTHLY */
+	private string $freq;
+
+	/** @var string[] e.g. ['MO', 'WE', 'FR'] — only used for WEEKLY/BIWEEKLY */
+	private array $byday;
+
+	/** @var int Hour of day (0–23) in the class's location timezone (stored UTC) */
+	private int $byhour;
+
+	/** @var int Minute (0, 15, 30, or 45) */
+	private int $byminute;
+
+	/** @var int Session length in minutes (15–480) */
+	private int $duration_minutes;
+
+	/** @var string|null ISO 8601 date string after which no occurrences are emitted, or null for no limit */
+	private ?string $until;
+
+	// -------------------------------------------------------------------------
+	// Constructor (private — use from_json())
+	// -------------------------------------------------------------------------
+
+	private function __construct(
+		string $freq,
+		array $byday,
+		int $byhour,
+		int $byminute,
+		int $duration_minutes,
+		?string $until
+	) {
+		$this->freq             = $freq;
+		$this->byday            = $byday;
+		$this->byhour           = $byhour;
+		$this->byminute         = $byminute;
+		$this->duration_minutes = $duration_minutes;
+		$this->until            = $until;
+	}
+
+	// -------------------------------------------------------------------------
+	// Factory
+	// -------------------------------------------------------------------------
+
+	/**
+	 * Parses and validates a JSON recurrence rule string.
+	 *
+	 * @param string $json Raw JSON from post meta.
+	 *
+	 * @return self
+	 *
+	 * @throws \InvalidArgumentException If the JSON is malformed or any field fails validation.
+	 */
+	public static function from_json( string $json ): self {
+		$data = json_decode( $json, true );
+
+		if ( ! is_array( $data ) ) {
+			throw new \InvalidArgumentException(
+				'RecurrenceRule: invalid JSON — could not decode to array.'
+			);
+		}
+
+		// --- freq -----------------------------------------------------------
+		$freq = $data['freq'] ?? null;
+		if ( ! is_string( $freq ) || ! in_array( $freq, self::VALID_FREQS, true ) ) {
+			throw new \InvalidArgumentException(
+				esc_html( sprintf(
+					'RecurrenceRule: invalid freq "%s". Must be one of: %s.',
+					(string) $freq,
+					implode( ', ', self::VALID_FREQS )
+				) )
+			);
+		}
+
+		// --- byday ----------------------------------------------------------
+		// Required for WEEKLY/BIWEEKLY; for DAILY/MONTHLY it may be empty.
+		$byday = $data['byday'] ?? [];
+		if ( ! is_array( $byday ) ) {
+			throw new \InvalidArgumentException( 'RecurrenceRule: byday must be an array.' );
+		}
+		foreach ( $byday as $day ) {
+			if ( ! in_array( $day, self::VALID_DAYS, true ) ) {
+				throw new \InvalidArgumentException(
+					esc_html( sprintf(
+						'RecurrenceRule: invalid byday value "%s". Must be one of: %s.',
+						(string) $day,
+						implode( ', ', self::VALID_DAYS )
+					) )
+				);
+			}
+		}
+		if ( in_array( $freq, [ 'WEEKLY', 'BIWEEKLY' ], true ) && empty( $byday ) ) {
+			throw new \InvalidArgumentException(
+				'RecurrenceRule: byday must not be empty for WEEKLY or BIWEEKLY frequency.'
+			);
+		}
+		// Deduplicate and re-index.
+		$byday = array_values( array_unique( $byday ) );
+
+		// --- byhour ---------------------------------------------------------
+		// Canonical format is a single-element array, but legacy data may
+		// store a bare integer — accept both.
+		$byhour_raw = $data['byhour'] ?? null;
+		if ( is_int( $byhour_raw ) ) {
+			$byhour_raw = [ $byhour_raw ];
+		}
+		if ( empty( $byhour_raw ) || ! is_array( $byhour_raw ) ) {
+			throw new \InvalidArgumentException( 'RecurrenceRule: byhour must be a non-empty array.' );
+		}
+		$byhour = (int) $byhour_raw[0];
+		if ( $byhour < 0 || $byhour > 23 ) {
+			throw new \InvalidArgumentException(
+				esc_html( sprintf( 'RecurrenceRule: byhour %d is out of range (0–23).', $byhour ) )
+			);
+		}
+
+		// --- byminute -------------------------------------------------------
+		$byminute_raw = $data['byminute'] ?? null;
+		if ( is_int( $byminute_raw ) ) {
+			$byminute_raw = [ $byminute_raw ];
+		}
+		if ( empty( $byminute_raw ) || ! is_array( $byminute_raw ) ) {
+			throw new \InvalidArgumentException( 'RecurrenceRule: byminute must be a non-empty array.' );
+		}
+		$byminute = (int) $byminute_raw[0];
+		if ( ! in_array( $byminute, [ 0, 15, 30, 45 ], true ) ) {
+			throw new \InvalidArgumentException(
+				esc_html( sprintf( 'RecurrenceRule: byminute must be 0, 15, 30, or 45, got %d.', $byminute ) )
+			);
+		}
+
+		// --- duration_minutes -----------------------------------------------
+		$duration = isset( $data['duration_minutes'] ) ? (int) $data['duration_minutes'] : 0;
+		if ( $duration < 15 || $duration > 480 ) {
+			throw new \InvalidArgumentException(
+				esc_html( sprintf(
+					'RecurrenceRule: duration_minutes %d is out of range (15–480).',
+					$duration
+				) )
+			);
+		}
+
+		// --- until ----------------------------------------------------------
+		$until = $data['until'] ?? null;
+		if ( null !== $until ) {
+			if ( ! is_string( $until ) ) {
+				throw new \InvalidArgumentException( 'RecurrenceRule: until must be a string or null.' );
+			}
+			// Validate it is parseable as a date.
+			$parsed = \DateTimeImmutable::createFromFormat( 'Y-m-d', $until, new \DateTimeZone( 'UTC' ) );
+			if ( false === $parsed ) {
+				throw new \InvalidArgumentException(
+					esc_html( sprintf( 'RecurrenceRule: until "%s" is not a valid ISO 8601 date (Y-m-d).', $until ) )
+				);
+			}
+		}
+
+		return new self( $freq, $byday, $byhour, $byminute, $duration, $until );
+	}
+
+	// -------------------------------------------------------------------------
+	// Occurrence generation
+	// -------------------------------------------------------------------------
+
+	/**
+	 * Returns every session start time between $from and $until (inclusive).
+	 *
+	 * All returned DateTimeImmutable objects are in UTC. The caller is
+	 * responsible for converting to/from local time if needed.
+	 *
+	 * `byhour`/`byminute` are interpreted in $timezone_string — i.e. the
+	 * studio's local timezone. A class scheduled for "9:00 AM" in
+	 * America/Denver yields occurrences at 09:00 Denver time, automatically
+	 * tracking DST. Pass 'UTC' to preserve the legacy fixed-UTC behaviour.
+	 *
+	 * Algorithm by frequency:
+	 *  - DAILY:    One occurrence per calendar day at byhour:byminute (local).
+	 *  - WEEKLY:   One occurrence per listed byday per week (local).
+	 *  - BIWEEKLY: Same as WEEKLY but skips every other week (even ISO-week numbers).
+	 *              Week parity is computed relative to a fixed epoch (2024-01-01,
+	 *              ISO week 1) so two classes with the same byday but offset
+	 *              BIWEEKLY rules land on alternating weeks.
+	 *  - MONTHLY:  One occurrence per month on $start_date's calendar day
+	 *              (interpreted in the local timezone), at byhour:byminute
+	 *              (local). Falls back to $from's local day when no
+	 *              $start_date is provided.
+	 *
+	 * @param \DateTimeImmutable $from            Start of the generation window (inclusive).
+	 * @param \DateTimeImmutable $until           End of the generation window (inclusive).
+	 * @param string             $start_date      Optional Y-m-d date. ONCE uses it to fix the
+	 *                                            single event date; MONTHLY uses it to anchor
+	 *                                            the day-of-month. Ignored by DAILY/WEEKLY/
+	 *                                            BIWEEKLY.
+	 * @param string             $timezone_string PHP timezone identifier interpreting
+	 *                                            byhour/byminute. Defaults to 'UTC' for
+	 *                                            back-compat with existing callers.
+	 *
+	 * @return \DateTimeImmutable[] Array of UTC datetimes; may be empty.
+	 */
+	public function get_occurrences(
+		\DateTimeImmutable $from,
+		\DateTimeImmutable $until,
+		string $start_date = '',
+		string $timezone_string = 'UTC'
+	): array {
+		try {
+			$tz = new \DateTimeZone( $timezone_string );
+		} catch ( \Exception $e ) {
+			$tz = new \DateTimeZone( 'UTC' );
+		}
+
+		// Honour the rule's own until date if it is earlier than the caller's $until.
+		// Interpret the rule's until date in the local tz so studios see "ends Dec 31"
+		// mean end-of-day Dec 31 in their own time, not UTC.
+		if ( null !== $this->until ) {
+			$rule_until = \DateTimeImmutable::createFromFormat(
+				'Y-m-d',
+				$this->until,
+				$tz
+			)->setTime( 23, 59, 59 );
+
+			if ( $rule_until < $until ) {
+				$until = $rule_until;
+			}
+		}
+
+		// Ensure both bounds are in UTC for window comparison.
+		$utc   = new \DateTimeZone( 'UTC' );
+		$from  = $from->setTimezone( $utc );
+		$until = $until->setTimezone( $utc );
+
+		$occurrences = [];
+
+		switch ( $this->freq ) {
+			case 'DAILY':
+				$occurrences = $this->generate_daily( $from, $until, $tz );
+				break;
+
+			case 'WEEKLY':
+				$occurrences = $this->generate_weekly( $from, $until, 1, $tz );
+				break;
+
+			case 'BIWEEKLY':
+				$occurrences = $this->generate_weekly( $from, $until, 2, $tz );
+				break;
+
+			case 'MONTHLY':
+				$occurrences = $this->generate_monthly( $from, $until, $tz, $start_date );
+				break;
+
+			case 'ONCE':
+				$occurrences = $this->generate_once( $from, $until, $start_date, $tz );
+				break;
+		}
+
+		return $occurrences;
+	}
+
+	// -------------------------------------------------------------------------
+	// Private generation helpers
+	// -------------------------------------------------------------------------
+
+	/**
+	 * Generates daily occurrences: one per calendar day at byhour:byminute in $tz.
+	 *
+	 * Cursor walks day-by-day in the local timezone so DST transitions don't
+	 * shift class times by an hour twice a year.
+	 *
+	 * @param \DateTimeImmutable $from  Window start (UTC).
+	 * @param \DateTimeImmutable $until Window end (UTC).
+	 * @param \DateTimeZone      $tz    Timezone for byhour/byminute.
+	 *
+	 * @return \DateTimeImmutable[] UTC datetimes.
+	 */
+	private function generate_daily(
+		\DateTimeImmutable $from,
+		\DateTimeImmutable $until,
+		\DateTimeZone $tz
+	): array {
+		$occurrences = [];
+		$utc         = new \DateTimeZone( 'UTC' );
+
+		// Snap to the first occurrence on or after $from, anchoring the
+		// cursor to the local calendar day so byhour applies to local time.
+		$from_local = $from->setTimezone( $tz );
+		$cursor     = ( new \DateTimeImmutable( $from_local->format( 'Y-m-d' ), $tz ) )
+			->setTime( $this->byhour, $this->byminute );
+
+		while ( $cursor <= $until ) {
+			if ( $cursor >= $from ) {
+				$occurrences[] = $cursor->setTimezone( $utc );
+			}
+			$cursor = $cursor->modify( '+1 day' );
+		}
+
+		return $occurrences;
+	}
+
+	/**
+	 * Generates weekly (or bi-weekly) occurrences for each day listed in byday.
+	 *
+	 * For BIWEEKLY the $week_step is 2 and week parity is evaluated: a given
+	 * calendar week is "active" when its ISO week number has the same parity as
+	 * ISO week 1 of 2024-01-01 (our fixed epoch).  This ensures sessions for
+	 * different classes that share the same byday pattern but use opposite
+	 * BIWEEKLY cycles truly alternate.
+	 *
+	 * @param \DateTimeImmutable $from      Window start (UTC).
+	 * @param \DateTimeImmutable $until     Window end (UTC).
+	 * @param int                $week_step 1 for WEEKLY, 2 for BIWEEKLY.
+	 * @param \DateTimeZone      $tz        Timezone for byhour/byminute.
+	 *
+	 * @return \DateTimeImmutable[] UTC datetimes.
+	 */
+	private function generate_weekly(
+		\DateTimeImmutable $from,
+		\DateTimeImmutable $until,
+		int $week_step,
+		\DateTimeZone $tz
+	): array {
+		$occurrences = [];
+		$utc         = new \DateTimeZone( 'UTC' );
+
+		// Anchor the calendar walk in the local timezone so that "Monday" and
+		// the byday list both refer to local-time days, not UTC days.
+		$from_local = $from->setTimezone( $tz );
+		$week_start = ( new \DateTimeImmutable( $from_local->format( 'Y-m-d' ), $tz ) )
+			->modify( 'monday this week' );
+
+		// For BIWEEKLY: the active-week parity is determined by the ISO week
+		// number of our fixed epoch (2024-01-01, which falls in ISO week 1).
+		$epoch_iso_week = 1;
+
+		$cursor = $week_start;
+
+		while ( $cursor <= $until ) {
+			$iso_week = (int) $cursor->format( 'W' );
+
+			if ( 2 === $week_step && ( $iso_week % 2 ) !== ( $epoch_iso_week % 2 ) ) {
+				$cursor = $cursor->modify( '+7 days' );
+				continue;
+			}
+
+			foreach ( $this->byday as $day_abbr ) {
+				$day_name   = self::DAY_MAP[ $day_abbr ];
+				$occurrence = ( new \DateTimeImmutable(
+					$cursor->format( 'Y-m-d' ),
+					$tz
+				) )->modify( $day_name . ' this week' )
+				  ->setTime( $this->byhour, $this->byminute );
+
+				if ( $occurrence >= $from && $occurrence <= $until ) {
+					$occurrences[] = $occurrence->setTimezone( $utc );
+				}
+			}
+
+			$cursor = $cursor->modify( sprintf( '+%d week', $week_step ) );
+		}
+
+		usort( $occurrences, static fn( $a, $b ) => $a <=> $b );
+
+		return $occurrences;
+	}
+
+	/**
+	 * Generates a single occurrence at the specified $start_date and the
+	 * rule's byhour/byminute. byday is ignored.
+	 *
+	 * Returns an empty array when:
+	 *  - $start_date is empty or unparseable, or
+	 *  - the resulting datetime falls outside the [$from, $until] window.
+	 *
+	 * @param \DateTimeImmutable $from       Window start (UTC).
+	 * @param \DateTimeImmutable $until      Window end (UTC).
+	 * @param string             $start_date Y-m-d date for the one-time event.
+	 *
+	 * @return \DateTimeImmutable[]
+	 */
+	private function generate_once(
+		\DateTimeImmutable $from,
+		\DateTimeImmutable $until,
+		string $start_date,
+		\DateTimeZone $tz
+	): array {
+		if ( '' === $start_date ) {
+			return [];
+		}
+
+		$utc    = new \DateTimeZone( 'UTC' );
+		$parsed = \DateTimeImmutable::createFromFormat( 'Y-m-d', $start_date, $tz );
+
+		if ( false === $parsed ) {
+			return [];
+		}
+
+		$occurrence = $parsed->setTime( $this->byhour, $this->byminute );
+
+		if ( $occurrence >= $from && $occurrence <= $until ) {
+			return [ $occurrence->setTimezone( $utc ) ];
+		}
+
+		return [];
+	}
+
+	/**
+	 * Generates monthly occurrences on the same day-of-month as the $from date.
+	 *
+	 * If the target day does not exist in a given month (e.g. 31st in April),
+	 * that month is skipped rather than rolling over to the next month.
+	 *
+	 * @param \DateTimeImmutable $from  Window start (UTC).
+	 * @param \DateTimeImmutable $until Window end (UTC).
+	 *
+	 * @return \DateTimeImmutable[]
+	 */
+	private function generate_monthly(
+		\DateTimeImmutable $from,
+		\DateTimeImmutable $until,
+		\DateTimeZone $tz,
+		string $start_date = ''
+	): array {
+		$occurrences = [];
+		$utc         = new \DateTimeZone( 'UTC' );
+
+		// Anchor the day-of-month and month-walk in the local timezone so a
+		// class scheduled for the 5th @ 9 AM stays on the 5th locally rather
+		// than potentially slipping to the 4th when UTC and local diverge.
+		$from_local = $from->setTimezone( $tz );
+
+		// Anchor day-of-month on the block's start_date, interpreted as a
+		// LOCAL calendar date. Deriving it from $from is wrong twice over:
+		// SessionGenerator parses start_date as UTC midnight, so west-of-UTC
+		// studios see the local day slip one back ("the 29th" anchors on the
+		// 28th); and on later horizon-extension passes $from is derived from
+		// MAX(start_datetime), letting the anchor drift month to month. The
+		// $from fallback only remains for rules with no start_date at all.
+		$anchor = '' !== $start_date
+			? \DateTimeImmutable::createFromFormat( 'Y-m-d', $start_date, $tz )
+			: false;
+
+		$target_day   = false !== $anchor
+			? (int) $anchor->format( 'j' )
+			: (int) $from_local->format( 'j' );
+		$cursor_month = new \DateTimeImmutable( $from_local->format( 'Y-m-01' ), $tz );
+
+		while ( $cursor_month <= $until ) {
+			$days_in_month = (int) $cursor_month->format( 't' );
+
+			if ( $target_day <= $days_in_month ) {
+				$occurrence = $cursor_month
+					->setDate(
+						(int) $cursor_month->format( 'Y' ),
+						(int) $cursor_month->format( 'n' ),
+						$target_day
+					)
+					->setTime( $this->byhour, $this->byminute );
+
+				if ( $occurrence >= $from && $occurrence <= $until ) {
+					$occurrences[] = $occurrence->setTimezone( $utc );
+				}
+			}
+
+			$cursor_month = $cursor_month->modify( '+1 month' );
+		}
+
+		return $occurrences;
+	}
+
+	// -------------------------------------------------------------------------
+	// Getters
+	// -------------------------------------------------------------------------
+
+	/** @return string DAILY | WEEKLY | BIWEEKLY | MONTHLY */
+	public function get_freq(): string {
+		return $this->freq;
+	}
+
+	/** @return string[] e.g. ['MO', 'WE', 'FR'] */
+	public function get_byday(): array {
+		return $this->byday;
+	}
+
+	/** @return int Hour of day (0–23) */
+	public function get_byhour(): int {
+		return $this->byhour;
+	}
+
+	/** @return int Minute (0, 15, 30, or 45) */
+	public function get_byminute(): int {
+		return $this->byminute;
+	}
+
+	/** @return int Session length in minutes (15–480) */
+	public function get_duration_minutes(): int {
+		return $this->duration_minutes;
+	}
+
+	/** @return string|null ISO 8601 date string or null */
+	public function get_until(): ?string {
+		return $this->until;
+	}
+}

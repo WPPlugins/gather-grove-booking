@@ -1,0 +1,48 @@
+{
+    "name": "golden-turtle-sound/gather-grove",
+    "description": "Class scheduling and booking plugin for WordPress + Elementor Pro.",
+    "type": "wordpress-plugin",
+    "license": "GPL-2.0-or-later",
+    "require": {
+        "php": ">=8.2",
+        "stripe/stripe-php": "^21.3"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^9.6",
+        "wp-coding-standards/wpcs": "^3.1",
+        "wp-phpunit/wp-phpunit": "^6.4",
+        "yoast/phpunit-polyfills": "^2.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "GatherGrove\\Booking\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "GatherGrove\\Booking\\Tests\\": "tests/"
+        }
+    },
+    "scripts": {
+        "test": [
+            "@test:unit",
+            "@test:integration"
+        ],
+        "test:unit": "phpunit -c phpunit.xml.dist",
+        "test:integration": "phpunit -c phpunit-integration.xml.dist",
+        "lint": "phpcs --standard=WordPress src/",
+        "lint:fix": "phpcbf --standard=WordPress src/",
+        "lint:conventions": "bash bin/check-conventions.sh",
+        "lint:wporg": "bash bin/check-wporg-sniffs.sh"
+    },
+    "config": {
+        "optimize-autoloader": false,
+        "sort-packages": true,
+        "allow-plugins": {
+            "dealerdirect/phpcodesniffer-composer-installer": true
+        },
+        "platform": {
+            "php": "8.2.0"
+        }
+    }
+}

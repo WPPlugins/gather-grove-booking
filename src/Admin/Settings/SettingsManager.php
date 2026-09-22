@@ -1,0 +1,112 @@
+<?php
+/**
+ * Centralised settings access layer (Booking).
+ *
+ * Thin delegator over the shared core facade
+ * {@see \GatherGrove\Core\Settings\SettingsManager}. The storage model, dot
+ * notation, per-group caching, and default-resolution all live in core now
+ * (Foundation Kit, core 0.18.0); Booking keeps this class as the stable static
+ * entry point its ~300 call sites already use, plus its own domain defaults.
+ *
+ * All plugin code must go through this class — never call get_option() or
+ * update_option() directly.
+ *
+ * Settings are keyed with dot notation: 'group.key'
+ * Each group maps to a single wp_options row named 'gather_grove_{group}'.
+ *
+ * Usage:
+ *   SettingsManager::get( 'booking.cancellation_window_hours' );         // with no default
+ *   SettingsManager::get( 'general.currency', 'USD' );                   // with default
+ *   SettingsManager::set( 'branding.studio_name', 'Sunrise Yoga Studio' );
+ *
+ * @package GatherGrove\Booking\Admin\Settings
+ */
+
+declare( strict_types=1 );
+
+namespace GatherGrove\Booking\Admin\Settings;
+
+use GatherGrove\Core\Settings\SettingsManager as CoreSettings;
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * Booking's static settings entry point — a thin delegator over the prefix-bound
+ * core settings facade, preserving the historical get()/set() API and defaults.
+ */
+final class SettingsManager {
+
+	/**
+	 * The option-name prefix this plugin's settings live under.
+	 */
+	private const PREFIX = 'gather_grove';
+
+	/**
+	 * Defaults applied when a stored value is missing, keyed by full dot key.
+	 *
+	 * Seeded onto the bound core instance via set_defaults().
+	 *
+	 * @var array<string, mixed>
+	 */
+	private static array $defaults = array(
+		'general.currency'                     => 'USD',
+		'general.date_format'                  => 'F j, Y',
+		'general.time_format'                  => 'g:i a',
+		'general.demo_nightly_cleanup'         => 'off',
+		'booking.cancellation_window_hours'    => 24,
+		'booking.registration_close_value'     => 0,
+		'booking.registration_close_unit'      => 'hours',
+		'booking.waitlist_accept_window_hours' => 12,
+		'booking.guest_booking_enabled'        => true,
+		'booking.require_payment_at_booking'   => true,
+		'booking.session_horizon_days'         => 180,
+		'booking.instructor_walk_in_mode'      => 'auto',
+		'booking.application_fallback'         => 'block',
+		'notifications.reminder_hours_before'  => 24,
+		'payments.currency'                    => 'USD',
+		'general.invoice_expiry_days'          => 30,
+		'invoice.number_sequence'              => '0',
+	);
+
+	/**
+	 * The defaults-seeded core instance bound to Booking's option prefix.
+	 *
+	 * @var CoreSettings|null
+	 */
+	private static ?CoreSettings $core = null;
+
+	/**
+	 * Retrieves a setting value.
+	 *
+	 * @param string $key     Dot-notation key, e.g. 'booking.cancellation_window_hours'.
+	 * @param mixed  $default Returned when neither a stored value nor a built-in
+	 *                        default exists.
+	 * @return mixed
+	 */
+	public static function get( string $key, mixed $default = null ): mixed {
+		return self::core()->get( $key, $default );
+	}
+
+	/**
+	 * Persists a setting value.
+	 *
+	 * @param string $key   Dot-notation key.
+	 * @param mixed  $value Value to store.
+	 */
+	public static function set( string $key, mixed $value ): void {
+		self::core()->set( $key, $value );
+	}
+
+	/**
+	 * The core settings facade bound to Booking's prefix + domain defaults.
+	 *
+	 * @return CoreSettings
+	 */
+	private static function core(): CoreSettings {
+		if ( null === self::$core ) {
+			self::$core = CoreSettings::for( self::PREFIX )->set_defaults( self::$defaults );
+		}
+
+		return self::$core;
+	}
+}

@@ -1,0 +1,167 @@
+<?php
+/**
+ * Server-side verification for a client-supplied Stripe PaymentIntent id.
+ *
+ * When a checkout endpoint accepts an already-confirmed PaymentIntent id from
+ * the browser (the pre-confirmed / 3DS-resubmit pattern), the server MUST
+ * confirm with Stripe that the intent is real, succeeded, paid enough, in the
+ * right currency, and tied to the object being booked — otherwise a crafted
+ * request could mark a booking paid without any money changing hands.
+ *
+ * This centralises that check so every surface enforces it identically. The
+ * split-card path already retrieves-and-checks inline (BookingsController::
+ * charge_split_card); this is the shared, stricter version for the plain
+ * booking + appointment pre-confirmed-PI branches.
+ *
+ * Fails CLOSED: any exception (Stripe unreachable, bad key, unknown id) returns
+ * a verification failure, never a pass.
+ */
+
+declare( strict_types=1 );
+
+namespace GatherGrove\Booking\Payments;
+
+defined( 'ABSPATH' ) || exit;
+
+use GatherGrove\Booking\Admin\Settings\SettingsManager;
+use GatherGrove\Booking\Utilities\Logger;
+
+final class PaymentIntentVerifier {
+
+	/**
+	 * Test seam (audit D7 Tier-2): overrides the Stripe retrieve so the
+	 * verification rules can be exercised without a live Stripe client.
+	 * Callable receives the PI id and returns an intent-shaped object (or
+	 * throws to simulate retrieve failure). Null = use the real client.
+	 *
+	 * @var callable|null
+	 */
+	private static $retriever = null;
+
+	/**
+	 * Installs (or clears, with null) the retrieve override. Test-only —
+	 * production code never calls this.
+	 */
+	public static function set_retriever_for_testing( ?callable $retriever ): void {
+		self::$retriever = $retriever;
+	}
+
+	/**
+	 * Verify a client-supplied PaymentIntent id against the expected charge.
+	 *
+	 * @param string               $pi_id             The PaymentIntent id from the request.
+	 * @param float                $expected_amount   Amount the booking should have collected (major units, e.g. dollars).
+	 * @param string               $currency          Expected ISO currency (any case).
+	 * @param array<string,string> $required_metadata Metadata key => expected value pairs that must ALL match on the
+	 *                                                 intent (e.g. [ 'session_id' => '42' ]). Prevents replaying a PI
+	 *                                                 that belongs to a different session/service.
+	 *
+	 * @return array{ok:bool, error:string, amount_received:float}
+	 */
+	public static function verify( string $pi_id, float $expected_amount, string $currency, array $required_metadata = [] ): array {
+		$fail = static function ( string $error ): array {
+			return [ 'ok' => false, 'error' => $error, 'amount_received' => 0.0 ];
+		};
+
+		$pi_id = trim( $pi_id );
+		if ( '' === $pi_id ) {
+			return $fail( 'empty_payment_intent' );
+		}
+
+		try {
+			if ( null !== self::$retriever ) {
+				// Test seam — canned intent (or a thrown exception).
+				$intent = ( self::$retriever )( $pi_id );
+			} else {
+				$secret = (string) SettingsManager::get( 'payments.stripe_secret_key' );
+				if ( '' === $secret ) {
+					return $fail( 'stripe_not_configured' );
+				}
+				$stripe = new \Stripe\StripeClient( $secret );
+				$intent = $stripe->paymentIntents->retrieve( $pi_id );
+			}
+		} catch ( \Throwable $e ) {
+			Logger::warning( 'PaymentIntent verification could not retrieve the intent', [
+				'payment_intent_id' => $pi_id,
+				'error'             => $e->getMessage(),
+			] );
+			return $fail( 'retrieve_failed' );
+		}
+
+		if ( 'succeeded' !== (string) ( $intent->status ?? '' ) ) {
+			Logger::warning( 'PaymentIntent verification rejected: not succeeded', [
+				'payment_intent_id' => $pi_id,
+				'status'            => (string) ( $intent->status ?? '' ),
+			] );
+			return $fail( 'not_succeeded' );
+		}
+
+		// amount_received is what Stripe actually captured, in the smallest
+		// currency unit. Require it to cover the expected charge (>= tolerates
+		// deposits / rounding in the studio's favour; < is a hard fail).
+		$expected_minor = (int) round( $expected_amount * 100 );
+		$received_minor = (int) ( $intent->amount_received ?? 0 );
+		if ( $received_minor < $expected_minor ) {
+			Logger::warning( 'PaymentIntent verification rejected: underpaid', [
+				'payment_intent_id' => $pi_id,
+				'expected_minor'    => $expected_minor,
+				'received_minor'    => $received_minor,
+			] );
+			return $fail( 'amount_mismatch' );
+		}
+
+		if ( strtolower( $currency ) !== strtolower( (string) ( $intent->currency ?? '' ) ) ) {
+			Logger::warning( 'PaymentIntent verification rejected: currency mismatch', [
+				'payment_intent_id' => $pi_id,
+				'expected'          => strtolower( $currency ),
+				'actual'            => strtolower( (string) ( $intent->currency ?? '' ) ),
+			] );
+			return $fail( 'currency_mismatch' );
+		}
+
+		$meta = (array) ( $intent->metadata ?? [] );
+		foreach ( $required_metadata as $key => $expected_value ) {
+			if ( (string) ( $meta[ $key ] ?? '' ) !== (string) $expected_value ) {
+				Logger::warning( 'PaymentIntent verification rejected: metadata mismatch', [
+					'payment_intent_id' => $pi_id,
+					'key'               => $key,
+					'expected'          => (string) $expected_value,
+					'actual'            => (string) ( $meta[ $key ] ?? '' ),
+				] );
+				return $fail( 'metadata_mismatch' );
+			}
+		}
+
+		return [ 'ok' => true, 'error' => '', 'amount_received' => round( $received_minor / 100, 2 ) ];
+	}
+
+	/**
+	 * Whether this PaymentIntent id is already recorded as the settling charge
+	 * on some OTHER booking row — a replay of a genuine, already-consumed PI.
+	 *
+	 * @param string $pi_id              PaymentIntent id.
+	 * @param int    $exclude_booking_id Booking row to ignore (the one being settled now).
+	 */
+	public static function already_consumed( string $pi_id, int $exclude_booking_id = 0 ): bool {
+		global $wpdb;
+
+		$pi_id = trim( $pi_id );
+		if ( '' === $pi_id ) {
+			return false;
+		}
+
+		$table = \GatherGrove\Booking\Models\DbTables::bookings();
+
+		return (bool) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT 1 FROM %i
+				 WHERE stripe_payment_intent_id = %s
+				   AND id != %d
+				 LIMIT 1",
+				$table,
+				$pi_id,
+				$exclude_booking_id
+			)
+		);
+	}
+}

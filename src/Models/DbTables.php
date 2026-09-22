@@ -1,0 +1,212 @@
+<?php
+/**
+ * DbTables — single source of truth for Booking's table names.
+ *
+ * Every SQL site in the plugin routes through this class instead of
+ * inlining `$wpdb->prefix . 'gg_<entity>'`. That gives the rename
+ * migration (`gg_migration_table_rename_v1`, Session B of the
+ * multi-session alignment arc — see `docs/core-alignment-gap-report.md`)
+ * ONE atomic place to flip the prefix mapping.
+ *
+ * **Runtime compat flag.** Before the migration runs (existing
+ * `wp_gg_<entity>` names. After the migration runs and the flag is
+ * set, they return the canonical `wp_gg_booking_<entity>` names that
+ * `gather-grove-core/docs/ecosystem-conventions.md` §1 specifies.
+ * Fresh installs land in the post-migration state directly —
+ * `Installer::install_tables()` sets the flag on activation so the
+ * helper returns the canonical names from the first query.
+ *
+ * **Why a runtime check?** The alternative — a single big-bang refactor
+ * where the table renames + caller updates ship in one atomic commit —
+ * is reviewable only as a single ~600-site diff, and any caller missed
+ * silently breaks against tables that no longer exist. The flag-based
+ * approach lets the caller refactor land in subsystem-sized commits
+ * (each a no-op behavior change because the flag is still unset)
+ * with the actual rename + flag-flip happening in a single dedicated
+ * commit at the end.
+ *
+ * **get_option performance.** WordPress caches options in-process after
+ * first read (`autoloaded yes` for any active-site option, and this
+ * flag IS autoloaded once set). The per-query overhead is one cache
+ * lookup, effectively free.
+ *
+ * @package GatherGrove\Booking\Models
+ * @since 0.7.76-beta (alignment Session B)
+ */
+
+declare( strict_types=1 );
+
+namespace GatherGrove\Booking\Models;
+
+defined( 'ABSPATH' ) || exit;
+
+final class DbTables {
+
+	/**
+	 * Option set when the RENAME TABLE migration completes.
+	 * Public so the migration runner can write it directly + so
+	 * Installer can set it on fresh activations.
+	 *
+	 * Intentionally kept on the legacy `gg_` prefix (NOT swept in the wp.org
+	 * `gg_ -> gather_grove_` prefix rename). `is_renamed()` reads it on EVERY
+	 * query — including before `Upgrader::maybe_upgrade()` runs on init:20 — so
+	 * renaming it would open a window where DbTables resolves to legacy table
+	 * names that no longer exist. The prefix-rename migration therefore skips
+	 * this one key. See docs/wporg-review-log/prefix-rename-plan.md.
+	 */
+	public const RENAME_MIGRATION_FLAG = 'gg_migration_table_rename_v1';
+
+	/**
+	 * Booking-namespaced segment appended to `wp_gg_` post-migration.
+	 * Per `gather-grove-core/docs/ecosystem-conventions.md` §1
+	 * (`wp_gg_<plugin>_<entity>`).
+	 */
+	private const SEGMENT = 'booking_';
+
+	public static function sessions(): string {
+		return self::resolve( 'sessions' );
+	}
+
+	public static function bookings(): string {
+		return self::resolve( 'bookings' );
+	}
+
+	public static function waitlist(): string {
+		return self::resolve( 'waitlist' );
+	}
+
+	public static function attendance(): string {
+		return self::resolve( 'attendance' );
+	}
+
+	public static function client_packages(): string {
+		return self::resolve( 'client_packages' );
+	}
+
+	public static function clients(): string {
+		return self::resolve( 'clients' );
+	}
+
+	public static function notifications_log(): string {
+		return self::resolve( 'notifications_log' );
+	}
+
+	/**
+	 * The in-app notification inbox (recipient-facing read/dismiss state) —
+	 * NOT the outbound-email audit trail, which is notifications_log() above.
+	 */
+	public static function notifications(): string {
+		return self::resolve( 'notifications' );
+	}
+
+	public static function transactions(): string {
+		return self::resolve( 'transactions' );
+	}
+
+	public static function promo_codes(): string {
+		return self::resolve( 'promo_codes' );
+	}
+
+	public static function promo_redemptions(): string {
+		return self::resolve( 'promo_redemptions' );
+	}
+
+	public static function automations(): string {
+		return self::resolve( 'automations' );
+	}
+
+	public static function enrollments(): string {
+		return self::resolve( 'enrollments' );
+	}
+
+	public static function availability(): string {
+		return self::resolve( 'availability' );
+	}
+
+	public static function client_documents(): string {
+		return self::resolve( 'client_documents' );
+	}
+
+	public static function waiver_signatures(): string {
+		return self::resolve( 'waiver_signatures' );
+	}
+
+	public static function stripe_webhook_log(): string {
+		return self::resolve( 'stripe_webhook_log' );
+	}
+
+	public static function session_credits(): string {
+		return self::resolve( 'session_credits' );
+	}
+
+	public static function gift_cards(): string {
+		return self::resolve( 'gift_cards' );
+	}
+
+	public static function session_instructors(): string {
+		return self::resolve( 'session_instructors' );
+	}
+
+	public static function membership_requests(): string {
+		return self::resolve( 'membership_requests' );
+	}
+
+	/**
+	 * True after the RENAME TABLE migration has flipped the flag.
+	 *
+	 * Intended for the migration runner itself + Installer + tests.
+	 * Product code should NOT branch on this — use the named
+	 * accessors above which already encapsulate the resolution.
+	 */
+	public static function household_invites(): string {
+		return self::resolve( 'household_invites' );
+	}
+
+	public static function is_renamed(): bool {
+		return '1' === (string) get_option( self::RENAME_MIGRATION_FLAG, '' );
+	}
+
+	/**
+	 * Returns every (entity_slug => current_resolved_name) mapping.
+	 * Useful for the migration runner to iterate without hardcoding
+	 * the list a second time, and for the wp-integration test that
+	 * asserts all 15 tables exist with the expected name post-migration.
+	 *
+	 * @return array<string, string>
+	 */
+	public static function all(): array {
+		return array(
+			'sessions'           => self::sessions(),
+			'bookings'           => self::bookings(),
+			'waitlist'           => self::waitlist(),
+			'attendance'         => self::attendance(),
+			'client_packages'    => self::client_packages(),
+			'clients'            => self::clients(),
+			'notifications_log'  => self::notifications_log(),
+			'notifications'      => self::notifications(),
+			'transactions'       => self::transactions(),
+			'promo_codes'        => self::promo_codes(),
+			'promo_redemptions'  => self::promo_redemptions(),
+			'automations'        => self::automations(),
+			'enrollments'        => self::enrollments(),
+			'availability'       => self::availability(),
+			'client_documents'   => self::client_documents(),
+			'waiver_signatures'  => self::waiver_signatures(),
+			'stripe_webhook_log' => self::stripe_webhook_log(),
+			'session_credits'    => self::session_credits(),
+			'household_invites'  => self::household_invites(),
+			'gift_cards'         => self::gift_cards(),
+			'session_instructors' => self::session_instructors(),
+			'membership_requests' => self::membership_requests(),
+		);
+	}
+
+	private static function resolve( string $entity ): string {
+		global $wpdb;
+		$prefix = $wpdb->prefix . 'gg_';
+		if ( self::is_renamed() ) {
+			$prefix .= self::SEGMENT;
+		}
+		return $prefix . $entity;
+	}
+}

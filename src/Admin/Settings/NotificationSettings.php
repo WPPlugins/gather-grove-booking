@@ -1,0 +1,268 @@
+<?php
+/**
+ * Registers the Notification settings section and fields.
+ *
+ * Option stored as array in 'gather_grove_notifications'.
+ * SettingsManager keys: notifications.reminder_hours_before,
+ * notifications.from_name, notifications.from_email,
+ * notifications.reply_to_email, notifications.admin_alert_recipients
+ */
+
+declare( strict_types=1 );
+
+namespace GatherGrove\Booking\Admin\Settings;
+
+defined( 'ABSPATH' ) || exit;
+
+final class NotificationSettings {
+
+	private const OPTION_NAME = 'gather_grove_notifications';
+	private const PAGE_SLUG   = 'gg-booking-settings-notifications';
+	private const SECTION_ID  = 'gg_notifications_email';
+
+	/**
+	 * Registers the admin_init hook. Called by Admin::boot_settings().
+	 */
+	public function init(): void {
+		add_action( 'admin_init', [ $this, 'register' ] );
+	}
+
+	/**
+	 * Registers the option, section, and fields with the WordPress Settings API.
+	 */
+	public function register(): void {
+		register_setting(
+			self::OPTION_NAME,
+			self::OPTION_NAME,
+			[
+				'type'              => 'array',
+				'sanitize_callback' => [ $this, 'sanitize_options' ],
+				'default'           => [],
+			]
+		);
+
+		add_settings_section(
+			self::SECTION_ID,
+			esc_html__( 'Email Notifications', 'gather-grove-booking' ),
+			'__return_false',
+			self::PAGE_SLUG
+		);
+
+		add_settings_field(
+			'from_name',
+			esc_html__( 'From Name', 'gather-grove-booking' ),
+			[ $this, 'render_from_name_field' ],
+			self::PAGE_SLUG,
+			self::SECTION_ID
+		);
+
+		add_settings_field(
+			'from_email',
+			esc_html__( 'From Email', 'gather-grove-booking' ),
+			[ $this, 'render_from_email_field' ],
+			self::PAGE_SLUG,
+			self::SECTION_ID
+		);
+
+		add_settings_field(
+			'reply_to_email',
+			esc_html__( 'Reply-To Email', 'gather-grove-booking' ),
+			[ $this, 'render_reply_to_email_field' ],
+			self::PAGE_SLUG,
+			self::SECTION_ID
+		);
+
+		add_settings_field(
+			'reminder_hours_before',
+			esc_html__( 'Reminder Hours Before Session', 'gather-grove-booking' ),
+			[ $this, 'render_reminder_hours_field' ],
+			self::PAGE_SLUG,
+			self::SECTION_ID
+		);
+
+		add_settings_field(
+			'admin_alert_recipients',
+			esc_html__( 'Admin Alert Recipients', 'gather-grove-booking' ),
+			[ $this, 'render_admin_alert_recipients_field' ],
+			self::PAGE_SLUG,
+			self::SECTION_ID
+		);
+
+		add_settings_field(
+			'staff_notification_emails',
+			esc_html__( 'Staff Notification Recipients', 'gather-grove-booking' ),
+			[ $this, 'render_staff_notification_emails_field' ],
+			self::PAGE_SLUG,
+			self::SECTION_ID
+		);
+	}
+
+	// ---------------------------------------------------------------------------
+	// Field renderers
+	// ---------------------------------------------------------------------------
+
+	/**
+	 * From name text field.
+	 */
+	public function render_from_name_field(): void {
+		$options = $this->get_options();
+		$value   = sanitize_text_field( $options['from_name'] ?? get_bloginfo( 'name' ) );
+
+		printf(
+			'<input type="text" id="gg_from_name" name="%s" value="%s" class="regular-text" />',
+			esc_attr( self::OPTION_NAME . '[from_name]' ),
+			esc_attr( $value )
+		);
+
+		echo '<p class="description">' . esc_html__( 'The name emails are sent from.', 'gather-grove-booking' ) . '</p>';
+	}
+
+	/**
+	 * From email address field.
+	 */
+	public function render_from_email_field(): void {
+		$options = $this->get_options();
+		$value   = sanitize_email( $options['from_email'] ?? get_option( 'admin_email', '' ) );
+
+		printf(
+			'<input type="email" id="gg_from_email" name="%s" value="%s" class="regular-text" />',
+			esc_attr( self::OPTION_NAME . '[from_email]' ),
+			esc_attr( $value )
+		);
+
+		echo '<p class="description">' . esc_html__( 'The email address notifications are sent from.', 'gather-grove-booking' ) . '</p>';
+	}
+
+	/**
+	 * Reply-to email address field.
+	 */
+	public function render_reply_to_email_field(): void {
+		$options = $this->get_options();
+		$value   = sanitize_email( $options['reply_to_email'] ?? '' );
+
+		printf(
+			'<input type="email" id="gg_reply_to_email" name="%s" value="%s" class="regular-text" />',
+			esc_attr( self::OPTION_NAME . '[reply_to_email]' ),
+			esc_attr( $value )
+		);
+
+		echo '<p class="description">' . esc_html__( 'Optional. If set, replies to notification emails go here instead of the From address.', 'gather-grove-booking' ) . '</p>';
+	}
+
+	/**
+	 * Reminder hours-before number input.
+	 */
+	public function render_reminder_hours_field(): void {
+		$options = $this->get_options();
+		$value   = absint( $options['reminder_hours_before'] ?? 24 );
+
+		printf(
+			'<input type="number" id="gg_reminder_hours_before" name="%s" value="%d" min="1" step="1" class="small-text" />',
+			esc_attr( self::OPTION_NAME . '[reminder_hours_before]' ),
+			(int) $value
+		);
+
+		echo '<p class="description">' . esc_html__( 'How many hours before a session to send the booking reminder email.', 'gather-grove-booking' ) . '</p>';
+	}
+
+	/**
+	 * Comma-separated list of email addresses to receive admin alerts
+	 * (class-full, class-under-enrolled, etc.). Falls back to the From
+	 * email when blank.
+	 */
+	public function render_admin_alert_recipients_field(): void {
+		$options = $this->get_options();
+		$value   = (string) ( $options['admin_alert_recipients'] ?? '' );
+
+		printf(
+			'<input type="text" id="gg_admin_alert_recipients" name="%s" value="%s" class="regular-text" placeholder="%s" />',
+			esc_attr( self::OPTION_NAME . '[admin_alert_recipients]' ),
+			esc_attr( $value ),
+			esc_attr__( 'admin@studio.com, owner@studio.com', 'gather-grove-booking' )
+		);
+
+		echo '<p class="description">' . esc_html__( 'Comma-separated email addresses that receive operational alerts (class-full, low-enrollment). Leave blank to use the From email above. Only the first valid address is used as the primary recipient — for multi-recipient delivery, configure a distribution list at your email provider.', 'gather-grove-booking' ) . '</p>';
+	}
+
+	/**
+	 * Comma-separated list of email addresses that receive staff
+	 * approval/request notifications (booking-approval requests, membership
+	 * requests). When blank, every user with the "manage bookings" capability
+	 * is notified (the default). When set, these addresses are notified instead
+	 * — e.g. route everything to a single shared front-desk inbox rather than
+	 * fanning out to every admin and manager. Each address receives its own
+	 * copy, so multiple recipients work here.
+	 */
+	public function render_staff_notification_emails_field(): void {
+		$options = $this->get_options();
+		$value   = (string) ( $options['staff_notification_emails'] ?? '' );
+
+		printf(
+			'<input type="text" id="gg_staff_notification_emails" name="%s" value="%s" class="regular-text" placeholder="%s" />',
+			esc_attr( self::OPTION_NAME . '[staff_notification_emails]' ),
+			esc_attr( $value ),
+			esc_attr__( 'frontdesk@studio.com', 'gather-grove-booking' )
+		);
+
+		echo '<p class="description">' . esc_html__( 'Comma-separated email addresses that receive staff approval requests (booking approvals, membership requests). Leave blank to notify every admin and manager (the default). Set this to route those notifications to a shared inbox instead. Each address gets its own copy. The class instructor is always notified of booking-approval requests regardless of this setting.', 'gather-grove-booking' ) . '</p>';
+	}
+
+	// ---------------------------------------------------------------------------
+	// Sanitization
+	// ---------------------------------------------------------------------------
+
+	/**
+	 * Sanitizes the notifications options array before it is persisted.
+	 *
+	 * @param mixed $input  Raw $_POST value for the option.
+	 *
+	 * @return array<string, mixed>
+	 */
+	public function sanitize_options( mixed $input ): array {
+		if ( ! is_array( $input ) ) {
+			return [];
+		}
+
+		return [
+			'from_name'                 => sanitize_text_field( $input['from_name'] ?? '' ),
+			'from_email'                => sanitize_email( $input['from_email'] ?? '' ),
+			'reply_to_email'            => sanitize_email( $input['reply_to_email'] ?? '' ),
+			'reminder_hours_before'     => max( 1, absint( $input['reminder_hours_before'] ?? 24 ) ),
+			// Comma-separated email lists: strip non-email tokens, dedup by
+			// lowercased address, rejoin the survivors.
+			'admin_alert_recipients'    => $this->sanitize_email_list( (string) ( $input['admin_alert_recipients'] ?? '' ) ),
+			'staff_notification_emails' => $this->sanitize_email_list( (string) ( $input['staff_notification_emails'] ?? '' ) ),
+		];
+	}
+
+	/**
+	 * Validates a comma-separated email list: trims tokens, drops anything that
+	 * isn't a valid email, dedupes by lowercased address, and rejoins with
+	 * ", ". Returns '' for an empty/all-invalid list.
+	 */
+	private function sanitize_email_list( string $raw ): string {
+		if ( '' === trim( $raw ) ) {
+			return '';
+		}
+		$valid = [];
+		foreach ( array_map( 'trim', explode( ',', $raw ) ) as $tok ) {
+			$email = sanitize_email( $tok );
+			if ( '' !== $email && is_email( $email ) ) {
+				$valid[ strtolower( $email ) ] = $email;
+			}
+		}
+		return implode( ', ', array_values( $valid ) );
+	}
+
+	// ---------------------------------------------------------------------------
+	// Private helpers
+	// ---------------------------------------------------------------------------
+
+	/**
+	 * @return array<string, mixed>
+	 */
+	private function get_options(): array {
+		$stored = get_option( self::OPTION_NAME, [] );
+		return is_array( $stored ) ? $stored : [];
+	}
+}

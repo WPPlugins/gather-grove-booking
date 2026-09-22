@@ -1,0 +1,30 @@
+/**
+ * Public invoice view styles.
+ *
+ * Loaded via <link> from templates/invoice-public.php — that page renders a
+ * standalone HTML document (no wp_head), so the stylesheet is referenced
+ * directly rather than enqueued. Kept out of an inline <style> block for
+ * WordPress.org compliance.
+ */
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f4f4f4; color: #2c2c2c; line-height: 1.6; }
+.gg-booking-inv-wrap { max-width: 600px; margin: 40px auto; padding: 0 16px; }
+.gg-booking-inv-card { background: #fff; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,.08); overflow: hidden; }
+.gg-booking-inv-header { background: #4a7c59; color: #fff; padding: 24px 32px; text-align: center; }
+.gg-booking-inv-header img { max-height: 48px; margin-bottom: 12px; }
+.gg-booking-inv-header h1 { font-size: 20px; font-weight: 600; margin: 0; }
+.gg-booking-inv-body { padding: 32px; }
+.gg-booking-inv-amount { font-size: 36px; font-weight: 700; text-align: center; margin: 0 0 24px; color: #2c2c2c; }
+.gg-booking-inv-details { border-top: 1px solid #e0e0e0; padding-top: 20px; margin-bottom: 24px; }
+.gg-booking-inv-row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #f0f0f0; }
+.gg-booking-inv-row:last-child { border-bottom: 0; }
+.gg-booking-inv-label { color: #6b6b6b; font-size: 14px; }
+.gg-booking-inv-value { font-weight: 500; font-size: 14px; text-align: right; max-width: 60%; }
+.gg-booking-inv-desc { background: #f9f7f3; border-radius: 6px; padding: 16px; margin-bottom: 24px; font-size: 14px; color: #444; }
+.gg-booking-inv-btn { display: block; width: 100%; padding: 16px; background: #4a7c59; color: #fff; text-align: center; text-decoration: none; border-radius: 6px; font-size: 18px; font-weight: 600; }
+.gg-booking-inv-btn:hover { background: #3d6a4c; }
+.gg-booking-inv-status { text-align: center; padding: 20px; font-size: 18px; font-weight: 600; border-radius: 6px; margin-bottom: 16px; }
+.gg-booking-inv-status--paid { background: #dcfce7; color: #166534; }
+.gg-booking-inv-status--expired { background: #fef2f2; color: #991b1b; }
+.gg-booking-inv-status--void { background: #f3f4f6; color: #6b7280; }
+.gg-booking-inv-footer { text-align: center; padding: 16px; color: #999; font-size: 12px; }

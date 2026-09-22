@@ -1,0 +1,281 @@
+<?php
+/**
+ * Promo code data access model.
+ *
+ * Static-method wrapper around the gg_promo_codes table.
+ * Returns stdClass objects — consistent with all other models in this plugin.
+ */
+
+declare( strict_types=1 );
+
+namespace GatherGrove\Booking\Models;
+
+use GatherGrove\Booking\Utilities\Uuid;
+
+defined( 'ABSPATH' ) || exit;
+
+final class PromoCode {
+
+	/**
+	 * Finds an active promo code by its code string.
+	 *
+	 * @param string $code The promo code (case-insensitive).
+	 * @return object|null stdClass row or null.
+	 */
+	public static function find_by_code( string $code ): ?object {
+		global $wpdb;
+
+		$table = DbTables::promo_codes();
+		$row   = $wpdb->get_row(
+			$wpdb->prepare(
+				"SELECT * FROM %i WHERE code = %s AND active = 1",
+				$table,
+				strtolower( $code )
+			)
+		);
+
+		return $row ?: null;
+	}
+
+	/**
+	 * Finds a promo code by ID (regardless of active status).
+	 *
+	 * @param int $id Row ID.
+	 * @return object|null stdClass row or null.
+	 */
+	public static function find_by_id( int $id ): ?object {
+		global $wpdb;
+
+		$table = DbTables::promo_codes();
+		$row   = $wpdb->get_row(
+			$wpdb->prepare(
+				"SELECT * FROM %i WHERE id = %d",
+				$table,
+				$id
+			)
+		);
+
+		return $row ?: null;
+	}
+
+	/**
+	 * Returns all promo codes ordered by creation date descending.
+	 *
+	 * @return object[] Array of stdClass rows.
+	 */
+	public static function get_all(): array {
+		global $wpdb;
+
+		$table   = DbTables::promo_codes();
+		$results = $wpdb->get_results( $wpdb->prepare(
+			"SELECT * FROM %i ORDER BY created_at DESC", $table ));
+
+		return is_array( $results ) ? $results : [];
+	}
+
+	/**
+	 * Creates a new promo code.
+	 *
+	 * @param array $data Column values: code, type, amount, applies_to, uses_limit, expires_at, active.
+	 * @return int The new row ID.
+	 */
+	public static function create( array $data ): int {
+		global $wpdb;
+
+		$uses_limit = isset( $data['uses_limit'] ) && $data['uses_limit'] > 0
+			? (int) $data['uses_limit']
+			: null;
+		$per_client_limit = isset( $data['per_client_limit'] ) && $data['per_client_limit'] > 0
+			? (int) $data['per_client_limit']
+			: null;
+		$expires_at = ! empty( $data['expires_at'] ) ? $data['expires_at'] : null;
+
+		$row = [
+			'uuid'                => Uuid::generate(),
+			'code'                => strtolower( $data['code'] ),
+			'type'                => $data['type'] ?? 'percent',
+			'amount'              => (float) ( $data['amount'] ?? 0.00 ),
+			'applies_to'          => $data['applies_to'] ?? 'all',
+			'new_clients_only'    => ! empty( $data['new_clients_only'] ) ? 1 : 0,
+			'min_quantity'        => max( 1, (int) ( $data['min_quantity'] ?? 1 ) ),
+			'applies_to_renewals' => ! empty( $data['applies_to_renewals'] ) ? 1 : 0,
+			'active'              => (int) ( $data['active'] ?? 1 ),
+		];
+		$formats = [ '%s', '%s', '%s', '%f', '%s', '%d', '%d', '%d', '%d' ];
+
+		if ( null !== $uses_limit ) {
+			$row['uses_limit'] = $uses_limit;
+			$formats[]         = '%d';
+		}
+		if ( null !== $per_client_limit ) {
+			$row['per_client_limit'] = $per_client_limit;
+			$formats[]               = '%d';
+		}
+		if ( null !== $expires_at ) {
+			$row['expires_at'] = $expires_at;
+			$formats[]         = '%s';
+		}
+
+		if ( array_key_exists( 'restrictions', $data ) ) {
+			if ( is_array( $data['restrictions'] ) && ! empty( $data['restrictions'] ) ) {
+				$row['restrictions'] = wp_json_encode( $data['restrictions'] );
+			} else {
+				$row['restrictions'] = null;
+			}
+			$formats[] = '%s';
+		}
+
+		if ( array_key_exists( 'tiers', $data ) ) {
+			if ( is_array( $data['tiers'] ) && ! empty( $data['tiers'] ) ) {
+				$row['tiers'] = wp_json_encode( $data['tiers'] );
+			} else {
+				$row['tiers'] = null;
+			}
+			$formats[] = '%s';
+		}
+
+		$wpdb->insert( DbTables::promo_codes(), $row, $formats );
+
+		return (int) $wpdb->insert_id;
+	}
+
+	/**
+	 * Updates an existing promo code.
+	 *
+	 * @param int   $id   Row ID.
+	 * @param array $data Column values to update.
+	 * @return bool True on success.
+	 */
+	public static function update( int $id, array $data ): bool {
+		global $wpdb;
+
+		// One fixed statement with a ( flag, value ) pair per updatable column:
+		// a flag of 0 leaves that column untouched, so the shape never changes
+		// with the keys present (wp.org Round 12). Nullable columns bind 0 / ''
+		// and NULLIF() turns that into NULL — the same "empty clears it"
+		// semantics the old per-key SET list had.
+		$has = [
+			'code'                => isset( $data['code'] ),
+			'type'                => isset( $data['type'] ),
+			'amount'              => isset( $data['amount'] ),
+			'applies_to'          => isset( $data['applies_to'] ),
+			'uses_limit'          => array_key_exists( 'uses_limit', $data ),
+			'per_client_limit'    => array_key_exists( 'per_client_limit', $data ),
+			'new_clients_only'    => array_key_exists( 'new_clients_only', $data ),
+			'min_quantity'        => array_key_exists( 'min_quantity', $data ),
+			'applies_to_renewals' => array_key_exists( 'applies_to_renewals', $data ),
+			'expires_at'          => array_key_exists( 'expires_at', $data ),
+			'active'              => isset( $data['active'] ),
+			'restrictions'        => array_key_exists( 'restrictions', $data ),
+			'tiers'               => array_key_exists( 'tiers', $data ),
+		];
+
+		if ( ! in_array( true, $has, true ) ) {
+			return false;
+		}
+
+		$code                = $has['code'] ? strtolower( (string) $data['code'] ) : '';
+		$type                = $has['type'] ? (string) $data['type'] : '';
+		$amount              = $has['amount'] ? (float) $data['amount'] : 0.0;
+		$applies_to          = $has['applies_to'] ? (string) $data['applies_to'] : '';
+		$uses_limit          = ( $has['uses_limit'] && $data['uses_limit'] > 0 ) ? (int) $data['uses_limit'] : 0;
+		$per_client_limit    = ( $has['per_client_limit'] && $data['per_client_limit'] > 0 ) ? (int) $data['per_client_limit'] : 0;
+		$new_clients_only    = ( $has['new_clients_only'] && ! empty( $data['new_clients_only'] ) ) ? 1 : 0;
+		$min_quantity        = $has['min_quantity'] ? max( 1, (int) $data['min_quantity'] ) : 1;
+		$applies_to_renewals = ( $has['applies_to_renewals'] && ! empty( $data['applies_to_renewals'] ) ) ? 1 : 0;
+		$expires_at          = ( $has['expires_at'] && ! empty( $data['expires_at'] ) ) ? (string) $data['expires_at'] : '';
+		$active              = $has['active'] ? (int) $data['active'] : 0;
+		$restrictions        = ( $has['restrictions'] && is_array( $data['restrictions'] ) && ! empty( $data['restrictions'] ) )
+			? (string) wp_json_encode( $data['restrictions'] )
+			: '';
+		$tiers               = ( $has['tiers'] && is_array( $data['tiers'] ) && ! empty( $data['tiers'] ) )
+			? (string) wp_json_encode( $data['tiers'] )
+			: '';
+
+		$result = $wpdb->query(
+			$wpdb->prepare(
+				"UPDATE %i
+				 SET code                = IF( %d = 1, %s, code ),
+				     type                = IF( %d = 1, %s, type ),
+				     amount              = IF( %d = 1, %f, amount ),
+				     applies_to          = IF( %d = 1, %s, applies_to ),
+				     uses_limit          = IF( %d = 1, NULLIF( %d, 0 ), uses_limit ),
+				     per_client_limit    = IF( %d = 1, NULLIF( %d, 0 ), per_client_limit ),
+				     new_clients_only    = IF( %d = 1, %d, new_clients_only ),
+				     min_quantity        = IF( %d = 1, %d, min_quantity ),
+				     applies_to_renewals = IF( %d = 1, %d, applies_to_renewals ),
+				     expires_at          = IF( %d = 1, NULLIF( %s, '' ), expires_at ),
+				     active              = IF( %d = 1, %d, active ),
+				     restrictions        = IF( %d = 1, NULLIF( %s, '' ), restrictions ),
+				     tiers               = IF( %d = 1, NULLIF( %s, '' ), tiers )
+				 WHERE id = %d",
+				DbTables::promo_codes(),
+				(int) $has['code'],
+				$code,
+				(int) $has['type'],
+				$type,
+				(int) $has['amount'],
+				$amount,
+				(int) $has['applies_to'],
+				$applies_to,
+				(int) $has['uses_limit'],
+				$uses_limit,
+				(int) $has['per_client_limit'],
+				$per_client_limit,
+				(int) $has['new_clients_only'],
+				$new_clients_only,
+				(int) $has['min_quantity'],
+				$min_quantity,
+				(int) $has['applies_to_renewals'],
+				$applies_to_renewals,
+				(int) $has['expires_at'],
+				$expires_at,
+				(int) $has['active'],
+				$active,
+				(int) $has['restrictions'],
+				$restrictions,
+				(int) $has['tiers'],
+				$tiers,
+				$id
+			)
+		);
+
+		return false !== $result;
+	}
+
+	/**
+	 * Deletes a promo code.
+	 *
+	 * @param int $id Row ID.
+	 * @return bool True on success.
+	 */
+	public static function delete( int $id ): bool {
+		global $wpdb;
+
+		$result = $wpdb->delete(
+			DbTables::promo_codes(),
+			[ 'id' => $id ],
+			[ '%d' ]
+		);
+
+		return false !== $result;
+	}
+
+	/**
+	 * Increments the usage counter for a promo code.
+	 *
+	 * @param int $id Row ID.
+	 */
+	public static function increment_uses( int $id ): void {
+		global $wpdb;
+
+		$table = DbTables::promo_codes();
+		$wpdb->query(
+			$wpdb->prepare(
+				"UPDATE %i SET uses_count = uses_count + 1 WHERE id = %d",
+				$table,
+				$id
+			)
+		);
+	}
+}

@@ -1,0 +1,575 @@
+<?php
+/**
+ * Abstract base class for all outgoing email notifications.
+ *
+ * Subclasses implement the three abstract methods to provide the recipient,
+ * subject, and body HTML.  send() handles template rendering, wp_mail()
+ * dispatch, and writing an audit row to gg_notifications_log — always,
+ * regardless of success or failure.
+ *
+ * Subclass responsibility summary:
+ *   get_recipient()       — return the TO address
+ *   get_subject()         — return the plain-text subject line
+ *   get_content()         — return the HTML body (not the full wrapper)
+ *
+ * Optional overrides for accurate audit logging:
+ *   get_notification_type()   — e.g. 'booking_confirmed'
+ *   get_related_id()          — e.g. $booking_id
+ *   get_related_type()        — e.g. 'booking'
+ *   get_recipient_user_id()   — WP user ID, or null for guests
+ */
+
+declare( strict_types=1 );
+
+namespace GatherGrove\Booking\Notifications;
+
+defined( 'ABSPATH' ) || exit;
+
+use GatherGrove\Booking\Models\DbTables;
+use GatherGrove\Booking\Admin\Settings\EmailSettings;
+use GatherGrove\Booking\Admin\Settings\SettingsManager;
+use GatherGrove\Booking\Services\DemoMode;
+use GatherGrove\Booking\Utilities\DateTimeHelper;
+use GatherGrove\Booking\Utilities\LabelHelper;
+use GatherGrove\Booking\Utilities\Logger;
+use GatherGrove\Booking\Utilities\MailAddress;
+
+abstract class EmailNotification {
+
+	// -------------------------------------------------------------------------
+	// Abstract — subclasses MUST implement
+	// -------------------------------------------------------------------------
+
+	/**
+	 * Returns the recipient email address.
+	 */
+	abstract public function get_recipient(): string;
+
+	/**
+	 * Returns the plain-text subject line.
+	 */
+	abstract protected function get_subject(): string;
+
+	/**
+	 * Returns the HTML body content (the inner portion, not the full template).
+	 * Called once per send() invocation.
+	 */
+	abstract protected function get_content(): string;
+
+	// -------------------------------------------------------------------------
+	// Overridable — subclasses MAY override for accurate audit logging
+	// -------------------------------------------------------------------------
+
+	/**
+	 * Returns the notification_type value stored in gg_notifications_log.
+	 */
+	protected function get_notification_type(): string {
+		return 'email';
+	}
+
+	/**
+	 * Returns the related record ID stored in gg_notifications_log.
+	 * Return 0 to omit the column.
+	 */
+	protected function get_related_id(): int {
+		return 0;
+	}
+
+	/**
+	 * Returns the related record type stored in gg_notifications_log.
+	 * Return '' to omit the column.
+	 */
+	protected function get_related_type(): string {
+		return '';
+	}
+
+	/**
+	 * Returns the WP user ID of the recipient, or null for guests.
+	 */
+	protected function get_recipient_user_id(): ?int {
+		return null;
+	}
+
+	/**
+	 * Returns in-memory attachments for this email. Default: none.
+	 *
+	 * Each entry: `{ filename: string, content: string, type: string }` —
+	 * the raw file CONTENT, not a path. Content rides inside the mail
+	 * payload (see MailThrottle), so a deferred/retried send still carries
+	 * the attachment with no temp-file lifecycle to manage. Keep
+	 * attachments small (an .ics invite, not a PDF archive) — deferred
+	 * payloads are serialized into the Action Scheduler args table.
+	 *
+	 * Called AFTER the demo-mode mail block in send(), so sandbox mail
+	 * never builds attachments at all.
+	 *
+	 * Overriding this is SAFE — but only because MailThrottle materialises
+	 * each entry to a real temp file and passes wp_mail() a PATH. It must
+	 * never go back to a PHPMailer STRING attachment: that is correct
+	 * PHPMailer usage, but SMTP-replacement plugins re-add attachments from
+	 * getAttachments() without checking the isStringAttachment flag.
+	 * FluentSMTP 2.2.95 is the proven case — its SMTP handler passes the
+	 * content in as a filename and THE WHOLE SEND FAILS, while its API
+	 * handlers silently drop the attachment. It fails asymmetrically, so
+	 * nobody notices. That bug cost a real studio a booking confirmation.
+	 * See the block comment in MailThrottle::deliver() before changing the
+	 * delivery mechanism.
+	 *
+	 * Independently of all that: prefer a tokenized endpoint over an
+	 * attachment for anything a recipient could equally well click. The
+	 * .ics invite is LINKED, not attached, for that reason
+	 * (see Services\Calendar\BookingInvite) — nothing overrides this today.
+	 *
+	 * @return array<int, array{filename: string, content: string, type: string}>
+	 */
+	protected function get_attachments(): array {
+		return [];
+	}
+
+	// -------------------------------------------------------------------------
+	// Concrete — final public API
+	// -------------------------------------------------------------------------
+
+	/**
+	 * Renders the email and delivers it via wp_mail().
+	 *
+	 * Writes an audit row to gg_notifications_log on every call,
+	 * regardless of whether wp_mail() succeeded or failed.
+	 *
+	 * @return bool True on successful delivery, false on failure.
+	 */
+	public function send(): bool {
+		$to = $this->get_recipient();
+
+		if ( empty( $to ) || ! is_email( $to ) ) {
+			Logger::error(
+				'EmailNotification: invalid or empty recipient — send aborted.',
+				[ 'class' => static::class, 'recipient' => $to ]
+			);
+			return false;
+		}
+
+		// Reserved-domain recipients (.test/.invalid/.localhost/.example) can
+		// never receive mail, so sending only buys an NXDOMAIN bounce into the
+		// studio's own inbox and a hit to its sender reputation. Report success
+		// so MailThrottle doesn't treat it as transient and retry with backoff —
+		// there is nothing transient about a domain the RFCs reserve. Logged at
+		// warning so a real address typo'd into a reserved TLD is still visible.
+		if ( MailAddress::is_undeliverable( $to ) ) {
+			Logger::warning(
+				'EmailNotification: recipient domain is RFC-reserved and undeliverable — send skipped.',
+				[ 'class' => static::class, 'recipient' => $to ]
+			);
+			$this->write_log( $to, true, null );
+			return true;
+		}
+
+		$subject = $this->get_subject();
+
+		// Demo Mode: Gather Grove withholds mail while the sandbox is on. Record
+		// the would-have-sent for the Demo card, write a benign "sent" audit row
+		// (so callers don't see a failure), and stop here. Scoped to GG's own
+		// mail — other plugins' and WordPress-core email are untouched.
+		//
+		// Phase 2.5: a notification that names its booking is judged on THAT
+		// booking, so a real reservation on a live offering confirms normally
+		// even while the sandbox runs. Notifications with no booking behind them
+		// stay blanket-suppressed — see should_block_gg_mail().
+		if ( DemoMode::should_block_gg_mail( array(
+			'to'         => $to,
+			'subject'    => $subject,
+			'booking_id' => 'booking' === $this->get_related_type() ? $this->get_related_id() : 0,
+		) ) ) {
+			$this->write_log( $to, true, null );
+			return true;
+		}
+
+		$content = $this->get_content();
+		$message = $this->render_base_template( $subject, $content );
+		$headers = $this->build_headers();
+
+		// Hand off to the throttled dispatcher: it sends inline when the send
+		// rate allows, defers a burst to Action Scheduler, retries transient
+		// failures with backoff, and writes the gg_notifications_log row at the
+		// final outcome. Keeps single transactional emails synchronous while
+		// stopping bulk bursts from tripping the provider's rate limit (the
+		// SendLayer 429s that were silently dropping mail). See MailThrottle.
+		$mail = [
+			'to'      => $to,
+			'subject' => $subject,
+			'message' => $message,
+			'headers' => $headers,
+		];
+
+		// In-memory attachments travel inside the mail payload so deferred
+		// sends (serialized into Action Scheduler args) still carry them.
+		$attachments = $this->get_attachments();
+		if ( [] !== $attachments ) {
+			$mail['attachments'] = $attachments;
+		}
+
+		return MailThrottle::dispatch(
+			$mail,
+			[
+				'notification_type' => $this->get_notification_type(),
+				'related_id'        => $this->get_related_id(),
+				'related_type'      => $this->get_related_type(),
+				'recipient_user_id' => $this->get_recipient_user_id(),
+			]
+		);
+	}
+
+	/**
+	 * Returns the body content wrapped in the full core email layout — the
+	 * same complete `<html>` document that send() produces.
+	 *
+	 * For callers that dispatch the mail themselves rather than through
+	 * send() — notably WordPress's own retrieve_password() flow, which we
+	 * feed via the `retrieve_password_message` filter. Returning the bare
+	 * get_content() fragment there leaves the recipient with a document-less
+	 * HTML snippet and no studio header/footer, which content-sniffing mail
+	 * transports can misclassify as text/plain (the symptom: the email shows
+	 * raw HTML tags, and any `&amp;`-encoded query separators in links survive
+	 * literally — mangling e.g. `&login=` into a `amp;login=` param).
+	 */
+	public function get_wrapped_content(): string {
+		return $this->render_base_template( $this->get_subject(), $this->get_content() );
+	}
+
+	// -------------------------------------------------------------------------
+	// Protected helpers for subclasses
+	// -------------------------------------------------------------------------
+
+	/**
+	 * Loads and renders a PHP template from the /templates/ directory.
+	 *
+	 * Every template receives:
+	 *   $notification  EmailNotification  This instance (for helper method calls).
+	 *
+	 * Plus any key => value pairs supplied via $vars, each made available as a
+	 * local PHP variable of the same name.  Keys must be valid PHP identifiers;
+	 * any that do not match are silently skipped.
+	 *
+	 * @param string               $template_name  Filename inside /templates/, e.g. 'booking-confirmed.php'.
+	 * @param array<string, mixed> $vars           Additional variables to inject into template scope.
+	 *
+	 * @return string Rendered HTML string.
+	 */
+	protected function get_template( string $template_name, array $vars = [] ): string {
+		$path = GATHER_GROVE_PLUGIN_DIR . 'templates/' . $template_name;
+
+		if ( ! file_exists( $path ) ) {
+			Logger::error(
+				'EmailNotification: template file not found.',
+				[ 'template' => $template_name ]
+			);
+			return '';
+		}
+
+		// $notification is always available in template scope.
+		$notification = $this;
+
+		// Assign each variable individually — no extract().
+		// The regex ensures only valid PHP identifier names are assigned.
+		foreach ( $vars as $__k => $__v ) {
+			if ( 1 === preg_match( '/^[a-zA-Z_]\w*$/', $__k ) ) {
+				$$__k = $__v;
+			}
+		}
+
+		// Always inject $styles so content templates can reference color/style
+		// values without callers having to pass them explicitly.
+		if ( ! isset( $styles ) ) {
+			$styles = EmailSettings::get_styles();
+		}
+
+		// One straight-line open/close; the catch discards the buffer before
+		// rethrowing so a throwing template cannot leave it open.
+		ob_start();
+		try {
+			include $path;
+		} catch ( \Throwable $e ) {
+			ob_end_clean();
+			throw $e;
+		}
+		$content = (string) ob_get_clean();
+		return $content;
+	}
+
+	/**
+	 * Converts a UTC datetime string to a human-readable local datetime.
+	 *
+	 * Example output: "Tuesday, April 15, 2026 at 9:00 AM"
+	 *
+	 * @param string $utc_datetime  UTC datetime in 'Y-m-d H:i:s' format.
+	 * @param string $timezone      PHP timezone identifier.  Falls back to site
+	 *                              timezone when empty.
+	 *
+	 * @return string Formatted datetime string, or the raw input on parse error.
+	 */
+	protected function format_datetime( string $utc_datetime, string $timezone = '' ): string {
+		if ( empty( $timezone ) ) {
+			$timezone = DateTimeHelper::get_site_timezone();
+		}
+
+		try {
+			$dt = DateTimeHelper::to_local(
+				DateTimeHelper::from_db( $utc_datetime ),
+				$timezone
+			);
+			return $dt->format( 'l, F j, Y \a\t g:i A' );
+		} catch ( \Throwable ) {
+			return $utc_datetime;
+		}
+	}
+
+	/**
+	 * Formats a decimal amount as a currency string, e.g. "$15.00".
+	 *
+	 * @param float  $amount    The amount to format.
+	 * @param string $currency  ISO 4217 currency code (default 'USD').
+	 *
+	 * @return string Formatted string with currency symbol.
+	 */
+	protected function format_currency( float $amount, string $currency = 'USD' ): string {
+		$symbols = [
+			'USD' => '$',
+			'EUR' => '€',
+			'GBP' => '£',
+			'CAD' => 'CA$',
+			'AUD' => 'A$',
+			'NZD' => 'NZ$',
+			'CHF' => 'CHF ',
+			'JPY' => '¥',
+		];
+
+		$symbol = $symbols[ strtoupper( $currency ) ] ?? ( strtoupper( $currency ) . ' ' );
+		return $symbol . number_format( $amount, 2 );
+	}
+
+	/**
+	 * Returns the 8 Custom Label merge tokens, resolved with optional
+	 * class / instructor context. Subclasses merge this into their
+	 * $tokens array so studio-customized subject/body/CTA strings
+	 * (and the hardcoded defaults that use these tokens) pick up the
+	 * studio's "Gathering" / "Facilitator" / etc. overrides.
+	 *
+	 * The lowercase variants exist so default body copy can use natural
+	 * grammar like "see you at {class_label_singular_lower}" without
+	 * forcing every studio's label to be capitalised mid-sentence.
+	 *
+	 * Per rule 124: $class_id resolves through the per-Class-Type
+	 * override (gg_class_type_label_*); $instructor_id resolves through
+	 * the per-instructor post meta. 0 short-circuits to the global value.
+	 *
+	 * @return array<string, string>
+	 */
+	protected function label_tokens( int $class_id = 0, int $instructor_id = 0, int $service_id = 0 ): array {
+		$class_s    = LabelHelper::class_singular_for( $class_id );
+		$class_p    = LabelHelper::class_plural_for( $class_id );
+		$instr_s    = LabelHelper::instructor_singular_for( $instructor_id );
+		$instr_p    = LabelHelper::instructor_plural_for( $instructor_id );
+		$svc_s      = LabelHelper::service_singular_for( $service_id );
+		$svc_p      = LabelHelper::service_plural_for( $service_id );
+		return [
+			'{class_label_singular}'            => $class_s,
+			'{class_label_plural}'              => $class_p,
+			'{class_label_singular_lower}'      => mb_strtolower( $class_s ),
+			'{class_label_plural_lower}'        => mb_strtolower( $class_p ),
+			'{instructor_label_singular}'       => $instr_s,
+			'{instructor_label_plural}'         => $instr_p,
+			'{instructor_label_singular_lower}' => mb_strtolower( $instr_s ),
+			'{instructor_label_plural_lower}'   => mb_strtolower( $instr_p ),
+			// Appointments arc Stage 3.F (rule 127).
+			'{service_label_singular}'          => $svc_s,
+			'{service_label_plural}'            => $svc_p,
+			'{service_label_singular_lower}'    => mb_strtolower( $svc_s ),
+			'{service_label_plural_lower}'      => mb_strtolower( $svc_p ),
+		];
+	}
+
+	/**
+	 * Replaces {token} placeholders in a string. No-op when $tokens is empty.
+	 *
+	 * @param array<string, string> $tokens
+	 */
+	protected function replace_template_tokens( string $text, array $tokens ): string {
+		if ( empty( $tokens ) || '' === $text ) {
+			return $text;
+		}
+		return str_replace( array_keys( $tokens ), array_values( $tokens ), $text );
+	}
+
+	/**
+	 * Pulls the configured heading for a template key, with token
+	 * substitution. Falls back to the supplied default when the studio
+	 * has not customised the field.
+	 *
+	 * @param array<string, string> $tokens
+	 */
+	protected function template_heading_for( string $key, string $default, array $tokens = [] ): string {
+		$stored = (string) SettingsManager::get( 'email.templates.' . $key . '.heading', '' );
+		return $this->replace_template_tokens( '' !== $stored ? $stored : $default, $tokens );
+	}
+
+	/**
+	 * Pulls the configured signoff for a template key, with token
+	 * substitution. Empty default is fine — the layout hides empty
+	 * signoff blocks.
+	 *
+	 * @param array<string, string> $tokens
+	 */
+	protected function template_signoff_for( string $key, string $default = '', array $tokens = [] ): string {
+		$stored = (string) SettingsManager::get( 'email.templates.' . $key . '.signoff', '' );
+		return $this->replace_template_tokens( '' !== $stored ? $stored : $default, $tokens );
+	}
+
+	/**
+	 * Pulls the configured extra-info / notice block. Empty result means
+	 * the template should hide the callout entirely. Studios use this
+	 * for prep instructions, what-happens-next notes, internal reminders.
+	 *
+	 * @param array<string, string> $tokens
+	 */
+	protected function template_extra_info_for( string $key, string $default = '', array $tokens = [] ): string {
+		$stored = (string) SettingsManager::get( 'email.templates.' . $key . '.extra_info', '' );
+		return $this->replace_template_tokens( '' !== $stored ? $stored : $default, $tokens );
+	}
+
+	/**
+	 * Pulls the configured CTA button label.
+	 *
+	 * @param array<string, string> $tokens
+	 */
+	protected function template_cta_label_for( string $key, string $default = '', array $tokens = [] ): string {
+		$stored = (string) SettingsManager::get( 'email.templates.' . $key . '.cta_label', '' );
+		return $this->replace_template_tokens( '' !== $stored ? $stored : $default, $tokens );
+	}
+
+	/**
+	 * Pulls the configured CTA URL override. Empty stored value returns
+	 * the supplied dynamic fallback (e.g. gcal_url, virtual_url, the
+	 * schedule page) — most senders pass a smart default. When the
+	 * studio has typed a custom URL, that value wins.
+	 */
+	protected function template_cta_url_for( string $key, string $default = '' ): string {
+		$stored = (string) SettingsManager::get( 'email.templates.' . $key . '.cta_url', '' );
+		return '' !== $stored ? $stored : $default;
+	}
+
+	// -------------------------------------------------------------------------
+	// Private helpers
+	// -------------------------------------------------------------------------
+
+	/**
+	 * Renders the core email wrapper ({@see \GatherGrove\Core\Email\Layout::render()})
+	 * around the given subject and body content.
+	 *
+	 * Reads all email.* style settings via EmailSettings::get_styles() and passes
+	 * them to the layout as $styles, with Booking's footer fallback copy.
+	 */
+	private function render_base_template( string $subject, string $content ): string {
+		$studio_name = (string) SettingsManager::get( 'branding.studio_name', (string) get_bloginfo( 'name' ) );
+		$styles      = EmailSettings::get_styles();
+
+		return \GatherGrove\Core\Email\Layout::render(
+			$content,
+			$styles,
+			array(
+				'subject'         => $subject,
+				'studio_name'     => $studio_name,
+				'footer_fallback' => $this->footer_line( $studio_name ),
+			)
+		);
+	}
+
+	/**
+	 * The footer line shown when the studio has set no custom email footer_text.
+	 *
+	 * Defaults to Booking's booking-context copy ("you booked a class at …"),
+	 * which suits the bulk of GG email (confirmations, reminders, waitlist,
+	 * invoices, etc.). Account / auth emails that have nothing to do with a
+	 * booking — e.g. the password-reset and email-verification flows — override
+	 * this so the footer reads accurately for that recipient. A studio's own
+	 * `email.footer_text` setting still wins over this for every email (resolved
+	 * in the core email layout).
+	 */
+	protected function footer_line( string $studio_name ): string {
+		return EmailSettings::footer_fallback( $studio_name );
+	}
+
+	/**
+	 * Builds the wp_mail() headers array.
+	 *
+	 * From name and from address come from SettingsManager; defaults fall back
+	 * to the studio name and the WordPress admin email address.
+	 *
+	 * @return string[]
+	 */
+	private function build_headers(): array {
+		$studio_name = (string) SettingsManager::get( 'branding.studio_name', (string) get_bloginfo( 'name' ) );
+		$from_name   = (string) SettingsManager::get( 'notifications.from_name', $studio_name );
+		$from_email  = (string) SettingsManager::get( 'notifications.from_email', (string) get_bloginfo( 'admin_email' ) );
+
+		return [
+			'Content-Type: text/html; charset=UTF-8',
+			sprintf( 'From: %s <%s>', $from_name, $from_email ),
+		];
+	}
+
+	/**
+	 * Inserts one row into gg_notifications_log.
+	 *
+	 * Nullable columns (recipient_user_id, related_id, related_type,
+	 * error_message) are omitted from the INSERT when they have no value,
+	 * so the column receives its DB DEFAULT (NULL) rather than 0 or ''.
+	 *
+	 * @param string      $to_email      Recipient address.
+	 * @param bool        $success       Whether wp_mail() returned true.
+	 * @param string|null $error_message Error detail on failure, null on success.
+	 */
+	private function write_log( string $to_email, bool $success, ?string $error_message ): void {
+		global $wpdb;
+
+		$data    = [];
+		$formats = [];
+
+		$data['recipient_email'] = $to_email;
+		$formats[]               = '%s';
+
+		$user_id = $this->get_recipient_user_id();
+		if ( null !== $user_id ) {
+			$data['recipient_user_id'] = $user_id;
+			$formats[]                 = '%d';
+		}
+
+		$data['notification_type'] = $this->get_notification_type();
+		$formats[]                 = '%s';
+
+		$related_id = $this->get_related_id();
+		if ( $related_id > 0 ) {
+			$data['related_id'] = $related_id;
+			$formats[]          = '%d';
+		}
+
+		$related_type = $this->get_related_type();
+		if ( '' !== $related_type ) {
+			$data['related_type'] = $related_type;
+			$formats[]            = '%s';
+		}
+
+		$data['channel'] = 'email';
+		$formats[]       = '%s';
+
+		$data['status'] = $success ? 'sent' : 'failed';
+		$formats[]      = '%s';
+
+		if ( null !== $error_message ) {
+			$data['error_message'] = $error_message;
+			$formats[]             = '%s';
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
+		$wpdb->insert( DbTables::notifications_log(), $data, $formats );
+	}
+}

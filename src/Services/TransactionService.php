@@ -1,0 +1,364 @@
+<?php
+/**
+ * Financial transaction logging and reporting service.
+ *
+ * All financial events (purchases, memberships, renewals, cancellations, refunds)
+ * are recorded in gg_transactions for accurate revenue reporting.
+ *
+ * Never query gg_client_packages directly for reporting — always use this service.
+ */
+
+declare( strict_types=1 );
+
+namespace GatherGrove\Booking\Services;
+
+defined( 'ABSPATH' ) || exit;
+
+use GatherGrove\Booking\Admin\Settings\SettingsManager;
+use GatherGrove\Booking\Models\DbTables;
+use GatherGrove\Booking\Services\Reports\DemoFilter;
+use GatherGrove\Booking\Utilities\Logger;
+use GatherGrove\Booking\Utilities\Uuid;
+
+final class TransactionService {
+
+	/**
+	 * Logs a financial transaction.
+	 *
+	 * @param string $type      Transaction type (purchase|membership|membership_renewal|
+	 *                          booking_payment|cancellation|refund|comp|free|promo_discount|
+	 *                          invoice_payment).
+	 * @param int    $client_id gg_clients.id (never WP user_id).
+	 * @param float  $amount    Transaction amount.
+	 * @param array  $args      Optional overrides: currency, status, client_package_id,
+	 *                          booking_id, package_id, payment_method, stripe_id,
+	 *                          description, meta, created_at.
+	 *
+	 * @return int  The new transaction ID.
+	 */
+	public static function log(
+		string $type,
+		int    $client_id,
+		float  $amount,
+		array  $args = []
+	): int {
+		global $wpdb;
+
+		$data = [
+			'uuid'              => Uuid::generate(),
+			'type'              => $type,
+			'client_id'         => $client_id,
+			'amount'            => $amount,
+			'currency'          => $args['currency']
+				?? SettingsManager::get( 'general.currency', 'USD' ),
+			'status'            => $args['status'] ?? 'completed',
+			// Demo Mode runtime gate (Phase 4a, scoped per-record in Phase 2.5):
+			// flag demo transactions so Reports can exclude them and the nightly
+			// purge can reclaim them. Callers may force the flag explicitly via
+			// $args['is_demo']; otherwise it is inferred.
+			//
+			// Inference follows the BOOKING when one is named, because a real
+			// reservation on a live offering can now be paid for on a demo site
+			// and its transaction has to outlive the nightly purge — a purged
+			// payment record is money received with no trace of it. Only a
+			// transaction with no booking behind it falls back to the site-wide
+			// switch.
+			'is_demo'           => isset( $args['is_demo'] )
+				? (int) (bool) $args['is_demo']
+				: self::infer_is_demo( (int) ( $args['booking_id'] ?? 0 ) ),
+			'client_package_id' => $args['client_package_id'] ?? null,
+			'booking_id'        => $args['booking_id'] ?? null,
+			'package_id'        => $args['package_id'] ?? null,
+			'payment_method'    => $args['payment_method'] ?? null,
+			'stripe_id'         => $args['stripe_id'] ?? null,
+			'description'       => $args['description'] ?? null,
+			'meta'              => isset( $args['meta'] )
+				? wp_json_encode( $args['meta'] )
+				: null,
+			'created_at'        => $args['created_at']
+				?? current_time( 'mysql', true ),
+		];
+
+		$formats = [
+			'%s', '%s', '%d', '%f', '%s', '%s', '%d',
+			'%d', '%d', '%d', '%s', '%s',
+			'%s', '%s', '%s',
+		];
+
+		$wpdb->insert(
+			DbTables::transactions(),
+			$data,
+			$formats
+		);
+
+		$id = (int) $wpdb->insert_id;
+
+		Logger::info( 'Transaction logged', [
+			'id'     => $id,
+			'type'   => $type,
+			'amount' => $amount,
+		] );
+
+		return $id;
+	}
+
+	/**
+	 * Infer the is_demo flag for a transaction that didn't state one.
+	 *
+	 * Defers to the named booking when there is one — that row is the record of
+	 * whether this money was real. Falls back to the site-wide switch only for
+	 * transactions with no booking behind them (package purchases, gift cards,
+	 * manual adjustments), where nothing more specific is knowable.
+	 */
+	private static function infer_is_demo( int $booking_id ): int {
+		if ( $booking_id > 0 ) {
+			return DemoMode::is_demo_booking( $booking_id ) ? 1 : 0;
+		}
+
+		return DemoMode::is_active() ? 1 : 0;
+	}
+
+	/**
+	 * Records a one-time booking_payment transaction for a settled session
+	 * booking (card / Stripe drop-in).
+	 *
+	 * Idempotent: a no-op when a booking_payment row already exists for this
+	 * booking, so the Stripe webhook (payment_intent.succeeded) and the inline
+	 * pre-confirmed-PaymentIntent path in BookingsController can BOTH call it,
+	 * and webhook retries are safe, without ever double-counting revenue.
+	 *
+	 * Card drop-in bookings historically wrote no transaction row at all — only
+	 * split-payment bookings did — so plain card revenue was invisible to
+	 * Reports (which sum gg_transactions of type booking_payment). This is the
+	 * single chokepoint that closes that gap.
+	 *
+	 * @return int New transaction id, or 0 if one already existed / invalid booking.
+	 */
+	public static function record_booking_payment(
+		int    $booking_id,
+		int    $client_id,
+		float  $amount,
+		string $stripe_id   = '',
+		string $description = '',
+		string $currency    = ''
+	): int {
+		global $wpdb;
+
+		if ( $booking_id <= 0 ) {
+			return 0;
+		}
+
+		// Concurrency audit: the exists-check + insert below is a classic
+		// check-then-act. Sequential callers (webhook retries) were always
+		// safe, but the Stripe webhook can race the browser's synchronous
+		// confirm — two CONNECTIONS both passing the check → two
+		// booking_payment rows → double-counted revenue. A per-booking MySQL
+		// advisory lock makes the pair atomic across connections; the loser
+		// waits up to 5s, then re-reads and sees the winner's committed row.
+		// GET_LOCK is connection-scoped and released in every exit path (and
+		// implicitly if the connection dies), so it cannot strand.
+		$mutex    = 'gg_booking_payment_' . $booking_id;
+		$acquired = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK( %s, 5 )', $mutex ) );
+
+		try {
+			$exists = (int) $wpdb->get_var( $wpdb->prepare(
+				"SELECT id FROM %i WHERE booking_id = %d AND type = 'booking_payment' LIMIT 1",
+				DbTables::transactions(),
+				$booking_id
+			) );
+			if ( $exists > 0 ) {
+				return 0;
+			}
+
+			if ( 1 !== $acquired ) {
+				// Lock wait timed out AND no row exists yet — extremely
+				// unlikely (holder crashed mid-write). Log and fail closed
+				// rather than risk the double-count this guard exists for.
+				Logger::error( 'record_booking_payment: advisory lock not acquired — skipping to avoid double-count', [
+					'booking_id' => $booking_id,
+				] );
+				return 0;
+			}
+
+			$args = [
+				'booking_id'     => $booking_id,
+				'payment_method' => 'stripe',
+				'status'         => 'completed',
+			];
+			if ( '' !== $stripe_id ) {
+				$args['stripe_id'] = $stripe_id;
+			}
+			if ( '' !== $description ) {
+				$args['description'] = $description;
+			}
+			if ( '' !== $currency ) {
+				$args['currency'] = $currency;
+			}
+
+			return self::log( 'booking_payment', $client_id, $amount, $args );
+		} finally {
+			if ( 1 === $acquired ) {
+				$wpdb->query( $wpdb->prepare( 'SELECT RELEASE_LOCK( %s )', $mutex ) );
+			}
+		}
+	}
+
+	/**
+	 * Canonical revenue-type whitelist (rule 32). Both the scalar
+	 * `get_revenue()` and the time-series revenue feed in
+	 * `ReportsController::revenue_series()` MUST consult this constant
+	 * — never re-hardcode the type list at the call site, or the two
+	 * queries will silently drift.
+	 *
+	 * Excluded by design: `cancellation`, `refund`, `comp`, `free`,
+	 * `balance_credit`, `balance_debit`, `enrollment_refund`,
+	 * a documented reason in its originating rule.
+	 *
+	 * `gift_card_purchase` IS revenue (recognized once, when the card is
+	 * bought). Gift-card *redemption* writes only a `balance_credit` (excluded
+	 * above), so the card's value is never double-counted when the resulting
+	 * balance later funds a booking. See docs/gift-cards-spec.md.
+	 *
+	 * `plan_installment` IS revenue — payment-plan installments are recognized
+	 * as collected when each Stripe invoice settles, mirroring
+	 * `membership_renewal`. The plan's FIRST installment is logged as
+	 * `purchase` at grant time (PackageService::purchase_package), so the two
+	 * types never double-count. See docs/payment-plans-spec.md §5/§6.
+	 */
+	public const REVENUE_TYPES = [
+		'purchase',
+		'membership',
+		'membership_renewal',
+		'booking_payment',
+		'invoice_payment',
+		'enrollment_purchase',
+		'gift_card_purchase',
+		'plan_installment',
+	];
+
+	/**
+	 * Calculates total revenue for a date range.
+	 *
+	 * Only counts completed revenue-generating transaction types with positive amounts.
+	 *
+	 * @param string $start UTC start datetime.
+	 * @param string $end   UTC end datetime.
+	 *
+	 * @return float Total revenue.
+	 */
+	public static function get_revenue( string $start, string $end ): float {
+		global $wpdb;
+
+		// Demo Mode (Phase 4a chunk 3): demo transactions are never revenue.
+		// DemoFilter::flag() is 1 only when the reports QA toggle includes demo
+		// data, which switches the literal `( %d = 1 OR is_demo = 0 )` off.
+		// REVENUE_TYPES rides as one comma list through FIND_IN_SET() so the
+		// statement stays a literal (wp.org Round 12).
+		return (float) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COALESCE( SUM( amount ), 0 )
+				 FROM %i
+				 WHERE FIND_IN_SET( type, %s )
+				 AND status = 'completed'
+				 AND amount > 0
+				 AND created_at BETWEEN %s AND %s AND ( %d = 1 OR is_demo = 0 )",
+				DbTables::transactions(),
+				implode( ',', self::REVENUE_TYPES ),
+				$start,
+				$end,
+				DemoFilter::flag()
+			)
+		);
+	}
+
+	/**
+	 * Fetches a paginated list of transactions with client and package info.
+	 *
+	 * @param string $start    UTC start datetime.
+	 * @param string $end      UTC end datetime.
+	 * @param int    $page     Current page number.
+	 * @param string $type     Transaction type filter ('all' for no filter).
+	 * @param int    $per_page Results per page.
+	 *
+	 * @return array<int, object>
+	 */
+	public static function get_transactions(
+		string $start,
+		string $end,
+		int    $page     = 1,
+		string $type     = 'all',
+		int    $per_page = 25
+	): array {
+		global $wpdb;
+
+		$offset = ( $page - 1 ) * $per_page;
+
+		// The optional type filter is a bound flag: '' switches it off, so the
+		// statement is one literal (wp.org Round 12).
+		$type_filter = 'all' === $type ? '' : $type;
+
+		return $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT
+				  t.*,
+				  c.user_id      AS wp_user_id,
+				  u.display_name AS client_name,
+				  u.user_email   AS client_email,
+				  p.post_title   AS package_name
+				 FROM %i t
+				 LEFT JOIN %i c
+				   ON c.id = t.client_id
+				 LEFT JOIN {$wpdb->prefix}users u
+				   ON u.ID = c.user_id
+				 LEFT JOIN {$wpdb->prefix}posts p
+				   ON t.package_id = p.ID
+				 WHERE t.created_at BETWEEN %s AND %s
+				   AND ( %s = '' OR t.type = %s )
+				 ORDER BY t.created_at DESC
+				 LIMIT %d OFFSET %d",
+				DbTables::transactions(),
+				DbTables::clients(),
+				$start,
+				$end,
+				$type_filter,
+				$type_filter,
+				$per_page,
+				$offset
+			)
+		) ?: [];
+	}
+
+	/**
+	 * Counts transactions matching the given filters.
+	 *
+	 * @param string $start UTC start datetime.
+	 * @param string $end   UTC end datetime.
+	 * @param string $type  Transaction type filter ('all' for no filter).
+	 *
+	 * @return int
+	 */
+	public static function get_count(
+		string $start,
+		string $end,
+		string $type = 'all'
+	): int {
+		global $wpdb;
+
+		// Same bound-flag shape as get_transactions().
+		$type_filter = 'all' === $type ? '' : $type;
+
+		return (int) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COUNT(*)
+				 FROM %i
+				 WHERE created_at BETWEEN %s AND %s
+				   AND ( %s = '' OR type = %s )",
+				DbTables::transactions(),
+				$start,
+				$end,
+				$type_filter,
+				$type_filter
+			)
+		);
+	}
+}

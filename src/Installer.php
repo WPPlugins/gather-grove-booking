@@ -1,0 +1,807 @@
+<?php
+/**
+ * Handles plugin activation, deactivation, and database table installation.
+ *
+ * All seven custom tables are created via dbDelta() on activation.
+ * The DB version is stored in options so Upgrader can run migrations.
+ */
+
+declare( strict_types=1 );
+
+namespace GatherGrove\Booking;
+
+use GatherGrove\Booking\Models\DbTables;
+
+defined( 'ABSPATH' ) || exit;
+
+if ( ! defined( 'GATHER_GROVE_DB_VERSION' ) ) {
+	define( 'GATHER_GROVE_DB_VERSION', '1.1.0' );
+}
+
+final class Installer {
+
+	/**
+	 * Runs on plugin activation.
+	 *
+	 * Creates tables, registers roles/caps, and persists version numbers.
+	 */
+	public static function activate(): void {
+		// Session B (alignment) — fresh installs are born canonical. Set the
+		// rename-migration flag BEFORE install_tables() so DbTables::*()
+		// resolves to the canonical `wp_gg_booking_<entity>` names from the
+		// very first CREATE TABLE statement. Existing installs (identified by
+		// presence of `gather_grove_version`) leave the flag unset; the
+		// rename migration in Upgrader::maybe_upgrade() handles those on
+		// the next page load.
+		$is_fresh_install = ! get_option( 'gather_grove_version' );
+		if ( $is_fresh_install ) {
+			update_option( DbTables::RENAME_MIGRATION_FLAG, '1' );
+		}
+
+		self::install_tables();
+		Capabilities::register_roles();
+
+		update_option( 'gather_grove_version',    GATHER_GROVE_VERSION );
+		update_option( 'gather_grove_db_version', GATHER_GROVE_DB_VERSION );
+
+		// One-time data fix: legacy recurrence rules stored byhour/byminute
+		// as bare ints instead of single-element arrays. Idempotent.
+		Upgrader::fix_recurrence_byhour();
+		update_option( 'gather_grove_migration_byhour_fixed', '1' );
+
+		self::seed_default_terms();
+
+		// Generate sessions immediately so they are available right away
+		// without waiting for the first scheduled cron run (up to 24 hours).
+		\GatherGrove\Booking\Cron\CronManager::maybe_run_on_activation();
+
+		flush_rewrite_rules();
+	}
+
+	/**
+	 * Runs on plugin deactivation.
+	 *
+	 * Does NOT remove data — that lives in uninstall.php.
+	 */
+	public static function deactivate(): void {
+		// Remove scheduled cron events so they don't fire after deactivation.
+		\GatherGrove\Booking\Cron\CronManager::deactivate();
+
+		flush_rewrite_rules();
+	}
+
+	/**
+	 * Seeds default taxonomy terms for Class Types and Class Levels.
+	 */
+	public static function seed_default_terms(): void {
+		$type_terms = [ 'Class', 'Workshop', 'Course', 'Retreat', 'Event' ];
+		foreach ( $type_terms as $term_name ) {
+			if ( ! term_exists( $term_name, 'ggrove_class_type' ) ) {
+				wp_insert_term( $term_name, 'ggrove_class_type' );
+			}
+		}
+
+		$level_terms = [ 'All Levels', 'Assisted', 'Beginner', 'Intermediate', 'Advanced' ];
+		foreach ( $level_terms as $term_name ) {
+			if ( ! term_exists( $term_name, 'ggrove_class_level' ) ) {
+				wp_insert_term( $term_name, 'ggrove_class_level' );
+			}
+		}
+
+		$age_terms = [ 'All Ages', 'Kids', 'Teens', 'Adults' ];
+		foreach ( $age_terms as $term_name ) {
+			if ( ! term_exists( $term_name, 'ggrove_class_age' ) ) {
+				wp_insert_term( $term_name, 'ggrove_class_age' );
+			}
+		}
+	}
+
+	/**
+	 * Creates (or upgrades) all custom tables using dbDelta().
+	 *
+	 * Safe to call repeatedly — dbDelta only applies changes.
+	 */
+	public static function install_tables(): void {
+		global $wpdb;
+
+		require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+
+		$charset_collate = $wpdb->get_charset_collate();
+
+		// -----------------------------------------------------------------------
+		// {prefix}gg_sessions — individual occurrences of a class OR
+		// a service-bound appointment (exactly one of class_id / service_id
+		// is non-zero). Appointment rows carry class_id=0 + service_id>0.
+		// -----------------------------------------------------------------------
+		dbDelta(
+			"CREATE TABLE " . DbTables::sessions() . " (
+				id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+				uuid CHAR(36) NOT NULL DEFAULT '',
+				class_id BIGINT UNSIGNED NOT NULL,
+				service_id BIGINT UNSIGNED NULL,
+				instructor_id BIGINT UNSIGNED NOT NULL,
+				location_id BIGINT UNSIGNED NOT NULL,
+				room_id BIGINT UNSIGNED NULL,
+				start_datetime DATETIME NOT NULL,
+				end_datetime DATETIME NOT NULL,
+				capacity SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+				seats_taken SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+				status VARCHAR(20) NOT NULL DEFAULT 'scheduled',
+				is_demo TINYINT(1) NOT NULL DEFAULT 0,
+				is_substitute TINYINT(1) NOT NULL DEFAULT 0,
+				sub_instructor_id BIGINT UNSIGNED NULL,
+				is_overridden TINYINT(1) NOT NULL DEFAULT 0,
+				virtual_url VARCHAR(500) NULL,
+				zoom_meeting_id BIGINT UNSIGNED NULL,
+				notes TEXT NULL,
+				schedule_block_id VARCHAR(36) NULL,
+				course_lesson_id BIGINT UNSIGNED NULL,
+				cohort_id BIGINT UNSIGNED NULL,
+				cohort_position INT UNSIGNED NULL,
+				recording_url VARCHAR(500) NULL,
+				pre_class_space_id BIGINT UNSIGNED NULL,
+				created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+				updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+				PRIMARY KEY  (id),
+				UNIQUE KEY uuid (uuid),
+				KEY class_id (class_id),
+				KEY service_id (service_id),
+				KEY instructor_id (instructor_id),
+				KEY location_id (location_id),
+				KEY room_id (room_id),
+				KEY start_datetime (start_datetime),
+				KEY status (status),
+				KEY class_start (class_id,start_datetime),
+				KEY service_start (service_id,start_datetime),
+				KEY class_block (class_id,schedule_block_id),
+				KEY course_lesson_id (course_lesson_id),
+				KEY cohort_id (cohort_id),
+				UNIQUE KEY service_slot (service_id,start_datetime)
+			) ENGINE=InnoDB {$charset_collate};"
+		);
+
+		// -----------------------------------------------------------------------
+		// {prefix}gg_bookings — every booking ever made
+		// -----------------------------------------------------------------------
+		dbDelta(
+			"CREATE TABLE " . DbTables::bookings() . " (
+				id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+				uuid CHAR(36) NOT NULL DEFAULT '',
+				session_id BIGINT UNSIGNED NOT NULL,
+				client_id BIGINT UNSIGNED NULL,
+				guest_name VARCHAR(100) NULL,
+				guest_email VARCHAR(200) NULL,
+				guest_phone VARCHAR(30) NULL,
+				booking_type VARCHAR(20) NOT NULL DEFAULT 'dropin',
+				client_package_id BIGINT UNSIGNED NULL,
+				enrollment_id BIGINT UNSIGNED NULL,
+				parent_booking_id BIGINT UNSIGNED NULL,
+				group_size TINYINT UNSIGNED NOT NULL DEFAULT 1,
+				amount_paid DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+				total_amount DECIMAL(10,2) NULL,
+				currency CHAR(3) NOT NULL DEFAULT 'USD',
+				payment_status VARCHAR(20) NOT NULL DEFAULT 'pending',
+				payment_method VARCHAR(30) NULL,
+				transaction_id VARCHAR(200) NULL,
+				stripe_payment_intent_id VARCHAR(200) NULL,
+				session_credit_id BIGINT UNSIGNED NULL,
+				status VARCHAR(20) NOT NULL DEFAULT 'confirmed',
+				is_demo TINYINT(1) NOT NULL DEFAULT 0,
+				waitlist_position SMALLINT UNSIGNED NULL,
+				booked_by_user_id BIGINT UNSIGNED NULL,
+				cancellation_reason TEXT NULL,
+				cancelled_at DATETIME NULL,
+				notes TEXT NULL,
+				tnc_accepted TINYINT UNSIGNED NOT NULL DEFAULT 0,
+				intake_entry_uuid CHAR(36) NULL,
+				created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+				updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+				PRIMARY KEY  (id),
+				UNIQUE KEY uuid (uuid),
+				KEY session_id (session_id),
+				KEY client_id (client_id),
+				KEY guest_email (guest_email),
+				KEY status (status),
+				KEY payment_status (payment_status),
+				KEY session_status (session_id,status),
+				KEY client_status (client_id,status),
+				KEY enrollment_id (enrollment_id),
+				KEY parent_booking_id (parent_booking_id),
+				KEY intake_entry_uuid (intake_entry_uuid),
+				KEY created_at (created_at)
+			) ENGINE=InnoDB {$charset_collate};"
+		);
+
+		// -----------------------------------------------------------------------
+		// {prefix}gg_waitlist
+		// -----------------------------------------------------------------------
+		dbDelta(
+			"CREATE TABLE " . DbTables::waitlist() . " (
+				id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+				uuid CHAR(36) NOT NULL DEFAULT '',
+				session_id BIGINT UNSIGNED NOT NULL,
+				client_id BIGINT UNSIGNED NULL,
+				guest_email VARCHAR(200) NULL,
+				guest_name VARCHAR(100) NULL,
+				position SMALLINT UNSIGNED NOT NULL,
+				status VARCHAR(20) NOT NULL DEFAULT 'waiting',
+				notified_at DATETIME NULL,
+				accept_by DATETIME NULL,
+				created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+				updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+				PRIMARY KEY  (id),
+				UNIQUE KEY uuid (uuid),
+				UNIQUE KEY session_client (session_id,client_id)
+			) ENGINE=InnoDB {$charset_collate};"
+		);
+
+		// -----------------------------------------------------------------------
+		// {prefix}gg_attendance
+		// -----------------------------------------------------------------------
+		dbDelta(
+			"CREATE TABLE " . DbTables::attendance() . " (
+				id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+				session_id BIGINT UNSIGNED NOT NULL,
+				booking_id BIGINT UNSIGNED NOT NULL,
+				client_id BIGINT UNSIGNED NULL,
+				status VARCHAR(20) NOT NULL DEFAULT 'registered',
+				checked_in_at DATETIME NULL,
+				checked_in_by BIGINT UNSIGNED NULL,
+				notes TEXT NULL,
+				created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+				updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+				PRIMARY KEY  (id),
+				UNIQUE KEY session_booking (session_id,booking_id)
+			) ENGINE=InnoDB {$charset_collate};"
+		);
+
+		// -----------------------------------------------------------------------
+		// {prefix}gg_client_packages — purchased class packs / passes / memberships
+		// -----------------------------------------------------------------------
+		dbDelta(
+			"CREATE TABLE " . DbTables::client_packages() . " (
+				id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+				uuid CHAR(36) NOT NULL DEFAULT '',
+				client_id BIGINT UNSIGNED NOT NULL,
+				package_id BIGINT UNSIGNED NOT NULL,
+				sessions_total SMALLINT UNSIGNED NULL,
+				sessions_remaining SMALLINT UNSIGNED NULL,
+				sessions_used SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+				purchase_price DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+				pending_rate DECIMAL(10,2) NULL,
+				pending_rate_effective DATETIME NULL,
+				currency CHAR(3) NOT NULL DEFAULT 'USD',
+				payment_status VARCHAR(20) NOT NULL DEFAULT 'paid',
+				transaction_id VARCHAR(200) NULL,
+				stripe_subscription_id VARCHAR(200) NULL,
+				stripe_customer_id VARCHAR(200) NULL,
+				stripe_schedule_id VARCHAR(200) NULL,
+				plan_key VARCHAR(50) NULL,
+				plan_installments SMALLINT UNSIGNED NULL,
+				plan_paid_count SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+				plan_status VARCHAR(20) NOT NULL DEFAULT 'none',
+				billing_interval VARCHAR(20) NULL,
+				billing_interval_count TINYINT UNSIGNED NOT NULL DEFAULT 1,
+				collection_method VARCHAR(20) NULL,
+				attend_days VARCHAR(20) NULL,
+				next_billing_date DATETIME NULL,
+				sessions_monthly_allowance SMALLINT UNSIGNED NULL,
+				sessions_used_this_period SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+				period_start DATETIME NULL,
+				cancelled_at DATETIME NULL,
+				cancellation_reason TEXT NULL,
+				purchased_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+				expires_at DATETIME NULL,
+				activated_at DATETIME NULL,
+				paused_at DATETIME NULL,
+				status VARCHAR(20) NOT NULL DEFAULT 'active',
+				notes TEXT NULL,
+				intake_entry_uuid CHAR(36) NULL,
+				created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+				updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+				PRIMARY KEY  (id),
+				UNIQUE KEY uuid (uuid),
+				KEY client_id (client_id),
+				KEY package_id (package_id),
+				KEY status (status),
+				KEY idx_stripe_subscription (stripe_subscription_id),
+				KEY intake_entry_uuid (intake_entry_uuid)
+			) ENGINE=InnoDB {$charset_collate};"
+		);
+
+		// -----------------------------------------------------------------------
+		// {prefix}gg_clients — studio-specific profile data extending wp_users
+		// -----------------------------------------------------------------------
+		dbDelta(
+			"CREATE TABLE " . DbTables::clients() . " (
+				id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+				uuid CHAR(36) NOT NULL DEFAULT '',
+				user_id BIGINT UNSIGNED NULL,
+				stripe_customer_id VARCHAR(200) NULL,
+				phone VARCHAR(30) NULL,
+				date_of_birth DATE NULL,
+				emergency_contact_name VARCHAR(100) NULL,
+				emergency_contact_phone VARCHAR(30) NULL,
+				studio_credit_balance DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+				internal_notes TEXT NULL,
+				internal_tags VARCHAR(500) NULL,
+				household_parent_id BIGINT UNSIGNED NULL,
+				is_guest TINYINT(1) NOT NULL DEFAULT 0,
+				is_demo TINYINT(1) NOT NULL DEFAULT 0,
+				guest_token VARCHAR(64) NULL,
+				marketing_opt_in TINYINT(1) NOT NULL DEFAULT 1,
+				sms_opt_in TINYINT(1) NOT NULL DEFAULT 0,
+				email_verified TINYINT(1) NOT NULL DEFAULT 0,
+				email_verified_at DATETIME NULL,
+				custom_fields JSON NULL,
+				badges JSON NULL,
+				waiver_signed_at DATETIME NULL,
+				waiver_version VARCHAR(20) NULL,
+				source VARCHAR(50) NULL,
+				created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+				updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+				PRIMARY KEY  (id),
+				UNIQUE KEY uuid (uuid),
+				UNIQUE KEY user_id (user_id),
+				KEY idx_household_parent (household_parent_id)
+			) ENGINE=InnoDB {$charset_collate};"
+		);
+
+		// -----------------------------------------------------------------------
+		// {prefix}gg_notifications_log — audit trail for all outgoing messages
+		// -----------------------------------------------------------------------
+		dbDelta(
+			"CREATE TABLE " . DbTables::notifications_log() . " (
+				id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+				recipient_email VARCHAR(200) NOT NULL,
+				recipient_user_id BIGINT UNSIGNED NULL,
+				notification_type VARCHAR(50) NOT NULL,
+				related_id BIGINT UNSIGNED NULL,
+				related_type VARCHAR(30) NULL,
+				channel VARCHAR(10) NOT NULL DEFAULT 'email',
+				status VARCHAR(20) NOT NULL DEFAULT 'sent',
+				error_message TEXT NULL,
+				sent_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+				PRIMARY KEY  (id),
+				KEY recipient_email (recipient_email),
+				KEY notification_type (notification_type),
+				KEY sent_at (sent_at)
+			) ENGINE=InnoDB {$charset_collate};"
+		);
+
+		// -----------------------------------------------------------------------
+		// {prefix}gg_booking_notifications — the in-app notification inbox.
+		// Recipient-facing state (read/dismiss lifecycle), distinct from the
+		// notifications_log outbound audit trail above. recipient_user_id is a
+		// WP USER id — not gg_clients (rule 35 does not apply): notifications
+		// go to anyone who logs in, instructors included, and sibling plugins
+		// write into this store (via PublicApi\Notify) speaking WP user ids.
+		// dedupe_key is a caller-supplied natural key under a UNIQUE index so
+		// retry paths / double-fired hooks can never double-notify (NULL rows
+		// are exempt — MySQL allows repeated NULLs under UNIQUE).
+		// -----------------------------------------------------------------------
+		dbDelta(
+			"CREATE TABLE " . DbTables::notifications() . " (
+				id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+				recipient_user_id BIGINT UNSIGNED NOT NULL,
+				kind VARCHAR(64) NOT NULL,
+				title VARCHAR(255) NOT NULL,
+				body TEXT NULL,
+				url TEXT NULL,
+				dedupe_key VARCHAR(191) NULL,
+				created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+				read_at DATETIME NULL,
+				dismissed_at DATETIME NULL,
+				PRIMARY KEY  (id),
+				UNIQUE KEY dedupe_key (dedupe_key),
+				KEY recipient_created (recipient_user_id,created_at),
+				KEY kind (kind)
+			) ENGINE=InnoDB {$charset_collate};"
+		);
+
+		// -----------------------------------------------------------------------
+		// {prefix}gg_transactions — financial event log for reporting
+		// -----------------------------------------------------------------------
+		dbDelta(
+			"CREATE TABLE " . DbTables::transactions() . " (
+				id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+				uuid CHAR(36) NOT NULL DEFAULT '',
+				type VARCHAR(50) NOT NULL,
+				client_id BIGINT UNSIGNED NOT NULL DEFAULT 0,
+				client_package_id BIGINT UNSIGNED NULL,
+				booking_id BIGINT UNSIGNED NULL,
+				package_id BIGINT UNSIGNED NULL,
+				amount DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+				currency CHAR(3) NOT NULL DEFAULT 'USD',
+				status VARCHAR(20) NOT NULL DEFAULT 'completed',
+				is_demo TINYINT(1) NOT NULL DEFAULT 0,
+				payment_method VARCHAR(50) NULL,
+				stripe_id VARCHAR(200) NULL,
+				description TEXT NULL,
+				meta JSON NULL,
+				created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+				PRIMARY KEY  (id),
+				UNIQUE KEY uuid (uuid),
+				KEY idx_client_id (client_id),
+				KEY idx_client_package_id (client_package_id),
+				KEY idx_type (type),
+				KEY idx_created_at (created_at),
+				KEY idx_stripe_id (stripe_id)
+			) ENGINE=InnoDB {$charset_collate};"
+		);
+
+		// -----------------------------------------------------------------------
+		// {prefix}gg_promo_codes — discount codes for purchases
+		// -----------------------------------------------------------------------
+		dbDelta(
+			"CREATE TABLE " . DbTables::promo_codes() . " (
+				id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+				uuid CHAR(36) NOT NULL DEFAULT '',
+				code VARCHAR(50) NOT NULL,
+				type VARCHAR(10) NOT NULL DEFAULT 'percent',
+				amount DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+				applies_to VARCHAR(20) NOT NULL DEFAULT 'all',
+				uses_limit SMALLINT UNSIGNED NULL,
+				uses_count SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+				per_client_limit SMALLINT UNSIGNED NULL,
+				new_clients_only TINYINT(1) NOT NULL DEFAULT 0,
+				min_quantity SMALLINT UNSIGNED NOT NULL DEFAULT 1,
+				applies_to_renewals TINYINT(1) NOT NULL DEFAULT 0,
+				tiers JSON NULL,
+				expires_at DATETIME NULL,
+				active TINYINT(1) NOT NULL DEFAULT 1,
+				created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+				PRIMARY KEY  (id),
+				UNIQUE KEY uuid (uuid),
+				UNIQUE KEY code (code),
+				KEY idx_active (active),
+				KEY idx_expires_at (expires_at)
+			) ENGINE=InnoDB {$charset_collate};"
+		);
+
+		// -----------------------------------------------------------------------
+		// {prefix}gg_promo_redemptions — per-redemption audit rows for promo codes.
+		// Used for per-client-limit enforcement (COUNT by promo + email).
+		// -----------------------------------------------------------------------
+		dbDelta(
+			"CREATE TABLE " . DbTables::promo_redemptions() . " (
+				id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+				promo_code_id BIGINT UNSIGNED NOT NULL,
+				client_id BIGINT UNSIGNED NULL,
+				email VARCHAR(200) NOT NULL DEFAULT '',
+				booking_id BIGINT UNSIGNED NULL,
+				client_package_id BIGINT UNSIGNED NULL,
+				redeemed_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+				PRIMARY KEY  (id),
+				KEY idx_promo (promo_code_id),
+				KEY idx_email (email),
+				KEY idx_promo_email (promo_code_id, email)
+			) ENGINE=InnoDB {$charset_collate};"
+		);
+
+		// -----------------------------------------------------------------------
+		// {prefix}gg_gift_cards — stored-value vouchers (Gift Cards arc).
+		//
+		// A buyer pays for a card worth `initial_value`; the holder redeems the
+		// `code` for studio credit (rule 126 BalanceService), drawing `balance`
+		// down to 0. A TABLE (not a CPT) keeps value-bearing secret codes out of
+		// wp_posts — mirrors gg_promo_codes. Never hard-deleted (rule 11).
+		// See docs/gift-cards-spec.md.
+		// -----------------------------------------------------------------------
+		dbDelta(
+			"CREATE TABLE " . DbTables::gift_cards() . " (
+				id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+				uuid CHAR(36) NOT NULL DEFAULT '',
+				code VARCHAR(32) NOT NULL,
+				initial_value DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+				balance DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+				currency CHAR(3) NOT NULL DEFAULT 'USD',
+				status VARCHAR(20) NOT NULL DEFAULT 'pending',
+				purchaser_client_id BIGINT UNSIGNED NULL,
+				recipient_client_id BIGINT UNSIGNED NULL,
+				recipient_email VARCHAR(200) NULL,
+				recipient_name VARCHAR(200) NULL,
+				gift_message TEXT NULL,
+				transaction_id VARCHAR(200) NULL,
+				is_demo TINYINT(1) NOT NULL DEFAULT 0,
+				expires_at DATETIME NULL,
+				created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+				activated_at DATETIME NULL,
+				redeemed_at DATETIME NULL,
+				PRIMARY KEY  (id),
+				UNIQUE KEY uuid (uuid),
+				UNIQUE KEY code (code),
+				KEY idx_status (status),
+				KEY idx_recipient_email (recipient_email),
+				KEY idx_expires_at (expires_at)
+			) ENGINE=InnoDB {$charset_collate};"
+		);
+
+		// -----------------------------------------------------------------------
+		// {prefix}gg_session_instructors — co-instructor junction (Team Teaching).
+		//
+		// One row per (session × co-instructor). Holds CO-instructors ONLY — the
+		// lead instructor stays on gg_sessions.instructor_id and is never
+		// duplicated here (rule: the lead is the instructor of record). Purely
+		// additive: empty = "no co-instructors," the correct default for every
+		// existing session, so no backfill is needed. instructor_id is a
+		// ggrove_instructor POST id (not a WP user id). See docs/team-teaching-spec.md.
+		// -----------------------------------------------------------------------
+		dbDelta(
+			"CREATE TABLE " . DbTables::session_instructors() . " (
+				id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+				session_id BIGINT UNSIGNED NOT NULL,
+				instructor_id BIGINT UNSIGNED NOT NULL,
+				role VARCHAR(20) NOT NULL DEFAULT 'co',
+				position SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+				created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+				PRIMARY KEY  (id),
+				UNIQUE KEY session_instructor_role (session_id, instructor_id, role),
+				KEY idx_session (session_id),
+				KEY idx_instructor (instructor_id)
+			) ENGINE=InnoDB {$charset_collate};"
+		);
+
+		// -----------------------------------------------------------------------
+		// {prefix}gg_automations — scheduler queue for advanced notifications.
+		//
+		// One row per scheduled notification. Listeners on existing actions
+		// insert rows at event time; AutomationDispatcher reads pending rows
+		// every 5 minutes and dispatches the matching sender.
+		//
+		// Distinct from gg_notifications_log (audit trail of what went out) —
+		// this table is the *queue*, log is the *receipt*.
+		// -----------------------------------------------------------------------
+		dbDelta(
+			"CREATE TABLE " . DbTables::automations() . " (
+				id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+				automation_type VARCHAR(64) NOT NULL,
+				client_id BIGINT UNSIGNED NULL,
+				related_id BIGINT UNSIGNED NULL,
+				related_type VARCHAR(32) NULL,
+				scheduled_for DATETIME NOT NULL,
+				status VARCHAR(16) NOT NULL DEFAULT 'pending',
+				idempotency_key VARCHAR(191) NOT NULL,
+				payload LONGTEXT NULL,
+				attempts TINYINT UNSIGNED NOT NULL DEFAULT 0,
+				last_error TEXT NULL,
+				sent_at DATETIME NULL,
+				created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+				updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+				PRIMARY KEY  (id),
+				UNIQUE KEY idempotency_key (idempotency_key),
+				KEY status_scheduled (status, scheduled_for),
+				KEY type_related (automation_type, related_id, related_type),
+				KEY client_type (client_id, automation_type)
+			) ENGINE=InnoDB {$charset_collate};"
+		);
+
+		// -----------------------------------------------------------------------
+		// {prefix}gg_enrollments — one row per (client × enrollment course)
+		//
+		// Enrollment classes (ggrove_class with class mode = 'enrollment') sell as
+		// a multi-session course rather than per-session. One enrollment fans
+		// out into N child gg_bookings rows linked via gg_bookings.enrollment_id
+		// — instructor rosters, attendance, capacity, and waitlist all key off
+		// gg_bookings exactly as they do for drop-in bookings, but the parent
+		// enrollment row carries the financial / lifecycle state (purchase
+		// price, refund policy, cancellation).
+		// -----------------------------------------------------------------------
+		dbDelta(
+			"CREATE TABLE " . DbTables::enrollments() . " (
+				id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+				client_id BIGINT UNSIGNED NOT NULL,
+				class_id BIGINT UNSIGNED NOT NULL,
+				status VARCHAR(20) NOT NULL DEFAULT 'active',
+				enrolled_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+				total_sessions SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+				purchase_price DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+				currency CHAR(3) NOT NULL DEFAULT 'USD',
+				payment_status VARCHAR(20) NOT NULL DEFAULT 'pending',
+				transaction_id VARCHAR(200) NULL,
+				stripe_payment_intent_id VARCHAR(200) NULL,
+				is_open_enrollment TINYINT(1) NOT NULL DEFAULT 0,
+				cancelled_at DATETIME NULL,
+				cancellation_reason TEXT NULL,
+				refund_amount DECIMAL(10,2) NULL,
+				notes TEXT NULL,
+				created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+				updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+				PRIMARY KEY  (id),
+				KEY client_id (client_id),
+				KEY class_id (class_id),
+				KEY status (status),
+				KEY client_class (client_id,class_id)
+			) ENGINE=InnoDB {$charset_collate};"
+		);
+
+		// -----------------------------------------------------------------------
+		// {prefix}gg_availability — recurring weekly availability windows
+		// for service-bound appointments. One row per day-of-week + time
+		// range. AvailabilityService::generate_slots() projects these onto
+		// a date range to produce bookable slots. See Appointments arc
+		// Stage 3.A.
+		// -----------------------------------------------------------------------
+		dbDelta(
+			"CREATE TABLE " . DbTables::availability() . " (
+				id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+				service_id BIGINT UNSIGNED NOT NULL,
+				day_of_week TINYINT UNSIGNED NOT NULL,
+				start_time TIME NOT NULL,
+				end_time TIME NOT NULL,
+				slot_duration_min SMALLINT UNSIGNED NOT NULL DEFAULT 30,
+				slot_interval_min SMALLINT UNSIGNED NOT NULL DEFAULT 30,
+				capacity SMALLINT UNSIGNED NOT NULL DEFAULT 1,
+				valid_from DATE NULL,
+				valid_until DATE NULL,
+				timezone VARCHAR(64) NOT NULL DEFAULT 'UTC',
+				created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+				updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+				PRIMARY KEY  (id),
+				KEY service_id (service_id),
+				KEY service_day (service_id,day_of_week)
+			) ENGINE=InnoDB {$charset_collate};"
+		);
+
+		// -----------------------------------------------------------------------
+		// {prefix}gg_client_documents — files uploaded to client records
+		// dbDelta like every other table: it probes with SHOW TABLES itself and
+		// only DESCRIBEs a table that exists, so first activation logs no wpdb
+		// error (the reason this table once had a hand-rolled existence probe
+		// in front of a raw CREATE TABLE).
+		// -----------------------------------------------------------------------
+		dbDelta(
+			"CREATE TABLE " . DbTables::client_documents() . " (
+				id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+				client_id BIGINT UNSIGNED NOT NULL,
+				filename VARCHAR(255) NOT NULL DEFAULT '',
+				original_name VARCHAR(255) NOT NULL DEFAULT '',
+				label VARCHAR(255) NOT NULL DEFAULT '',
+				file_type VARCHAR(100) NOT NULL DEFAULT '',
+				file_size BIGINT UNSIGNED NOT NULL DEFAULT 0,
+				uploaded_by BIGINT UNSIGNED NOT NULL DEFAULT 0,
+				uploaded_at DATETIME NOT NULL,
+				PRIMARY KEY  (id),
+				KEY client_id (client_id)
+			) ENGINE=InnoDB {$charset_collate};"
+		);
+
+		// -----------------------------------------------------------------------
+		// {prefix}gg_stripe_webhook_log — Stripe webhook event idempotency log.
+		// One row per Stripe event_id received. UNIQUE KEY on event_id makes
+		// duplicate webhook deliveries fail loudly at INSERT, which
+		// WebhookController turns into a 200 short-circuit before any
+		// processing runs. Spec: bundle-handshakes.md §2.1 readiness.
+		// -----------------------------------------------------------------------
+		dbDelta(
+			"CREATE TABLE " . DbTables::stripe_webhook_log() . " (
+				id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+				event_id VARCHAR(255) NOT NULL,
+				event_type VARCHAR(100) NOT NULL DEFAULT '',
+				received_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+				PRIMARY KEY  (id),
+				UNIQUE KEY event_id (event_id),
+				KEY received_at (received_at)
+			) ENGINE=InnoDB {$charset_collate};"
+		);
+
+		// -----------------------------------------------------------------------
+		// {prefix}gg_session_credits — lot-based session-entitlement ledger.
+		//
+		// Each grant is an immutable lot (one row) with a decrementing
+		// count_remaining and its own expires_at. Consumption draws down the
+		// soonest-expiring, non-empty, non-expired lot first (FIFO-by-expiry).
+		// A booking that consumes a credit records which lot it drew from on
+		// gg_bookings.session_credit_id so cancellation can refund that exact
+		// lot. See docs/session-credits-ledger-spec.md.
+		// -----------------------------------------------------------------------
+		dbDelta(
+			"CREATE TABLE " . DbTables::session_credits() . " (
+				id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+				client_id BIGINT UNSIGNED NOT NULL,
+				class_type_id BIGINT UNSIGNED NOT NULL,
+				count_granted INT UNSIGNED NOT NULL,
+				count_remaining INT UNSIGNED NOT NULL,
+				granted_at DATETIME NOT NULL,
+				expires_at DATETIME NULL,
+				source VARCHAR(40) NOT NULL,
+				source_ref VARCHAR(191) NULL,
+				created_at DATETIME NOT NULL,
+				PRIMARY KEY  (id),
+				KEY client_class (client_id,class_type_id),
+				KEY draw_order (client_id,class_type_id,expires_at),
+				KEY source_lookup (source,source_ref)
+			) ENGINE=InnoDB {$charset_collate};"
+		);
+
+		// -----------------------------------------------------------------------
+		// {prefix}gg_waiver_signatures — client waiver signing records
+		// dbDelta — see the gg_client_documents note above.
+		// -----------------------------------------------------------------------
+		dbDelta(
+			"CREATE TABLE " . DbTables::waiver_signatures() . " (
+				id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+				uuid CHAR(36) NOT NULL DEFAULT '',
+				client_id BIGINT UNSIGNED NOT NULL,
+				waiver_id BIGINT UNSIGNED NOT NULL,
+				version_signed VARCHAR(64) NOT NULL DEFAULT '',
+				signed_at DATETIME NOT NULL,
+				ip_address VARCHAR(45) NOT NULL DEFAULT '',
+				method VARCHAR(16) NOT NULL DEFAULT 'online',
+				PRIMARY KEY  (id),
+				UNIQUE KEY uuid (uuid),
+				KEY client_waiver (client_id,waiver_id),
+				KEY waiver_id (waiver_id)
+			) ENGINE=InnoDB {$charset_collate};"
+		);
+
+		// -----------------------------------------------------------------------
+		// {prefix}gg_household_invites — adult invite/accept consent flow
+		// (Family Accounts Phase 4). One row per invite a payer sends to an adult
+		// to join their household. The signed accept token is derived from
+		// (id | created_at) — no token column. status ∈ pending|accepted|declined
+		// |cancelled|expired. accepted_client_id records who linked. The row is
+		// never deleted (audit trail) — cancel/expire flips status. See
+		// docs/family-accounts-spec.md §7.
+		// -----------------------------------------------------------------------
+		dbDelta(
+			"CREATE TABLE " . DbTables::household_invites() . " (
+				id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+				uuid CHAR(36) NOT NULL DEFAULT '',
+				payer_client_id BIGINT UNSIGNED NOT NULL,
+				email VARCHAR(200) NOT NULL DEFAULT '',
+				invited_name VARCHAR(200) NOT NULL DEFAULT '',
+				status VARCHAR(16) NOT NULL DEFAULT 'pending',
+				accepted_client_id BIGINT UNSIGNED NULL,
+				created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+				expires_at DATETIME NULL,
+				accepted_at DATETIME NULL,
+				PRIMARY KEY  (id),
+				UNIQUE KEY uuid (uuid),
+				KEY idx_payer (payer_client_id),
+				KEY idx_email (email),
+				KEY idx_payer_status (payer_client_id, status)
+			) ENGINE=InnoDB {$charset_collate};"
+		);
+
+		// -----------------------------------------------------------------------
+		// {prefix}gg_membership_requests — approval-gated membership requests.
+		//
+		// When a membership package has gg_package_requires_approval=1, the buyer
+		// submits a REQUEST (no charge) instead of subscribing directly. The studio
+		// approves or rejects; on approval the buyer completes the normal subscribe
+		// flow and the request is marked 'fulfilled'. The recurring subscription is
+		// only ever created AFTER approval — no charge-then-refund.
+		//
+		// Lifecycle: pending → approved → fulfilled, or pending → rejected. Rows are
+		// never deleted (audit trail, rule 11) — status carries the state. See
+		
+		// -----------------------------------------------------------------------
+		dbDelta(
+			"CREATE TABLE " . DbTables::membership_requests() . " (
+				id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+				uuid CHAR(36) NOT NULL DEFAULT '',
+				client_id BIGINT UNSIGNED NOT NULL,
+				package_id BIGINT UNSIGNED NOT NULL,
+				status VARCHAR(20) NOT NULL DEFAULT 'pending',
+				proposed_amount DECIMAL(10,2) NULL,
+				agreed_amount DECIMAL(10,2) NULL,
+				agreed_days VARCHAR(20) NULL,
+				customer_note TEXT NULL,
+				studio_note TEXT NULL,
+				client_package_id BIGINT UNSIGNED NULL,
+				decided_by BIGINT UNSIGNED NULL,
+				created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+				decided_at DATETIME NULL,
+				fulfilled_at DATETIME NULL,
+				updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+				PRIMARY KEY  (id),
+				UNIQUE KEY uuid (uuid),
+				KEY idx_client (client_id),
+				KEY idx_package (package_id),
+				KEY idx_status (status),
+				KEY idx_client_status (client_id, status)
+			) ENGINE=InnoDB {$charset_collate};"
+		);
+	}
+}
