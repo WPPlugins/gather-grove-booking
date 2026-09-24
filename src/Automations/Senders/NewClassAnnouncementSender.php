@@ -39,6 +39,7 @@ final class NewClassAnnouncementSender extends AutomationSender {
 			return false;
 		}
 		$this->class_id = $class_id;
+		$this->label_class_id = $class_id;
 
 		// Class must still be published.
 		$class_post = get_post( $class_id );
@@ -89,7 +90,7 @@ final class NewClassAnnouncementSender extends AutomationSender {
 			'new_class_announcement',
 			sprintf(
 				/* translators: %s: class name */
-				__( "We just added a new class: %s", 'gather-grove-booking' ),
+				__( "We just added a new {class_label_singular_lower}: %s", 'gather-grove-booking' ),
 				$this->class_name
 			),
 			$this->tokens()
@@ -101,7 +102,7 @@ final class NewClassAnnouncementSender extends AutomationSender {
 		$intro    = $this->template_intro( 'new_class_announcement', $tokens );
 		$fallback = sprintf(
 			/* translators: 1: client name 2: class name */
-			__( "Hi %1\$s — we just added %2\$s to the schedule. Spots are filling up, so grab one if it sounds like your kind of class.", 'gather-grove-booking' ),
+			__( "Hi %1\$s — we just added %2\$s to the schedule. Spots are filling up, so grab one if it sounds like your kind of {class_label_singular_lower}.", 'gather-grove-booking' ),
 			$this->client_name,
 			$this->class_name
 		);
@@ -113,9 +114,9 @@ final class NewClassAnnouncementSender extends AutomationSender {
 
 		return $this->get_template( 'automation-generic.php', [
 			'heading'   => $this->template_heading( 'new_class_announcement', __( 'Something new on the schedule', 'gather-grove-booking' ), $tokens ),
-			'intro'     => '' !== $intro ? $intro : $fallback,
+			'intro'     => '' !== $intro ? $intro : $this->replace_tokens( $fallback, $tokens ),
 			'details'   => $details,
-			'cta_label' => $this->template_cta_label( 'new_class_announcement', __( 'See the class', 'gather-grove-booking' ), $tokens ),
+			'cta_label' => $this->template_cta_label( 'new_class_announcement', __( 'See the {class_label_singular_lower}', 'gather-grove-booking' ), $tokens ),
 			'cta_url'   => $this->template_cta_url( 'new_class_announcement', $this->class_url ),
 			'extra_info' => $this->template_extra_info( 'new_class_announcement', '', $tokens ),
 			'signoff'   => $this->template_signoff( 'new_class_announcement', '', $tokens ),

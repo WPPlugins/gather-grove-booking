@@ -26,6 +26,7 @@ defined( 'ABSPATH' ) || exit;
 use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\Admin\Settings\SettingsManager;
 use GatherGrove\Booking\Utilities\DateTimeHelper;
+use GatherGrove\Booking\Utilities\LabelHelper;
 
 final class SubstituteAssignedClientSender extends AutomationSender {
 
@@ -105,6 +106,7 @@ final class SubstituteAssignedClientSender extends AutomationSender {
 		if ( ! empty( $booking->class_id ) ) {
 			$class_post       = get_post( (int) $booking->class_id );
 			$this->class_name = $class_post ? (string) $class_post->post_title : '';
+			$this->label_class_id = (int) $booking->class_id;
 		}
 
 		// Session date/time in location TZ.
@@ -163,7 +165,7 @@ final class SubstituteAssignedClientSender extends AutomationSender {
 			'substitute_assigned_client',
 			sprintf(
 				/* translators: 1: substitute name 2: class name */
-				__( 'Heads-up: %1$s is covering your %2$s class', 'gather-grove-booking' ),
+				__( 'Heads-up: %1$s is covering your %2$s {class_label_singular_lower}', 'gather-grove-booking' ),
 				$this->sub_instructor_name,
 				$this->class_name
 			),
@@ -176,7 +178,7 @@ final class SubstituteAssignedClientSender extends AutomationSender {
 		$intro    = $this->template_intro( 'substitute_assigned_client', $tokens );
 		$fallback = sprintf(
 			/* translators: 1: client name 2: substitute name 3: original instructor 4: class name */
-			__( 'Hi %1$s — quick heads-up: %2$s will be covering for %3$s in your upcoming %4$s class.', 'gather-grove-booking' ),
+			__( 'Hi %1$s — quick heads-up: %2$s will be covering for %3$s in your upcoming %4$s {class_label_singular_lower}.', 'gather-grove-booking' ),
 			$this->client_name,
 			$this->sub_instructor_name,
 			$this->original_instructor_name,
@@ -184,15 +186,15 @@ final class SubstituteAssignedClientSender extends AutomationSender {
 		);
 
 		$details = [
-			[ 'label' => __( 'Class', 'gather-grove-booking' ),       'value' => $this->class_name ],
+			[ 'label' => LabelHelper::class_singular_for( $this->label_class_id ), 'value' => $this->class_name ],
 			[ 'label' => __( 'When', 'gather-grove-booking' ),        'value' => $this->session_when ],
-			[ 'label' => __( 'Instructor', 'gather-grove-booking' ),  'value' => $this->sub_instructor_name ],
+			[ 'label' => LabelHelper::instructor_singular(),                     'value' => $this->sub_instructor_name ],
 			[ 'label' => __( 'Originally', 'gather-grove-booking' ),  'value' => $this->original_instructor_name ],
 		];
 
 		return $this->get_template( 'automation-generic.php', [
 			'heading'   => $this->template_heading( 'substitute_assigned_client', __( 'A change behind the scenes', 'gather-grove-booking' ), $tokens ),
-			'intro'     => '' !== $intro ? $intro : $fallback,
+			'intro'     => '' !== $intro ? $intro : $this->replace_tokens( $fallback, $tokens ),
 			'details'   => $details,
 			'cta_label' => $this->template_cta_label( 'substitute_assigned_client', '', $tokens ),
 			'cta_url'   => $this->template_cta_url( 'substitute_assigned_client', '' ),

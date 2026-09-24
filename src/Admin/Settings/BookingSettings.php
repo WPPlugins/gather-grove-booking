@@ -5,7 +5,7 @@
  * Option stored as array in 'gather_grove_booking'.
  * SettingsManager keys: booking.cancellation_window_hours,
  * booking.waitlist_accept_window_hours, booking.guest_booking_enabled,
- * booking.require_payment_at_booking, booking.require_phone,
+ * booking.require_phone,
  * booking.session_horizon_days, booking.instructor_walk_in_mode,
  * booking.application_fallback, booking.intake_fallback
  */
@@ -66,6 +66,14 @@ final class BookingSettings {
 			self::SECTION_ID
 		);
 
+		add_settings_field(
+			'cancel_refund_to',
+			esc_html__( 'Refunds for on-time cancels', 'gather-grove-booking' ),
+			[ $this, 'render_cancel_refund_to_field' ],
+			self::PAGE_SLUG,
+			self::SECTION_ID
+		);
+
 		// Audit B23: read by the Book Now / schedule widgets and the bell
 		// reminder sweep, but never settable — no field, dropped by the sanitiser.
 		add_settings_field(
@@ -112,14 +120,6 @@ final class BookingSettings {
 			'guest_booking_enabled',
 			esc_html__( 'Guest Booking', 'gather-grove-booking' ),
 			[ $this, 'render_guest_booking_field' ],
-			self::PAGE_SLUG,
-			self::SECTION_ID
-		);
-
-		add_settings_field(
-			'require_payment_at_booking',
-			esc_html__( 'Require Payment at Booking', 'gather-grove-booking' ),
-			[ $this, 'render_require_payment_field' ],
 			self::PAGE_SLUG,
 			self::SECTION_ID
 		);
@@ -251,7 +251,31 @@ final class BookingSettings {
 			(int) $value
 		);
 
-		echo '<p class="description">' . esc_html__( 'How many hours before a session clients may cancel without penalty. Set to 0 to allow cancellation at any time.', 'gather-grove-booking' ) . '</p>';
+		echo '<p class="description">' . esc_html__( 'How many hours before a session clients may cancel and get their payment back. Cancelling later than this is a late cancel (nothing refunded). Set to 0 to allow on-time cancellation right up to the start.', 'gather-grove-booking' ) . '</p>';
+	}
+
+	/**
+	 * Where a card payment goes when a client cancels before the window
+	 * (1.184.0, rule 162). Studio-cancelled classes always refund the card.
+	 */
+	public function render_cancel_refund_to_field(): void {
+		$options = $this->get_options();
+		$value   = 'card' === ( $options['cancel_refund_to'] ?? 'credit' ) ? 'card' : 'credit';
+
+		foreach ( [
+			'credit' => __( 'Return it as studio credit (no card fees; the client spends it on their next class)', 'gather-grove-booking' ),
+			'card'   => __( 'Refund it to the card', 'gather-grove-booking' ),
+		] as $key => $label ) {
+			printf(
+				'<label style="display:block;margin:0 0 4px;"><input type="radio" name="%1$s" value="%2$s"%3$s> %4$s</label>',
+				esc_attr( self::OPTION_NAME . '[cancel_refund_to]' ),
+				esc_attr( $key ),
+				checked( $value, $key, false ),
+				esc_html( $label )
+			);
+		}
+
+		echo '<p class="description">' . esc_html__( 'When a client cancels before the cancellation window, their card payment comes back this way. Class-pack sessions and studio credit always come back. Cancelling inside the window is a late cancel and nothing is refunded. When the studio cancels a class, card payments are always refunded to the card.', 'gather-grove-booking' ) . '</p>';
 	}
 
 	/**
@@ -313,21 +337,6 @@ final class BookingSettings {
 			esc_attr( self::OPTION_NAME . '[guest_booking_enabled]' ),
 			checked( $enabled, true, false ),
 			esc_html__( 'Allow bookings without an account', 'gather-grove-booking' )
-		);
-	}
-
-	/**
-	 * Require payment at booking checkbox.
-	 */
-	public function render_require_payment_field(): void {
-		$options  = $this->get_options();
-		$required = (bool) ( $options['require_payment_at_booking'] ?? true );
-
-		printf(
-			'<label><input type="checkbox" id="gg_require_payment_at_booking" name="%s" value="1" %s /> %s</label>',
-			esc_attr( self::OPTION_NAME . '[require_payment_at_booking]' ),
-			checked( $required, true, false ),
-			esc_html__( 'Collect payment before confirming a booking', 'gather-grove-booking' )
 		);
 	}
 
@@ -548,6 +557,7 @@ final class BookingSettings {
 		return [
 			'guest_waiver_mode'            => $guest_waiver_mode,
 			'cancellation_window_hours'    => absint( $input['cancellation_window_hours'] ?? 24 ),
+			'cancel_refund_to'             => 'card' === ( $input['cancel_refund_to'] ?? 'credit' ) ? 'card' : 'credit',
 			'booking_page_id'              => absint( $input['booking_page_id'] ?? 0 ),
 			'reminder_lead_minutes'        => min( 1440, absint( $input['reminder_lead_minutes'] ?? 60 ) ),
 			'registration_close_value'     => absint( $input['registration_close_value'] ?? 0 ),
@@ -555,7 +565,6 @@ final class BookingSettings {
 			'registration_close_unit'      => $reg_close_unit,
 			'waitlist_accept_window_hours' => max( 1, absint( $input['waitlist_accept_window_hours'] ?? 12 ) ),
 			'guest_booking_enabled'        => ! empty( $input['guest_booking_enabled'] ),
-			'require_payment_at_booking'   => ! empty( $input['require_payment_at_booking'] ),
 			'require_phone'                => ! empty( $input['require_phone'] ),
 			'session_horizon_days'         => max( 30, min( 365, $horizon ) ),
 			'instructor_walk_in_mode'      => $walk_in_mode,

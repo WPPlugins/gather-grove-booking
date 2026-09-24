@@ -918,7 +918,7 @@
 			// Concurrent-booking parity with the class flow: if the slot filled
 			// or vanished while the form was open, refresh the day's slots so the
 			// stale option drops out and the client can pick another time.
-			var refreshCodes = [ 'gg_capacity_full', 'gg_duplicate_booking', 'gg_no_availability', 'gg_invalid_slot' ];
+			var refreshCodes = [ 'gg_capacity_full', 'gg_duplicate_booking', 'gg_no_availability', 'gg_invalid_slot', 'gg_slot_conflict' ];
 			if ( refreshCodes.indexOf( code ) !== -1 && state.selectedDate ) {
 				loadSlots( state.selectedDate );
 			}
@@ -1397,6 +1397,26 @@
 			renderTotal();
 		}
 
+		// Shows the viewer's (new) studio credit as a payment choice. The
+		// server re-checks the balance at booking time (rule 126).
+		function offerCredit( balance, formatted ) {
+			var sel = paySelect;
+			if ( ! sel || balance <= 0 ) {
+				return;
+			}
+			var opt = sel.querySelector( 'option[value="balance"]:not([data-balance-owner="payer"]):not([data-balance-owner="member"])' );
+			if ( ! opt ) {
+				opt = document.createElement( 'option' );
+				opt.value = 'balance';
+				sel.insertBefore( opt, sel.firstChild );
+			}
+			opt.textContent = 'Studio credit (' + ( formatted || money( balance ) ) + ' available)';
+			if ( balance >= ( applied ? applied.final_amount : price ) ) {
+				opt.selected = true;
+				sel.dispatchEvent( new Event( 'change', { bubbles: true } ) );
+			}
+		}
+
 		function apply() {
 			if ( busy ) { return; }
 			if ( applied ) { reset(); return; }
@@ -1433,6 +1453,21 @@
 					busy = false;
 					applyBtn.disabled = false;
 					var data = res.data || {};
+					// A gift card in the promo box (1.182.0): it was redeemed
+					// into studio credit — offer (and, when it covers the
+					// booking, select) the credit option. Logged out: log in.
+					if ( data.kind === 'gift_card' ) {
+						applied = null;
+						say( data.message || '', ! data.redeemed );
+						if ( data.redeemed ) {
+							input.value = '';
+							offerCredit( parseFloat( data.new_balance ) || 0, data.new_balance_formatted || '' );
+						} else if ( data.login_required && window.GGLogin && typeof window.GGLogin.open === 'function' ) {
+							window.GGLogin.open( { onSuccess: function () { location.reload(); } } );
+						}
+						renderTotal();
+						return;
+					}
 					if ( ! res.ok || ! data.valid ) {
 						applied = null;
 						say( data.message || 'Invalid promo code.', true );

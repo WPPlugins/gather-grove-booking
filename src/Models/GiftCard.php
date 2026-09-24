@@ -38,8 +38,11 @@ final class GiftCard {
 	public const STATUS_EXPIRED  = 'expired';
 
 	/**
-	 * Finds a gift card by its code string (case-insensitive — codes are
-	 * stored uppercase, callers may pass any case).
+	 * Finds a gift card by its code string. Forgiving by design (gift cards
+	 * are typed off paper and phone screens): case, whitespace and dashes are
+	 * all ignored, so "gg abcd efgh jkmn" finds GG-ABCD-EFGH-JKMN. The exact
+	 * match runs first (the indexed path); the dash-insensitive fallback only
+	 * runs when it misses.
 	 *
 	 * @param string $code The gift card code.
 	 * @return object|null stdClass row or null.
@@ -47,14 +50,32 @@ final class GiftCard {
 	public static function find_by_code( string $code ): ?object {
 		global $wpdb;
 
+		$normalized = self::normalize_code( $code );
+		if ( '' === $normalized ) {
+			return null;
+		}
+
 		$table = DbTables::gift_cards();
 		$row   = $wpdb->get_row(
 			$wpdb->prepare(
 				"SELECT * FROM %i WHERE code = %s",
 				$table,
-				self::normalize_code( $code )
+				$normalized
 			)
 		);
+
+		if ( ! $row ) {
+			$compact = str_replace( '-', '', $normalized );
+			if ( '' !== $compact ) {
+				$row = $wpdb->get_row(
+					$wpdb->prepare(
+						"SELECT * FROM %i WHERE REPLACE( code, '-', '' ) = %s LIMIT 1",
+						$table,
+						$compact
+					)
+				);
+			}
+		}
 
 		return $row ?: null;
 	}
@@ -115,6 +136,47 @@ final class GiftCard {
 
 		$table   = DbTables::gift_cards();
 		$results = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM %i ORDER BY created_at DESC", $table ));
+
+		return is_array( $results ) ? $results : [];
+	}
+
+	/**
+	 * Front-desk search (1.182.0): matches the code (ignoring dashes, spaces
+	 * and case), the recipient's name or email, or the purchaser's name or
+	 * email. Newest first. An empty term returns every card.
+	 *
+	 * @return object[]
+	 */
+	public static function search( string $term ): array {
+		global $wpdb;
+
+		$term = trim( $term );
+		if ( '' === $term ) {
+			return self::get_all();
+		}
+
+		$like      = '%' . $wpdb->esc_like( $term ) . '%';
+		$code_like = '%' . $wpdb->esc_like( str_replace( '-', '', self::normalize_code( $term ) ) ) . '%';
+
+		$results = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT g.* FROM %i g
+				 LEFT JOIN %i c ON c.id = g.purchaser_client_id
+				 WHERE REPLACE( g.code, '-', '' ) LIKE %s
+				    OR g.recipient_name LIKE %s
+				    OR g.recipient_email LIKE %s
+				    OR c.name LIKE %s
+				    OR c.email LIKE %s
+				 ORDER BY g.created_at DESC",
+				DbTables::gift_cards(),
+				DbTables::clients(),
+				$code_like,
+				$like,
+				$like,
+				$like,
+				$like
+			)
+		);
 
 		return is_array( $results ) ? $results : [];
 	}
@@ -225,11 +287,13 @@ final class GiftCard {
 	}
 
 	/**
-	 * Normalizes a code for storage + lookup: uppercase, trimmed. Codes are
-	 * generated uppercase (GiftCardService::generate_code) so this guarantees
-	 * a user typing lowercase still matches.
+	 * Normalizes a code for storage + lookup: uppercase, all whitespace
+	 * removed. Codes are generated uppercase (GiftCardService::generate_code)
+	 * so this guarantees a user typing lowercase, or copying "GG-ABCD - EFGH"
+	 * with stray spaces, still matches. Dashes are kept here (they are part of
+	 * the stored code); find_by_code() handles a dash-less entry.
 	 */
 	public static function normalize_code( string $code ): string {
-		return strtoupper( trim( $code ) );
+		return strtoupper( (string) preg_replace( '/\s+/u', '', $code ) );
 	}
 }

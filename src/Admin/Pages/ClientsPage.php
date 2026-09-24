@@ -55,6 +55,7 @@ final class ClientsPage {
 		add_action( 'wp_ajax_gather_grove_admin_preview_founding_cohort', [ $this, 'ajax_preview_founding_cohort' ] );
 		add_action( 'wp_ajax_gather_grove_admin_import_founding_cohort',  [ $this, 'ajax_import_founding_cohort' ] );
 		add_action( 'wp_ajax_gather_grove_admin_debit_balance',      [ $this, 'ajax_debit_balance' ] );
+		add_action( 'wp_ajax_gather_grove_admin_redeem_gift_card',   [ $this, 'ajax_redeem_gift_card' ] );
 		add_action( 'wp_ajax_gather_grove_admin_grant_session_credit', [ $this, 'ajax_grant_session_credit' ] );
 		add_action( 'wp_ajax_gather_grove_adjust_package_sessions',  [ $this, 'ajax_adjust_package_sessions' ] );
 		add_action( 'wp_ajax_gather_grove_admin_resend_verification', [ $this, 'ajax_resend_verification' ] );
@@ -170,6 +171,43 @@ final class ClientsPage {
 	 */
 	public function ajax_credit_balance(): void {
 		$this->handle_balance_mutation( 'credit' );
+	}
+
+	/**
+	 * AJAX: redeem a gift card code into THIS client's studio credit — the
+	 * front desk's version of the client's own redeem box (1.182.0, spec
+	 * D13), for the person at the counter holding a printed card. Same
+	 * service, same locking, same audit row as a self-redeem.
+	 */
+	public function ajax_redeem_gift_card(): void {
+		check_ajax_referer( 'gather_grove_admin_balance_action', 'nonce' );
+
+		if ( ! current_user_can( 'gg_manage_bookings' ) && ! current_user_can( 'gg_manage_clients' ) ) {
+			wp_send_json_error( [ 'message' => __( 'Permission denied.', 'gather-grove-booking' ) ], 403 );
+		}
+
+		$client_id = absint( $_POST['client_id'] ?? 0 );
+		$code      = sanitize_text_field( wp_unslash( (string) ( $_POST['code'] ?? '' ) ) );
+		if ( $client_id <= 0 || '' === trim( $code ) ) {
+			wp_send_json_error( [ 'message' => __( 'Enter a gift card code.', 'gather-grove-booking' ) ], 400 );
+		}
+
+		$result = \GatherGrove\Booking\Services\GiftCardService::redeem( $code, $client_id );
+		if ( is_wp_error( $result ) ) {
+			wp_send_json_error( [ 'message' => $result->get_error_message() ], 400 );
+		}
+
+		$currency = (string) SettingsManager::get( 'general.currency', 'USD' );
+		wp_send_json_success( [
+			'message'           => sprintf(
+				/* translators: 1: gift card amount, 2: new credit balance */
+				__( '%1$s added. New studio credit: %2$s.', 'gather-grove-booking' ),
+				CurrencyHelper::format( (float) $result['amount'], $currency ),
+				CurrencyHelper::format( (float) $result['new_balance'], $currency )
+			),
+			'balance'           => (float) $result['new_balance'],
+			'balance_formatted' => CurrencyHelper::format( (float) $result['new_balance'], $currency ),
+		] );
 	}
 
 	/**
@@ -2129,7 +2167,7 @@ Maya Okonkwo,maya@example.com,Robin;Arthur,Unlimited Monthly,650,200,2026-07-10,
 		if ( $current_balance < 0 ) {
 			$hint = __( 'Negative balance — the client owes the studio (book-now-pay-later style).', 'gather-grove-booking' );
 		} elseif ( $current_balance > 0 ) {
-			$hint = __( 'Credit on file. Used automatically as a payment option on the booking form (coming in Stage 2.C).', 'gather-grove-booking' );
+			$hint = __( 'Credit on file. It applies automatically at checkout — classes, packs, memberships, courses and appointments.', 'gather-grove-booking' );
 		} else {
 			$hint = __( 'No credit balance.', 'gather-grove-booking' );
 		}
@@ -2144,6 +2182,21 @@ Maya Okonkwo,maya@example.com,Robin;Arthur,Unlimited Monthly,650,200,2026-07-10,
 		echo '<p class="gg-booking-balance-card__hint">';
 		Ui::muted( $hint );
 		echo '</p>';
+
+		// Front desk: redeem a gift card into this client's credit (1.182.0).
+		printf(
+			'<div class="gg-booking-balance-card__redeem" data-client-id="%1$s" data-nonce="%2$s">'
+				. '<label for="gg-booking-admin-gift-code">%3$s</label> '
+				. '<input type="text" id="gg-booking-admin-gift-code" class="regular-text" autocomplete="off" spellcheck="false" placeholder="%4$s"> '
+				. '<button type="button" class="button" id="gg-booking-admin-gift-redeem">%5$s</button>'
+				. '<p class="gg-booking-balance-card__redeem-result" aria-live="polite"></p>'
+				. '</div>',
+			esc_attr( (string) $gg_client_id ),
+			esc_attr( $balance_nonce ),
+			esc_html__( 'Redeem a gift card code', 'gather-grove-booking' ),
+			esc_attr__( 'Gift card code', 'gather-grove-booking' ),
+			esc_html__( 'Add to credit', 'gather-grove-booking' )
+		);
 
 		if ( ! empty( $balance_transactions ) ) {
 			echo '<h3 class="gg-card__subtitle">' . esc_html__( 'Recent balance activity', 'gather-grove-booking' ) . '</h3>';
@@ -2522,7 +2575,7 @@ Maya Okonkwo,maya@example.com,Robin;Arthur,Unlimited Monthly,650,200,2026-07-10,
 			}
 			$can_refund = ! in_array( $booking->payment_status ?? '', [ 'refunded', 'free' ], true )
 				&& 'confirmed' === ( $booking->status ?? '' )
-				&& in_array( $booking->payment_method ?? '', [ 'stripe', 'package' ], true );
+				&& in_array( $booking->payment_method ?? '', [ 'stripe', 'package', 'balance', 'balance_and_card' ], true );
 
 			$can_cancel = 'confirmed' === ( $booking->status ?? '' );
 
@@ -3162,6 +3215,23 @@ Maya Okonkwo,maya@example.com,Robin;Arthur,Unlimited Monthly,650,200,2026-07-10,
 			[ '%d' ]
 		);
 
+		// Studio credit spent on the pack (1.182.0) goes back to the credit it
+		// came from; the ledger row above only ever held the card portion.
+		$txn_meta       = is_string( $transaction->meta ?? null ) ? json_decode( (string) $transaction->meta, true ) : null;
+		$credit_refund  = is_array( $txn_meta ) ? round( (float) ( $txn_meta['balance_applied'] ?? 0 ), 2 ) : 0.0;
+		if ( $credit_refund > 0 ) {
+			\GatherGrove\Booking\Services\BalanceService::credit(
+				(int) ( $txn_meta['balance_client_id'] ?? $cp->client_id ),
+				$credit_refund,
+				sprintf(
+					/* translators: %s: package name */
+					__( 'Refund to credit: %s', 'gather-grove-booking' ),
+					get_the_title( (int) $cp->package_id )
+				),
+				[ 'client_package_id' => $client_package_id ]
+			);
+		}
+
 		\GatherGrove\Booking\Services\TransactionService::log(
 			'refund',
 			(int) $cp->client_id,
@@ -3186,11 +3256,18 @@ Maya Okonkwo,maya@example.com,Robin;Arthur,Unlimited Monthly,650,200,2026-07-10,
 		] );
 
 		wp_send_json_success( [
-			'message' => sprintf(
-				/* translators: %s: refund amount */
-				__( 'Refund of %s processed successfully.', 'gather-grove-booking' ),
-				\GatherGrove\Booking\Utilities\CurrencyHelper::format( $refund_amount, 'USD' )
-			),
+			'message' => $credit_refund > 0
+				? sprintf(
+					/* translators: 1: amount refunded to the card, 2: amount returned to studio credit */
+					__( 'Refund processed: %1$s to the card, %2$s back to studio credit.', 'gather-grove-booking' ),
+					\GatherGrove\Booking\Utilities\CurrencyHelper::format( $refund_amount, 'USD' ),
+					\GatherGrove\Booking\Utilities\CurrencyHelper::format( $credit_refund, 'USD' )
+				)
+				: sprintf(
+					/* translators: %s: refund amount */
+					__( 'Refund of %s processed successfully.', 'gather-grove-booking' ),
+					\GatherGrove\Booking\Utilities\CurrencyHelper::format( $refund_amount, 'USD' )
+				),
 		] );
 	}
 

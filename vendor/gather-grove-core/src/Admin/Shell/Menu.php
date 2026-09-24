@@ -70,17 +70,12 @@ final class Menu {
 	): void {
 		$modules = $registry->all();
 
-		// R1 — parent only lights up once there's something to unify.
-		if ( count( $modules ) < self::MIN_MODULES ) {
-			return;
-		}
-
 		$can           = $can ?? '\\current_user_can';
 		$add_menu      = $add_menu_page ?? '\\add_menu_page';
 		$add_submenu   = $add_submenu_page ?? '\\add_submenu_page';
 
-		// Per-viewer gate — no visible module means no parent for this user.
-		if ( ! self::viewer_has_visible_module( $registry, $can ) ) {
+		// R1 + the per-viewer gate (see renders_parent()).
+		if ( ! self::renders_parent( $registry, $can ) ) {
 			return;
 		}
 
@@ -163,6 +158,26 @@ final class Menu {
 			self::SLUG_SETTINGS,
 			[ SettingsPage::class, 'render' ]
 		);
+	}
+
+	/**
+	 * Whether {@see build()} creates the `Gather Grove` parent for this viewer.
+	 *
+	 * Both gates in one place so a page that wants to live UNDER the parent
+	 * (core's Wording screen, 0.63.0) can ask the same question the builder
+	 * does and fall back somewhere sensible when the answer is no:
+	 *   - R1: at least {@see MIN_MODULES} registered modules, and
+	 *   - the viewer can see at least one of them.
+	 *
+	 * @param Registry      $registry The assembled shell registry.
+	 * @param callable|null $can      Capability checker; defaults to `current_user_can`.
+	 */
+	public static function renders_parent( Registry $registry, ?callable $can = null ): bool {
+		if ( count( $registry->all() ) < self::MIN_MODULES ) {
+			return false;
+		}
+
+		return self::viewer_has_visible_module( $registry, $can ?? '\\current_user_can' );
 	}
 
 	/**

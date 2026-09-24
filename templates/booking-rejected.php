@@ -23,6 +23,12 @@
 
 defined( 'ABSPATH' ) || exit;
 
+// Custom Labels (rule 124). get_template() injects $class_label / $instructor_label;
+// the settings preview renders templates directly, hence the fallbacks.
+$gg_class_label      = (string) ( $class_label ?? \GatherGrove\Booking\Utilities\LabelHelper::class_singular() );
+$gg_class_lower      = mb_strtolower( $gg_class_label );
+$gg_instructor_label = (string) ( $instructor_label ?? \GatherGrove\Booking\Utilities\LabelHelper::instructor_singular() );
+
 $gg_body_text  = (string) ( $styles['body_text_color']    ?? '#2c2c2c' );
 $gg_muted      = (string) ( $styles['footer_text_color']  ?? '#777' );
 $gg_card_bg    = (string) ( $styles['card_bg_color']      ?? '#f5f0e8' );
@@ -55,7 +61,7 @@ $gg_font_size  = absint( $styles['base_font_size']       ?? 15 );
 			<table role="presentation" width="100%" cellpadding="5" cellspacing="0" border="0">
 				<?php if ( ! empty( $class_name ) ) : ?>
 					<tr>
-						<td style="color:<?php echo esc_attr( $gg_muted ); ?>;font-size:13px;width:32%;vertical-align:top;text-transform:uppercase;letter-spacing:0.5px;"><?php esc_html_e( 'Class', 'gather-grove-booking' ); ?></td>
+						<td style="color:<?php echo esc_attr( $gg_muted ); ?>;font-size:13px;width:32%;vertical-align:top;text-transform:uppercase;letter-spacing:0.5px;"><?php echo esc_html( $gg_class_label ); ?></td>
 						<td style="color:<?php echo esc_attr( $gg_body_text ); ?>;font-size:<?php echo (int) $gg_font_size; ?>px;font-weight:600;vertical-align:top;"><?php echo esc_html( $class_name ); ?></td>
 					</tr>
 				<?php endif; ?>

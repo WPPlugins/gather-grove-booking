@@ -29,6 +29,16 @@
 
 defined( 'ABSPATH' ) || exit;
 
+// Custom Labels (rule 124) + the studio's word for itself (core vocabulary
+// term `studio`). get_template() injects $class_label / $instructor_label;
+// the settings preview renders templates directly, hence the fallbacks.
+$gg_class_label      = (string) ( $class_label ?? \GatherGrove\Booking\Utilities\LabelHelper::class_singular() );
+$gg_class_lower      = mb_strtolower( $gg_class_label );
+$gg_instructor_label = (string) ( $instructor_label ?? \GatherGrove\Booking\Utilities\LabelHelper::instructor_singular() );
+// The studio with its determiner — "the studio", or "Alana" when the
+// studio term is a name (keep-case). Never write "the %s" around it.
+$gg_the_studio = \GatherGrove\Booking\Utilities\LabelHelper::studio_ref( 'the' );
+
 $gg_body_text  = (string) ( $styles['body_text_color']   ?? '#2c2c2c' );
 $gg_muted      = (string) ( $styles['footer_text_color'] ?? '#777' );
 $gg_card_bg    = (string) ( $styles['card_bg_color']     ?? '#f5f0e8' );
@@ -146,9 +156,10 @@ if ( ! empty( $intro ) ) {
 	<strong><?php esc_html_e( 'Refund:', 'gather-grove-booking' ); ?></strong>
 	<?php
 	printf(
-		/* translators: %s: formatted refund amount */
-		esc_html__( 'A refund of %s is due and the studio will arrange it with you directly.', 'gather-grove-booking' ),
-		esc_html( (string) $refund_amount )
+		/* translators: 1: formatted refund amount, 2: the studio with its determiner (e.g. "the studio"), or its name alone when the studio is a name (e.g. "Alana") */
+		esc_html__( 'A refund of %1$s is due and %2$s will arrange it with you directly.', 'gather-grove-booking' ),
+		esc_html( (string) $refund_amount ),
+		esc_html( $gg_the_studio )
 	);
 	?>
 </p>

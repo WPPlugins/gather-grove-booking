@@ -120,6 +120,14 @@ final class Layout {
 		$font_family   = Styles::font_stack( $styles );
 		$web_font_url  = Styles::web_font_url( $styles );
 
+		// ── 0.60.0: leading and the paragraph gap, resolved the same way.
+		// ⚠ `?? 0` for the line height (zero is unset), but `?? null` for the
+		// gap — `clamp_paragraph_gap()` keeps a real `0` and only a
+		// non-numeric means "this consumer has no such key". Passing `0` here
+		// would make every older bag ask for butted paragraphs.
+		$line_height   = Styles::line_height_css( $styles['base_line_height'] ?? 0 );
+		$paragraph_gap = Styles::clamp_paragraph_gap( $styles['base_paragraph_gap'] ?? null );
+
 		// 🔑 The logo's box grows with its height. 300 wide at 80 tall was the
 		// literal; a studio who asks for a 160px logo and gets one capped at
 		// 300 wide has a short wide logo drawn small. The ratio is kept, and

@@ -16,6 +16,7 @@
  *   string $gift_message    Optional personal message (may be empty).
  *   string $redeem_url      Where to go to redeem.
  *   string $cta_label       Redeem button label.
+ *   string $print_url       Printable card page (1.182.0); may be empty.
  *   string $heading         Optional studio-overridable heading (may be empty).
  *   string $signoff         Optional studio-overridable signoff (may be empty).
  *   array  $styles          Resolved email.* style values.
@@ -103,6 +104,30 @@ $gg_font_size  = absint( $styles['base_font_size']        ?? 15 );
 	</tr>
 </table>
 
-<p style="margin:0;color:<?php echo esc_attr( $gg_body_text ); ?>;font-size:<?php echo (int) $gg_font_size; ?>px;">
-	<?php esc_html_e( 'Log in (or create your free account) and enter the code above to add the balance to your account — then spend it on any class or appointment.', 'gather-grove-booking' ); ?>
+<!-- How to use (1.182.0) -->
+<p style="margin:0 0 8px;color:<?php echo esc_attr( $gg_body_text ); ?>;font-size:<?php echo (int) $gg_font_size; ?>px;font-weight:600;">
+	<?php esc_html_e( 'How to use it', 'gather-grove-booking' ); ?>
 </p>
+<ol style="margin:0 0 16px;padding-left:20px;color:<?php echo esc_attr( $gg_body_text ); ?>;font-size:<?php echo (int) $gg_font_size; ?>px;">
+	<li style="margin:0 0 4px;"><?php esc_html_e( 'Click the button above and log in (or create your free account) — the card is added to your studio credit.', 'gather-grove-booking' ); ?></li>
+	<li style="margin:0 0 4px;"><?php esc_html_e( 'Or just type the code into the "Gift card or promo code" box when you check out.', 'gather-grove-booking' ); ?></li>
+	<li style="margin:0;">
+		<?php
+		echo esc_html(
+			sprintf(
+				/* translators: 1: the studio's word for a class, lowercase (e.g. "class"), 2: its word for an appointment, lowercase. */
+				__( 'Your credit applies automatically to any %1$s, class pack, membership, course or %2$s.', 'gather-grove-booking' ),
+				mb_strtolower( \GatherGrove\Booking\Utilities\LabelHelper::class_singular() ),
+				mb_strtolower( \GatherGrove\Booking\Utilities\LabelHelper::service_singular() )
+			)
+		);
+		?>
+	</li>
+</ol>
+
+<?php if ( ! empty( $print_url ) ) : ?>
+	<p style="margin:0;color:<?php echo esc_attr( $gg_body_text ); ?>;font-size:<?php echo (int) $gg_font_size; ?>px;">
+		&#128424;&nbsp;<a href="<?php echo esc_url( $print_url ); ?>" style="color:<?php echo esc_attr( $gg_btn_bg ); ?>;"><?php esc_html_e( 'Print this gift card', 'gather-grove-booking' ); ?></a>
+		<?php esc_html_e( '— handy for giving it in person.', 'gather-grove-booking' ); ?>
+	</p>
+<?php endif; ?>

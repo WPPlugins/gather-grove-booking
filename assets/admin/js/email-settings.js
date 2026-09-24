@@ -233,12 +233,21 @@
 
 	// ── Template content reset ───────────────────────────────────────────────
 
+	// A "notice" callout (data-gg-notice-default) is ON by default: resetting
+	// it restores the default text rather than blanking it (blank = hidden).
+	function restoreNoticeDefaults( $scope ) {
+		$scope.find( 'textarea[data-gg-notice-default]' ).each( function () {
+			$( this ).val( $( this ).attr( 'data-gg-notice-default' ) || '' );
+		} );
+	}
+
 	function initTemplateContentResets() {
 		$( document ).on( 'click', '.gg-booking-template-reset-content', function ( e ) {
 			e.preventDefault();
 			var $accordion = $( this ).closest( 'details' );
 			$accordion.find( '.gg-booking-template-input' ).val( '' );
 			$accordion.find( '.gg-booking-template-textarea' ).val( '' );
+			restoreNoticeDefaults( $accordion );
 			$accordion.find( '.gg-booking-template-customized-badge' ).hide();
 			$( this ).closest( 'p' ).hide();
 		} );
@@ -251,6 +260,7 @@
 				return;
 			}
 			$( '.gg-booking-template-input, .gg-booking-template-textarea' ).val( '' );
+			restoreNoticeDefaults( $( document ) );
 			$( '.gg-booking-template-customized-badge' ).hide();
 			$( '.gg-booking-template-reset-content' ).closest( 'p' ).hide();
 		} );

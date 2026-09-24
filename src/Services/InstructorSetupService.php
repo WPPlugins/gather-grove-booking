@@ -107,7 +107,7 @@ final class InstructorSetupService {
 		if ( ! self::verify_token( $user_id, $token ) ) {
 			return new \WP_Error(
 				'gg_setup_invalid_token',
-				__( 'This setup link is invalid or has expired. Please ask your studio for a new welcome email.', 'gather-grove-booking' ),
+				sprintf( /* translators: %s: the studio with its determiner (e.g. "your studio"), or its name alone when the studio is a name (e.g. "Alana") */ __( 'This setup link is invalid or has expired. Please ask %s for a new welcome email.', 'gather-grove-booking' ), \GatherGrove\Booking\Utilities\LabelHelper::studio_ref( 'your' ) ),
 				[ 'status' => 403 ]
 			);
 		}

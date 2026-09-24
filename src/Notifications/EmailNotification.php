@@ -277,6 +277,19 @@ abstract class EmailNotification {
 			}
 		}
 
+		// Always inject the studio's Custom Labels (rule 124) so a template's
+		// "Class" / "Instructor" row labels follow a rename without every
+		// sender having to pass them. A sender that knows the class /
+		// instructor passes `class_id` / `instructor_id` and gets the
+		// per-type / per-instructor override; otherwise the global label.
+		// An explicit `class_label` / `instructor_label` var always wins.
+		if ( ! isset( $class_label ) || ! is_string( $class_label ) || '' === $class_label ) {
+			$class_label = LabelHelper::class_singular_for( (int) ( $vars['class_id'] ?? 0 ) );
+		}
+		if ( ! isset( $instructor_label ) || ! is_string( $instructor_label ) || '' === $instructor_label ) {
+			$instructor_label = LabelHelper::instructor_singular_for( (int) ( $vars['instructor_id'] ?? 0 ) );
+		}
+
 		// Always inject $styles so content templates can reference color/style
 		// values without callers having to pass them explicitly.
 		if ( ! isset( $styles ) ) {
@@ -365,27 +378,7 @@ abstract class EmailNotification {
 	 * @return array<string, string>
 	 */
 	protected function label_tokens( int $class_id = 0, int $instructor_id = 0, int $service_id = 0 ): array {
-		$class_s    = LabelHelper::class_singular_for( $class_id );
-		$class_p    = LabelHelper::class_plural_for( $class_id );
-		$instr_s    = LabelHelper::instructor_singular_for( $instructor_id );
-		$instr_p    = LabelHelper::instructor_plural_for( $instructor_id );
-		$svc_s      = LabelHelper::service_singular_for( $service_id );
-		$svc_p      = LabelHelper::service_plural_for( $service_id );
-		return [
-			'{class_label_singular}'            => $class_s,
-			'{class_label_plural}'              => $class_p,
-			'{class_label_singular_lower}'      => mb_strtolower( $class_s ),
-			'{class_label_plural_lower}'        => mb_strtolower( $class_p ),
-			'{instructor_label_singular}'       => $instr_s,
-			'{instructor_label_plural}'         => $instr_p,
-			'{instructor_label_singular_lower}' => mb_strtolower( $instr_s ),
-			'{instructor_label_plural_lower}'   => mb_strtolower( $instr_p ),
-			// Appointments arc Stage 3.F (rule 127).
-			'{service_label_singular}'          => $svc_s,
-			'{service_label_plural}'            => $svc_p,
-			'{service_label_singular_lower}'    => mb_strtolower( $svc_s ),
-			'{service_label_plural_lower}'      => mb_strtolower( $svc_p ),
-		];
+		return LabelHelper::email_tokens( $class_id, $instructor_id, $service_id );
 	}
 
 	/**
@@ -460,6 +453,27 @@ abstract class EmailNotification {
 	protected function template_extra_info_for( string $key, string $default = '', array $tokens = [] ): string {
 		$stored = (string) SettingsManager::get( 'email.templates.' . $key . '.extra_info', '' );
 		return $this->replace_template_tokens( '' !== $stored ? $stored : $default, $tokens );
+	}
+
+	/**
+	 * A callout whose default text SHOWS until the studio says otherwise —
+	 * unlike {@see template_extra_info_for()}, where blank means "use the
+	 * default". Three states:
+	 *   - never saved (the key is absent from the stored option) → $default;
+	 *   - saved with text → that text;
+	 *   - saved blank → '' (the template hides the block).
+	 * Used where a template used to hardcode the same advice beside the
+	 * editable box (the reminder's "prepare" tips, the waitlist's "what happens
+	 * next"), so there is ONE block the studio edits or clears. The Emails
+	 * settings screen pre-fills these fields with the default (TEMPLATE_KEYS
+	 * `notice_default`) so saving the page untouched keeps the text.
+	 *
+	 * @param array<string, string> $tokens
+	 */
+	protected function template_notice_for( string $key, string $default, array $tokens = [] ): string {
+		$stored = SettingsManager::get( 'email.templates.' . $key . '.extra_info', null );
+		$text   = null === $stored ? $default : trim( (string) $stored );
+		return $this->replace_template_tokens( $text, $tokens );
 	}
 
 	/**

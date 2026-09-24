@@ -40,7 +40,8 @@
 					return;
 				}
 
-				if ( ! window.confirm( config.i18n.cancelConfirm ) ) {
+				// Per-booking prompt (1.184.0): late cancel, or where the money goes.
+				if ( ! window.confirm( btn.getAttribute( 'data-confirm' ) || config.i18n.cancelConfirm ) ) {
 					return;
 				}
 
@@ -62,9 +63,18 @@
 						}
 						return response.json();
 					} )
-					.then( function () {
+					.then( function ( data ) {
 						var card = btn.closest( '.gg-booking-dashboard__booking-card' );
 						if ( card ) {
+							// Say what happened (refund / credit / late cancel)
+							// before the card fades — 1.184.0.
+							var note = document.createElement( 'p' );
+							note.className = 'gg-booking-dashboard__cancel-result';
+							note.setAttribute( 'role', 'status' );
+							note.textContent = ( data && data.message ) || '';
+							if ( note.textContent && card.parentNode ) {
+								card.parentNode.insertBefore( note, card );
+							}
 							card.style.transition = 'opacity 0.3s ease';
 							card.style.opacity = '0';
 							setTimeout( function () {

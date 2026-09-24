@@ -37,7 +37,7 @@ $display_intro = ! empty( $intro )
 	? (string) $intro
 	: sprintf(
 		/* translators: 1: client name  2: studio name */
-		__( 'Hi %1$s — thanks for signing up with %2$s! We\'ve set up a free account for you so you can manage your bookings and packages, see your class history, and book again with one click next time.', 'gather-grove-booking' ),
+		__( 'Hi %1$s — thanks for signing up with %2$s! We\'ve set up a free account for you so you can manage your bookings and packages, see your booking history, and book again with one click next time.', 'gather-grove-booking' ),
 		(string) ( $client_name ?? '' ),
 		(string) ( $studio_name ?? '' )
 	);

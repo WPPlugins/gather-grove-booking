@@ -257,7 +257,9 @@
 		.then( function ( data ) {
 			applyBtn.disabled = false;
 			applyBtn.textContent = 'Apply';
-			if ( data && data.valid ) {
+			if ( data && data.kind === 'gift_card' ) {
+				handleGiftCardCode( data, codeInput, feedbackEl );
+			} else if ( data && data.valid ) {
 				onSuccess( data );
 			} else {
 				var msg = ( data && data.message ) ? data.message : 'Invalid promo code.';
@@ -272,6 +274,43 @@
 			feedbackEl.style.color = '#b91c1c';
 		} );
 	}
+
+	/**
+	 * The promo box also takes gift cards (1.182.0, docs/gift-cards-everywhere-
+	 * spec.md D1). The server redeems the card into the buyer's studio credit
+	 * and answers `kind: 'gift_card'`; this shows the result and announces the
+	 * new credit so whichever checkout is open can apply it:
+	 *   document 'gg:credit-updated' → detail { balance, formatted }.
+	 * A logged-out buyer is sent through login first (rule 148) — the credit
+	 * needs an account to land in.
+	 *
+	 * Exposed as window.GGGiftCardCode for the other checkout scripts.
+	 */
+	function handleGiftCardCode( data, codeInput, feedbackEl ) {
+		feedbackEl.textContent = data.message || '';
+		if ( data.redeemed ) {
+			feedbackEl.style.color = '#166534';
+			codeInput.value = '';
+			document.dispatchEvent( new CustomEvent( 'gg:credit-updated', {
+				detail: { balance: parseFloat( data.new_balance ) || 0, formatted: data.new_balance_formatted || '' }
+			} ) );
+			return;
+		}
+		feedbackEl.style.color = '#b91c1c';
+		if ( data.login_required ) {
+			promptLogin();
+		}
+	}
+	window.GGGiftCardCode = {
+		handle: handleGiftCardCode,
+		// The shared "Gift card or promo code" request, for checkouts outside
+		// this IIFE (the enrollment panel): same endpoint, same handling.
+		apply: function ( codeInput, applyBtn, feedbackEl, amount, onPromo ) {
+			applyPromoCode( codeInput, applyBtn, feedbackEl, 'dropin', function () { return amount; }, onPromo || function () {} );
+		},
+		portions: function ( amount, balance ) { return ggCreditPortions( amount, balance ); },
+		money: function ( amount ) { return formatMoney( amount ); }
+	};
 
 	// -----------------------------------------------------------------------
 	// Booking Form
@@ -679,6 +718,18 @@
 		// check ownership.
 		loadAvailablePackages( null );
 
+		// A gift card typed into the promo box just became credit: re-resolve
+		// the funding options (for the selected member, if any) so the credit
+		// shows up — and, when it covers the class, is selected (1.182.0).
+		document.addEventListener( 'gg:credit-updated', function () {
+			var checkedMember = document.querySelector( '.gg-booking-member-selector input:checked' );
+			if ( checkedMember ) {
+				checkedMember.dispatchEvent( new Event( 'change', { bubbles: true } ) );
+			} else {
+				loadAvailablePackages( null );
+			}
+		} );
+
 		// Family Accounts (Phase 1) — wire the "Who is this for?" selector +
 		// inline add-member control.
 		initMemberSelector( form );
@@ -1001,10 +1052,13 @@
 			note.setAttribute( 'role', 'status' );
 			selector.appendChild( note );
 		}
-		note.textContent = ( name ? name : 'That person' )
-			+ ' has been added to your household. Because they have their own account,'
-			+ ' they choose whether you can book for them — they can turn that on from'
-			+ ' the Household section of their account, or the studio can set it up.';
+		var linkedTpl = getConfig( 'i18n', {} ).householdLinkedNote;
+		note.textContent = linkedTpl
+			? linkedTpl.split( '{name}' ).join( name ? name : 'That person' )
+			: ( name ? name : 'That person' )
+				+ ' has been added to your household. Because they have their own account,'
+				+ ' they choose whether you can book for them — they can turn that on from'
+				+ ' the Household section of their account, or the studio can set it up.';
 	}
 
 	/**
@@ -3126,6 +3180,13 @@
 		var needsCard = ( price > 0 || '1' === modal.dataset.pwywBand )
 			&& modal.dataset.collectionMethod !== 'send_invoice';
 
+		// Studio credit (1.182.0): a one-off pack the credit fully covers
+		// needs no card. A membership always keeps its card — renewals.
+		var credit = syncPackageCredit( modal );
+		if ( needsCard && credit.covers && ( modal.dataset.packageType || 'class_pack' ) !== 'membership' ) {
+			needsCard = false;
+		}
+
 		cardWrapper.style.display = needsCard ? 'block' : 'none';
 
 		// Keep the Element's amount in step with the sliding-scale figure and
@@ -3140,6 +3201,96 @@
 				// rebuilds it with the right amount anyway.
 			}
 		}
+	}
+
+	/**
+	 * Credit + card split — the browser twin of BalanceCheckout::portions()
+	 * (Stripe's 50¢ floor included) so the summary matches the charge.
+	 */
+	function ggCreditPortions( amount, balance ) {
+		amount = Math.round( amount * 100 ) / 100;
+		if ( amount <= 0 || balance <= 0 ) {
+			return { mode: 'card', balance: 0, card: Math.max( 0, amount ) };
+		}
+		if ( balance >= amount ) {
+			return { mode: 'balance', balance: amount, card: 0 };
+		}
+		var bal  = Math.round( balance * 100 ) / 100;
+		var card = Math.round( ( amount - bal ) * 100 ) / 100;
+		if ( card > 0 && card < 0.5 ) {
+			bal  = Math.round( ( bal - ( 0.5 - card ) ) * 100 ) / 100;
+			card = 0.5;
+		}
+		if ( bal <= 0 ) {
+			return { mode: 'card', balance: 0, card: amount };
+		}
+		return { mode: 'split', balance: bal, card: card };
+	}
+
+	/** What the modal's package costs right now, after sliding scale + promo. */
+	function ggPackageDue( modal ) {
+		var price    = parseFloat( modal.dataset.price || '0' );
+		var typed    = parseFloat( modal.dataset.chosenAmount );
+		var eff      = ( '1' === modal.dataset.pwywBand && ! isNaN( typed ) ) ? typed : price;
+		var discount = parseFloat( ( window.gatherGroveBooking.packageShop || {} ).discount || 0 );
+		return Math.max( 0, eff - discount );
+	}
+
+	/**
+	 * Renders the "Use my studio credit" row (1.182.0) and returns how the
+	 * credit would apply: { use, portions, covers }. Hidden for gifts (D7),
+	 * guests, an invoiced membership, a free total, or no credit.
+	 */
+	function syncPackageCredit( modal ) {
+		var row     = document.getElementById( 'gg-booking-package-credit' );
+		var none    = { use: false, portions: null, covers: false };
+		if ( ! row ) {
+			return none;
+		}
+		var balance  = parseFloat( row.dataset.balance || '0' );
+		var gift     = document.getElementById( 'gg-booking-for-someone-check' );
+		var isGift   = gift ? gift.checked : false;
+		var due      = ggPackageDue( modal );
+		var isMember = ( modal.dataset.packageType || 'class_pack' ) === 'membership';
+		var invoiced = modal.dataset.collectionMethod === 'send_invoice';
+
+		if ( balance <= 0 || isGift || due <= 0 || ( isMember && invoiced ) ) {
+			row.style.display = 'none';
+			return none;
+		}
+		row.style.display = '';
+
+		var check    = document.getElementById( 'gg-booking-package-use-credit' );
+		var labelEl  = document.getElementById( 'gg-booking-package-credit-label' );
+		var summary  = document.getElementById( 'gg-booking-package-credit-summary' );
+		var use      = check ? check.checked : true;
+		var portions = ggCreditPortions( due, balance );
+
+		if ( labelEl ) {
+			labelEl.textContent = ggPackageI18n( 'useCredit', 'Use my studio credit' )
+				+ ' (' + formatMoney( balance ) + ' ' + ggPackageI18n( 'available', 'available' ) + ')';
+		}
+		if ( summary ) {
+			if ( ! use || portions.mode === 'card' ) {
+				summary.textContent = '';
+			} else if ( isMember ) {
+				summary.textContent = ggPackageI18n( 'creditFirstPayment', 'Your credit covers %s of your first payment. Renewals are charged to your card.' )
+					.replace( '%s', formatMoney( portions.balance ) );
+			} else if ( portions.mode === 'balance' ) {
+				summary.textContent = ggPackageI18n( 'creditCoversAll', 'Your credit covers the whole %s — no card needed.' )
+					.replace( '%s', formatMoney( due ) );
+			} else {
+				summary.textContent = ggPackageI18n( 'creditSplit', 'Credit −%1$s · Card %2$s' )
+					.replace( '%1$s', formatMoney( portions.balance ) )
+					.replace( '%2$s', formatMoney( portions.card ) );
+			}
+		}
+
+		return {
+			use:      use && portions.mode !== 'card',
+			portions: portions,
+			covers:   use && portions.mode === 'balance'
+		};
 	}
 
 	/** The studio's ISO currency, lowercased, as Stripe Elements wants it. */
@@ -3618,6 +3769,18 @@
 					cardWrapper.style.display = needsCard ? 'block' : 'none';
 				}
 
+				// Studio credit (1.182.0) applies by default on every open. The
+				// Element below still mounts, so unticking the credit brings
+				// the card straight back.
+				var useCreditOnOpen = document.getElementById( 'gg-booking-package-use-credit' );
+				if ( useCreditOnOpen ) {
+					useCreditOnOpen.checked = true;
+				}
+				var creditOnOpen = syncPackageCredit( modal );
+				if ( cardWrapper && needsCard && creditOnOpen.covers && ( modal.dataset.packageType || 'class_pack' ) !== 'membership' ) {
+					cardWrapper.style.display = 'none';
+				}
+
 				// Mount the Stripe Payment Element if needed.
 				//
 				// 1.116.0 replaced the card-only Element here. A studio that has
@@ -3663,10 +3826,39 @@
 			} );
 		} );
 
+		// Studio credit row (1.182.0): toggling it, or a gift card redeemed in
+		// the code box, re-plans the payment and the card field.
+		var useCreditEl = document.getElementById( 'gg-booking-package-use-credit' );
+		if ( useCreditEl ) {
+			useCreditEl.addEventListener( 'change', function () {
+				var m = document.getElementById( 'gg-booking-package-purchase-modal' );
+				if ( m ) {
+					syncPackageCardVisibility( m );
+				}
+			} );
+		}
+		document.addEventListener( 'gg:credit-updated', function ( e ) {
+			var creditRow = document.getElementById( 'gg-booking-package-credit' );
+			var m         = document.getElementById( 'gg-booking-package-purchase-modal' );
+			if ( creditRow && e.detail ) {
+				creditRow.dataset.balance = String( e.detail.balance );
+			}
+			if ( useCreditEl ) {
+				useCreditEl.checked = true;
+			}
+			if ( m ) {
+				syncPackageCardVisibility( m );
+			}
+		} );
+
 		// For-someone toggle.
 		var forSomeoneCheckEl = document.getElementById( 'gg-booking-for-someone-check' );
 		if ( forSomeoneCheckEl ) {
 			forSomeoneCheckEl.addEventListener( 'change', function () {
+				var mGift = document.getElementById( 'gg-booking-package-purchase-modal' );
+				if ( mGift ) {
+					syncPackageCardVisibility( mGift );
+				}
 				var recipientSection = document.getElementById( 'gg-booking-recipient-section' );
 				if ( recipientSection ) {
 					recipientSection.style.display = this.checked ? 'block' : 'none';
@@ -3736,6 +3928,9 @@
 					if ( cardWrapperRestore ) {
 						cardWrapperRestore.style.display = pPrice > 0 ? 'block' : 'none';
 					}
+					if ( modal ) {
+						syncPackageCardVisibility( modal );
+					}
 					return;
 				}
 
@@ -3761,6 +3956,9 @@
 						var cardWrapperModal = document.getElementById( 'gg-booking-package-card-wrapper' );
 						if ( cardWrapperModal ) {
 							cardWrapperModal.style.display = data.final_amount > 0 ? 'block' : 'none';
+						}
+						if ( modal && data.final_amount > 0 ) {
+							syncPackageCardVisibility( modal );
 						}
 					}
 				);
@@ -3830,8 +4028,14 @@
 					// mounted. The server enforces the same rule.
 					var wantsInvoice = modal.dataset.collectionMethod === 'send_invoice';
 
+					// Studio credit (1.182.0) — never for a gift (D7).
+					var creditPlan  = isForSomeone ? { use: false, covers: false } : syncPackageCredit( modal );
+					var creditCovers = creditPlan.covers && packageType !== 'membership';
+
 					// Get Stripe payment method if final price > 0.
 					if ( wantsInvoice ) {
+						paymentMethodId = '';
+					} else if ( creditCovers ) {
 						paymentMethodId = '';
 					} else if ( finalPrice > 0 ) {
 						var stripe      = window.gatherGroveBooking.packageShop.stripe;
@@ -3899,6 +4103,9 @@
 							package_id:        packageId,
 							payment_method_id: paymentMethodId
 						};
+						if ( creditPlan.use ) {
+							body.use_balance = true;
+						}
 						// Variable quantity (1.150.0): only ever set for a pack
 						// whose button carried data-variable-qty="1".
 						if ( modal.dataset.quantity ) {
@@ -4036,8 +4243,33 @@
 					// membership row is already written `pending`, AutoEnroll's
 					// sweep covers `pending` so the child is enrolled today, and
 					// the invoice webhook flips it `active` on settlement.
+					// Credit + card (1.182.0): the card portion is a manual-
+					// confirmation intent. Run the bank's check, then send the
+					// purchase again with the confirmed intent — the server
+					// verifies it and fulfils in that request.
+					if ( data.status === 'requires_action' && data.client_secret && data.resubmit ) {
+						var nextAction = await window.gatherGroveBooking.packageShop.stripe.handleNextAction( {
+							clientSecret: data.client_secret
+						} );
+						if ( nextAction.error ) {
+							throw nextAction.error;
+						}
+						body.payment_intent_id = data.payment_intent_id;
+						delete body.payment_method_id;
+						response = await fetch( getConfig( 'restUrl', '' ) + endpoint, {
+							method:  'POST',
+							credentials: 'same-origin',
+							headers: {
+								'Content-Type': 'application/json',
+								'X-WP-Nonce':   getConfig( 'nonce', '' )
+							},
+							body: JSON.stringify( body )
+						} );
+						data = await response.json();
+					}
+
 					var confirmed = false;
-					if ( data.status === 'requires_action' && data.client_secret ) {
+					if ( data.status === 'requires_action' && data.client_secret && ! data.resubmit ) {
 						var confirmResult = await window.gatherGroveBooking.packageShop.stripe.confirmPayment( {
 							clientSecret: data.client_secret,
 							redirect:     'if_required'
@@ -4298,8 +4530,13 @@
 			balGroup.label = getConfig( 'i18n', {} ).accountBalance || 'Account Balance';
 			balances.forEach( function ( bal ) {
 				var opt = document.createElement( 'option' );
-				opt.value = 'balance';
+				// 'balance' or 'balance_and_card' (credit + card, 1.182.0).
+				opt.value = bal.value || 'balance';
 				opt.dataset.price = dropinPrice;
+				if ( bal.card_due !== undefined ) {
+					opt.dataset.cardDue = bal.card_due;
+				}
+				opt.dataset.creditDefault = bal.covers ? '1' : '0';
 				opt.dataset.isOwned = '0';
 				opt.dataset.balanceClientId = bal.balance_client_id;
 				opt.dataset.balanceOwner = bal.owner || '';
@@ -4442,6 +4679,20 @@
 				defaultOption = opt;
 			}
 		} );
+
+		// Then studio credit (1.182.0): a client holding credit — a redeemed
+		// gift card, a refund — spends it by default instead of reaching for a
+		// card. The server lists credit + card first when the credit is partial.
+		if ( ! defaultOption ) {
+			allOptions.forEach( function( opt ) {
+				if ( ! defaultOption
+					&& opt.dataset.creditDefault === '1'
+					&& ( opt.dataset.balanceOwner || 'self' ) !== 'payer'
+				) {
+					defaultOption = opt;
+				}
+			} );
+		}
 
 		// Fall back to drop-in.
 		if ( ! defaultOption ) {
@@ -4740,6 +4991,86 @@
 			} );
 		}
 
+		// Gift card + studio credit (1.182.0). Courses take no promo codes, so
+		// a valid promo answer here is refused with a plain explanation.
+		var creditRow    = document.getElementById( 'gg-booking-enrollment-credit' );
+		var useCreditEl  = document.getElementById( 'gg-booking-enrollment-use-credit' );
+		var giftApplyEl  = document.getElementById( 'gg-booking-enrollment-gift-apply' );
+
+		function enrollDue() {
+			if ( pwywEnabled ) {
+				var chosenEl = document.getElementById( 'gg-booking-enrollment-chosen-amount' );
+				var chosen   = chosenEl ? parseFloat( chosenEl.value ) : NaN;
+				return isNaN( chosen ) ? coursePrice : chosen;
+			}
+			return coursePrice;
+		}
+
+		function syncEnrollCredit() {
+			var none = { use: false, covers: false };
+			if ( ! creditRow || ! window.GGGiftCardCode ) {
+				return none;
+			}
+			var balance = parseFloat( creditRow.dataset.balance || '0' );
+			var due     = enrollDue();
+			var cardRow = document.getElementById( 'gg-booking-enrollment-card-row' );
+			if ( balance <= 0 || due <= 0 ) {
+				creditRow.style.display = 'none';
+				if ( cardRow ) { cardRow.style.display = ''; }
+				return none;
+			}
+			creditRow.style.display = '';
+			var use      = useCreditEl ? useCreditEl.checked : true;
+			var portions = window.GGGiftCardCode.portions( due, balance );
+			var money    = window.GGGiftCardCode.money;
+			var i18n     = config.i18n || {};
+			var labelEl  = document.getElementById( 'gg-booking-enrollment-credit-label' );
+			var sumEl    = document.getElementById( 'gg-booking-enrollment-credit-summary' );
+			if ( labelEl ) {
+				labelEl.textContent = ( i18n.useCredit || 'Use my studio credit' ) + ' (' + money( balance ) + ' ' + ( i18n.available || 'available' ) + ')';
+			}
+			if ( sumEl ) {
+				if ( ! use || portions.mode === 'card' ) {
+					sumEl.textContent = '';
+				} else if ( portions.mode === 'balance' ) {
+					sumEl.textContent = ( i18n.creditCoversAll || 'Your credit covers the whole %s — no card needed.' ).replace( '%s', money( due ) );
+				} else {
+					sumEl.textContent = ( i18n.creditSplit || 'Credit −%1$s · Card %2$s' ).replace( '%1$s', money( portions.balance ) ).replace( '%2$s', money( portions.card ) );
+				}
+			}
+			var covers = use && portions.mode === 'balance';
+			if ( cardRow ) {
+				cardRow.style.display = covers ? 'none' : '';
+			}
+			return { use: use && portions.mode !== 'card', covers: covers };
+		}
+
+		if ( useCreditEl ) {
+			useCreditEl.addEventListener( 'change', syncEnrollCredit );
+		}
+		var chosenAmountEl = document.getElementById( 'gg-booking-enrollment-chosen-amount' );
+		if ( chosenAmountEl ) {
+			chosenAmountEl.addEventListener( 'input', syncEnrollCredit );
+		}
+		if ( giftApplyEl && window.GGGiftCardCode ) {
+			giftApplyEl.addEventListener( 'click', function () {
+				var codeEl = document.getElementById( 'gg-booking-enrollment-gift-code' );
+				var fbEl   = document.getElementById( 'gg-booking-enrollment-gift-feedback' );
+				window.GGGiftCardCode.apply( codeEl, giftApplyEl, fbEl, Math.max( 0.5, enrollDue() ), function () {
+					fbEl.textContent = ( config.i18n && config.i18n.courseNoPromo ) || 'Promo codes can\'t be used on courses — this box takes gift cards.';
+					fbEl.style.color = '#b91c1c';
+				} );
+			} );
+		}
+		document.addEventListener( 'gg:credit-updated', function ( e ) {
+			if ( creditRow && e.detail ) {
+				creditRow.dataset.balance = String( e.detail.balance );
+				if ( useCreditEl ) { useCreditEl.checked = true; }
+				syncEnrollCredit();
+			}
+		} );
+		syncEnrollCredit();
+
 		form.addEventListener( 'submit', function ( e ) {
 			e.preventDefault();
 			submit();
@@ -4795,6 +5126,17 @@
 			}
 
 			if ( ! paymentRequired ) {
+				postEnrollment( payload, feedback, submitBtn );
+				return;
+			}
+
+			// Studio credit: covers it all → no card at all; partial → the
+			// card below pays the rest.
+			var enrollCredit = syncEnrollCredit();
+			if ( enrollCredit.use ) {
+				payload.use_balance = true;
+			}
+			if ( enrollCredit.covers ) {
 				postEnrollment( payload, feedback, submitBtn );
 				return;
 			}
@@ -4877,6 +5219,22 @@
 						return;
 					}
 
+					// Credit + card: finish the bank check, then resend with the
+					// confirmed intent; the server enrols in that request.
+					if ( result.body.status === 'requires_action' && result.body.client_secret && result.body.resubmit ) {
+						stripe.handleNextAction( { clientSecret: result.body.client_secret } ).then( function ( next ) {
+							if ( next.error ) {
+								showError( feedback, next.error.message );
+								setButtonState( submitBtn, false );
+								return;
+							}
+							payload.payment_intent_id = result.body.payment_intent_id;
+							delete payload.payment_method_id;
+							postEnrollment( payload, feedback, submitBtn );
+						} );
+						return;
+					}
+
 					if ( result.body.status === 'requires_action' && result.body.client_secret ) {
 						stripe.confirmCardPayment( result.body.client_secret, {
 							// eslint-disable-next-line camelcase
@@ -4921,6 +5279,7 @@
 					if ( result.body.status === 'pending_approval' ) {
 						showSuccess(
 							feedback,
+							getConfig( 'i18n', {} ).enrollmentPendingApproval ||
 							'Your enrollment request has been received and is awaiting studio approval. ' +
 							'You\'ll get an email as soon as it\'s reviewed — if it can\'t be approved, ' +
 							'any payment is refunded in full automatically.'
@@ -5053,9 +5412,12 @@
 				var classTitle   = btn.getAttribute( 'data-class-title' ) || 'this course';
 				if ( ! enrollmentId ) { return; }
 
+				var cancelTpl = getConfig( 'i18n', {} ).enrollmentCancelConfirm;
 				var confirmed = window.confirm(
-					'Cancel your enrollment in "' + classTitle + '"?\n\n' +
-					'Your remaining sessions will be released and any refund will be issued per the studio\'s policy.'
+					cancelTpl
+						? cancelTpl.split( '{title}' ).join( classTitle )
+						: 'Cancel your enrollment in "' + classTitle + '"?\n\n' +
+							'Your remaining sessions will be released and any refund will be issued per the studio\'s policy.'
 				);
 				if ( ! confirmed ) { return; }
 

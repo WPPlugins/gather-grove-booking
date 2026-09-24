@@ -14,6 +14,7 @@ namespace GatherGrove\Booking\Notifications;
 defined( 'ABSPATH' ) || exit;
 
 use GatherGrove\Booking\Models\DbTables;
+use GatherGrove\Booking\Admin\Settings\EmailSettings;
 use GatherGrove\Booking\Admin\Settings\SettingsManager;
 use GatherGrove\Booking\Utilities\DateTimeHelper;
 use GatherGrove\Booking\Utilities\Logger;
@@ -71,7 +72,11 @@ final class WaitlistJoinedEmail extends EmailNotification {
 			'{session_date}' => $this->session_date,
 			'{session_time}' => $this->session_time,
 			'{position}'     => (string) $this->position,
+			'{accept_window_hours}' => (string) $this->accept_window_hours,
 		];
+		// Custom Labels (rule 124) so CTA / heading defaults and studio-typed
+		// text can say {class_label_singular} etc.
+		$tokens += $this->label_tokens();
 
 		return $this->get_template(
 			'waitlist-joined.php',
@@ -85,8 +90,11 @@ final class WaitlistJoinedEmail extends EmailNotification {
 				'schedule_url'        => $this->schedule_url,
 				'intro'               => $intro,
 				'heading'             => $this->template_heading_for( 'waitlist_joined', __( "You're on the waitlist", 'gather-grove-booking' ), $tokens ),
-				'extra_info' => $this->template_extra_info_for( 'waitlist_joined', '', $tokens ),
-				'cta_label'  => $this->template_cta_label_for( 'waitlist_joined', __( 'Browse Other Classes', 'gather-grove-booking' ), $tokens ),
+				// ONE "what happens next" block: the template used to hardcode
+				// it beside this editable box. Default text shows until the
+				// studio saves the field; saved blank hides it.
+				'extra_info' => $this->template_notice_for( 'waitlist_joined', EmailSettings::default_notice( 'waitlist_joined' ), $tokens ),
+				'cta_label'  => $this->template_cta_label_for( 'waitlist_joined', __( 'Browse Other {class_label_plural}', 'gather-grove-booking' ), $tokens ),
 				'cta_url'    => $this->template_cta_url_for( 'waitlist_joined', $this->schedule_url ),
 				'signoff'             => $this->template_signoff_for( 'waitlist_joined', '', $tokens ),
 			]
@@ -97,6 +105,9 @@ final class WaitlistJoinedEmail extends EmailNotification {
 	 * Replaces {placeholder} tokens in a subject or body template.
 	 */
 	private function replace_placeholders( string $text ): string {
+		// Stored subject/body may use the label tokens the Placeholders hint
+		// lists ({class_label_singular} …) — resolve them like the defaults do.
+		$text = $this->replace_template_tokens( $text, $this->label_tokens() );
 		return str_replace(
 			[ '{client_name}', '{class_name}', '{session_date}', '{session_time}', '{position}' ],
 			[ $this->client_name, $this->class_name, $this->session_date, $this->session_time, (string) $this->position ],

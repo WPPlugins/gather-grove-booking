@@ -16,6 +16,12 @@
 
 defined( 'ABSPATH' ) || exit;
 
+// Custom Labels (rule 124). get_template() injects $class_label / $instructor_label;
+// the settings preview renders templates directly, hence the fallbacks.
+$gg_class_label      = (string) ( $class_label ?? \GatherGrove\Booking\Utilities\LabelHelper::class_singular() );
+$gg_class_lower      = mb_strtolower( $gg_class_label );
+$gg_instructor_label = (string) ( $instructor_label ?? \GatherGrove\Booking\Utilities\LabelHelper::instructor_singular() );
+
 $gg_body_text  = (string) ( $styles['body_text_color']      ?? '#2c2c2c' );
 $gg_muted      = (string) ( $styles['footer_text_color']    ?? '#777' );
 $gg_card_bg    = (string) ( $styles['card_bg_color']        ?? '#f5f0e8' );
@@ -38,10 +44,11 @@ $gg_font_size  = absint( $styles['base_font_size']         ?? 15 );
 <p style="margin:0 0 24px;color:<?php echo esc_attr( $gg_body_text ); ?>;font-size:<?php echo (int) $gg_font_size; ?>px;">
 	<?php
 	printf(
-		/* translators: 1: client display name  2: class name */
-		esc_html__( 'Hi %1$s, this class is currently full but we have you on the waitlist for %2$s. We\'ll let you know if a spot opens.', 'gather-grove-booking' ),
+		/* translators: 1: client display name  2: class name  3: the studio's word for a class, lowercase (e.g. "class", "session") */
+		esc_html__( 'Hi %1$s, this %3$s is currently full but we have you on the waitlist for %2$s. We\'ll let you know if a spot opens.', 'gather-grove-booking' ),
 		esc_html( $client_name ?? '' ),
-		esc_html( $class_name ?? '' )
+		esc_html( $class_name ?? '' ),
+		esc_html( $gg_class_lower )
 	);
 	?>
 </p>
@@ -57,7 +64,7 @@ $gg_font_size  = absint( $styles['base_font_size']         ?? 15 );
 				<?php if ( ! empty( $class_name ) ) : ?>
 				<tr>
 					<td style="color:<?php echo esc_attr( $gg_muted ); ?>;font-size:13px;width:36%;vertical-align:top;text-transform:uppercase;letter-spacing:0.5px;">
-						<?php esc_html_e( 'Class', 'gather-grove-booking' ); ?>
+						<?php echo esc_html( $gg_class_label ); ?>
 					</td>
 					<td style="color:<?php echo esc_attr( $gg_body_text ); ?>;font-size:<?php echo (int) $gg_font_size; ?>px;font-weight:600;vertical-align:top;">
 						<?php echo esc_html( $class_name ); ?>
@@ -106,44 +113,29 @@ $gg_font_size  = absint( $styles['base_font_size']         ?? 15 );
 
 			</table>
 
+
+		</td>
+	</tr>
+</table>
+
 <?php if ( ! empty( $extra_info ) ) : ?>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
-	style="background-color:#faf8f4;border-radius:6px;margin:0 0 24px;">
-	<tr>
-		<td style="padding:16px 20px;">
-			<p style="margin:0;font-size:14px;color:<?php echo esc_attr( $gg_body_text ); ?>;line-height:1.6;">
-				<?php echo nl2br( esc_html( $extra_info ) ); ?>
-			</p>
-		</td>
-	</tr>
-</table>
-<?php endif; ?>
-
-		</td>
-	</tr>
-</table>
-
-<!-- What happens next -->
+<!-- Next-steps note — ONE block, driven by the studio-editable Extra Info
+	field (email.templates.waitlist_joined.extra_info). Saved blank → hidden. -->
 <p style="margin:0 0 12px;font-size:16px;font-weight:600;color:<?php echo esc_attr( $gg_body_text ); ?>;">
 	<?php esc_html_e( 'What happens next', 'gather-grove-booking' ); ?>
 </p>
 <p style="margin:0 0 24px;color:<?php echo esc_attr( $gg_body_text ); ?>;font-size:<?php echo (int) $gg_font_size; ?>px;line-height:1.55;">
-	<?php
-	printf(
-		/* translators: %d: number of hours to claim the spot */
-		esc_html__( "If a seat opens, you'll receive an email with a link to claim it. You'll have %d hours to respond before the spot is offered to the next person on the waitlist.", 'gather-grove-booking' ),
-		(int) ( $accept_window_hours ?? 12 )
-	);
-	?>
+	<?php echo nl2br( esc_html( str_replace( '{accept_window_hours}', (string) (int) ( $accept_window_hours ?? 12 ), (string) $extra_info ) ) ); ?>
 </p>
+<?php endif; ?>
 
 <?php if ( ! empty( $schedule_url ) ) : ?>
 <p style="margin:0 0 24px;text-align:center;">
-	<a href="<?php echo esc_url( $schedule_url ); ?>"
+	<a href="<?php echo esc_url( ! empty( $cta_url ) ? (string) $cta_url : $schedule_url ); ?>"
 		class="gg-email-btn" style="display:inline-block;background-color:<?php echo esc_attr( $gg_btn_bg ); ?>;color:<?php echo esc_attr( $gg_btn_text ); ?>;
 		padding:14px 32px;border-radius:<?php echo (int) $gg_btn_radius; ?>px;text-decoration:none;font-weight:700;
 		font-size:15px;letter-spacing:0.2px;">
-		<?php esc_html_e( 'Browse Other Classes', 'gather-grove-booking' ); ?>
+		<?php echo esc_html( ! empty( $cta_label ) ? (string) $cta_label : sprintf( /* translators: %s: the studio's word for classes, plural (e.g. "Classes") */ __( 'Browse Other %s', 'gather-grove-booking' ), \GatherGrove\Booking\Utilities\LabelHelper::class_plural() ) ); ?>
 	</a>
 </p>
 <?php endif; ?>

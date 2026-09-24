@@ -85,6 +85,9 @@ final class SessionCancelledEmail extends EmailNotification {
 			'{class_name}'   => $this->class_name,
 			'{session_date}' => $this->session_date,
 		];
+		// Custom Labels (rule 124) so CTA / heading defaults and studio-typed
+		// text can say {class_label_singular} etc.
+		$tokens += $this->label_tokens();
 
 		return $this->get_template(
 			'session-cancelled.php',
@@ -115,6 +118,9 @@ final class SessionCancelledEmail extends EmailNotification {
 	 * template isn't duplicated.
 	 */
 	private function replace_placeholders( string $text, bool $include_client = true ): string {
+		// Stored subject/body may use the label tokens the Placeholders hint
+		// lists ({class_label_singular} …) — resolve them like the defaults do.
+		$text = $this->replace_template_tokens( $text, $this->label_tokens() );
 		return str_replace(
 			[ '{client_name}', '{class_name}', '{session_date}' ],
 			[ $include_client ? $this->current_client_name : '', $this->class_name, $this->session_date ],

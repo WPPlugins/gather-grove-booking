@@ -1976,19 +1976,26 @@ final class AppointmentBookingWidget extends \Elementor\Widget_Base {
 			$show_balance_opt = ! $is_guest && $client_id > 0 && ( $balance_covers || $allow_overdraft );
 
 			if ( $show_balance_opt ) {
+				// A studio that is a name ("Alana") reads "Credit balance with
+				// Alana", not "Alana credit balance".
+				$studio_is_name = \GatherGrove\Booking\Utilities\LabelHelper::studio_is_name();
 				if ( $balance_covers ) {
 					$label = sprintf(
-						/* translators: %s: formatted balance amount */
-						__( 'Studio credit balance (%s available)', 'gather-grove-booking' ),
-						CurrencyHelper::format( $balance, $currency )
+						$studio_is_name
+							? /* translators: 1: formatted balance amount, 2: the studio's name (e.g. "Alana") */ __( 'Credit balance with %2$s (%1$s available)', 'gather-grove-booking' )
+							: /* translators: 1: formatted balance amount, 2: the studio's word for itself (e.g. "Studio") */ __( '%2$s credit balance (%1$s available)', 'gather-grove-booking' ),
+						CurrencyHelper::format( $balance, $currency ),
+						\GatherGrove\Booking\Utilities\LabelHelper::studio_singular()
 					);
 				} else {
 					$shortfall = $price - $balance;
 					$label     = sprintf(
-						/* translators: 1: balance available, 2: amount that will be owed */
-						__( 'Studio credit balance (%1$s available — %2$s due)', 'gather-grove-booking' ),
+						$studio_is_name
+							? /* translators: 1: balance available, 2: amount that will be owed, 3: the studio's name (e.g. "Alana") */ __( 'Credit balance with %3$s (%1$s available — %2$s due)', 'gather-grove-booking' )
+							: /* translators: 1: balance available, 2: amount that will be owed, 3: the studio's word for itself (e.g. "Studio") */ __( '%3$s credit balance (%1$s available — %2$s due)', 'gather-grove-booking' ),
 						CurrencyHelper::format( $balance, $currency ),
-						CurrencyHelper::format( $shortfall, $currency )
+						CurrencyHelper::format( $shortfall, $currency ),
+						\GatherGrove\Booking\Utilities\LabelHelper::studio_singular()
 					);
 				}
 				// data-balance-client-id (= the viewer/self) lets the Phase 2
@@ -2182,9 +2189,9 @@ final class AppointmentBookingWidget extends \Elementor\Widget_Base {
 			esc_attr( in_array( $deposit_type, [ 'percent', 'fixed' ], true ) ? $deposit_type : 'none' ),
 			esc_attr( number_format( $deposit_value, 2, '.', '' ) )
 		);
-		echo '<label class="gg-booking-appointment-promo-label" for="gg-booking-appt-promo-code">' . esc_html__( 'Promo code', 'gather-grove-booking' ) . '</label>';
+		echo '<label class="gg-booking-appointment-promo-label" for="gg-booking-appt-promo-code">' . esc_html__( 'Gift card or promo code', 'gather-grove-booking' ) . '</label>';
 		echo '<div class="gg-booking-promo-input-wrap">';
-		echo '<input type="text" id="gg-booking-appt-promo-code" class="gg-booking-input gg-booking-promo-input gg-booking-appointment-promo-input" placeholder="' . esc_attr__( 'Promo code', 'gather-grove-booking' ) . '" autocomplete="off">';
+		echo '<input type="text" id="gg-booking-appt-promo-code" class="gg-booking-input gg-booking-promo-input gg-booking-appointment-promo-input" placeholder="' . esc_attr__( 'Gift card or promo code', 'gather-grove-booking' ) . '" autocomplete="off">';
 		echo '<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-promo-apply-btn gg-booking-appointment-promo-apply">' . esc_html__( 'Apply', 'gather-grove-booking' ) . '</button>';
 		echo '</div>';
 		echo '<div class="gg-booking-promo-feedback gg-booking-appointment-promo-feedback" role="status"></div>';
@@ -2416,7 +2423,7 @@ final class AppointmentBookingWidget extends \Elementor\Widget_Base {
 		if ( 'pending' === $state ) {
 			echo '<p>' . esc_html__( 'Your application has been received — we\'ll email you once it\'s reviewed.', 'gather-grove-booking' ) . '</p>';
 		} elseif ( 'blocked' === $state ) {
-			echo '<p>' . esc_html__( 'This service requires an approved application, and applications are currently unavailable. Please contact the studio.', 'gather-grove-booking' ) . '</p>';
+			echo '<p>' . esc_html( sprintf( /* translators: %s: the studio with its determiner (e.g. "the studio"), or its name alone when the studio is a name (e.g. "Alana") */ __( 'This service requires an approved application, and applications are currently unavailable. Please contact %s.', 'gather-grove-booking' ), \GatherGrove\Booking\Utilities\LabelHelper::studio_ref( 'the' ) ) ) . '</p>';
 		} else {
 			echo '<p>' . esc_html__( 'This service requires an approved application before you can book it.', 'gather-grove-booking' ) . '</p>';
 			$apply_url = (string) ( $cta['apply_url'] ?? '' );
@@ -2468,7 +2475,7 @@ final class AppointmentBookingWidget extends \Elementor\Widget_Base {
 	private static function render_intake_step( array $config, int $service_id ): void {
 		if ( $config['blocked'] ) {
 			echo '<div class="gg-booking-appointment-gate gg-booking-appointment-gate--intake">';
-			echo '<p>' . esc_html__( 'Booking is temporarily unavailable — this appointment requires a short intake form and forms are offline. Please contact the studio.', 'gather-grove-booking' ) . '</p>';
+			echo '<p>' . esc_html( sprintf( /* translators: %s: the studio with its determiner (e.g. "the studio"), or its name alone when the studio is a name (e.g. "Alana") */ __( 'Booking is temporarily unavailable — this appointment requires a short intake form and forms are offline. Please contact %s.', 'gather-grove-booking' ), \GatherGrove\Booking\Utilities\LabelHelper::studio_ref( 'the' ) ) ) . '</p>';
 			echo '</div>';
 			return;
 		}

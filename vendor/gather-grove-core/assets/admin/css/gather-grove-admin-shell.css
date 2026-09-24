@@ -262,3 +262,95 @@ a.gg-shell-card__value:focus {
 .gg-shell-page .button.gg-shell-tile__action:focus {
 	box-shadow: 0 0 0 1px #fff, 0 0 0 3px var( --gg-admin-accent, #254032 );
 }
+
+/* ----------------------------------------------------------------------------
+ * Wording screen (core 0.63.0, Vocabulary\WordingPage). One card per plugin,
+ * a form-table of terms and sentences inside it. Tokens with the same
+ * self-contained fallbacks as the rest of this sheet.
+ * ------------------------------------------------------------------------- */
+
+.gg-wording__toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 12px 20px;
+	margin: 0 0 16px;
+}
+
+.gg-wording__jump a {
+	margin-right: 12px;
+}
+
+.gg-wording__group {
+	margin-bottom: 20px;
+}
+
+.gg-wording__table {
+	margin-top: 0;
+}
+
+.gg-wording__table th {
+	width: 220px;
+}
+
+.gg-wording__name {
+	font-weight: 600;
+}
+
+.gg-wording__changed {
+	display: inline-block;
+	margin-left: 4px;
+	padding: 1px 8px;
+	border-radius: 999px;
+	font-size: 11px;
+	font-weight: 500;
+	background: var( --gg-color-primary-soft, #e7efe7 );
+	color: var( --gg-color-text, #1d2327 );
+}
+
+.gg-wording__where {
+	font-weight: 400;
+	margin-top: 4px;
+}
+
+.gg-wording__pair {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px 16px;
+}
+
+.gg-wording__field {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	margin: 0;
+}
+
+.gg-wording__field label {
+	font-size: 12px;
+	color: var( --gg-color-text-muted, #50575e );
+}
+
+.gg-wording__pair .regular-text {
+	width: 16em;
+	max-width: 100%;
+}
+
+.gg-wording__keep,
+.gg-wording__pack,
+.gg-wording__preview,
+.gg-wording__tokens {
+	margin: 8px 0 0;
+}
+
+.gg-wording__pack label {
+	margin-right: 6px;
+}
+
+.gg-wording__reset-wrap {
+	margin: 6px 0 0;
+}
+
+.gg-wording .button-link.gg-wording__reset {
+	color: var( --gg-color-error, #b32d2e );
+}

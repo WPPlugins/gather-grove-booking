@@ -35,8 +35,9 @@ final class Styles {
 	/**
 	 * The canonical default style bag — the Gather Grove brand palette in flat
 	 * hex (mirrors `tokens/palettes.md` Grove + the Georgia stack).
-	 * `button_border_radius`, `base_font_size`, `content_width` and
-	 * `logo_height` are integers; the rest strings.
+	 * `button_border_radius`, `base_font_size`, `content_width`,
+	 * `logo_height`, `base_line_height` and `base_paragraph_gap` are
+	 * integers; the rest strings.
 	 * A studio that has never customised their email styles renders with these.
 	 *
 	 * @var array<string, string|int>
@@ -101,6 +102,20 @@ final class Styles {
 		// template does that, so a consumer that never heard of this key
 		// keeps sending the plain stack it stored.
 		'web_font_family'      => '',
+		// ── 0.60.0: leading, and the gap between paragraphs ────────────────
+		//
+		// 🔑 Two more literals that studios asked to move. `line-height:1.7`
+		// was hardcoded on the body cell; the gap between the `<p>` inside
+		// the body was hardcoded nowhere at all, which is worse — every
+		// inbox applied its own default and no two agreed. Naming it here is
+		// what makes it a decision rather than an accident.
+		//
+		// ⚠ Line height is stored in HUNDREDTHS as an integer — 170 is 1.7.
+		// The bag round-trips through an option, a JSON document and a
+		// browser form, and a float is the one value that does not survive
+		// all three the same way. {@see line_height_css()} does the division.
+		'base_line_height'     => self::LINE_HEIGHT_DEFAULT,
+		'base_paragraph_gap'   => self::PARAGRAPH_GAP_DEFAULT,
 	);
 
 	/** The card's width when nobody has set one — the literal it replaces. */
@@ -118,6 +133,33 @@ final class Styles {
 	public const LOGO_HEIGHT_DEFAULT = 80;
 	public const LOGO_HEIGHT_MIN     = 24;
 	public const LOGO_HEIGHT_MAX     = 200;
+
+	/**
+	 * Body leading, in hundredths — `170` is `line-height:1.7`, the literal
+	 * this replaces.
+	 *
+	 * 🔑 100 is text on top of itself and 250 is a poem; outside that a
+	 * value is a typo, and there is no reading of "0" that means anything, so
+	 * zero falls back to the default the way a width does.
+	 */
+	public const LINE_HEIGHT_DEFAULT = 170;
+	public const LINE_HEIGHT_MIN     = 100;
+	public const LINE_HEIGHT_MAX     = 250;
+
+	/**
+	 * The gap below each `<p>` in the body, in pixels.
+	 *
+	 * 🚨 **Zero is a REAL value here, unlike every other number in this bag.**
+	 * A studio who deliberately butts two paragraphs together has said
+	 * something, and {@see clamp_paragraph_gap()} must not read it as "no
+	 * opinion" and hand back 16. This is the same rule Pulse's `BlockStyle`
+	 * encodes as `NO_SPACING = -1` for padding — written out here because the
+	 * clamp beside it (`clamp_width()`, `clamp_logo_height()`) does the
+	 * opposite and is the obvious thing to copy.
+	 */
+	public const PARAGRAPH_GAP_DEFAULT = 16;
+	public const PARAGRAPH_GAP_MIN     = 0;
+	public const PARAGRAPH_GAP_MAX     = 60;
 
 	/**
 	 * How the default header arranges the studio's logo and name.
@@ -159,6 +201,65 @@ final class Styles {
 		}
 
 		return max( self::LOGO_HEIGHT_MIN, min( self::LOGO_HEIGHT_MAX, $height ) );
+	}
+
+	/**
+	 * A line height inside the range, or the default.
+	 *
+	 * @param mixed $value Whatever the bag holds, in hundredths.
+	 */
+	public static function clamp_line_height( $value ): int {
+		$height = is_numeric( $value ) ? (int) $value : 0;
+
+		if ( $height <= 0 ) {
+			return self::LINE_HEIGHT_DEFAULT;
+		}
+
+		return max( self::LINE_HEIGHT_MIN, min( self::LINE_HEIGHT_MAX, $height ) );
+	}
+
+	/**
+	 * A paragraph gap inside the range, or the default.
+	 *
+	 * 🚨 **Deliberately NOT shaped like `clamp_width()` above.** That one
+	 * treats `<= 0` as unset, which is right for a width and wrong here: `0`
+	 * is a studio saying "no gap", and returning 16 for it would make the
+	 * setting silently un-settable at exactly the value somebody wants most.
+	 * Only a NON-NUMERIC value is unset — which is what a bag from an older
+	 * consumer, holding no such key at all, actually gives.
+	 *
+	 * ⚠ `is_numeric( '' )` is false and `is_numeric( '0' )` is true, so a
+	 * posted form field carries the distinction correctly without the caller
+	 * having to cast first.
+	 *
+	 * @param mixed $value Whatever the bag holds, in pixels.
+	 */
+	public static function clamp_paragraph_gap( $value ): int {
+		if ( ! is_numeric( $value ) ) {
+			return self::PARAGRAPH_GAP_DEFAULT;
+		}
+
+		return max( self::PARAGRAPH_GAP_MIN, min( self::PARAGRAPH_GAP_MAX, (int) $value ) );
+	}
+
+	/**
+	 * Hundredths as a CSS `line-height` — `170` becomes `1.7`, `100` becomes
+	 * `1`.
+	 *
+	 * ⚠ Unitless, which is what makes it inherit multiplicatively: a `<p>`
+	 * with its own `font-size` inside a body cell with `line-height:1.7`
+	 * gets 1.7 of ITS size. `27px` would give it the body's leading at the
+	 * wrong size, which is the whole reason the stored value is a ratio.
+	 *
+	 * @param mixed $value Whatever the bag holds, in hundredths.
+	 */
+	public static function line_height_css( $value ): string {
+		$ratio = self::clamp_line_height( $value ) / 100;
+
+		// ⚠ Formatted, then trimmed: `(string) 1.7` is locale-independent in
+		// PHP 8 but `1.75` and `1.2` must both come out exact and short, and
+		// a trailing `.` after trimming zeroes is not valid CSS.
+		return rtrim( rtrim( number_format( $ratio, 2, '.', '' ), '0' ), '.' );
 	}
 
 	/**

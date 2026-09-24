@@ -2487,9 +2487,17 @@ final class LoginWidget extends \Elementor\Widget_Base {
 		 * Filter the resolved Account Menu items.
 		 *
 		 * The seam for surfaces this widget does not know about — another GG
-		 * plugin, or a host site's own member page.
+		 * plugin, or a host site's own member page. Each item is
+		 * `[ 'type' => string, 'label' => string, 'url' => string, 'atts' => string ]`
+		 * (`atts` optional, pre-escaped ` target=… rel=…`); `type` 'separator'
+		 * needs no label/url. An item missing a label or url is dropped. Items
+		 * render in array order, before the automatic Sign out row. This shape
+		 * is a cross-plugin contract (docs/booking-contract.md §4): Courses
+		 * adds its "My Courses" row here (`type => 'my_courses'`, right after
+		 * `my_account`, skipped when an item already points at the same URL),
+		 * so Booking ships no competing default item.
 		 *
-		 * @param array<int, array{type:string, label:string, url:string}> $out
+		 * @param array<int, array{type:string, label:string, url:string, atts?:string}> $out
 		 */
 		$out = (array) apply_filters( 'gather_grove/booking/account_menu_items', $out );
 
@@ -2589,7 +2597,11 @@ final class LoginWidget extends \Elementor\Widget_Base {
 			case 'dashboard':
 				return __( 'My Dashboard', 'gather-grove-booking' );
 			case 'instructor':
-				return __( 'My Classes', 'gather-grove-booking' );
+				return sprintf(
+					/* translators: %s: the studio's plural class label (e.g. "Classes", "Sessions") */
+					__( 'My %s', 'gather-grove-booking' ),
+					\GatherGrove\Booking\Utilities\LabelHelper::class_plural()
+				);
 			case 'community':
 				return __( 'Community', 'gather-grove-booking' );
 			case 'memberships':

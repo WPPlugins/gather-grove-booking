@@ -148,10 +148,13 @@ final class AppointmentConfirmedEmail extends EmailNotification {
 			$this->service_name,
 			$this->gc_start,
 			$this->gc_end,
-			sprintf(
-				/* translators: %d: booking reference number */
-				__( 'Appointment #%d', 'gather-grove-booking' ),
-				$this->booking_id
+			\GatherGrove\Booking\Services\Calendar\CalendarLinks::join_details(
+				sprintf(
+					/* translators: %d: booking reference number */
+					__( 'Appointment #%d', 'gather-grove-booking' ),
+					$this->booking_id
+				),
+				(string) $this->virtual_url
 			),
 			LocationAddress::for_calendar( $this->location_id, $this->location_name, $this->virtual_url )
 		);

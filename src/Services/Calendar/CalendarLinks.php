@@ -56,6 +56,33 @@ final class CalendarLinks {
 	}
 
 	/**
+	 * Appends the online join line to a Google Calendar event's details (#259).
+	 *
+	 * The .ics invite and the instructor feed already carry the join link in
+	 * DESCRIPTION and URL. The Google link has neither field of its own, and
+	 * its location is the location's NAME whenever the virtual location has
+	 * one ({@see \GatherGrove\Booking\Utilities\LocationAddress::for_calendar()}),
+	 * so the link was dropped. Same line and wording as BookingInvite.
+	 *
+	 * @param string $details     Existing details text ('' allowed).
+	 * @param string $virtual_url The session's resolved join link ('' for in-person).
+	 */
+	public static function join_details( string $details, string $virtual_url ): string {
+		$virtual_url = trim( $virtual_url );
+		if ( '' === $virtual_url ) {
+			return $details;
+		}
+
+		$line = sprintf(
+			/* translators: %s: online meeting URL */
+			__( 'Join online: %s', 'gather-grove-booking' ),
+			$virtual_url
+		);
+
+		return '' === $details ? $line : $details . "\n" . $line;
+	}
+
+	/**
 	 * Converts a UTC DB datetime ('Y-m-d H:i:s', rule 5) to Google's compact
 	 * UTC format ('Ymd\THis\Z') — the same shape IcsBuilder::utc_basic()
 	 * emits for DTSTART/DTEND.

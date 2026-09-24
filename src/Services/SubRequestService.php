@@ -180,7 +180,7 @@ final class SubRequestService {
 		// session excludes itself, or it would flag the very class being covered.
 		$window = $wpdb->get_row(
 			$wpdb->prepare(
-				'SELECT start_datetime, end_datetime FROM %i WHERE id = %d',
+				'SELECT start_datetime, end_datetime, instructor_id FROM %i WHERE id = %d',
 				DbTables::sessions(),
 				$session_id
 			)
@@ -254,8 +254,25 @@ final class SubRequestService {
 			'instructor_id' => $instructor_id,
 		] );
 
-		/** Claimed — notifies the requester, the admin, and the booked clients. */
+		/** Claimed — notifies the requester and the admins (SubRequestNotifier). */
 		do_action( 'gather_grove_sub_claimed', $request_id, $session_id, $instructor_id, (int) $row->requested_by );
+
+		// 🔑 The claim IS a substitute assignment, so it announces itself the
+		// same way the Edit Session path does (rule 51). That hook is what
+		// emails the booked clients ("your teacher changed"), tells the sub
+		// what they are covering, and reaches the automations and HookBridge.
+		// Before this, a claim changed who was teaching and nobody booked on
+		// the class heard about it (#250). Only when the assignment landed —
+		// a failed write already logged above must not tell clients otherwise.
+		if ( false !== $assigned ) {
+			$original = (int) ( $window->instructor_id ?? 0 );
+			do_action(
+				'gather_grove_substitute_assigned',
+				$session_id,
+				$instructor_id,
+				$original > 0 ? $original : (int) $row->requested_by
+			);
+		}
 
 		return true;
 	}

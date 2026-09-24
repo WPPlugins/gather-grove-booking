@@ -140,7 +140,7 @@ $content     = isset( $content ) ? $content : '';
 								<?php
 								printf(
 									/* translators: %s: studio name */
-									esc_html__( 'You are receiving this email because you booked a class at %s.', 'gather-grove-booking' ),
+									esc_html__( 'You are receiving this email because you have a booking with %s.', 'gather-grove-booking' ),
 									esc_html( $studio_name )
 								);
 								?>

@@ -53,6 +53,14 @@ final class ProductAccess {
 	public const META_COURSE_TIER = 'gg_package_course_access_tier';
 
 	/**
+	 * Cohort-seat meta on a `ggrove_package`: the Courses cohort the buyer is
+	 * placed in on purchase ("Place buyer in cohort"). Rides the matrix as
+	 * `cohorts.auto_enroll_cohort_id` (data-model.md §3.1). Meaningful only with
+	 * tier `single` and a cohort whose course the package grants.
+	 */
+	public const META_COHORT_ID = 'gg_package_cohort_id';
+
+	/**
 	 * Fire the `product_purchased` domain hook for a settled purchase.
 	 *
 	 * Call this ALONGSIDE the existing {@see ActivityEmitter::product_purchased}
@@ -99,7 +107,8 @@ final class ProductAccess {
 	/**
 	 * Assemble the frozen access_matrix (data-model.md §3.1) for a Booking
 	 * product. The `sessions` slice comes from package/membership meta; the
-	 * `courses` slice from the course-access meta (ADR 0006 #2). Slices are
+	 * `courses` slice from the course-access meta (ADR 0006 #2); the `cohorts`
+	 * slice from the cohort-seat meta ({@see self::cohort_slice()}). Slices are
 	 * omitted (not emitted empty) when the product doesn't grant that resource.
 	 *
 	 * @param string $product_type 'package' | 'membership' | 'enrollment'.
@@ -119,6 +128,24 @@ final class ProductAccess {
 			$courses = self::course_slice( $product_id );
 			if ( null !== $courses ) {
 				$matrix['courses'] = $courses;
+			}
+
+			$cohort = self::cohort_slice( $product_id, $courses );
+			if ( null !== $cohort ) {
+				$matrix['cohorts'] = [ 'auto_enroll_cohort_id' => $cohort['auto_enroll_cohort_id'] ];
+
+				// Courses' PurchaseListener applies the `courses` slice first and
+				// its enroll() is idempotent per (member, course), so a course that
+				// is ALSO named by the cohort would land as a self-paced row and the
+				// cohort seat would be a no-op. The cohort grants its own course, so
+				// that course rides the cohort slice only; any other courses on the
+				// package keep riding the courses slice.
+				$remaining = array_values( array_diff( $matrix['courses']['include_course_ids'], [ $cohort['course_id'] ] ) );
+				if ( [] === $remaining ) {
+					unset( $matrix['courses'] );
+				} else {
+					$matrix['courses']['include_course_ids'] = $remaining;
+				}
 			}
 		}
 
@@ -195,6 +222,62 @@ final class ProductAccess {
 		}
 
 		return null; // 'none' / unset — no course access.
+	}
+
+	/**
+	 * Build the `cohorts` slice from a package's cohort-seat meta, or null when
+	 * the package places nobody in a cohort. Validation fails OPEN on course
+	 * access: a cohort that no longer exists, belongs to a course the package
+	 * doesn't grant, or sits on an all-access / no-course package is dropped and
+	 * the courses slice stands as it was.
+	 *
+	 * The returned `course_id` is the cohort's course, for the assembler to
+	 * reconcile the two slices; it never rides the matrix itself.
+	 *
+	 * @param array{access_tier:string,include_course_ids:int[]}|null $courses The package's courses slice.
+	 * @return array{auto_enroll_cohort_id:int,course_id:int}|null
+	 */
+	public static function cohort_slice( int $package_id, ?array $courses ): ?array {
+		if ( null === $courses || 'single' !== $courses['access_tier'] ) {
+			return null;
+		}
+
+		$cohort_id = absint( get_post_meta( $package_id, self::META_COHORT_ID, true ) );
+		if ( $cohort_id <= 0 ) {
+			return null;
+		}
+
+		$course_id = self::cohort_course_id( $cohort_id );
+		if ( $course_id <= 0 || ! in_array( $course_id, $courses['include_course_ids'], true ) ) {
+			return null; // unknown cohort, Courses absent, or a cohort of some other course.
+		}
+
+		return [
+			'auto_enroll_cohort_id' => $cohort_id,
+			'course_id'             => $course_id,
+		];
+	}
+
+	/**
+	 * The course a Courses cohort belongs to, or 0 when the cohort (or the
+	 * Courses cohorts table) doesn't exist. A guarded read of the Courses-owned
+	 * table (data-model §6.1) — Booking never calls a Courses class.
+	 */
+	public static function cohort_course_id( int $cohort_id ): int {
+		if ( $cohort_id <= 0 ) {
+			return 0;
+		}
+
+		global $wpdb;
+		$table = $wpdb->prefix . 'gg_courses_cohorts';
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- cross-plugin table existence probe.
+		if ( $table !== $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) ) {
+			return 0;
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Courses-owned table read (data-model §6.1).
+		return absint( $wpdb->get_var( $wpdb->prepare( 'SELECT course_id FROM %i WHERE id = %d LIMIT 1', $table, $cohort_id ) ) ); // %i-parity: dynamic (Courses-owned table built from the prefix)
 	}
 
 	/**

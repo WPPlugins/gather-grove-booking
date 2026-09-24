@@ -167,7 +167,8 @@ final class PaymentIntentVerifier {
 
 	/**
 	 * Whether this PaymentIntent id is already recorded as the settling charge
-	 * on some OTHER booking row — a replay of a genuine, already-consumed PI.
+	 * on some OTHER booking row — or on any pack or enrollment row — i.e. a
+	 * replay of a genuine, already-consumed PI.
 	 *
 	 * @param string $pi_id              PaymentIntent id.
 	 * @param int    $exclude_booking_id Booking row to ignore (the one being settled now).
@@ -182,7 +183,7 @@ final class PaymentIntentVerifier {
 
 		$table = \GatherGrove\Booking\Models\DbTables::bookings();
 
-		return (bool) $wpdb->get_var(
+		$in_bookings = (bool) $wpdb->get_var(
 			$wpdb->prepare(
 				"SELECT 1 FROM %i
 				 WHERE stripe_payment_intent_id = %s
@@ -191,6 +192,32 @@ final class PaymentIntentVerifier {
 				$table,
 				$pi_id,
 				$exclude_booking_id
+			)
+		);
+		if ( $in_bookings ) {
+			return true;
+		}
+
+		// Credit + card packs and enrollments (BalanceCheckout) settle on
+		// their own rows: a pack stores the intent as transaction_id, an
+		// enrollment as stripe_payment_intent_id. A replayed intent must not
+		// fund a second one.
+		$in_packs = (bool) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT 1 FROM %i WHERE transaction_id = %s LIMIT 1",
+				\GatherGrove\Booking\Models\DbTables::client_packages(),
+				$pi_id
+			)
+		);
+		if ( $in_packs ) {
+			return true;
+		}
+
+		return (bool) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT 1 FROM %i WHERE stripe_payment_intent_id = %s LIMIT 1",
+				\GatherGrove\Booking\Models\DbTables::enrollments(),
+				$pi_id
 			)
 		);
 	}

@@ -74,15 +74,15 @@ final class FirstClassFollowupSender extends AutomationSender {
 		$intro    = $this->template_intro( 'first_class_followup', $tokens );
 		$fallback = sprintf(
 			/* translators: 1: client name */
-			__( 'Hi %1$s, congratulations on completing your first class with us! We loved having you — and there is plenty more where that came from.', 'gather-grove-booking' ),
+			__( 'Hi %1$s, congratulations on completing your first {class_label_singular_lower} with us! We loved having you — and there is plenty more where that came from.', 'gather-grove-booking' ),
 			$this->client_name
 		);
 
 		return $this->get_template( 'automation-generic.php', [
 			'heading'   => $this->template_heading( 'first_class_followup', __( 'Welcome to the community!', 'gather-grove-booking' ), $tokens ),
-			'intro'     => '' !== $intro ? $intro : $fallback,
+			'intro'     => '' !== $intro ? $intro : $this->replace_tokens( $fallback, $tokens ),
 			'details'   => [],
-			'cta_label' => $this->template_cta_label( 'first_class_followup', __( 'See upcoming classes', 'gather-grove-booking' ), $tokens ),
+			'cta_label' => $this->template_cta_label( 'first_class_followup', __( 'See upcoming {class_label_plural_lower}', 'gather-grove-booking' ), $tokens ),
 			'cta_url'   => $this->template_cta_url( 'first_class_followup', $this->browse_url() ),
 			'extra_info' => $this->template_extra_info( 'first_class_followup', '', $tokens ),
 			'signoff'   => $this->template_signoff( 'first_class_followup', '', $tokens ),

@@ -338,7 +338,13 @@ final class DiscoveryWidget extends \Elementor\Widget_Base {
 			[
 				'label'     => esc_html__( 'Empty Text', 'gather-grove-booking' ),
 				'type'      => \Elementor\Controls_Manager::TEXT,
-				'default'   => esc_html__( 'No classes match your filters.', 'gather-grove-booking' ),
+				// Default follows the Custom Label plural (rule 124); saved
+				// widgets keep their persisted text.
+				'default'   => sprintf(
+					/* translators: %s: the studio's plural class label, lowercase (e.g. "classes", "sessions") */
+					esc_html__( 'No %s match your filters.', 'gather-grove-booking' ),
+					esc_html( mb_strtolower( \GatherGrove\Booking\Utilities\LabelHelper::class_plural() ) )
+				),
 				'separator' => 'before',
 			]
 		);

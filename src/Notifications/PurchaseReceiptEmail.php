@@ -22,6 +22,7 @@ namespace GatherGrove\Booking\Notifications;
 defined( 'ABSPATH' ) || exit;
 
 use GatherGrove\Booking\Admin\Settings\SettingsManager;
+use GatherGrove\Booking\Utilities\LabelHelper;
 
 final class PurchaseReceiptEmail extends EmailNotification {
 
@@ -81,7 +82,12 @@ final class PurchaseReceiptEmail extends EmailNotification {
 			case 'gift_card':
 				return __( 'Gift Card', 'gather-grove-booking' );
 			default:
-				return __( 'Class Pack', 'gather-grove-booking' );
+				// Follows the Custom Label: "Session Pack", "Gathering Pack".
+				return sprintf(
+					/* translators: %s: the studio's word for a class (e.g. "Class", "Session") */
+					__( '%s Pack', 'gather-grove-booking' ),
+					LabelHelper::class_singular()
+				);
 		}
 	}
 

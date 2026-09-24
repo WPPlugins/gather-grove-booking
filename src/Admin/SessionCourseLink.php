@@ -175,7 +175,7 @@ final class SessionCourseLink {
 	 * makes the `attendance_relative` drip model and the `cohort_only` recording
 	 * policy resolvable at all.
 	 *
-	 * @return array<int, array{id:int, label:string}>
+	 * @return array<int, array{id:int, label:string, course_id:int}>
 	 */
 	public static function cohort_options(): array {
 		if ( ! self::courses_available() ) {
@@ -206,8 +206,9 @@ final class SessionCourseLink {
 			}
 
 			$options[] = [
-				'id'    => (int) $row->id,
-				'label' => $course_title . ' — ' . (string) $row->name,
+				'id'        => (int) $row->id,
+				'label'     => $course_title . ' — ' . (string) $row->name,
+				'course_id' => (int) $row->course_id,
 			];
 		}
 

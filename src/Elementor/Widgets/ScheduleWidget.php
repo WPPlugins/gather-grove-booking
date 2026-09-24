@@ -3379,6 +3379,18 @@ final class ScheduleWidget extends \Elementor\Widget_Base {
 	}
 
 	/**
+	 * "All instructors" for the member-facing filter bar, following the
+	 * studio's Custom Label plural ("All facilitators"). Rule 124.
+	 */
+	private static function all_instructors_label(): string {
+		return sprintf(
+			/* translators: %s: the studio's plural instructor label, lowercase (e.g. "instructors", "facilitators") */
+			__( 'All %s', 'gather-grove-booking' ),
+			mb_strtolower( LabelHelper::instructor_plural() )
+		);
+	}
+
+	/**
 	 * Returns [post_id => title] options for the Instructor select control.
 	 *
 	 * @return array<int|string, string>
@@ -4657,7 +4669,11 @@ final class ScheduleWidget extends \Elementor\Widget_Base {
 		// State Style controls preview accurately.
 		$empty_preview_text = (string) ( $settings['no_classes_text'] ?? '' );
 		if ( '' === $empty_preview_text ) {
-			$empty_preview_text = __( 'No classes match the selected filters.', 'gather-grove-booking' );
+			$empty_preview_text = sprintf(
+				/* translators: %s: the studio's plural class label, lowercase (e.g. "classes", "sessions") */
+				__( 'No %s match the selected filters.', 'gather-grove-booking' ),
+				mb_strtolower( LabelHelper::class_plural() )
+			);
 		}
 		if ( ! $is_popover_surface ) {
 			echo '<div class="gg-booking-editor-placeholder__empty-preview-wrap">';
@@ -4688,7 +4704,7 @@ final class ScheduleWidget extends \Elementor\Widget_Base {
 			'show_type_filter'      => [ __( 'Type', 'gather-grove-booking' ),       __( 'All Types', 'gather-grove-booking' ) ],
 			'show_level_filter'     => [ __( 'Level', 'gather-grove-booking' ),      __( 'All Levels', 'gather-grove-booking' ) ],
 			'filter_by_category'    => [ __( 'Category', 'gather-grove-booking' ),   __( 'All categories', 'gather-grove-booking' ) ],
-			'filter_by_instructor'  => [ __( 'Instructor', 'gather-grove-booking' ), __( 'All instructors', 'gather-grove-booking' ) ],
+			'filter_by_instructor'  => [ LabelHelper::instructor_singular(), self::all_instructors_label() ],
 			'filter_by_location'    => [ __( 'Location', 'gather-grove-booking' ),   __( 'All locations', 'gather-grove-booking' ) ],
 			'filter_by_room'        => [ __( 'Room', 'gather-grove-booking' ),       __( 'All rooms', 'gather-grove-booking' ) ],
 		];
@@ -5116,9 +5132,9 @@ final class ScheduleWidget extends \Elementor\Widget_Base {
 					'order'          => 'ASC',
 				]
 			);
-			echo '<label class="gg-booking-schedule-filters__field"><span>' . esc_html__( 'Instructor', 'gather-grove-booking' ) . '</span>';
+			echo '<label class="gg-booking-schedule-filters__field"><span>' . esc_html( LabelHelper::instructor_singular() ) . '</span>';
 			echo '<select name="ggrove_instructor">';
-			echo '<option value="">' . esc_html__( 'All instructors', 'gather-grove-booking' ) . '</option>';
+			echo '<option value="">' . esc_html( self::all_instructors_label() ) . '</option>';
 			foreach ( $instructors as $instructor ) {
 				printf(
 					'<option value="%1$d"%2$s>%3$s</option>',

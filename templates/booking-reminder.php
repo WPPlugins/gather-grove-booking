@@ -13,6 +13,15 @@
  *   string $virtual_url      Virtual meeting link, or '' for in-person.
  *   bool   $is_today         True when the session starts today (vs. tomorrow).
  *   string $intro            Editable intro paragraph from SettingsManager, or ''.
+ *   string $extra_info       The "prepare" notice (email.templates.booking_reminder.extra_info;
+ *                            default tips until the studio saves the field; saved blank → hidden).
+ *   string $notice_heading   Small heading over that notice ("Preparing for your class").
+ *   string $cta_label        Join-button label (studio-editable; default follows the class label).
+ *   string $cta_url          Join-button URL (studio override, else $virtual_url).
+ *   array|null $zoom_backup  { meeting_id, passcode } for joining by hand when the link
+ *                            misbehaves; passcode '' when unknown. Null = not Zoom / off.
+ *   string $class_label      Custom Label for "Class" (injected by get_template()).
+ *   string $instructor_label Custom Label for "Instructor" (injected by get_template()).
  *   array  $styles           Resolved email.* style values.
  */
 
@@ -26,6 +35,19 @@ $gg_btn_text   = (string) ( $styles['button_text_color']    ?? '#ffffff' );
 $gg_btn_radius = absint( $styles['button_border_radius']   ?? 6 );
 $gg_font_size  = absint( $styles['base_font_size']         ?? 15 );
 $gg_link       = (string) ( $styles['link_color']           ?? '#4a7c59' );
+
+// Labels come from get_template() (or the settings preview, which renders
+// templates directly — hence the LabelHelper fallback).
+$gg_class_label      = (string) ( $class_label ?? \GatherGrove\Booking\Utilities\LabelHelper::class_singular() );
+$gg_instructor_label = (string) ( $instructor_label ?? \GatherGrove\Booking\Utilities\LabelHelper::instructor_singular() );
+$gg_join_url         = ! empty( $cta_url ) ? (string) $cta_url : (string) ( $virtual_url ?? '' );
+$gg_join_label       = ! empty( $cta_label )
+	? (string) $cta_label
+	: sprintf(
+		/* translators: %s: the studio's word for a class, lowercase (e.g. "class", "session") */
+		__( 'Join the %s online', 'gather-grove-booking' ),
+		mb_strtolower( $gg_class_label )
+	);
 
 if ( empty( $heading ) ) {
 	$heading = ( ! empty( $is_today ) )
@@ -47,9 +69,10 @@ if ( empty( $heading ) ) {
 <p style="margin:0 0 24px;color:<?php echo esc_attr( $gg_body_text ); ?>;font-size:<?php echo (int) $gg_font_size; ?>px;">
 	<?php
 	printf(
-		/* translators: %s: client display name */
-		esc_html__( 'Hi %s, this is your friendly reminder about your upcoming class.', 'gather-grove-booking' ),
-		esc_html( $client_name ?? '' )
+		/* translators: 1: client display name, 2: the studio's word for a class, lowercase (e.g. "class", "session") */
+		esc_html__( 'Hi %1$s, this is your friendly reminder about your upcoming %2$s.', 'gather-grove-booking' ),
+		esc_html( $client_name ?? '' ),
+		esc_html( mb_strtolower( $gg_class_label ) )
 	);
 	?>
 </p>
@@ -65,7 +88,7 @@ if ( empty( $heading ) ) {
 				<?php if ( ! empty( $class_name ) ) : ?>
 				<tr>
 					<td style="color:<?php echo esc_attr( $gg_muted ); ?>;font-size:13px;width:36%;vertical-align:top;text-transform:uppercase;letter-spacing:0.5px;">
-						<?php esc_html_e( 'Class', 'gather-grove-booking' ); ?>
+						<?php echo esc_html( $gg_class_label ); ?>
 					</td>
 					<td style="color:<?php echo esc_attr( $gg_body_text ); ?>;font-size:<?php echo (int) $gg_font_size; ?>px;font-weight:600;vertical-align:top;">
 						<?php echo esc_html( $class_name ); ?>
@@ -96,7 +119,7 @@ if ( empty( $heading ) ) {
 				<?php if ( ! empty( $instructor_name ) ) : ?>
 				<tr>
 					<td style="color:<?php echo esc_attr( $gg_muted ); ?>;font-size:13px;vertical-align:top;text-transform:uppercase;letter-spacing:0.5px;">
-						<?php esc_html_e( 'Instructor', 'gather-grove-booking' ); ?>
+						<?php echo esc_html( $gg_instructor_label ); ?>
 					</td>
 					<td style="color:<?php echo esc_attr( $gg_body_text ); ?>;font-size:<?php echo (int) $gg_font_size; ?>px;vertical-align:top;">
 						<?php echo esc_html( $instructor_name ); ?>
@@ -120,31 +143,18 @@ if ( empty( $heading ) ) {
 
 			</table>
 
-<?php if ( ! empty( $extra_info ) ) : ?>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
-	style="background-color:#faf8f4;border-radius:6px;margin:0 0 24px;">
-	<tr>
-		<td style="padding:16px 20px;">
-			<p style="margin:0;font-size:14px;color:<?php echo esc_attr( $gg_body_text ); ?>;line-height:1.6;">
-				<?php echo nl2br( esc_html( $extra_info ) ); ?>
-			</p>
-		</td>
-	</tr>
-</table>
-<?php endif; ?>
-
 		</td>
 	</tr>
 </table>
 
-<?php if ( ! empty( $virtual_url ) ) : ?>
-<!-- Virtual join link — prominent button -->
+<?php if ( ! empty( $virtual_url ) && '' !== $gg_join_url ) : ?>
+<!-- Virtual join link — prominent button (label + URL are the studio-editable CTA fields) -->
 <p style="margin:0 0 20px;text-align:center;">
-	<a href="<?php echo esc_url( $virtual_url ); ?>"
+	<a href="<?php echo esc_url( $gg_join_url ); ?>"
 		class="gg-email-btn" style="display:inline-block;background-color:<?php echo esc_attr( $gg_btn_bg ); ?>;color:<?php echo esc_attr( $gg_btn_text ); ?>;
 		padding:15px 32px;border-radius:<?php echo (int) $gg_btn_radius; ?>px;text-decoration:none;font-weight:700;
 		font-size:16px;letter-spacing:0.2px;">
-		&#127760;&nbsp;<?php esc_html_e( 'Join the class online', 'gather-grove-booking' ); ?>
+		&#127760;&nbsp;<?php echo esc_html( $gg_join_label ); ?>
 	</a>
 </p>
 <p style="margin:0 0 24px;text-align:center;font-size:13px;color:<?php echo esc_attr( $gg_muted ); ?>;">
@@ -152,26 +162,60 @@ if ( empty( $heading ) ) {
 	printf(
 		/* translators: %s: URL */
 		esc_html__( 'Link: %s', 'gather-grove-booking' ),
-		'<a href="' . esc_url( $virtual_url ) . '" style="color:' . esc_attr( $gg_link ) . ';">' . esc_html( $virtual_url ) . '</a>'
+		'<a href="' . esc_url( $gg_join_url ) . '" style="color:' . esc_attr( $gg_link ) . ';">' . esc_html( $gg_join_url ) . '</a>'
 	);
 	?>
 </p>
+	<?php if ( ! empty( $zoom_backup['meeting_id'] ) ) : ?>
+<!-- Join-by-hand backup: some devices open the link and still ask for a passcode. -->
+<p class="gg-email-zoom-backup" style="margin:-12px 0 24px;text-align:center;font-size:13px;line-height:1.6;color:<?php echo esc_attr( $gg_muted ); ?>;">
+		<?php esc_html_e( 'Trouble with the link? Open Zoom, choose Join, and enter:', 'gather-grove-booking' ); ?><br>
+		<?php
+		printf(
+			/* translators: %s: Zoom meeting ID, e.g. 861 8584 6898 */
+			esc_html__( 'Meeting ID: %s', 'gather-grove-booking' ),
+			'<strong style="color:' . esc_attr( $gg_body_text ) . ';">' . esc_html( (string) $zoom_backup['meeting_id'] ) . '</strong>'
+		);
+		if ( ! empty( $zoom_backup['passcode'] ) ) {
+			echo ' &middot; ';
+			printf(
+				/* translators: %s: Zoom meeting passcode */
+				esc_html__( 'Passcode: %s', 'gather-grove-booking' ),
+				'<strong style="color:' . esc_attr( $gg_body_text ) . ';">' . esc_html( (string) $zoom_backup['passcode'] ) . '</strong>'
+			);
+		}
+		?>
+</p>
+	<?php endif; ?>
 <?php endif; ?>
 
-<!-- What to bring / prepare note -->
+<?php if ( ! empty( $extra_info ) ) : ?>
+<!-- Prepare note — ONE block, driven by the studio-editable Extra Info field
+	(email.templates.booking_reminder.extra_info). Saved blank → hidden. -->
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
 	style="background-color:#faf8f4;border-radius:6px;margin:0 0 8px;">
 	<tr>
 		<td style="padding:16px 20px;">
 			<p style="margin:0 0 4px;font-size:13px;color:<?php echo esc_attr( $gg_btn_bg ); ?>;font-weight:600;text-transform:uppercase;letter-spacing:0.5px;">
-				<?php esc_html_e( 'Prepare for class', 'gather-grove-booking' ); ?>
+				<?php
+				echo esc_html(
+					! empty( $notice_heading )
+						? (string) $notice_heading
+						: sprintf(
+							/* translators: %s: the studio's word for a class, lowercase (e.g. "class", "session") */
+							__( 'Preparing for your %s', 'gather-grove-booking' ),
+							mb_strtolower( $gg_class_label )
+						)
+				);
+				?>
 			</p>
 			<p style="margin:0;font-size:14px;color:<?php echo esc_attr( $gg_body_text ); ?>;line-height:1.6;">
-				<?php esc_html_e( 'Arrive a few minutes early, bring water, and wear comfortable clothing. We\'re excited to see you!', 'gather-grove-booking' ); ?>
+				<?php echo nl2br( esc_html( (string) $extra_info ) ); ?>
 			</p>
 		</td>
 	</tr>
 </table>
+<?php endif; ?>
 
 <?php if ( ! empty( $signoff ) ) : ?>
 <p style="margin:18px 0 0;color:<?php echo esc_attr( $gg_body_text ); ?>;font-size:<?php echo (int) $gg_font_size; ?>px;line-height:1.55;">

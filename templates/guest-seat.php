@@ -24,6 +24,16 @@
 
 defined( 'ABSPATH' ) || exit;
 
+// Custom Labels (rule 124) + the studio's word for itself (core vocabulary
+// term `studio`). get_template() injects $class_label / $instructor_label;
+// the settings preview renders templates directly, hence the fallbacks.
+$gg_class_label      = (string) ( $class_label ?? \GatherGrove\Booking\Utilities\LabelHelper::class_singular() );
+$gg_class_lower      = mb_strtolower( $gg_class_label );
+$gg_instructor_label = (string) ( $instructor_label ?? \GatherGrove\Booking\Utilities\LabelHelper::instructor_singular() );
+// The studio with its determiner — "the studio", or "Alana" when the
+// studio term is a name (keep-case). Never write "the %s" around it.
+$gg_the_studio = \GatherGrove\Booking\Utilities\LabelHelper::studio_ref( 'the' );
+
 $gg_body_text  = (string) ( $styles['body_text_color']    ?? '#2c2c2c' );
 $gg_muted      = (string) ( $styles['footer_text_color']  ?? '#777' );
 $gg_card_bg    = (string) ( $styles['card_bg_color']      ?? '#f5f0e8' );
@@ -57,7 +67,7 @@ $gg_font_size  = absint( $styles['base_font_size']       ?? 15 );
 			<table role="presentation" width="100%" cellpadding="5" cellspacing="0" border="0">
 				<?php if ( ! empty( $class_name ) ) : ?>
 					<tr>
-						<td style="color:<?php echo esc_attr( $gg_muted ); ?>;font-size:13px;width:32%;vertical-align:top;text-transform:uppercase;letter-spacing:0.5px;"><?php esc_html_e( 'Class', 'gather-grove-booking' ); ?></td>
+						<td style="color:<?php echo esc_attr( $gg_muted ); ?>;font-size:13px;width:32%;vertical-align:top;text-transform:uppercase;letter-spacing:0.5px;"><?php echo esc_html( $gg_class_label ); ?></td>
 						<td style="color:<?php echo esc_attr( $gg_body_text ); ?>;font-size:<?php echo (int) $gg_font_size; ?>px;font-weight:600;vertical-align:top;"><?php echo esc_html( $class_name ); ?></td>
 					</tr>
 				<?php endif; ?>
@@ -85,8 +95,14 @@ $gg_font_size  = absint( $styles['base_font_size']       ?? 15 );
 	<tr>
 		<td style="padding:16px 20px;">
 			<p style="margin:0;font-size:<?php echo (int) $gg_font_size; ?>px;color:<?php echo esc_attr( $gg_body_text ); ?>;line-height:1.55;">
-				<strong><?php esc_html_e( 'One thing before class:', 'gather-grove-booking' ); ?></strong>
-				<?php esc_html_e( 'the studio needs a signed waiver from you. It takes a minute — you can sign it right now:', 'gather-grove-booking' ); ?>
+				<strong><?php esc_html_e( 'One thing before you come:', 'gather-grove-booking' ); ?></strong>
+				<?php
+				printf(
+					/* translators: %s: the studio with its determiner (e.g. "the studio"), or its name alone when the studio is a name (e.g. "Alana") */
+					esc_html__( '%s needs a signed waiver from you. It takes a minute — you can sign it right now:', 'gather-grove-booking' ),
+					esc_html( $gg_the_studio )
+				);
+				?>
 			</p>
 		</td>
 	</tr>
@@ -105,9 +121,10 @@ $gg_font_size  = absint( $styles['base_font_size']       ?? 15 );
 <p style="margin:0 0 18px;color:<?php echo esc_attr( $gg_muted ); ?>;font-size:13px;line-height:1.55;">
 	<?php
 	printf(
-		/* translators: %s: buyer name */
-		esc_html__( 'Questions about this booking? Check with %s or contact the studio.', 'gather-grove-booking' ),
-		esc_html( $buyer_name ?: __( 'the person who booked you', 'gather-grove-booking' ) )
+		/* translators: 1: buyer name, 2: the studio with its determiner (e.g. "the studio"), or its name alone when the studio is a name (e.g. "Alana") */
+		esc_html__( 'Questions about this booking? Check with %1$s or contact %2$s.', 'gather-grove-booking' ),
+		esc_html( $buyer_name ?: __( 'the person who booked you', 'gather-grove-booking' ) ),
+		esc_html( $gg_the_studio )
 	);
 	?>
 </p>

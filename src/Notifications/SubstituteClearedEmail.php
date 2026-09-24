@@ -59,6 +59,9 @@ final class SubstituteClearedEmail extends EmailNotification {
 			'{class_name}'      => $this->class_name,
 			'{session_date}'    => $this->formatted_date,
 		];
+		// Custom Labels (rule 124) so CTA / heading defaults and studio-typed
+		// text can say {class_label_singular} etc.
+		$tokens += $this->label_tokens();
 
 		return $this->get_template(
 			'substitute-cleared.php',
@@ -72,7 +75,7 @@ final class SubstituteClearedEmail extends EmailNotification {
 				'intro'           => $intro,
 				'heading'         => $this->template_heading_for( 'substitute_cleared', '', $tokens ),
 				'extra_info' => $this->template_extra_info_for( 'substitute_cleared', '', $tokens ),
-				'cta_label'  => $this->template_cta_label_for( 'substitute_cleared', __( 'View Class Roster', 'gather-grove-booking' ), $tokens ),
+				'cta_label'  => $this->template_cta_label_for( 'substitute_cleared', __( 'View {class_label_singular} Roster', 'gather-grove-booking' ), $tokens ),
 				'cta_url'    => $this->template_cta_url_for( 'substitute_cleared', $this->attendance_url ),
 				'signoff'         => $this->template_signoff_for( 'substitute_cleared', '', $tokens ),
 			]
@@ -83,6 +86,9 @@ final class SubstituteClearedEmail extends EmailNotification {
 	 * Replaces {placeholder} tokens in a subject or body template.
 	 */
 	private function replace_placeholders( string $text ): string {
+		// Stored subject/body may use the label tokens the Placeholders hint
+		// lists ({class_label_singular} …) — resolve them like the defaults do.
+		$text = $this->replace_template_tokens( $text, $this->label_tokens() );
 		return str_replace(
 			[ '{instructor_name}', '{class_name}', '{session_date}' ],
 			[ $this->instructor_name, $this->class_name, $this->formatted_date ],

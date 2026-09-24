@@ -71,6 +71,9 @@ final class BookingCancelledEmail extends EmailNotification {
 			'{session_date}' => $this->session_date,
 			'{session_time}' => $this->session_time,
 		];
+		// Custom Labels (rule 124) so CTA / heading defaults and studio-typed
+		// text can say {class_label_singular} etc.
+		$tokens += $this->label_tokens();
 
 		return $this->get_template(
 			'booking-cancelled.php',
@@ -82,12 +85,14 @@ final class BookingCancelledEmail extends EmailNotification {
 				'refund_amount' => $this->refund_amount > 0.0
 					? $this->format_currency( $this->refund_amount, $this->currency )
 					: '',
+				// What really happened to the money (1.184.0, rule 162).
+				'refund_outcome' => \GatherGrove\Booking\Services\CancellationRefund::outcome_for_booking( $this->booking_id ),
 				'reason'        => $this->reason,
 				'booking_url'   => home_url(),
 				'intro'         => $intro,
 				'heading'       => $this->template_heading_for( 'booking_cancelled', __( 'Booking cancelled', 'gather-grove-booking' ), $tokens ),
 				'extra_info' => $this->template_extra_info_for( 'booking_cancelled', '', $tokens ),
-				'cta_label'  => $this->template_cta_label_for( 'booking_cancelled', __( 'Book another class', 'gather-grove-booking' ), $tokens ),
+				'cta_label'  => $this->template_cta_label_for( 'booking_cancelled', __( 'Book another {class_label_singular_lower}', 'gather-grove-booking' ), $tokens ),
 				'cta_url'    => $this->template_cta_url_for( 'booking_cancelled', home_url() ),
 				'signoff'       => $this->template_signoff_for( 'booking_cancelled', '', $tokens ),
 			]
@@ -98,6 +103,9 @@ final class BookingCancelledEmail extends EmailNotification {
 	 * Replaces {placeholder} tokens in a subject or body template.
 	 */
 	private function replace_placeholders( string $text ): string {
+		// Stored subject/body may use the label tokens the Placeholders hint
+		// lists ({class_label_singular} …) — resolve them like the defaults do.
+		$text = $this->replace_template_tokens( $text, $this->label_tokens() );
 		return str_replace(
 			[ '{client_name}', '{class_name}', '{session_date}', '{session_time}' ],
 			[ $this->client_name, $this->class_name, $this->session_date, $this->session_time ],

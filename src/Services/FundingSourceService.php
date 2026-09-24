@@ -29,6 +29,7 @@ namespace GatherGrove\Booking\Services;
 defined( 'ABSPATH' ) || exit;
 
 use GatherGrove\Booking\Utilities\CurrencyHelper;
+use GatherGrove\Booking\Utilities\LabelHelper;
 
 final class FundingSourceService {
 
@@ -69,6 +70,10 @@ final class FundingSourceService {
 		if ( ! $is_member ) {
 			// Self booking: the viewer's own credit (owner = self).
 			if ( $payer_client_id > 0 ) {
+				$split = self::build_split_option( $payer_client_id, $price, $currency, 'self', '' );
+				if ( null !== $split ) {
+					$options[] = $split;
+				}
 				$opt = self::build_option( $payer_client_id, $price, $overdraft, $currency, 'self', '' );
 				if ( null !== $opt ) {
 					$options[] = $opt;
@@ -86,6 +91,10 @@ final class FundingSourceService {
 		}
 
 		if ( $payer_client_id > 0 ) {
+			$payer_split = self::build_split_option( $payer_client_id, $price, $currency, 'payer', $member_name );
+			if ( null !== $payer_split ) {
+				$options[] = $payer_split;
+			}
 			$payer_opt = self::build_option( $payer_client_id, $price, $overdraft, $currency, 'payer', $member_name );
 			if ( null !== $payer_opt ) {
 				$options[] = $payer_opt;
@@ -93,6 +102,72 @@ final class FundingSourceService {
 		}
 
 		return $options;
+	}
+
+	/**
+	 * Builds the "credit + card" option for one credit account (1.182.0), or
+	 * null unless the account holds SOME credit but less than the price and a
+	 * gateway can charge the rest. Before this existed the option was only
+	 * server-rendered, and the booking form's first rebuild of its payment
+	 * select (loadAvailablePackages) wiped it — a client with $30 of credit on
+	 * a $55 class saw no credit option at all.
+	 *
+	 * @return array{value: string, balance_client_id: int, owner: string, label: string, can_use: bool, card_due: float}|null
+	 */
+	private static function build_split_option(
+		int $debit_client_id,
+		float $price,
+		string $currency,
+		string $owner,
+		string $member_name
+	): ?array {
+		if ( $debit_client_id <= 0 || null === \GatherGrove\Booking\Payments\PaymentManager::get_active() ) {
+			return null;
+		}
+
+		$balance  = BalanceService::get_balance( $debit_client_id );
+		$portions = \GatherGrove\Booking\Payments\BalanceCheckout::portions( $price, $balance );
+		if ( 'split' !== $portions['mode'] ) {
+			return null;
+		}
+
+		$balance_fmt = CurrencyHelper::format( $portions['balance'], $currency );
+		$card_fmt    = CurrencyHelper::format( $portions['card'], $currency );
+
+		if ( 'member' === $owner ) {
+			$label = sprintf(
+				/* translators: 1: member name, 2: credit applied, 3: amount charged to the card now */
+				__( "Use %1\$s's %2\$s credit + card (%3\$s due now)", 'gather-grove-booking' ),
+				$member_name,
+				$balance_fmt,
+				$card_fmt
+			);
+		} elseif ( 'payer' === $owner ) {
+			$label = sprintf(
+				/* translators: 1: credit applied, 2: amount charged to the card now, 3: member name */
+				__( 'Use your %1$s credit + card (%2$s due now) for %3$s', 'gather-grove-booking' ),
+				$balance_fmt,
+				$card_fmt,
+				$member_name
+			);
+		} else {
+			$label = sprintf(
+				/* translators: 1: credit applied, 2: amount charged to the card now */
+				__( 'Use %1$s balance + card (%2$s due now)', 'gather-grove-booking' ),
+				$balance_fmt,
+				$card_fmt
+			);
+		}
+
+		return [
+			'value'             => 'balance_and_card',
+			'balance_client_id' => $debit_client_id,
+			'owner'             => $owner,
+			'label'             => $label,
+			'can_use'           => true,
+			'covers'            => true,
+			'card_due'          => (float) $portions['card'],
+		];
 	}
 
 	/**
@@ -140,6 +215,9 @@ final class FundingSourceService {
 			'owner'             => $owner,
 			'label'             => $label,
 			'can_use'           => $can_use,
+			// Covers the whole price from real credit — the only balance option
+			// the form may pick by default (never "book now, pay later").
+			'covers'            => $has_full,
 		];
 	}
 
@@ -182,22 +260,30 @@ final class FundingSourceService {
 			);
 		}
 
+		// A studio that is a name ("Alana") can't qualify "credit" the way a
+		// noun does ("Your Alana credit"), so a name gets its own wording.
+		$studio_is_name = LabelHelper::studio_is_name();
+
 		if ( 'payer' === $owner ) {
 			if ( $has_full ) {
 				return sprintf(
-					/* translators: 1: balance available, 2: member name */
-					__( 'Your studio credit (%1$s available — use on %2$s)', 'gather-grove-booking' ),
+					$studio_is_name
+						? /* translators: 1: balance available, 2: member name, 3: the studio's name (e.g. "Alana") */ __( 'Your credit with %3$s (%1$s available — use on %2$s)', 'gather-grove-booking' )
+						: /* translators: 1: balance available, 2: member name, 3: the studio's word for itself, mid-sentence (e.g. "studio") */ __( 'Your %3$s credit (%1$s available — use on %2$s)', 'gather-grove-booking' ),
 					$balance_fmt,
-					$member_name
+					$member_name,
+					LabelHelper::studio_in_sentence()
 				);
 			}
 			if ( $has_some ) {
 				return sprintf(
-					/* translators: 1: balance available, 2: member name, 3: amount due after booking */
-					__( 'Your studio credit (%1$s available — use on %2$s, %3$s due after)', 'gather-grove-booking' ),
+					$studio_is_name
+						? /* translators: 1: balance available, 2: member name, 3: amount due after booking, 4: the studio's name (e.g. "Alana") */ __( 'Your credit with %4$s (%1$s available — use on %2$s, %3$s due after)', 'gather-grove-booking' )
+						: /* translators: 1: balance available, 2: member name, 3: amount due after booking, 4: the studio's word for itself, mid-sentence (e.g. "studio") */ __( 'Your %4$s credit (%1$s available — use on %2$s, %3$s due after)', 'gather-grove-booking' ),
 					$balance_fmt,
 					$member_name,
-					$shortfall_fmt
+					$shortfall_fmt,
+					LabelHelper::studio_in_sentence()
 				);
 			}
 			return sprintf(
@@ -210,19 +296,36 @@ final class FundingSourceService {
 
 		// owner = 'self' — the viewer's own balance.
 		if ( $has_full ) {
-			return sprintf(
-				/* translators: %s: formatted balance amount */
-				__( 'Studio credit balance (%s available)', 'gather-grove-booking' ),
-				$balance_fmt
-			);
+			return $studio_is_name
+				? sprintf(
+					/* translators: 1: formatted balance amount, 2: the studio's name (e.g. "Alana") */
+					__( 'Credit balance with %2$s (%1$s available)', 'gather-grove-booking' ),
+					$balance_fmt,
+					LabelHelper::studio_singular()
+				)
+				: sprintf(
+					/* translators: 1: formatted balance amount, 2: the studio's word for itself (e.g. "Studio") */
+					__( '%2$s credit balance (%1$s available)', 'gather-grove-booking' ),
+					$balance_fmt,
+					LabelHelper::studio_singular()
+				);
 		}
 		if ( $has_some ) {
-			return sprintf(
-				/* translators: 1: balance available, 2: amount due after booking */
-				__( 'Studio credit balance (%1$s available — %2$s due after booking)', 'gather-grove-booking' ),
-				$balance_fmt,
-				$shortfall_fmt
-			);
+			return $studio_is_name
+				? sprintf(
+					/* translators: 1: balance available, 2: amount due after booking, 3: the studio's name (e.g. "Alana") */
+					__( 'Credit balance with %3$s (%1$s available — %2$s due after booking)', 'gather-grove-booking' ),
+					$balance_fmt,
+					$shortfall_fmt,
+					LabelHelper::studio_singular()
+				)
+				: sprintf(
+					/* translators: 1: balance available, 2: amount due after booking, 3: the studio's word for itself (e.g. "Studio") */
+					__( '%3$s credit balance (%1$s available — %2$s due after booking)', 'gather-grove-booking' ),
+					$balance_fmt,
+					$shortfall_fmt,
+					LabelHelper::studio_singular()
+				);
 		}
 		return sprintf(
 			/* translators: %s: amount that will be owed after booking */

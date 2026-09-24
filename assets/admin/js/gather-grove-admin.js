@@ -767,7 +767,11 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 		event.preventDefault();
 
 		var balanceDue = btn.dataset.balanceDue || '';
-		var confirmMsg = 'Mark the outstanding $' + balanceDue + ' as settled? This treats the balance as collected offline (no Stripe charge).';
+		var method     = btn.dataset.method || '';
+		// Pay at the door (#254) carries data-method (cash / check).
+		var confirmMsg = method
+			? 'Record ' + balanceDue + ' collected at the door (' + method + ')?'
+			: 'Mark the outstanding $' + balanceDue + ' as settled? This treats the balance as collected offline (no Stripe charge).';
 		if ( ! window.confirm( confirmMsg ) ) {
 			return;
 		}
@@ -781,13 +785,30 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 
 		ajaxPost( 'gather_grove_settle_balance', {
 			nonce:      nonce,
-			booking_id: bookingId
+			booking_id: bookingId,
+			method:     method
 		} ).then( function ( response ) {
 			if ( response.success ) {
-				// Drop the balance-due hint + the Settle button itself.
+				// Drop the balance-due hint + the Settle button(s) — a pay-at-
+				// the-door row has one per method. The amount the row now
+				// shows, and its payment badge, follow the server's answer.
 				if ( row ) {
 					var balanceHint = row.querySelector( '.gg-booking-balance-due' );
-					if ( balanceHint ) { balanceHint.remove(); }
+					if ( balanceHint ) {
+						if ( response.data.amount_label ) {
+							balanceHint.textContent = response.data.amount_label;
+							balanceHint.classList.remove( 'gg-booking-balance-due' );
+						} else {
+							balanceHint.remove();
+						}
+					}
+					var badge = row.querySelector( '.gg-booking-payment-status' );
+					if ( badge && response.data.payment_label ) {
+						badge.textContent = response.data.payment_label;
+					}
+					row.querySelectorAll( '.gg-booking-settle-balance' ).forEach( function ( other ) {
+						if ( other !== btn ) { other.remove(); }
+					} );
 				}
 				btn.remove();
 				showNotice( response.data.message, false );
@@ -1118,6 +1139,7 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 		var roomEl       = document.getElementById( 'gg-booking-edit-session-room' );
 		var capacityEl   = document.getElementById( 'gg-booking-edit-session-capacity' );
 		var noteEl       = document.getElementById( 'gg-booking-edit-session-note' );
+		var linkEl       = document.getElementById( 'gg-booking-edit-session-link' );
 		var messageEl    = document.getElementById( 'gg-booking-edit-session-message' );
 		var confirmBtn   = document.getElementById( 'gg-booking-edit-session-confirm' );
 		var cancelBtn    = document.getElementById( 'gg-booking-edit-session-cancel' );
@@ -1176,6 +1198,11 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 			locationEl.value   = select.dataset.locationId || '';
 			capacityEl.value   = select.dataset.capacity || '';
 			noteEl.value       = select.dataset.sessionNote || '';
+			if ( linkEl ) {
+				// Only the admin's own per-session link pre-fills; a class,
+				// regular-room, location or Zoom link is not "this session's".
+				linkEl.value = select.dataset.sessionLink || '';
+			}
 
 			// Phase 3 Stage 2: pre-fill the Room dropdown from the session's
 			// stored room_id, then run the cascade so options outside the
@@ -1246,6 +1273,9 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 						capacity:      capacityEl.value,
 						session_note:  noteEl.value,
 					};
+					if ( linkEl ) {
+						payload.session_link = linkEl.value.trim();
+					}
 					if ( overrideConflict ) {
 						payload.gg_override_conflict = '1';
 					}
@@ -2754,13 +2784,52 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 		var courseTier = document.getElementById( 'gg_package_course_access_tier' );
 		if ( courseTier ) {
 			var toggleCourseIds = function () {
-				var row = document.querySelector( '.gg-booking-course-ids-row' );
+				var single = courseTier.value === 'single';
+				var row    = document.querySelector( '.gg-booking-course-ids-row' );
 				if ( row ) {
-					row.style.display = courseTier.value === 'single' ? '' : 'none';
+					row.style.display = single ? '' : 'none';
+				}
+				// The cohort seat only means something with specific courses.
+				var cohortRow = document.querySelector( '.gg-booking-cohort-row' );
+				if ( cohortRow ) {
+					cohortRow.style.display = single ? '' : 'none';
 				}
 			};
 			courseTier.addEventListener( 'change', toggleCourseIds );
 			toggleCourseIds();
+		}
+
+		// Cohort seat (issue #233): grey out cohorts of courses the package
+		// doesn't tick. The server drops a mismatch anyway; this keeps the
+		// picker honest while the studio edits.
+		var cohortSelect = document.getElementById( 'gg_package_cohort_id' );
+		if ( cohortSelect ) {
+			var courseBoxes = document.querySelectorAll( 'input[name="gg_package_course_ids[]"]' );
+			var syncCohortOptions = function () {
+				if ( ! courseBoxes.length ) {
+					return; // text-fallback picker: nothing to filter against.
+				}
+				var ticked = {};
+				Array.prototype.forEach.call( courseBoxes, function ( box ) {
+					if ( box.checked ) {
+						ticked[ box.value ] = true;
+					}
+				} );
+				Array.prototype.forEach.call( cohortSelect.options, function ( option ) {
+					var courseId = option.getAttribute( 'data-course-id' );
+					if ( ! courseId ) {
+						return; // the "no cohort" option.
+					}
+					option.disabled = ! ticked[ courseId ];
+					if ( option.disabled && option.selected ) {
+						cohortSelect.value = '0';
+					}
+				} );
+			};
+			Array.prototype.forEach.call( courseBoxes, function ( box ) {
+				box.addEventListener( 'change', syncCohortOptions );
+			} );
+			syncCohortOptions();
 		}
 	}
 
@@ -6161,5 +6230,55 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 			resultEl.innerHTML = '<div class="notice notice-error inline"><p>'
 				+ esc( 'Network error — check the Clients list before re-running.' ) + '</p></div>';
 		} );
+	} );
+} )();
+
+/**
+ * Client detail → Studio Credit card: "Redeem a gift card code" (1.182.0).
+ * Posts to gather_grove_admin_redeem_gift_card and reloads so the balance
+ * and its recent activity both show the new credit.
+ */
+( function () {
+	'use strict';
+	document.addEventListener( 'click', function ( e ) {
+		var btn = e.target && e.target.closest && e.target.closest( '#gg-booking-admin-gift-redeem' );
+		if ( ! btn || ! window.gatherGroveAdmin ) {
+			return;
+		}
+		e.preventDefault();
+		var wrap   = btn.closest( '.gg-booking-balance-card__redeem' );
+		var input  = document.getElementById( 'gg-booking-admin-gift-code' );
+		var out    = wrap ? wrap.querySelector( '.gg-booking-balance-card__redeem-result' ) : null;
+		var code   = input ? input.value.trim() : '';
+		if ( ! wrap || ! code ) {
+			return;
+		}
+		btn.disabled = true;
+		var body = new URLSearchParams();
+		body.append( 'action', 'gather_grove_admin_redeem_gift_card' );
+		body.append( 'nonce', wrap.getAttribute( 'data-nonce' ) || '' );
+		body.append( 'client_id', wrap.getAttribute( 'data-client-id' ) || '0' );
+		body.append( 'code', code );
+		fetch( window.gatherGroveAdmin.ajaxUrl, { method: 'POST', credentials: 'same-origin', body: body } )
+			.then( function ( r ) { return r.json(); } )
+			.then( function ( res ) {
+				var msg = ( res && res.data && res.data.message ) || '';
+				if ( out ) {
+					out.textContent = msg;
+					out.style.color = res && res.success ? '#166534' : '#b32d2e';
+				}
+				if ( res && res.success ) {
+					setTimeout( function () { window.location.reload(); }, 1200 );
+				} else {
+					btn.disabled = false;
+				}
+			} )
+			.catch( function () {
+				if ( out ) {
+					out.textContent = 'Could not redeem that code. Please try again.';
+					out.style.color = '#b32d2e';
+				}
+				btn.disabled = false;
+			} );
 	} );
 } )();

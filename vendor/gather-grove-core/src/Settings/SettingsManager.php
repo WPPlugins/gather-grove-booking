@@ -204,6 +204,38 @@ final class SettingsManager {
 		update_option( $this->option_name( $group ), $options );
 	}
 
+	/**
+	 * Every stored field of a group, as one array (the raw `{prefix}_{group}`
+	 * option). Registered defaults are not merged in.
+	 *
+	 * @param string $group Option group name (without prefix).
+	 * @return array<string, mixed>
+	 */
+	public function group( string $group ): array {
+		return '' === $group ? array() : $this->load_group( $group );
+	}
+
+	/**
+	 * Replaces a whole group in ONE write (0.63.0).
+	 *
+	 * A settings screen that saves many fields at once would otherwise call
+	 * {@see set()} / {@see delete()} per field — one `update_option()` each.
+	 * The per-instance cache is updated too, so a read later in the same
+	 * request sees the new values.
+	 *
+	 * @param string               $group  Option group name (without prefix).
+	 * @param array<string, mixed> $values The complete new group contents.
+	 */
+	public function replace_group( string $group, array $values ): void {
+		if ( '' === $group ) {
+			return;
+		}
+
+		$this->cache[ $group ] = $values;
+
+		update_option( $this->option_name( $group ), $values );
+	}
+
 	// ---------------------------------------------------------------------------
 	// Private helpers
 	// ---------------------------------------------------------------------------

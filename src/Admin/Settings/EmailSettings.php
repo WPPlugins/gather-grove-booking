@@ -39,6 +39,13 @@ final class EmailSettings {
 	 *                   resolved dynamically by the sender, leave blank to
 	 *                   inherit the sender's resolved value
 	 *   has_cta       — bool — whether to render cta_label/cta_url inputs
+	 *   notice_default — (optional) bool — extra_info is a callout whose
+	 *                   default text SHOWS until the studio saves the field
+	 *                   (then saved-blank hides it). The settings screen
+	 *                   pre-fills the textarea with the default so saving the
+	 *                   page untouched keeps the text. Senders read it via
+	 *                   EmailNotification::template_notice_for() and
+	 *                   self::default_notice().
 	 *   placeholders  — comma-separated tokens shown as a hint
 	 *
 	 * Studios override any field by typing into the matching input on the
@@ -109,7 +116,7 @@ final class EmailSettings {
 			'body'         => 'Your booking for {class_name} on {session_date} has been cancelled.',
 			'extra_info'   => '',
 			'signoff'      => '',
-			'cta_label'    => 'Book another class',
+			'cta_label'    => 'Book another {class_label_singular_lower}',
 			'cta_url'      => '',
 			'has_cta'      => true,
 			'placeholders' => '{client_name}, {class_name}, {session_date}, {session_time}',
@@ -118,37 +125,39 @@ final class EmailSettings {
 			'label'        => 'Booking Reminder',
 			'subject'      => 'Reminder: {class_name} at {session_time}',
 			'heading'      => 'See you soon!',
-			'body'         => 'This is a friendly reminder about your upcoming class.',
+			'body'         => 'This is a friendly reminder about your upcoming {class_label_singular_lower}.',
 			'extra_info'   => "Arrive a few minutes early, bring water, and wear comfortable clothing. We're excited to see you!",
+			'notice_default' => true,
 			'signoff'      => '',
-			'cta_label'    => 'Join the class online',
+			'cta_label'    => 'Join the {class_label_singular_lower} online',
 			'cta_url'      => '',
 			'has_cta'      => true,
-			'placeholders' => '{client_name}, {class_name}, {session_date}, {session_time}, {location_name}, {instructor_name}',
+			'placeholders' => '{client_name}, {class_name}, {session_date}, {session_time}, {location_name}, {instructor_name}, {class_label_singular}, {class_label_singular_lower}, {instructor_label_singular}, {studio_label_singular_lower}, {the_studio}, {your_studio}',
 		],
 		'session_cancelled'   => [
 			'label'        => 'Session Cancelled',
-			'subject'      => 'Class cancelled — {class_name} on {session_date}',
+			'subject'      => '{class_label_singular} cancelled — {class_name} on {session_date}',
 			'heading'      => 'A class on your schedule was cancelled',
-			'body'         => "We're sorry to inform you that your upcoming class has been cancelled.",
+			'body'         => "We're sorry to inform you that your upcoming {class_label_singular_lower} has been cancelled.",
 			'extra_info'   => '',
-			'signoff'      => 'We hope to see you at another class soon. Thank you for your understanding.',
+			'signoff'      => 'We hope to see you at another {class_label_singular_lower} soon. Thank you for your understanding.',
 			'cta_label'    => 'View our schedule',
 			'cta_url'      => '',
 			'has_cta'      => true,
-			'placeholders' => '{client_name}, {class_name}, {session_date}',
+			'placeholders' => '{client_name}, {class_name}, {session_date}, {class_label_singular}, {class_label_plural}, {class_label_singular_lower}, {class_label_plural_lower}, {class_label_with_article}',
 		],
 		'waitlist_joined'     => [
 			'label'        => 'Waitlist — Joined',
 			'subject'      => "You're on the waitlist for {class_name}",
 			'heading'      => "You're on the waitlist",
-			'body'         => "This class is currently full but we have you on the waitlist for {class_name} on {session_date}. We'll let you know if a spot opens.",
-			'extra_info'   => "If a spot opens, you'll get an email and have a limited window to claim it before it goes to the next person on the list. While you wait, take a peek at other sessions on our schedule.",
+			'body'         => "This {class_label_singular_lower} is currently full but we have you on the waitlist for {class_name} on {session_date}. We'll let you know if a spot opens.",
+			'extra_info'   => "If a seat opens, you'll receive an email with a link to claim it. You'll have {accept_window_hours} hours to respond before the spot is offered to the next person on the waitlist.",
+			'notice_default' => true,
 			'signoff'      => '',
-			'cta_label'    => 'Browse Other Classes',
+			'cta_label'    => 'Browse Other {class_label_plural}',
 			'cta_url'      => '',
 			'has_cta'      => true,
-			'placeholders' => '{client_name}, {class_name}, {session_date}, {session_time}, {position}',
+			'placeholders' => '{client_name}, {class_name}, {session_date}, {session_time}, {position}, {accept_window_hours}, {class_label_singular}, {class_label_plural}, {class_label_singular_lower}, {class_label_singular}, {class_label_plural}, {class_label_singular_lower}, {class_label_plural_lower}, {class_label_with_article}',
 		],
 		'waitlist_notified'   => [
 			'label'        => 'Waitlist — Spot Available',
@@ -166,13 +175,13 @@ final class EmailSettings {
 			'label'        => 'Instructor Booking Notification',
 			'subject'      => 'New booking: {class_name} on {session_date}',
 			'heading'      => 'A new booking just came in',
-			'body'         => 'You have a new booking for one of your classes.',
+			'body'         => 'You have a new booking for one of your {class_label_plural_lower}.',
 			'extra_info'   => '',
 			'signoff'      => '',
 			'cta_label'    => 'View Attendance List',
 			'cta_url'      => '',
 			'has_cta'      => true,
-			'placeholders' => '{instructor_name}, {class_name}, {session_date}, {client_name}, {enrolled}, {capacity}',
+			'placeholders' => '{instructor_name}, {class_name}, {session_date}, {client_name}, {enrolled}, {capacity}, {class_label_singular}, {class_label_plural}, {class_label_singular_lower}, {class_label_plural_lower}, {class_label_with_article}',
 		],
 		'instructor_enrollment' => [
 			'label'        => 'Instructor Course Enrollment Notification',
@@ -189,26 +198,26 @@ final class EmailSettings {
 		'substitute_assigned' => [
 			'label'        => 'Substitute Assigned',
 			'subject'      => "You're covering {class_name} on {session_date}",
-			'heading'      => "You're covering a class",
-			'body'         => 'You have been assigned to cover a class.',
+			'heading'      => "You're covering {class_label_with_article}",
+			'body'         => 'You have been assigned to cover {class_label_with_article}.',
 			'extra_info'   => '',
 			'signoff'      => '',
-			'cta_label'    => 'View Class Roster',
+			'cta_label'    => 'View {class_label_singular} Roster',
 			'cta_url'      => '',
 			'has_cta'      => true,
-			'placeholders' => '{instructor_name}, {class_name}, {session_date}, {original_instructor_name}',
+			'placeholders' => '{instructor_name}, {class_name}, {session_date}, {original_instructor_name}, {class_label_singular}, {class_label_plural}, {class_label_singular_lower}, {class_label_plural_lower}, {class_label_with_article}',
 		],
 		'substitute_cleared'  => [
 			'label'        => 'Substitute Cleared',
 			'subject'      => "You're back on the roster for {class_name}",
 			'heading'      => "You're back on the roster",
-			'body'         => "You're back on the roster for the following class.",
+			'body'         => "You're back on the roster for the following {class_label_singular_lower}.",
 			'extra_info'   => '',
 			'signoff'      => '',
-			'cta_label'    => 'View Class Roster',
+			'cta_label'    => 'View {class_label_singular} Roster',
 			'cta_url'      => '',
 			'has_cta'      => true,
-			'placeholders' => '{instructor_name}, {class_name}, {session_date}',
+			'placeholders' => '{instructor_name}, {class_name}, {session_date}, {class_label_singular}, {class_label_plural}, {class_label_singular_lower}, {class_label_plural_lower}, {class_label_with_article}',
 		],
 		'invoice'             => [
 			'label'        => 'Invoice',
@@ -250,7 +259,7 @@ final class EmailSettings {
 			'label'        => 'Guest Account Welcome',
 			'subject'      => 'Welcome to {studio_name} — your account is ready',
 			'heading'      => 'Your account is ready',
-			'body'         => "Hi {client_name} — thanks for signing up with {studio_name}! We've set up a free account for you so you can manage your bookings and packages, see your class history, and book again with one click next time.",
+			'body'         => "Hi {client_name} — thanks for signing up with {studio_name}! We've set up a free account for you so you can manage your bookings and packages, see your booking history, and book again with one click next time.",
 			'extra_info'   => '',
 			'signoff'      => '',
 			'cta_label'    => 'Set Your Password',
@@ -282,22 +291,22 @@ final class EmailSettings {
 			'body'         => "Hi {client_name}, thanks for taking {class_name} today. We hope you enjoyed it — see you again soon.",
 			'extra_info'   => '',
 			'signoff'      => '',
-			'cta_label'    => 'Browse upcoming classes',
+			'cta_label'    => 'Browse upcoming {class_label_plural_lower}',
 			'cta_url'      => '',
 			'has_cta'      => true,
-			'placeholders' => '{client_name}, {class_name}, {session_date}, {session_time}, {instructor_name}, {studio_name}',
+			'placeholders' => '{client_name}, {class_name}, {session_date}, {session_time}, {instructor_name}, {studio_name}, {class_label_singular}, {class_label_plural}, {class_label_singular_lower}, {class_label_plural_lower}, {class_label_with_article}',
 		],
 		'first_class_followup' => [
 			'label'        => 'First-Class Follow-Up',
 			'subject'      => 'Welcome to {studio_name} — what comes next',
 			'heading'      => 'Welcome to the community!',
-			'body'         => "Hi {client_name}, congratulations on completing your first class with us! Here's how to keep the momentum going.",
+			'body'         => "Hi {client_name}, congratulations on completing your first {class_label_singular_lower} with us! Here's how to keep the momentum going.",
 			'extra_info'   => '',
 			'signoff'      => '',
-			'cta_label'    => 'See upcoming classes',
+			'cta_label'    => 'See upcoming {class_label_plural_lower}',
 			'cta_url'      => '',
 			'has_cta'      => true,
-			'placeholders' => '{client_name}, {class_name}, {studio_name}',
+			'placeholders' => '{client_name}, {class_name}, {studio_name}, {class_label_singular}, {class_label_plural}, {class_label_singular_lower}, {class_label_plural_lower}, {class_label_with_article}',
 		],
 		'inactivity_winback' => [
 			'label'        => 'Inactivity Win-Back',
@@ -306,22 +315,22 @@ final class EmailSettings {
 			'body'         => "Hi {client_name}, it's been a while — we'd love to see you back on the mat soon.",
 			'extra_info'   => '',
 			'signoff'      => '',
-			'cta_label'    => 'Find your next class',
+			'cta_label'    => 'Find your next {class_label_singular_lower}',
 			'cta_url'      => '',
 			'has_cta'      => true,
-			'placeholders' => '{client_name}, {studio_name}, {days_inactive}',
+			'placeholders' => '{client_name}, {studio_name}, {days_inactive}, {class_label_singular}, {class_label_plural}, {class_label_singular_lower}, {class_label_plural_lower}, {class_label_with_article}',
 		],
 		'package_expiring_soon' => [
 			'label'        => 'Package Expiring Soon',
 			'subject'      => 'Your {package_name} expires {expires_date}',
 			'heading'      => 'Use it before it expires',
-			'body'         => "Hi {client_name}, you still have {sessions_remaining} session(s) left on your {package_name} — and it expires {expires_date}. Book a class before it's gone.",
+			'body'         => "Hi {client_name}, you still have {sessions_remaining} session(s) left on your {package_name} — and it expires {expires_date}. Book {class_label_with_article} before it's gone.",
 			'extra_info'   => '',
 			'signoff'      => '',
-			'cta_label'    => 'Book a class',
+			'cta_label'    => 'Book {class_label_with_article}',
 			'cta_url'      => '',
 			'has_cta'      => true,
-			'placeholders' => '{client_name}, {package_name}, {sessions_remaining}, {expires_date}, {studio_name}',
+			'placeholders' => '{client_name}, {package_name}, {sessions_remaining}, {expires_date}, {studio_name}, {class_label_singular}, {class_label_plural}, {class_label_singular_lower}, {class_label_plural_lower}, {class_label_with_article}',
 		],
 		'membership_renewal_reminder' => [
 			'label'        => 'Membership Renewal Reminder',
@@ -352,26 +361,26 @@ final class EmailSettings {
 		'session_changed' => [
 			'label'        => 'Session Changed',
 			'subject'      => 'Update: your {class_name} booking has changed',
-			'heading'      => 'Your class has been updated',
-			'body'         => "Hi {client_name}, a class you're booked for has been updated. Here's what changed.",
+			'heading'      => 'Your {class_label_singular_lower} has been updated',
+			'body'         => "Hi {client_name}, {class_label_with_article} you're booked for has been updated. Here's what changed.",
 			'extra_info'   => '',
 			'signoff'      => 'Your spot is still saved. Reach out if the new details do not work for you.',
 			'cta_label'    => '',
 			'cta_url'      => '',
 			'has_cta'      => true,
-			'placeholders' => '{client_name}, {class_name}, {old_when}, {new_when}, {old_location}, {new_location}, {old_instructor}, {new_instructor}, {studio_name}',
+			'placeholders' => '{client_name}, {class_name}, {old_when}, {new_when}, {old_location}, {new_location}, {old_instructor}, {new_instructor}, {studio_name}, {class_label_singular}, {class_label_plural}, {class_label_singular_lower}, {class_label_plural_lower}, {class_label_with_article}',
 		],
 		'substitute_assigned_client' => [
 			'label'        => 'Substitute Assigned (Client)',
-			'subject'      => 'Heads-up: {instructor_name} is covering your {class_name} class',
+			'subject'      => 'Heads-up: {instructor_name} is covering your {class_name} {class_label_singular_lower}',
 			'heading'      => 'A change behind the scenes',
-			'body'         => "Hi {client_name}, quick heads-up — {instructor_name} will be covering for {original_instructor_name} in your upcoming {class_name} class.",
+			'body'         => "Hi {client_name}, quick heads-up — {instructor_name} will be covering for {original_instructor_name} in your upcoming {class_name} {class_label_singular_lower}.",
 			'extra_info'   => '',
 			'signoff'      => 'Your spot is still saved. See you in class.',
 			'cta_label'    => '',
 			'cta_url'      => '',
 			'has_cta'      => true,
-			'placeholders' => '{client_name}, {class_name}, {session_when}, {instructor_name}, {original_instructor_name}, {studio_name}',
+			'placeholders' => '{client_name}, {class_name}, {session_when}, {instructor_name}, {original_instructor_name}, {studio_name}, {class_label_singular}, {class_label_plural}, {class_label_singular_lower}, {class_label_plural_lower}, {class_label_with_article}',
 		],
 
 		// ── Automation senders (Phase 1.4) ─────────────────────────────────────
@@ -429,13 +438,13 @@ final class EmailSettings {
 			'label'        => 'Booking Anniversary',
 			'subject'      => "It's been {years} year(s) — thank you for practicing with us",
 			'heading'      => 'Cheers to you',
-			'body'         => "Hi {client_name} — {years} year(s) ago today you walked in for your first class at {studio_name}.",
+			'body'         => "Hi {client_name} — {years} year(s) ago today you walked in for your first {class_label_singular_lower} at {studio_name}.",
 			'extra_info'   => '',
 			'signoff'      => '',
 			'cta_label'    => '',
 			'cta_url'      => '',
 			'has_cta'      => true,
-			'placeholders' => '{client_name}, {studio_name}, {years}',
+			'placeholders' => '{client_name}, {studio_name}, {years}, {class_label_singular}, {class_label_plural}, {class_label_singular_lower}, {class_label_plural_lower}, {class_label_with_article}',
 		],
 		'comeback_welcome' => [
 			'label'        => 'Comeback Welcome',
@@ -451,27 +460,27 @@ final class EmailSettings {
 		],
 		'first_class_in_type' => [
 			'label'        => 'First Class in Type',
-			'subject'      => 'Excited for your first {type_name} class!',
+			'subject'      => 'Excited for your first {type_name} {class_label_singular_lower}!',
 			'heading'      => 'Trying something new',
-			'body'         => "Hi {client_name} — looking forward to having you in {class_name}. It's your first {type_name} class with us.",
+			'body'         => "Hi {client_name} — looking forward to having you in {class_name}. It's your first {type_name} {class_label_singular_lower} with us.",
 			'extra_info'   => '',
 			'signoff'      => '',
 			'cta_label'    => '',
 			'cta_url'      => '',
 			'has_cta'      => true,
-			'placeholders' => '{client_name}, {class_name}, {type_name}, {studio_name}',
+			'placeholders' => '{client_name}, {class_name}, {type_name}, {studio_name}, {class_label_singular}, {class_label_plural}, {class_label_singular_lower}, {class_label_plural_lower}, {class_label_with_article}',
 		],
 		'milestone_class_count' => [
 			'label'        => 'Class Count Milestone',
-			'subject'      => "{milestone} classes — that's something to celebrate!",
-			'heading'      => '{milestone} classes strong',
-			'body'         => "Hi {client_name}, you just hit {milestone} attended classes with us. Keep it up!",
+			'subject'      => "{milestone} {class_label_plural_lower} — that's something to celebrate!",
+			'heading'      => '{milestone} {class_label_plural_lower} strong',
+			'body'         => "Hi {client_name}, you just hit {milestone} attended {class_label_plural_lower} with us. Keep it up!",
 			'extra_info'   => '',
 			'signoff'      => '',
 			'cta_label'    => '',
 			'cta_url'      => '',
 			'has_cta'      => true,
-			'placeholders' => '{client_name}, {milestone}, {studio_name}',
+			'placeholders' => '{client_name}, {milestone}, {studio_name}, {class_label_singular}, {class_label_plural}, {class_label_singular_lower}, {class_label_plural_lower}, {class_label_with_article}',
 		],
 		'no_show_followup' => [
 			'label'        => 'No-Show Follow-Up',
@@ -480,10 +489,10 @@ final class EmailSettings {
 			'body'         => "Hi {client_name}, we noticed you didn't make it to {class_name}. No worries at all — we hope everything is okay.",
 			'extra_info'   => '',
 			'signoff'      => '',
-			'cta_label'    => 'Browse upcoming classes',
+			'cta_label'    => 'Browse upcoming {class_label_plural_lower}',
 			'cta_url'      => '',
 			'has_cta'      => true,
-			'placeholders' => '{client_name}, {class_name}, {studio_name}',
+			'placeholders' => '{client_name}, {class_name}, {studio_name}, {class_label_singular}, {class_label_plural}, {class_label_singular_lower}, {class_label_plural_lower}, {class_label_with_article}',
 		],
 		'pre_class_prep' => [
 			'label'        => 'Pre-Class Prep (Client)',
@@ -525,15 +534,15 @@ final class EmailSettings {
 		],
 		'new_class_announcement' => [
 			'label'        => 'New Class Announcement',
-			'subject'      => 'We just added a new class: {class_name}',
+			'subject'      => 'We just added a new {class_label_singular_lower}: {class_name}',
 			'heading'      => 'Something new on the schedule',
 			'body'         => "Hi {client_name} — we just added {class_name} to the schedule. Spots are filling up.",
 			'extra_info'   => '',
 			'signoff'      => '',
-			'cta_label'    => 'See the class',
+			'cta_label'    => 'See the {class_label_singular_lower}',
 			'cta_url'      => '',
 			'has_cta'      => true,
-			'placeholders' => '{client_name}, {class_name}, {class_url}, {class_summary}, {studio_name}',
+			'placeholders' => '{client_name}, {class_name}, {class_url}, {class_summary}, {studio_name}, {class_label_singular}, {class_label_plural}, {class_label_singular_lower}, {class_label_plural_lower}, {class_label_with_article}',
 		],
 
 		// ── Grace window + sliding scale (pwyw spec §6/§7a) ────────────────────
@@ -640,7 +649,7 @@ final class EmailSettings {
 	public static function footer_fallback( string $studio_name ): string {
 		return sprintf(
 			/* translators: %s: studio name */
-			__( 'You are receiving this email because you booked a class at %s.', 'gather-grove-booking' ),
+			__( 'You are receiving this email because you have a booking with %s.', 'gather-grove-booking' ),
 			$studio_name
 		);
 	}
@@ -654,6 +663,23 @@ final class EmailSettings {
 	 */
 	public static function get_template_keys(): array {
 		return self::TEMPLATE_KEYS;
+	}
+
+	/**
+	 * The translated default text of a `notice_default` callout (see
+	 * TEMPLATE_KEYS) — '' for any other template. Explicit __() calls so the
+	 * text is translatable (TEMPLATE_KEYS itself is a constant). Tokens such
+	 * as `{accept_window_hours}` are left for the sender to resolve.
+	 */
+	public static function default_notice( string $template_key ): string {
+		switch ( $template_key ) {
+			case 'booking_reminder':
+				return __( 'Arrive a few minutes early, bring water, and wear comfortable clothing. We\'re excited to see you!', 'gather-grove-booking' );
+			case 'waitlist_joined':
+				return __( 'If a seat opens, you\'ll receive an email with a link to claim it. You\'ll have {accept_window_hours} hours to respond before the spot is offered to the next person on the waitlist.', 'gather-grove-booking' );
+			default:
+				return '';
+		}
 	}
 
 	/**

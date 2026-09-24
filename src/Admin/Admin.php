@@ -200,6 +200,9 @@ final class Admin {
 		// not from inside add_meta_boxes (which doesn't fire on the save request).
 		( new ClassMetaBox() )->init();
 		( new InstructorMetaBox() )->init();
+		// "Use this room for upcoming sessions" (regular meeting room) —
+		// admin-post handler + result notice for the two editors above.
+		( new OnlineRoomAction() )->init();
 		( new LocationMetaBox() )->init();
 		( new RoomMetaBox() )->init();
 		( new ServiceMetaBox() )->init();
@@ -1053,13 +1056,24 @@ final class Admin {
 				$placeholder_tokens[ '{' . $sk . '}' ] = (string) $sv;
 			}
 		}
+		// Label tokens resolve in the preview exactly as at send time — the
+		// same map every sender merges (LabelHelper::email_tokens()).
+		$placeholder_tokens += \GatherGrove\Booking\Utilities\LabelHelper::email_tokens();
 		$replace = static function ( string $text ) use ( $placeholder_tokens ): string {
 			return '' === $text ? $text : str_replace( array_keys( $placeholder_tokens ), array_values( $placeholder_tokens ), $text );
 		};
 
 		$sample['intro']      = $replace( '' !== $stored_body       ? $stored_body       : (string) ( $tk_info['body']       ?? '' ) );
 		$sample['heading']    = $replace( '' !== $stored_heading    ? $stored_heading    : (string) ( $tk_info['heading']    ?? '' ) );
-		$sample['extra_info'] = $replace( '' !== $stored_extra_info ? $stored_extra_info : (string) ( $tk_info['extra_info'] ?? '' ) );
+		if ( ! empty( $tk_info['notice_default'] ) ) {
+			// Notice callouts: never saved → default text; saved blank → hidden.
+			$gg_saved_notice      = array_key_exists( 'extra_info', $tpl_overrides )
+				? (string) $tpl_overrides['extra_info']
+				: SettingsManager::get( 'email.templates.' . $template_key . '.extra_info', null );
+			$sample['extra_info'] = $replace( null === $gg_saved_notice ? EmailSettings::default_notice( $template_key ) : trim( (string) $gg_saved_notice ) );
+		} else {
+			$sample['extra_info'] = $replace( '' !== $stored_extra_info ? $stored_extra_info : (string) ( $tk_info['extra_info'] ?? '' ) );
+		}
 		$sample['signoff']    = $replace( '' !== $stored_signoff    ? $stored_signoff    : (string) ( $tk_info['signoff']    ?? '' ) );
 		$sample['cta_label']  = $replace( '' !== $stored_cta_label  ? $stored_cta_label  : (string) ( $tk_info['cta_label']  ?? '' ) );
 		if ( '' !== $stored_cta_url ) {
@@ -1169,8 +1183,14 @@ final class Admin {
 
 		$rows = [];
 		foreach ( $type_lookup[ $type ] as $label ) {
+			// The row labels a sender prints from Custom Labels (rule 124).
+			$display = match ( $label ) {
+				'Class'      => \GatherGrove\Booking\Utilities\LabelHelper::class_singular(),
+				'Instructor' => \GatherGrove\Booking\Utilities\LabelHelper::instructor_singular(),
+				default      => $label,
+			};
 			$rows[] = [
-				'label' => $label,
+				'label' => $display,
 				'value' => (string) ( $value_map[ $label ] ?? '' ),
 			];
 		}

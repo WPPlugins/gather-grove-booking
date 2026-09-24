@@ -8,6 +8,7 @@ declare( strict_types=1 );
 namespace GatherGrove\Booking\Services;
 
 use GatherGrove\Booking\Models\Booking;
+use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\Utilities\Logger;
 
 defined( 'ABSPATH' ) || exit;
@@ -97,5 +98,86 @@ final class AttendanceService {
 		}
 
 		return true;
+	}
+
+	/**
+	 * Mark Complete's roster write: every confirmed booking on the session with
+	 * no attendance mark yet becomes `attended`.
+	 *
+	 * 🚨 "No mark yet" means no attendance row, or a row still on the column
+	 * default `registered`. A row a human already marked — no_show, excused,
+	 * attended — is left exactly as it is. Before this the button stamped
+	 * every confirmed booking `attended`, so a no-show marked on the roster
+	 * in class turned into an attendance the moment the session was closed
+	 * (#253), and the no-show follow-up and reports never saw it.
+	 *
+	 * Late cancels need no guard here: marking one retires the booking out
+	 * of `confirmed` (sync_booking_lifecycle above), so it is never selected.
+	 *
+	 * @param int $session_id Session being completed.
+	 * @return int Bookings marked attended by this call.
+	 */
+	public static function mark_unmarked_attended( int $session_id ): int {
+		global $wpdb;
+
+		if ( $session_id <= 0 ) {
+			return 0;
+		}
+
+		$attendance_t = DbTables::attendance();
+
+		$confirmed = $wpdb->get_results(
+			$wpdb->prepare(
+				'SELECT b.id, b.client_id, a.id AS attendance_id, a.status AS attendance_status
+				 FROM %i b
+				 LEFT JOIN %i a ON a.booking_id = b.id
+				 WHERE b.session_id = %d AND b.status = %s',
+				DbTables::bookings(),
+				$attendance_t,
+				$session_id,
+				'confirmed'
+			)
+		);
+
+		$now    = current_time( 'mysql', true );
+		$marked = 0;
+
+		foreach ( (array) $confirmed as $booking ) {
+			$existing = absint( $booking->attendance_id ?? 0 );
+			$status   = (string) ( $booking->attendance_status ?? '' );
+
+			if ( $existing > 0 && '' !== $status && 'registered' !== $status ) {
+				continue;
+			}
+
+			if ( $existing > 0 ) {
+				$wpdb->update(
+					$attendance_t,
+					[
+						'status'        => 'attended',
+						'checked_in_at' => $now,
+					],
+					[ 'id' => $existing ],
+					[ '%s', '%s' ],
+					[ '%d' ]
+				);
+			} else {
+				$wpdb->insert(
+					$attendance_t,
+					[
+						'session_id'    => $session_id,
+						'booking_id'    => absint( $booking->id ),
+						'client_id'     => $booking->client_id ? absint( $booking->client_id ) : null,
+						'status'        => 'attended',
+						'checked_in_at' => $now,
+					],
+					[ '%d', '%d', '%d', '%s', '%s' ]
+				);
+			}
+
+			++$marked;
+		}
+
+		return $marked;
 	}
 }

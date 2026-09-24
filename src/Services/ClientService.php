@@ -2270,7 +2270,7 @@ final class ClientService {
 		if ( ! $staff_override && $actor_client_id !== $member_client_id ) {
 			return new \WP_Error(
 				'gg_support_not_yours_to_give',
-				__( 'Only this person or the studio can change who books for them.', 'gather-grove-booking' ),
+				sprintf( /* translators: %s: the studio with its determiner (e.g. "the studio"), or its name alone when the studio is a name (e.g. "Alana") */ __( 'Only this person or %s can change who books for them.', 'gather-grove-booking' ), \GatherGrove\Booking\Utilities\LabelHelper::studio_ref( 'the' ) ),
 				[ 'status' => 403 ]
 			);
 		}

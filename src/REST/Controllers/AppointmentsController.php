@@ -20,6 +20,7 @@ defined( 'ABSPATH' ) || exit;
 use GatherGrove\Booking\Admin\Settings\SettingsManager;
 use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\Payments\PaymentManager;
+use GatherGrove\Booking\Services\PayAtDoor;
 use GatherGrove\Booking\Services\AppointmentBookingService;
 use GatherGrove\Booking\Services\AvailabilityService;
 use GatherGrove\Booking\Services\BalanceService;
@@ -492,6 +493,14 @@ final class AppointmentsController {
 			return new \WP_Error( 'gg_invalid_payment_method', __( 'This appointment is not free.', 'gather-grove-booking' ), [ 'status' => 400 ] );
 		}
 
+		// Pay at the door (#254): a card is the only online way to pay a price,
+		// and with no gateway connected there is no card step. Record it as
+		// owed rather than refusing after the slot row already exists (the
+		// old 503 left an unfunded pending row holding the slot).
+		if ( 'stripe' === $payment_method && PayAtDoor::applies( (float) $price, null !== PaymentManager::get_active() ) ) {
+			$payment_method = PayAtDoor::METHOD;
+		}
+
 		// Service-pack gate (#70). The pack must be the BOOKED client's own row
 		// (v1: self only — a payer's pack is not spent on a household member),
 		// live, and its package must list this service. BookingService re-runs
@@ -531,7 +540,12 @@ final class AppointmentsController {
 			if ( $balance < $price && ! $allow_overdraft ) {
 				return new \WP_Error(
 					'gg_balance_insufficient',
-					__( 'Your studio credit balance does not cover this appointment.', 'gather-grove-booking' ),
+					sprintf(
+						\GatherGrove\Booking\Utilities\LabelHelper::studio_is_name()
+							? /* translators: %s: the studio's name (e.g. "Alana") */ __( 'Your credit balance with %s does not cover this appointment.', 'gather-grove-booking' )
+							: /* translators: %s: the studio's word for itself, mid-sentence (e.g. "studio") */ __( 'Your %s credit balance does not cover this appointment.', 'gather-grove-booking' ),
+						\GatherGrove\Booking\Utilities\LabelHelper::studio_in_sentence()
+					),
 					[ 'status' => 402 ]
 				);
 			}
@@ -570,6 +584,15 @@ final class AppointmentsController {
 				// that's a later iteration.
 				$payment_status = 'paid';
 				$amount_paid    = $price;
+				break;
+			case PayAtDoor::METHOD:
+				// The full price is owed in person; deposits are a card-path
+				// shortcut and don't apply. total_amount > amount_paid is the
+				// "balance due" shape Mark Settled already settles.
+				$payment_status = PayAtDoor::STATUS;
+				$amount_paid    = 0.00;
+				$charge_amount  = 0.00;
+				$total_amount   = $price;
 				break;
 			case 'stripe':
 				if ( $deposit['has_deposit'] ) {
@@ -673,6 +696,8 @@ final class AppointmentsController {
 				'duplicate_booking'     => 409,
 				'capacity_full'         => 409,
 				'session_create_failed' => 500,
+				'slot_conflict'         => 409,
+				'slot_busy'             => 409,
 			];
 			$http = $status_code_map[ $code ] ?? 400;
 
@@ -1006,6 +1031,17 @@ final class AppointmentsController {
 			);
 		}
 
+		// Provider / room / buffer pre-check (#256) — a slot the provider can't
+		// take must not reach the card either. book() re-checks under its lock.
+		$conflict = \GatherGrove\Booking\Services\AppointmentConflicts::conflict_message(
+			$service_id,
+			$slot_start_utc,
+			(string) ( $slot['resolved']['end_utc'] ?? '' )
+		);
+		if ( '' !== $conflict ) {
+			return new \WP_Error( 'gg_slot_conflict', $conflict, [ 'status' => 409 ] );
+		}
+
 		// Capacity pre-check — a slot that is already full must not reach the
 		// card. A bundle is never waitlisted (nothing to redeem the pack on),
 		// so the customer gets the plain 409 the class rail gives. The
@@ -1259,7 +1295,7 @@ final class AppointmentsController {
 
 		return new \WP_Error(
 			'gg_fulfillment_refund_failed',
-			__( 'Your booking could not be completed and the automatic refund failed. Please contact the studio to resolve this — your payment details have been logged.', 'gather-grove-booking' ),
+			sprintf( /* translators: %s: the studio with its determiner (e.g. "the studio"), or its name alone when the studio is a name (e.g. "Alana") */ __( 'Your booking could not be completed and the automatic refund failed. Please contact %s to resolve this — your payment details have been logged.', 'gather-grove-booking' ), \GatherGrove\Booking\Utilities\LabelHelper::studio_ref( 'the' ) ),
 			[ 'status' => 500 ]
 		);
 	}

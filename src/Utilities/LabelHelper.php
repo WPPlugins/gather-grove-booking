@@ -29,8 +29,11 @@
  *     - WP post-type registration labels (changing these requires a
  *       full CPT re-registration and trips other WP internals)
  *
- * All public methods return strings in Title Case. Callers that need
- * lower-case should `mb_strtolower()` at the call site.
+ * The label getters return strings in Title Case. Class / instructor /
+ * service labels are lowercased at the call site with `mb_strtolower()`
+ * when sentence grammar requires it. The STUDIO term never is — it may be
+ * a proper name that keeps its capitals; use studio_in_sentence(),
+ * studio_ref() or studio_possessive() (see "Studio in running prose").
  */
 
 declare( strict_types=1 );
@@ -68,20 +71,41 @@ final class LabelHelper {
 		// so studios who never touch the setting see no change.
 		'service_singular'    => 'Appointment',
 		'service_plural'      => 'Appointments',
+		// The member-facing name for the business itself ("Contact your
+		// studio…", "Studio credit balance"). Registered as the core
+		// vocabulary term `studio` — the stored override lives in core's
+		// `gg_vocabulary_terms` option (no Booking setting), written by the
+		// core Wording screen. A dance school says "school", a clinic
+		// "practice", a retreat centre "centre".
+		'studio_singular'     => 'Studio',
+		'studio_plural'       => 'Studios',
 	];
 
 	/**
 	 * Register Booking's terms with the ecosystem-wide vocabulary registry
 	 * (core 0.20.0, `GatherGrove\Core\Vocabulary\Vocabulary`) so sibling
 	 * plugins inherit the studio's wording — Communities asks the registry
-	 * for `instructor` and gets whatever this plugin's Custom Labels setting
-	 * says, without knowing Booking exists.
+	 * for `class` or `instructor` ("%s booked a class") and gets whatever this
+	 * plugin's Custom Labels setting says, without knowing Booking exists.
 	 *
-	 * The RESOLVER is the bridge: it reads the same `general.label_*` keys
-	 * resolve() below has always read, so the existing Custom Labels screen
-	 * stays the single write surface and nothing moves out from under a
-	 * studio. Per-instance overrides (term meta / post meta — rule 124's
-	 * layers 1) deliberately do NOT travel: they need an id context no
+	 * The RESOLVER is the bridge for `class`, `instructor` and `service`: it
+	 * reads the same `general.label_*` keys the Custom Labels screen writes,
+	 * so nothing moves out from under a studio that customised labels there.
+	 *
+	 * ONE resolution chain, both directions (core's documented order, see
+	 * Vocabulary::resolve()): the core Wording screen's stored word → this
+	 * resolver (Custom Labels) → the registered default → the
+	 * `gather_grove/vocabulary/term` filter. Booking's own global getters
+	 * (class_singular() & co., via resolve()) read through the same chain
+	 * once the terms are registered, so a word typed on the Wording screen
+	 * outranks Custom Labels in Booking too — the two screens can never
+	 * disagree about what a member reads. The Wording screen shows the
+	 * Custom Labels value as its grey placeholder; the Custom Labels screen
+	 * says when a Wording value is overriding a field
+	 * ({@see wording_override()}).
+	 *
+	 * Per-instance overrides (term meta / post meta — rule 124's layers 2
+	 * and 3) deliberately do NOT travel: they need an id context no
 	 * cross-plugin reader has. Class-exists-guarded so an older winning core
 	 * copy costs the registration, never a fatal.
 	 */
@@ -95,23 +119,49 @@ final class LabelHelper {
 			return is_string( $value ) ? trim( $value ) : '';
 		};
 
+		// The Wording screen's "where this appears" line. A callable: terms
+		// register before `init`, and __() there is a just-in-time notice.
+		$where = static fn ( string $term ): callable => static function () use ( $term ): string {
+			switch ( $term ) {
+				case 'class':
+					$text = __( 'Classes on the schedule, booking pages and emails.', 'gather-grove-booking' );
+					break;
+				case 'instructor':
+					$text = __( 'The people who teach or lead.', 'gather-grove-booking' );
+					break;
+				default:
+					$text = __( 'Appointments booked one-to-one.', 'gather-grove-booking' );
+			}
+			return $text . ' ' . __( 'Also set under Settings → General → Custom Labels (shown in grey when blank here). A word typed here takes precedence.', 'gather-grove-booking' );
+		};
+
 		\GatherGrove\Core\Vocabulary\Vocabulary::register(
 			'booking',
 			[
 				'class'      => [
-					'singular' => self::DEFAULTS['class_singular'],
-					'plural'   => self::DEFAULTS['class_plural'],
-					'resolver' => $bridge( 'class' ),
+					'singular'    => self::DEFAULTS['class_singular'],
+					'plural'      => self::DEFAULTS['class_plural'],
+					'resolver'    => $bridge( 'class' ),
+					'description' => $where( 'class' ),
 				],
 				'instructor' => [
-					'singular' => self::DEFAULTS['instructor_singular'],
-					'plural'   => self::DEFAULTS['instructor_plural'],
-					'resolver' => $bridge( 'instructor' ),
+					'singular'    => self::DEFAULTS['instructor_singular'],
+					'plural'      => self::DEFAULTS['instructor_plural'],
+					'resolver'    => $bridge( 'instructor' ),
+					'description' => $where( 'instructor' ),
 				],
 				'service'    => [
-					'singular' => self::DEFAULTS['service_singular'],
-					'plural'   => self::DEFAULTS['service_plural'],
-					'resolver' => $bridge( 'service' ),
+					'singular'    => self::DEFAULTS['service_singular'],
+					'plural'      => self::DEFAULTS['service_plural'],
+					'resolver'    => $bridge( 'service' ),
+					'description' => $where( 'service' ),
+				],
+				// No resolver: Booking has no legacy setting for this noun, so
+				// the core-stored value (`gg_vocabulary_terms`) is the only
+				// override layer, then this default.
+				'studio'     => [
+					'singular' => self::DEFAULTS['studio_singular'],
+					'plural'   => self::DEFAULTS['studio_plural'],
 				],
 			]
 		);
@@ -169,6 +219,34 @@ final class LabelHelper {
 			);
 		}
 		return self::class_plural();
+	}
+
+	/**
+	 * The class label mid-sentence with its indefinite article — "a class",
+	 * "an event", "a session" — for copy like "Book {class_label_with_article}".
+	 * The noun is lowercased like the `{class_label_singular_lower}` token.
+	 * The article is the studio's own a/an choice from the Wording screen
+	 * when the global label applies (core `Vocabulary::article()`), else the
+	 * first-letter guess.
+	 *
+	 * @param int  $class_id   Class context for the per-Class-Type label; 0 = global.
+	 * @param bool $capitalize True when the phrase starts a sentence ("A class …").
+	 */
+	public static function class_with_article_for( int $class_id = 0, bool $capitalize = false ): string {
+		$noun       = mb_strtolower( self::class_singular_for( $class_id ) );
+		$vocabulary = '\GatherGrove\Core\Vocabulary\Vocabulary';
+		$per_type   = '' !== self::class_type_override( $class_id, 'gg_class_type_label_singular' );
+
+		if ( ! $per_type && class_exists( $vocabulary ) && $vocabulary::has( 'class' ) ) {
+			$article = $vocabulary::article( 'class' );
+		} elseif ( class_exists( $vocabulary ) ) {
+			$article = $vocabulary::guess_article( $noun );
+		} else {
+			$article = preg_match( '/^[aeiou]/i', $noun ) ? 'an' : 'a';
+		}
+
+		$phrase = $article . ' ' . $noun;
+		return $capitalize ? self::upper_first( $phrase ) : $phrase;
 	}
 
 	// ---------------------------------------------------------------------------
@@ -274,6 +352,203 @@ final class LabelHelper {
 	}
 
 	// ---------------------------------------------------------------------------
+	// Studio (the business itself — core vocabulary term `studio`)
+	// ---------------------------------------------------------------------------
+
+	/**
+	 * The studio's word for itself, Title Case ("Studio", "School",
+	 * "Practice"). Resolves through core's Vocabulary registry (stored
+	 * `gg_vocabulary_terms` value → registered default → the
+	 * `gather_grove/vocabulary/term` filter); falls back to the hardcoded
+	 * default when an older core without the registry won.
+	 */
+	public static function studio_singular(): string {
+		return self::vocabulary_term( 'studio', 'singular', self::DEFAULTS['studio_singular'] );
+	}
+
+	public static function studio_plural(): string {
+		return self::vocabulary_term( 'studio', 'plural', self::DEFAULTS['studio_plural'] );
+	}
+
+	/*
+	 * ── Studio in running prose ─────────────────────────────────────────
+	 *
+	 * A studio may rename the term to its own NAME ("Alana") and tick core's
+	 * "Keep my capitals". Two things then go wrong if a call site builds the
+	 * phrase itself:
+	 *   1. lowercasing — "contact alana";
+	 *   2. a determiner baked into the translatable text — "Contact your
+	 *      Alana", "the Alana will review it", "this Alana’s policy".
+	 *
+	 * So member-facing prose never puts "the / your / this" in front of `%s`.
+	 * It asks for the whole reference instead:
+	 *
+	 *   | helper                           | noun ("studio")   | name ("Alana") |
+	 *   |----------------------------------|-------------------|----------------|
+	 *   | studio_in_sentence()             | studio            | Alana          |
+	 *   | studio_ref( 'the' )              | the studio        | Alana          |
+	 *   | studio_ref( 'your' )             | your studio       | Alana          |
+	 *   | studio_ref( 'this' )             | this studio       | Alana          |
+	 *   | studio_possessive( 'the' )       | the studio’s      | Alana’s        |
+	 *   | studio_possessive( 'this' )      | this studio’s     | Alana’s        |
+	 *   | studio_pronoun_possessive()      | its               | their          |
+	 *
+	 * Pass `true` as the second argument of studio_ref()/studio_possessive()
+	 * when the reference STARTS a sentence ("The studio’s …" / "Alana’s …").
+	 * A label that only makes sense for a noun ("Studio credit balance")
+	 * branches on studio_is_name() and uses a second string for a name
+	 * ("Credit balance with Alana").
+	 *
+	 * The determiner phrases are translatable (`_x()`, context "studio
+	 * reference"). They are English-shaped by design, like core's articles —
+	 * a translator whose language inflects the noun can still reorder them.
+	 */
+
+	/**
+	 * Whether the studio term is a proper name that keeps its capitals and
+	 * takes no determiner ("Alana", "Grove & Co"). Core's "Keep my capitals"
+	 * on the Wording screen; false on a core without it.
+	 */
+	public static function studio_is_name(): bool {
+		$vocabulary = '\GatherGrove\Core\Vocabulary\Vocabulary';
+		if ( class_exists( $vocabulary ) && method_exists( $vocabulary, 'keeps_case' ) ) {
+			return (bool) $vocabulary::keeps_case( 'studio' );
+		}
+		return false;
+	}
+
+	/**
+	 * The studio term as a bare noun in running prose — "studio", or the name
+	 * verbatim when it keeps its capitals. Core's `Vocabulary::in_sentence()`
+	 * when available (the studio's explicit mid-sentence form, keep-case,
+	 * acronyms kept); a plain lowercase on an older core.
+	 *
+	 * @param string $form 'singular' (default) or 'plural'.
+	 */
+	public static function studio_in_sentence( string $form = 'singular' ): string {
+		$form       = 'plural' === $form ? 'plural' : 'singular';
+		$vocabulary = '\GatherGrove\Core\Vocabulary\Vocabulary';
+		if ( class_exists( $vocabulary ) && method_exists( $vocabulary, 'in_sentence' ) ) {
+			$value = trim( (string) $vocabulary::in_sentence( 'studio', $form ) );
+			if ( '' !== $value ) {
+				return $value;
+			}
+		}
+		return mb_strtolower( 'plural' === $form ? self::studio_plural() : self::studio_singular() );
+	}
+
+	/**
+	 * Mid-sentence singular. Kept for existing callers; honours keep-case
+	 * now. Prefer {@see studio_ref()} whenever a determiner would precede it.
+	 */
+	public static function studio_lower(): string {
+		return self::studio_in_sentence();
+	}
+
+	/**
+	 * The studio as the subject/object of a sentence, determiner included:
+	 * "the studio" / "your studio" / "this studio" — or just "Alana" for a
+	 * name. The translatable string carries `%s` alone ("Contact %s to …").
+	 *
+	 * @param string $determiner 'the' (default), 'your' or 'this'.
+	 * @param bool   $capitalize True when the reference starts a sentence.
+	 */
+	public static function studio_ref( string $determiner = 'the', bool $capitalize = false ): string {
+		$noun = self::studio_in_sentence();
+		if ( self::studio_is_name() ) {
+			return $noun;
+		}
+
+		switch ( $determiner ) {
+			case 'your':
+				/* translators: %s: the studio's word for itself, mid-sentence (e.g. "studio"). */
+				$ref = sprintf( _x( 'your %s', 'studio reference', 'gather-grove-booking' ), $noun );
+				break;
+			case 'this':
+				/* translators: %s: the studio's word for itself, mid-sentence (e.g. "studio"). */
+				$ref = sprintf( _x( 'this %s', 'studio reference', 'gather-grove-booking' ), $noun );
+				break;
+			default:
+				/* translators: %s: the studio's word for itself, mid-sentence (e.g. "studio"). */
+				$ref = sprintf( _x( 'the %s', 'studio reference', 'gather-grove-booking' ), $noun );
+		}
+
+		return $capitalize ? self::upper_first( $ref ) : $ref;
+	}
+
+	/**
+	 * The studio's possessive: "the studio’s" / "this studio’s" / "your
+	 * studio’s" — or "Alana’s" for a name. Follow it with the thing owned
+	 * ("… per %s policy").
+	 *
+	 * @param string $determiner 'the' (default), 'your' or 'this'.
+	 * @param bool   $capitalize True when the reference starts a sentence.
+	 */
+	public static function studio_possessive( string $determiner = 'the', bool $capitalize = false ): string {
+		/* translators: %s: a reference to the studio (e.g. "the studio", or the studio's name). */
+		$possessive = sprintf( _x( '%s’s', 'studio possessive', 'gather-grove-booking' ), self::studio_ref( $determiner ) );
+
+		return $capitalize ? self::upper_first( $possessive ) : $possessive;
+	}
+
+	/**
+	 * The possessive pronoun that refers back to the studio: "its" for a
+	 * noun ("the studio … under its cancellation policy"), "their" for a
+	 * name ("Alana … under their cancellation policy").
+	 */
+	public static function studio_pronoun_possessive(): string {
+		return self::studio_is_name()
+			? _x( 'their', 'possessive pronoun referring back to the studio when it is a name', 'gather-grove-booking' )
+			: _x( 'its', 'possessive pronoun referring back to the studio when it is a common noun', 'gather-grove-booking' );
+	}
+
+	/**
+	 * Email merge tokens for the studio term — shared by the senders
+	 * ({@see \GatherGrove\Booking\Notifications\EmailNotification::label_tokens()})
+	 * and the Emails-screen preview so both resolve identically.
+	 *
+	 *   {studio_label_singular} / {studio_label_plural}             Title form
+	 *   {studio_label_singular_lower} / {studio_label_plural_lower}  mid-sentence (keep-case aware)
+	 *   {the_studio} / {your_studio} / {this_studio}                 "the studio" … or "Alana"
+	 *   {the_studio_possessive}                                      "the studio’s" or "Alana’s"
+	 *
+	 * @return array<string, string>
+	 */
+	public static function studio_tokens(): array {
+		return [
+			'{studio_label_singular}'       => self::studio_singular(),
+			'{studio_label_plural}'         => self::studio_plural(),
+			'{studio_label_singular_lower}' => self::studio_in_sentence(),
+			'{studio_label_plural_lower}'   => self::studio_in_sentence( 'plural' ),
+			'{the_studio}'                  => self::studio_ref( 'the' ),
+			'{your_studio}'                 => self::studio_ref( 'your' ),
+			'{this_studio}'                 => self::studio_ref( 'this' ),
+			'{the_studio_possessive}'       => self::studio_possessive( 'the' ),
+		];
+	}
+
+	/** Multibyte-safe ucfirst. */
+	private static function upper_first( string $text ): string {
+		if ( '' === $text ) {
+			return $text;
+		}
+		return mb_strtoupper( mb_substr( $text, 0, 1 ) ) . mb_substr( $text, 1 );
+	}
+
+	private static function vocabulary_term( string $key, string $form, string $default ): string {
+		if ( class_exists( '\GatherGrove\Core\Vocabulary\Vocabulary' ) ) {
+			$value = 'plural' === $form
+				? \GatherGrove\Core\Vocabulary\Vocabulary::plural( $key )
+				: \GatherGrove\Core\Vocabulary\Vocabulary::singular( $key );
+			$value = trim( $value );
+			if ( '' !== $value ) {
+				return $value;
+			}
+		}
+		return $default;
+	}
+
+	// ---------------------------------------------------------------------------
 	// Introspection — used by the General Settings rendering + email merge
 	// tag listings so studios can see the current resolved values.
 	// ---------------------------------------------------------------------------
@@ -291,7 +566,50 @@ final class LabelHelper {
 			'instructor_plural'   => self::instructor_plural(),
 			'service_singular'    => self::service_singular(),
 			'service_plural'      => self::service_plural(),
+			'studio_singular'     => self::studio_singular(),
+			'studio_plural'       => self::studio_plural(),
 		];
+	}
+
+	/**
+	 * Every label merge token for email copy — the one definition behind
+	 * `EmailNotification::label_tokens()` (transactional + automation
+	 * senders) and the Emails settings preview, so a token added here
+	 * works everywhere at once. `{class_label_*}` / `{instructor_label_*}` /
+	 * `{service_label_*}` (Title, plural, `_lower`), `{class_label_with_article}`
+	 * ("a class" / "an event"), plus the studio tokens ({@see studio_tokens()}).
+	 * Ids give per-Class-Type / per-instructor / per-service context; 0 = global.
+	 *
+	 * @return array<string, string>
+	 */
+	public static function email_tokens( int $class_id = 0, int $instructor_id = 0, int $service_id = 0 ): array {
+		$class_s    = self::class_singular_for( $class_id );
+		$class_p    = self::class_plural_for( $class_id );
+		$instr_s    = self::instructor_singular_for( $instructor_id );
+		$instr_p    = self::instructor_plural_for( $instructor_id );
+		$svc_s      = self::service_singular_for( $service_id );
+		$svc_p      = self::service_plural_for( $service_id );
+		// The studio's word for itself (core vocabulary term `studio`) comes
+		// from self::studio_tokens(): {studio_label_*} plus the
+		// determiner-aware {the_studio} / {your_studio} / {this_studio} /
+		// {the_studio_possessive}, which read "Alana" for a named studio.
+		return [
+			'{class_label_singular}'            => $class_s,
+			'{class_label_plural}'              => $class_p,
+			'{class_label_singular_lower}'      => mb_strtolower( $class_s ),
+			'{class_label_plural_lower}'        => mb_strtolower( $class_p ),
+			// "a class" / "an event" — for "Book {class_label_with_article}".
+			'{class_label_with_article}'        => self::class_with_article_for( $class_id ),
+			'{instructor_label_singular}'       => $instr_s,
+			'{instructor_label_plural}'         => $instr_p,
+			'{instructor_label_singular_lower}' => mb_strtolower( $instr_s ),
+			'{instructor_label_plural_lower}'   => mb_strtolower( $instr_p ),
+			// Appointments arc Stage 3.F (rule 127).
+			'{service_label_singular}'          => $svc_s,
+			'{service_label_plural}'            => $svc_p,
+			'{service_label_singular_lower}'    => mb_strtolower( $svc_s ),
+			'{service_label_plural_lower}'      => mb_strtolower( $svc_p ),
+		] + self::studio_tokens();
 	}
 
 	/**
@@ -355,11 +673,67 @@ final class LabelHelper {
 	// Internal
 	// ---------------------------------------------------------------------------
 
+	/**
+	 * The global (context-less) label for `{term}_{form}`.
+	 *
+	 * Once the term is registered with core's vocabulary registry this is
+	 * the registry's answer — the Wording screen's stored word, else Custom
+	 * Labels (the registered resolver), else the default — so Booking and
+	 * every sibling plugin read the same word. Before registration (or on an
+	 * older core without the registry) it is the Custom Labels value, else
+	 * the default, exactly as before.
+	 */
 	private static function resolve( string $key ): string {
+		[ $term, $form ] = array_pad( explode( '_', $key, 2 ), 2, 'singular' );
+
+		$vocabulary = '\GatherGrove\Core\Vocabulary\Vocabulary';
+		if ( class_exists( $vocabulary ) && $vocabulary::has( $term ) ) {
+			$value = trim( 'plural' === $form ? $vocabulary::plural( $term ) : $vocabulary::singular( $term ) );
+			if ( '' !== $value ) {
+				return $value;
+			}
+		}
+
+		return self::custom_label( $key );
+	}
+
+	/**
+	 * The Custom Labels screen's own value for `{term}_{form}`, else the
+	 * hardcoded default. Ignores the Wording screen.
+	 */
+	private static function custom_label( string $key ): string {
 		$default = self::DEFAULTS[ $key ] ?? '';
 		$value   = SettingsManager::get( 'general.label_' . $key, $default );
 		$value   = is_string( $value ) ? trim( $value ) : '';
 		return '' !== $value ? $value : $default;
+	}
+
+	/**
+	 * The word the core Wording screen sets for a Booking term, when it sets
+	 * one — '' when the Wording screen leaves the term to Custom Labels.
+	 * The Custom Labels screen uses it to say a field is being overridden,
+	 * so the two settings never diverge silently. A stored singular with no
+	 * stored plural still overrides the plural (core derives it).
+	 *
+	 * @param string $term 'class', 'instructor' or 'service'.
+	 * @param string $form 'singular' or 'plural'.
+	 */
+	public static function wording_override( string $term, string $form ): string {
+		$vocabulary = '\GatherGrove\Core\Vocabulary\Vocabulary';
+		$settings   = '\GatherGrove\Core\Settings\SettingsManager';
+		if ( ! class_exists( $vocabulary ) || ! class_exists( $settings ) || ! $vocabulary::has( $term ) ) {
+			return '';
+		}
+
+		$store    = $settings::for( $vocabulary::SETTINGS_PREFIX );
+		$singular = trim( (string) $store->get( 'terms.' . $term . '_singular', '' ) );
+		$plural   = trim( (string) $store->get( 'terms.' . $term . '_plural', '' ) );
+		$stored   = 'plural' === $form ? ( '' !== $plural ? $plural : $singular ) : $singular;
+		if ( '' === $stored ) {
+			return '';
+		}
+
+		return 'plural' === $form ? $vocabulary::plural( $term ) : $vocabulary::singular( $term );
 	}
 
 	/**

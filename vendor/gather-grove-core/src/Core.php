@@ -526,6 +526,102 @@ final class Core {
 	 * back to the subject rather than rendering nothing — an empty snippet is
 	 * filled by the client from the first body text, which is the studio's own
 	 * header markup.
+	 * 0.63.0: the Wording screen — the "future settings screen" the Vocabulary
+	 * docblock had promised since 0.20.0 (`docs/vocabulary-spec-draft.md` §7).
+	 * NEW `Vocabulary\WordingPage` + `Vocabulary\WordingStore`: every term a
+	 * plugin registers, grouped by plugin, singular + plural (the inherited
+	 * value as the placeholder), phrase-pack picker, "keep my capitals", a
+	 * live "reads as" preview and a per-field reset. Under Gather Grove when
+	 * the shell builds its parent, else WordPress Settings (filterable).
+	 * `manage_options` OR `gg_manage_settings`; saves through admin-post, not
+	 * options.php, so the second cap actually works. 🔑 Wired from bootstrap,
+	 * so N plugins vendoring core still give ONE screen.
+	 * `Vocabulary` gains, all additive: `register()` accepts `description` +
+	 * `keep_case`; NEW `register_sentences()` / `sentences()` / `sentence()`
+	 * (longer editable copy such as an email tip block, stored in
+	 * `gg_vocabulary_sentences`, extendable through
+	 * `gather_grove/vocabulary/sentences`); NEW `in_sentence()` — the
+	 * mid-sentence form ("your first session") — beside the title-form
+	 * `singular()`/`plural()`, with an explicit per-term re-casing ("Zoom
+	 * room", never "zoom room") from `register()` or the screen, and
+	 * `article()` / `with_article()` ("an hour") with an a/an override;
+	 * plus `inherited()`, `fallback()`, `sentence_fallback()`,
+	 * `keeps_case()`, `same_word()`, `title_form()`, `sentence_form()`,
+	 * `guess_article()`. Storage stays compatible: the existing
+	 * `{key}_singular|_plural|_pack` keys are read exactly as before.
+	 * ⚠ Three behaviour changes a reader can see: a stored singular with no
+	 * stored plural now derives its plural from the stored singular (was:
+	 * the registered plural, so "Session" sat beside "Classes"); a resolver
+	 * that answers only the singular likewise; and a value typed
+	 * all-lowercase reads capitalised in title form. `Settings\SettingsManager` gains `group()` and
+	 * `replace_group()` (one write for a whole screen). Admin\Shell\Menu gains
+	 * `renders_parent()` — the R1 + viewer gates `build()` already applied.
+	 * 0.63.1: the Wording screen's save actually runs, and says so. 🚨 In
+	 * 0.63.0 "Save wording" threw a TypeError under real WordPress:
+	 * `do_action( 'admin_post_…' )` with no args hands a one-arg callback
+	 * `''`, and `handle_save( ?callable $finish )` refused it — the unit tests
+	 * call the method directly, so they never saw it. The hook now registers
+	 * with zero accepted args and the seam takes anything, using it only when
+	 * callable. The redirect carries `gg_wording_status` (saved | reset |
+	 * expired) and `gg_wording_rejected`, both added to
+	 * `removable_query_args` so a refresh never re-shows the notice. NEW
+	 * `WordingPage::notices()` renders standard dismissible notices —
+	 * success `role="status"`, error `role="alert"` — under a
+	 * `wp-header-end` marker: "Wording saved." / "Set back to the default
+	 * wording." / "Wording saved, except as noted below." plus an error per
+	 * refused mid-sentence form (was a non-dismissible warning), and a
+	 * failed nonce (a stale tab) now returns to the screen with "Your wording
+	 * was not saved…" instead of WordPress's bare "link expired" page. A
+	 * viewer without the capability still gets a 403, now titled and with a
+	 * back link. The old `updated` / `reset` / `rejected` args are gone.
+	 * NEW `redirect_args()`, `removable_query_args()`, the QUERY_* and
+	 * STATUS_* constants.
+	 * 0.62.0: the marketing footer's closing sentence stops assuming the site
+	 * is a studio. 🚨 "Class reminders and booking confirmations are separate
+	 * and will keep arriving" was hardcoded, and on 2026-09-17 it went out
+	 * from an audio-plugin company to its beta testers. Email\MarketingFooter
+	 * gains `SETTING_NOTE` (`marketing.receiving_note` — the site's own words,
+	 * plain text, 300 characters, NOT run through gettext), `note()`,
+	 * `custom_note()`, `default_note()`, `clean_note()` and `preview()`. Empty
+	 * means "the default", never "no sentence"; the default mentions classes
+	 * and bookings only where Booking is active
+	 * (`gather_grove/email/marketing_footer_mentions_classes` overrides), and
+	 * is otherwise "Account and purchase emails are separate…". ⚠ The
+	 * Unsubscribe link, sender name and address are not editable and are
+	 * byte-identical whatever the sentence says. `render()`'s signature,
+	 * output shape and `gather_grove/email/marketing_footer` filter are
+	 * unchanged; Pulse 0.64.0 carries the field that edits it.
+	 * 0.61.0: two seams for Pulse's listeners arc (L1, email engagement on
+	 * the activity stream). Activity\LastActivity no longer stamps recency
+	 * for a payload carrying `context.passive = true`, and exposes
+	 * `gather_grove/activity/stamps_recency` to override either way. 🚨 The
+	 * stamp had no kind filter at all: an email OPEN — fired by Apple Mail
+	 * prefetching a pixel — would have marked a lapsed member active and hidden
+	 * them from the win-back the stamp feeds. Consent\UnsubscribeLink gains
+	 * `VAR_SOURCE` (`gg_unsub_from`, `<kind>:<id>`) and `url()` a fourth
+	 * `$source` argument, threaded through Email\MarketingFooter::render() and
+	 * headers(), so the plugin rendering the unsubscribe page can attribute the
+	 * opt-out to the email it came from. ⚠ Deliberately outside the signature:
+	 * it decides which report gets the row, never whether the link acts.
+	 * 0.60.0: the email layout stops hard-coding leading. Email\Styles gains
+	 * `base_line_height` (hundredths — 170 is 1.7, the literal it replaces)
+	 * and `base_paragraph_gap`, with `clamp_line_height()`,
+	 * `clamp_paragraph_gap()` and `line_height_css()`. 🚨 The gap is the
+	 * interesting one: the `<p>` inside the body cell carried NO margin at
+	 * all, so every client applied its own — browsers 1em, the Word engine
+	 * something else — and the same newsletter had different rhythm in each.
+	 * That was an undefined value, not a customisable one. The one <style>
+	 * block now sets `.gg-body p`, deliberately WITHOUT `!important` so a
+	 * consumer that inlines the margin for Outlook still wins in browsers.
+	 * ⚠ `clamp_paragraph_gap()` is NOT shaped like `clamp_width()`: 0 is a
+	 * studio asking for butted paragraphs, and only a non-numeric is unset.
+	 * 0.59.0: `Brand\Swatches::html()` gains a compact mode — the site's own
+	 * colours inline and the whole library behind a "More colours" popover
+	 * (`components/swatches.js` / `.css`). Ten colours times three rows of
+	 * dots had made Pulse's Sending tab a scroll; the brand is what a studio
+	 * reaches for, and it is now one glance away with the rest one click away.
+	 * 0.58.0: `.gg-hide-desktop`, the mirror of 0.57.0 — hidden outside the
+	 * phone query, shown inside it.
 	 * 0.57.0: the email media query gains `.gg-hide-mobile` — a block a studio
 	 * marked "hide on phones" is not drawn below 600px. Only a media query can
 	 * say this and the one <style> block is core's, so the class lives here;
@@ -613,7 +709,7 @@ final class Core {
 	 * last six PreparedSQL findings on Booking's shipped tree). No behaviour
 	 * change.
 	 */
-	public const VERSION = '0.57.0';
+	public const VERSION = '0.63.1';
 
 	/**
 	 * Whether boot() has already announced readiness.

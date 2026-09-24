@@ -15,6 +15,11 @@ defined( 'ABSPATH' ) || exit;
 
 use GatherGrove\Booking\Automations\AutomationConfig;
 use GatherGrove\Booking\Automations\AutomationType;
+use GatherGrove\Booking\Admin\OnlineRoomAction;
+use GatherGrove\Booking\Admin\Settings\SettingsManager;
+use GatherGrove\Booking\Services\OnlineRoom\OnlineLinkResolver;
+use GatherGrove\Booking\Services\OnlineRoom\OnlineRoomService;
+use GatherGrove\Booking\Utilities\LabelHelper;
 use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\PublicApi\Sessions;
 use GatherGrove\Booking\Services\RoomConflictChecker;
@@ -778,6 +783,7 @@ final class ClassMetaBox {
 					</label>
 				</td>
 			</tr>
+			<?php $this->render_online_link_row( $post, $instructor_id ); ?>
 			<?php
 			
 			// restriction depends on membership packages, which don't exist in
@@ -1338,6 +1344,7 @@ final class ClassMetaBox {
 		// flows through SessionGenerator as `room_id = NULL` at INSERT.
 		update_post_meta( $post_id, 'gg_class_room_id',       absint( $_POST['gg_class_room_id'] ?? 0 ) );
 		update_post_meta( $post_id, 'gg_class_is_virtual',    ! empty( $_POST['gg_class_is_virtual'] ) ? 1 : 0 );
+		$this->save_online_link( $post_id );
 
 		// --- Membership restriction ---
 		// Whitelist: only IDs that are still published ggrove_package posts with
@@ -1924,6 +1931,10 @@ final class ClassMetaBox {
 			// 'non_overridden' and 'all' replace each future session's co-team.
 			\GatherGrove\Booking\Services\SessionInstructors::apply_class_team_to_future_sessions( $post_id );
 
+			// Capacity just applied to upcoming sessions may have opened seats
+			// on full ones — offer them to the waitlist (#255).
+			( new \GatherGrove\Booking\Services\WaitlistService() )->offer_open_seats_for_class( $post_id );
+
 			\GatherGrove\Booking\Utilities\Logger::info(
 				'Class save applied to sessions.',
 				[
@@ -1949,6 +1960,116 @@ final class ClassMetaBox {
 	 * Inherit = use the studio-wide default (Settings → Bookings); Relative =
 	 * a custom offset before each session start; Fixed = a hard date/time.
 	 */
+	/**
+	 * "Online link" row: which link this class's online sessions use
+	 * (OnlineLinkResolver level 2 / 3 / 5). Only takes effect for sessions
+	 * at a virtual location; the prompt below it offers to move upcoming
+	 * sessions once a change is saved.
+	 *
+	 * @param WP_Post $post          The class.
+	 * @param int     $instructor_id The class's lead instructor (for the hint).
+	 */
+	private function render_online_link_row( WP_Post $post, int $instructor_id ): void {
+		$mode       = OnlineLinkResolver::class_mode( (int) $post->ID );
+		$custom_url = (string) get_post_meta( $post->ID, OnlineLinkResolver::CLASS_URL_META, true );
+		$person     = mb_strtolower( LabelHelper::instructor_singular_for( $instructor_id ) );
+		$room       = OnlineLinkResolver::instructor_room( $instructor_id );
+		$zoom_on    = (bool) SettingsManager::get( 'integrations.zoom_enabled', false );
+		?>
+		<tr>
+			<th scope="row"><?php esc_html_e( 'Online link', 'gather-grove-booking' ); ?></th>
+			<td>
+				<fieldset class="gg-booking-online-link">
+					<legend class="screen-reader-text"><?php esc_html_e( 'Online link', 'gather-grove-booking' ); ?></legend>
+					<label>
+						<input type="radio" name="gg_class_online_link_mode" value="" <?php checked( OnlineLinkResolver::MODE_FACILITATOR, $mode ); ?>>
+						<?php
+						printf(
+							/* translators: %s: the studio's word for an instructor, lowercase (e.g. "facilitator"). */
+							esc_html__( 'Use the %s’s regular room', 'gather-grove-booking' ),
+							esc_html( $person )
+						);
+						?>
+					</label>
+					<p class="description" style="margin:2px 0 8px 24px;">
+						<?php
+						if ( '' !== $room ) {
+							echo esc_html( $room );
+						} else {
+							printf(
+								/* translators: %s: the studio's word for an instructor, lowercase. */
+								esc_html__( 'This %s has no regular room set, so sessions use the location’s link or an automatic Zoom meeting, as before.', 'gather-grove-booking' ),
+								esc_html( $person )
+							);
+						}
+						?>
+					</p>
+					<label>
+						<input type="radio" name="gg_class_online_link_mode" value="zoom" <?php checked( OnlineLinkResolver::MODE_ZOOM, $mode ); ?>>
+						<?php esc_html_e( 'Create a new Zoom meeting for each session', 'gather-grove-booking' ); ?>
+					</label>
+					<?php if ( ! $zoom_on ) : ?>
+						<p class="description" style="margin:2px 0 8px 24px;">
+							<?php esc_html_e( 'Zoom isn’t switched on in Settings → Integrations yet — until it is, sessions use the location’s link.', 'gather-grove-booking' ); ?>
+						</p>
+					<?php else : ?>
+						<br>
+					<?php endif; ?>
+					<label>
+						<input type="radio" name="gg_class_online_link_mode" value="custom" <?php checked( OnlineLinkResolver::MODE_CUSTOM, $mode ); ?>>
+						<?php esc_html_e( 'Use this link:', 'gather-grove-booking' ); ?>
+					</label>
+					<input type="url" name="gg_class_online_link_url" id="gg_class_online_link_url"
+						value="<?php echo esc_attr( $custom_url ); ?>" class="regular-text" placeholder="https://"
+						aria-label="<?php esc_attr_e( 'Online link for every session of this class', 'gather-grove-booking' ); ?>">
+				</fieldset>
+				<p class="description">
+					<?php esc_html_e( 'Applies to sessions at an online (virtual) location. One session can still get its own link from Sessions → Edit Session.', 'gather-grove-booking' ); ?>
+				</p>
+				<?php OnlineRoomAction::render_prompt( OnlineRoomService::SCOPE_CLASS, $post ); ?>
+			</td>
+		</tr>
+		<?php
+	}
+
+	/**
+	 * Saves the "Online link" row. "Use this link" without a usable link
+	 * falls back to the default (the facilitator's room), with a notice.
+	 */
+	private function save_online_link( int $post_id ): void {
+		// phpcs:disable WordPress.Security.NonceVerification.Missing -- save() verified the nonce.
+		if ( ! isset( $_POST['gg_class_online_link_mode'] ) ) {
+			return;
+		}
+
+		$mode = sanitize_key( wp_unslash( (string) $_POST['gg_class_online_link_mode'] ) );
+		$url  = OnlineLinkResolver::sanitize_url( esc_url_raw( wp_unslash( (string) ( $_POST['gg_class_online_link_url'] ?? '' ) ) ) );
+		// phpcs:enable WordPress.Security.NonceVerification.Missing
+
+		if ( ! in_array( $mode, [ OnlineLinkResolver::MODE_ZOOM, OnlineLinkResolver::MODE_CUSTOM ], true ) ) {
+			$mode = OnlineLinkResolver::MODE_FACILITATOR;
+		}
+
+		if ( OnlineLinkResolver::MODE_CUSTOM === $mode && '' === $url ) {
+			$mode = OnlineLinkResolver::MODE_FACILITATOR;
+			$this->queue_save_notice( 'warning', __( 'Online link: "Use this link" needs a full web address (https://…), so this class was left on the regular-room setting.', 'gather-grove-booking' ) );
+		}
+
+		if ( OnlineLinkResolver::MODE_FACILITATOR === $mode ) {
+			delete_post_meta( $post_id, OnlineLinkResolver::CLASS_MODE_META );
+		} else {
+			update_post_meta( $post_id, OnlineLinkResolver::CLASS_MODE_META, $mode );
+		}
+
+		// The typed link is kept even when another option is picked, so
+		// switching back doesn't lose it.
+		if ( '' === $url ) {
+			delete_post_meta( $post_id, OnlineLinkResolver::CLASS_URL_META );
+		} else {
+			update_post_meta( $post_id, OnlineLinkResolver::CLASS_URL_META, $url );
+		}
+	}
+
 	private function render_registration_window_section( WP_Post $post ): void {
 		$mode = (string) get_post_meta( $post->ID, 'gg_class_registration_close_mode', true );
 		$mode = in_array( $mode, [ 'relative', 'absolute' ], true ) ? $mode : 'inherit';

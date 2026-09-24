@@ -72,6 +72,9 @@ final class WaitlistNotifiedEmail extends EmailNotification {
 			'{session_time}' => $this->session_time,
 			'{booking_url}'  => $this->booking_url,
 		];
+		// Custom Labels (rule 124) so CTA / heading defaults and studio-typed
+		// text can say {class_label_singular} etc.
+		$tokens += $this->label_tokens();
 
 		return $this->get_template(
 			'waitlist-notified.php',
@@ -96,6 +99,9 @@ final class WaitlistNotifiedEmail extends EmailNotification {
 	 * Replaces {placeholder} tokens in a subject or body template.
 	 */
 	private function replace_placeholders( string $text ): string {
+		// Stored subject/body may use the label tokens the Placeholders hint
+		// lists ({class_label_singular} …) — resolve them like the defaults do.
+		$text = $this->replace_template_tokens( $text, $this->label_tokens() );
 		return str_replace(
 			[ '{client_name}', '{class_name}', '{session_date}', '{session_time}', '{booking_url}' ],
 			[ $this->client_name, $this->class_name, $this->session_date, $this->session_time, $this->booking_url ],

@@ -55,7 +55,7 @@ final class SubstituteAssignedEmail extends EmailNotification {
 		return $this->subject_with_labels(
 			sprintf(
 				/* translators: %s: class name */
-				__( 'You\'re covering a {class_label_singular_lower}: %s', 'gather-grove-booking' ),
+				__( 'You\'re covering {class_label_with_article}: %s', 'gather-grove-booking' ),
 				$this->class_name
 			),
 			$this->label_tokens()
@@ -74,6 +74,9 @@ final class SubstituteAssignedEmail extends EmailNotification {
 			'{session_date}'             => $this->formatted_date,
 			'{original_instructor_name}' => $this->original_name,
 		];
+		// Custom Labels (rule 124) so CTA / heading defaults and studio-typed
+		// text can say {class_label_singular} etc.
+		$tokens += $this->label_tokens();
 
 		return $this->get_template(
 			'substitute-assigned.php',
@@ -89,7 +92,7 @@ final class SubstituteAssignedEmail extends EmailNotification {
 				'intro'            => $intro,
 				'heading'          => $this->template_heading_for( 'substitute_assigned', '', $tokens ),
 				'extra_info'       => $this->template_extra_info_for( 'substitute_assigned', '', $tokens ),
-				'cta_label'        => $this->template_cta_label_for( 'substitute_assigned', __( 'View Class Roster', 'gather-grove-booking' ), $tokens ),
+				'cta_label'        => $this->template_cta_label_for( 'substitute_assigned', __( 'View {class_label_singular} Roster', 'gather-grove-booking' ), $tokens ),
 				'cta_url'          => $this->template_cta_url_for( 'substitute_assigned', $this->attendance_url ),
 				'signoff'          => $this->template_signoff_for( 'substitute_assigned', '', $tokens ),
 			]
@@ -100,6 +103,9 @@ final class SubstituteAssignedEmail extends EmailNotification {
 	 * Replaces {placeholder} tokens in a subject or body template.
 	 */
 	private function replace_placeholders( string $text ): string {
+		// Stored subject/body may use the label tokens the Placeholders hint
+		// lists ({class_label_singular} …) — resolve them like the defaults do.
+		$text = $this->replace_template_tokens( $text, $this->label_tokens() );
 		return str_replace(
 			[ '{instructor_name}', '{class_name}', '{session_date}', '{original_instructor_name}' ],
 			[ $this->sub_name, $this->class_name, $this->formatted_date, $this->original_name ],

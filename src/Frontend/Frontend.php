@@ -815,7 +815,7 @@ final class Frontend {
 			|| ! InstructorSetupService::verify_token( $user_id, $token )
 		) {
 			wp_die(
-				esc_html__( 'This setup link is invalid or has already been used. Please ask your studio for a new welcome email.', 'gather-grove-booking' ),
+				esc_html( sprintf( /* translators: %s: the studio with its determiner (e.g. "your studio"), or its name alone when the studio is a name (e.g. "Alana") */ __( 'This setup link is invalid or has already been used. Please ask %s for a new welcome email.', 'gather-grove-booking' ), \GatherGrove\Booking\Utilities\LabelHelper::studio_ref( 'your' ) ) ),
 				esc_html__( 'Setup Link Expired', 'gather-grove-booking' ),
 				[ 'response' => 410 ]
 			);

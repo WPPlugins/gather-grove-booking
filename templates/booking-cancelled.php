@@ -18,6 +18,16 @@
 
 defined( 'ABSPATH' ) || exit;
 
+// Custom Labels (rule 124) + the studio's word for itself (core vocabulary
+// term `studio`). get_template() injects $class_label / $instructor_label;
+// the settings preview renders templates directly, hence the fallbacks.
+$gg_class_label      = (string) ( $class_label ?? \GatherGrove\Booking\Utilities\LabelHelper::class_singular() );
+$gg_class_lower      = mb_strtolower( $gg_class_label );
+$gg_instructor_label = (string) ( $instructor_label ?? \GatherGrove\Booking\Utilities\LabelHelper::instructor_singular() );
+// The studio with its determiner — "the studio", or "Alana" when the
+// studio term is a name (keep-case). Never write "the %s" around it.
+$gg_the_studio = \GatherGrove\Booking\Utilities\LabelHelper::studio_ref( 'the' );
+
 $gg_body_text  = (string) ( $styles['body_text_color']      ?? '#2c2c2c' );
 $gg_muted      = (string) ( $styles['footer_text_color']    ?? '#777' );
 $gg_card_bg    = (string) ( $styles['card_bg_color']        ?? '#f5f0e8' );
@@ -58,7 +68,7 @@ $gg_font_size  = absint( $styles['base_font_size']         ?? 15 );
 				<?php if ( ! empty( $class_name ) ) : ?>
 				<tr>
 					<td style="color:<?php echo esc_attr( $gg_muted ); ?>;font-size:13px;width:36%;vertical-align:top;text-transform:uppercase;letter-spacing:0.5px;">
-						<?php esc_html_e( 'Class', 'gather-grove-booking' ); ?>
+						<?php echo esc_html( $gg_class_label ); ?>
 					</td>
 					<td style="color:<?php echo esc_attr( $gg_body_text ); ?>;font-size:<?php echo (int) $gg_font_size; ?>px;font-weight:600;vertical-align:top;">
 						<?php echo esc_html( $class_name ); ?>
@@ -128,11 +138,30 @@ $gg_font_size  = absint( $styles['base_font_size']         ?? 15 );
 				 * refund nobody had issued. State what was paid; leave the
 				 * refund decision to the studio, which is where it lives.
 				 */
-				printf(
-					/* translators: %s: amount the member paid for the cancelled booking */
-					esc_html__( 'You paid %s for this booking. Any refund is arranged by the studio under its cancellation policy.', 'gather-grove-booking' ),
-					esc_html( $refund_amount )
-				);
+				// 1.184.0: an on-time cancel really does return the payment
+				// now, and $refund_outcome says how — read from the ledger.
+				$gg_outcome = is_array( $refund_outcome ?? null ) ? $refund_outcome : [ 'kind' => '', 'amount' => 0.0 ];
+				if ( 'card' === $gg_outcome['kind'] ) {
+					printf(
+						/* translators: %s: amount refunded */
+						esc_html__( '%s has been refunded to your card. It can take 5–10 business days to appear.', 'gather-grove-booking' ),
+						esc_html( \GatherGrove\Booking\Utilities\CurrencyHelper::format( (float) $gg_outcome['amount'] ) )
+					);
+				} elseif ( 'credit' === $gg_outcome['kind'] ) {
+					printf(
+						/* translators: %s: amount returned as studio credit */
+						esc_html__( '%s has been returned to your studio credit — it applies automatically when you book your next class.', 'gather-grove-booking' ),
+						esc_html( \GatherGrove\Booking\Utilities\CurrencyHelper::format( (float) $gg_outcome['amount'] ) )
+					);
+				} else {
+					printf(
+						/* translators: 1: amount the member paid for the cancelled booking, 2: the studio with its determiner (e.g. "the studio"), or its name alone when the studio is a name (e.g. "Alana"), 3: possessive pronoun for the studio ("its", or "their" for a name) */
+						esc_html__( 'You paid %1$s for this booking. Any refund is arranged by %2$s under %3$s cancellation policy.', 'gather-grove-booking' ),
+						esc_html( $refund_amount ),
+						esc_html( $gg_the_studio ),
+						esc_html( \GatherGrove\Booking\Utilities\LabelHelper::studio_pronoun_possessive() )
+					);
+				}
 				?>
 			</p>
 		</td>
@@ -150,11 +179,11 @@ $gg_font_size  = absint( $styles['base_font_size']         ?? 15 );
 
 <!-- CTA: book another class -->
 <p style="margin:0 0 8px;text-align:center;">
-	<a href="<?php echo esc_url( $booking_url ?? home_url() ); ?>"
+	<a href="<?php echo esc_url( ! empty( $cta_url ) ? (string) $cta_url : $booking_url ?? home_url() ); ?>"
 		class="gg-email-btn" style="display:inline-block;background-color:<?php echo esc_attr( $gg_btn_bg ); ?>;color:<?php echo esc_attr( $gg_btn_text ); ?>;
 		padding:13px 26px;border-radius:<?php echo (int) $gg_btn_radius; ?>px;text-decoration:none;font-weight:600;
 		font-size:<?php echo (int) $gg_font_size; ?>px;">
-		<?php esc_html_e( 'Book another class', 'gather-grove-booking' ); ?>
+		<?php echo esc_html( ! empty( $cta_label ) ? (string) $cta_label : sprintf( /* translators: %s: the studio's word for a class, lowercase */ __( 'Book another %s', 'gather-grove-booking' ), $gg_class_lower ) ); ?>
 	</a>
 </p>
 

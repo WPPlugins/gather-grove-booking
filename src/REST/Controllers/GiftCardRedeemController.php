@@ -29,6 +29,7 @@ defined( 'ABSPATH' ) || exit;
 
 use GatherGrove\Core\REST\Nonce;
 use GatherGrove\Booking\Admin\Settings\SettingsManager;
+use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\Models\GiftCard;
 use GatherGrove\Booking\Services\ClientService;
 use GatherGrove\Booking\Services\GiftCardService;
@@ -88,6 +89,230 @@ final class GiftCardRedeemController {
 				],
 			]
 		);
+
+		// Printable card (1.182.0). Public for the same reason as the landing:
+		// the link arrives by email. Renders HTML for a browser to print.
+		register_rest_route(
+			self::NAMESPACE,
+			'/gift-cards/print',
+			[
+				'methods'             => WP_REST_Server::READABLE,
+				'callback'            => [ $this, 'print_card' ],
+				'permission_callback' => '__return_true',
+				'args'                => [
+					'card' => [
+						'required'          => true,
+						'sanitize_callback' => 'sanitize_text_field',
+					],
+				],
+			]
+		);
+	}
+
+	/**
+	 * GET /gift-cards/print?card={uuid} — the printable gift card (1.182.0,
+	 * docs/gift-cards-everywhere-spec.md D12). Public, like the landing: the
+	 * link travels in the gift card email and the admin list.
+	 */
+	public function print_card( WP_REST_Request $request ): void {
+		$this->emit_print_card( (string) $request->get_param( 'card' ) );
+		exit; // Renderer wrote the HTML + Content-Type header directly.
+	}
+
+	/**
+	 * Resolves the handle and writes the printable card. Only a v4 uuid is a
+	 * handle (no enumeration by id — B1). Unlike the redeem landing, this page
+	 * DOES print the code: a printed card is useless without it. That grants
+	 * nothing new — whoever holds the uuid can already redeem the card through
+	 * the landing's one-click button, so the uuid is the bearer secret either
+	 * way. A pending (unpaid) or void card prints nothing.
+	 *
+	 * @return int The HTTP status the page was rendered with.
+	 */
+	public function emit_print_card( string $handle ): int {
+		$card = null;
+		if ( Uuid::looks_like( $handle ) ) {
+			$id = GiftCard::resolve_handle( $handle );
+			if ( $id > 0 ) {
+				$card = GiftCard::find_by_id( $id );
+			}
+		}
+		if ( null === $card || in_array( (string) $card->status, [ GiftCard::STATUS_PENDING, GiftCard::STATUS_VOID ], true ) ) {
+			return $this->render_redeem_landing( null, null === $card ? 404 : 410 );
+		}
+		return $this->render_print_card( $card );
+	}
+
+	/**
+	 * Public URL of a card's printable page ('' without a uuid).
+	 */
+	public static function print_url( object $card ): string {
+		if ( empty( $card->uuid ) ) {
+			return '';
+		}
+		return add_query_arg( 'card', rawurlencode( (string) $card->uuid ), rest_url( self::NAMESPACE . '/gift-cards/print' ) );
+	}
+
+	/**
+	 * Renders the self-contained, print-ready card.
+	 */
+	private function render_print_card( object $card ): int {
+		global $wpdb;
+
+		$studio_name = (string) SettingsManager::get( 'branding.studio_name', get_bloginfo( 'name' ) );
+		$styles      = \GatherGrove\Booking\Admin\Settings\EmailSettings::get_styles();
+		$accent      = (string) ( $styles['button_bg_color'] ?? '#4a7c59' );
+		$logo_url    = (string) ( $styles['studio_logo_url'] ?? '' );
+		$value       = CurrencyHelper::format( (float) $card->initial_value, (string) $card->currency );
+		$redeem_url  = add_query_arg( 'card', rawurlencode( (string) $card->uuid ), rest_url( self::NAMESPACE . '/gift-cards/redeem-landing' ) );
+		$site_host   = (string) wp_parse_url( home_url( '/' ), PHP_URL_HOST );
+
+		$from = '';
+		if ( ! empty( $card->purchaser_client_id ) ) {
+			$from = (string) $wpdb->get_var( $wpdb->prepare(
+				'SELECT name FROM %i WHERE id = %d LIMIT 1',
+				DbTables::clients(),
+				(int) $card->purchaser_client_id
+			) );
+		}
+		$to      = (string) ( $card->recipient_name ?? '' );
+		$message = (string) ( $card->gift_message ?? '' );
+
+		status_header( 200 );
+		wp_register_script( 'gather-grove-qrcode', GATHER_GROVE_PLUGIN_URL . 'assets/js/vendor/qrcode.js', [], '1.4.4', true );
+		wp_add_inline_script(
+			'gather-grove-qrcode',
+			"( function () {
+				var btn = document.getElementById( 'gg-print-btn' );
+				if ( btn ) { btn.addEventListener( 'click', function () { window.print(); } ); }
+				var el = document.getElementById( 'gg-gift-qr' );
+				if ( ! el || typeof window.qrcode !== 'function' ) { return; }
+				var qr = window.qrcode( 0, 'M' );
+				qr.addData( el.getAttribute( 'data-url' ) );
+				qr.make();
+				el.innerHTML = qr.createSvgTag( { cellSize: 4, margin: 2, scalable: true } );
+			} )();"
+		);
+		if ( ! headers_sent() ) {
+			header( 'Content-Type: text/html; charset=utf-8' );
+		}
+		?>
+<!DOCTYPE html>
+<html lang="<?php echo esc_attr( get_bloginfo( 'language' ) ); ?>">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<meta name="robots" content="noindex,nofollow">
+	<title><?php echo esc_html( sprintf( /* translators: %s: studio name */ __( 'Gift card — %s', 'gather-grove-booking' ), $studio_name ) ); ?></title>
+	<style>
+		:root { --gg-accent: <?php echo esc_html( $accent ); ?>; --gg-ink: #26241f; --gg-muted: #6b6760; --gg-paper: #fffdf8; }
+		* { box-sizing: border-box; }
+		body { margin: 0; padding: 24px 16px 48px; background: #efece6; color: var(--gg-ink); font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+		.gg-print-actions { max-width: 720px; margin: 0 auto 16px; display: flex; gap: 12px; justify-content: flex-end; }
+		.gg-print-actions button { background: var(--gg-accent); color: #fff; border: 0; border-radius: 6px; padding: 10px 20px; font-size: 15px; font-weight: 600; cursor: pointer; }
+		.gg-print-note { max-width: 720px; margin: 0 auto 12px; padding: 10px 14px; border-radius: 8px; background: #fff4d6; }
+		.gg-gift { max-width: 720px; margin: 0 auto; background: var(--gg-paper); border-radius: 14px; overflow: hidden; box-shadow: 0 2px 18px rgba(0,0,0,.08); }
+		.gg-gift__band { background: var(--gg-accent); color: #fff; padding: 22px 28px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+		.gg-gift__band img { max-height: 48px; max-width: 180px; background: #fff; border-radius: 6px; padding: 4px 8px; }
+		.gg-gift__studio { font-size: 20px; font-weight: 700; }
+		.gg-gift__label { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; opacity: .9; }
+		.gg-gift__value { font-size: 44px; font-weight: 800; line-height: 1; }
+		.gg-gift__body { padding: 24px 28px; display: grid; grid-template-columns: 1fr auto; gap: 24px; align-items: start; }
+		.gg-gift__names p { margin: 0 0 6px; }
+		.gg-gift__names span { color: var(--gg-muted); font-size: 13px; text-transform: uppercase; letter-spacing: .08em; margin-right: 6px; }
+		.gg-gift__message { font-style: italic; margin: 12px 0 0; padding-left: 12px; border-left: 3px solid var(--gg-accent); }
+		.gg-gift__code { margin-top: 18px; border: 2px dashed var(--gg-accent); border-radius: 8px; padding: 12px 16px; text-align: center; }
+		.gg-gift__code small { display: block; color: var(--gg-muted); font-size: 12px; text-transform: uppercase; letter-spacing: .1em; }
+		.gg-gift__code strong { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 24px; letter-spacing: .08em; word-break: break-all; }
+		.gg-gift__qr { text-align: center; font-size: 12px; color: var(--gg-muted); }
+		.gg-gift__qr svg, .gg-gift__qr img { width: 140px; height: 140px; display: block; margin: 0 auto 6px; }
+		.gg-gift__how { border-top: 1px solid #e7e2d8; padding: 18px 28px 24px; }
+		.gg-gift__how h2 { font-size: 15px; margin: 0 0 8px; }
+		.gg-gift__how ol { margin: 0; padding-left: 20px; }
+		.gg-gift__how li { margin-bottom: 4px; }
+		@media (max-width: 560px) {
+			.gg-gift__body { grid-template-columns: 1fr; }
+			.gg-gift__value { font-size: 34px; }
+		}
+		@media print {
+			@page { margin: 12mm; }
+			body { background: #fff; padding: 0; }
+			.gg-print-actions, .gg-print-note { display: none; }
+			.gg-gift { box-shadow: none; border: 1px solid #d8d2c6; }
+			.gg-gift__band { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+		}
+	</style>
+</head>
+<body>
+	<?php if ( GiftCard::STATUS_ACTIVE !== (string) $card->status ) : ?>
+		<p class="gg-print-note"><?php esc_html_e( 'This gift card has already been added to an account — there is nothing left to redeem.', 'gather-grove-booking' ); ?></p>
+	<?php endif; ?>
+	<div class="gg-print-actions">
+		<button type="button" id="gg-print-btn"><?php esc_html_e( 'Print this gift card', 'gather-grove-booking' ); ?></button>
+	</div>
+
+	<div class="gg-gift">
+		<div class="gg-gift__band">
+			<div>
+				<?php if ( '' !== $logo_url ) : ?>
+					<img src="<?php echo esc_url( $logo_url ); ?>" alt="<?php echo esc_attr( $studio_name ); ?>">
+				<?php else : ?>
+					<div class="gg-gift__studio"><?php echo esc_html( $studio_name ); ?></div>
+				<?php endif; ?>
+				<div class="gg-gift__label"><?php esc_html_e( 'Gift card', 'gather-grove-booking' ); ?></div>
+			</div>
+			<div class="gg-gift__value"><?php echo esc_html( $value ); ?></div>
+		</div>
+
+		<div class="gg-gift__body">
+			<div>
+				<div class="gg-gift__names">
+					<?php if ( '' !== $to ) : ?>
+						<p><span><?php esc_html_e( 'To', 'gather-grove-booking' ); ?></span><?php echo esc_html( $to ); ?></p>
+					<?php endif; ?>
+					<?php if ( '' !== $from ) : ?>
+						<p><span><?php esc_html_e( 'From', 'gather-grove-booking' ); ?></span><?php echo esc_html( $from ); ?></p>
+					<?php endif; ?>
+				</div>
+				<?php if ( '' !== $message ) : ?>
+					<p class="gg-gift__message">&ldquo;<?php echo esc_html( $message ); ?>&rdquo;</p>
+				<?php endif; ?>
+				<div class="gg-gift__code">
+					<small><?php esc_html_e( 'Gift card code', 'gather-grove-booking' ); ?></small>
+					<strong><?php echo esc_html( (string) $card->code ); ?></strong>
+				</div>
+			</div>
+			<div class="gg-gift__qr">
+				<div id="gg-gift-qr" data-url="<?php echo esc_url( $redeem_url ); ?>"></div>
+				<?php esc_html_e( 'Scan to add it to your account', 'gather-grove-booking' ); ?>
+			</div>
+		</div>
+
+		<div class="gg-gift__how">
+			<h2><?php esc_html_e( 'How to use your gift card', 'gather-grove-booking' ); ?></h2>
+			<ol>
+				<li><?php esc_html_e( 'Scan the code above — or log in (or create a free account) on our website.', 'gather-grove-booking' ); ?></li>
+				<li><?php esc_html_e( 'Add the card to your account, or type the code into the "Gift card or promo code" box when you check out.', 'gather-grove-booking' ); ?></li>
+				<li>
+					<?php
+					echo esc_html(
+						sprintf(
+							/* translators: %s: the studio's website address */
+							__( 'The value becomes studio credit and applies automatically to classes, class packs, memberships and courses at %s.', 'gather-grove-booking' ),
+							$site_host
+						)
+					);
+					?>
+				</li>
+			</ol>
+		</div>
+	</div>
+
+	<?php wp_print_scripts( 'gather-grove-qrcode' ); ?>
+</body>
+</html>
+		<?php
+		return 200;
 	}
 
 	/**
@@ -251,7 +476,7 @@ final class GiftCardRedeemController {
 					__( 'Redeem your %s gift card', 'gather-grove-booking' ),
 					CurrencyHelper::format( $balance )
 				);
-				$message = __( 'Add this gift card to your account balance — you can spend it on any class or appointment at checkout.', 'gather-grove-booking' );
+				$message = __( 'Add this gift card to your studio credit — it applies automatically at checkout on classes, packs, memberships, courses and appointments.', 'gather-grove-booking' );
 				break;
 
 			case 'login':
@@ -267,7 +492,7 @@ final class GiftCardRedeemController {
 			case 'redeemed':
 				$badge   = __( 'Already redeemed', 'gather-grove-booking' );
 				$banner  = __( 'This gift card has been redeemed', 'gather-grove-booking' );
-				$message = __( 'There is no remaining balance on this card. If you think this is a mistake, contact the studio.', 'gather-grove-booking' );
+				$message = sprintf( /* translators: %s: the studio with its determiner (e.g. "the studio"), or its name alone when the studio is a name (e.g. "Alana") */ __( 'There is no remaining balance on this card. If you think this is a mistake, contact %s.', 'gather-grove-booking' ), \GatherGrove\Booking\Utilities\LabelHelper::studio_ref( 'the' ) );
 				break;
 
 			default:

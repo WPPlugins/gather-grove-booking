@@ -891,6 +891,12 @@ final class BookingService {
 			} elseif ( 'stripe' === $payment_method ) {
 				// Will be updated to 'completed' after Stripe confirms.
 				$payment_status = 'pending';
+			} elseif ( PayAtDoor::METHOD === $payment_method ) {
+				// No gateway: the price is owed and collected in person (#254).
+				// 'unpaid', never 'pending' — the stale-pending sweepers would
+				// release the seat after 15 minutes.
+				$payment_status = PayAtDoor::STATUS;
+				$amount_paid    = 0.00;
 			} elseif ( empty( $payment_method ) ) {
 				$payment_status = 'free';
 			} else {
@@ -914,6 +920,9 @@ final class BookingService {
 				if ( 0.0 === $subject_price && 'package' !== $payment_method ) {
 					$payment_status = 'free';
 					$payment_method = 'free';
+				} elseif ( PayAtDoor::METHOD === $payment_method && null === $total_amount ) {
+					// The amount owed is what "$X due" and Mark Settled read.
+					$total_amount = $subject_price;
 				}
 			}
 
@@ -1333,10 +1342,13 @@ final class BookingService {
 				$client_id ?? 0,
 				$class_id_for_approval
 			);
-		} elseif ( in_array( $payment_status, [ 'free', 'comp', 'paid', 'completed' ], true ) ) {
+		} elseif ( in_array( $payment_status, [ 'free', 'comp', 'paid', 'completed', PayAtDoor::STATUS ], true ) ) {
 			// For bookings that are already settled at insert time
 			// (package/free/comp/paid), fire the payment-confirmed action
-			// immediately so the confirmation email goes out. Stripe drop-in
+			// immediately so the confirmation email goes out. A pay-at-the-
+			// door booking (#254) is final at insert too — nothing online will
+			// ever confirm it — so it confirms here, and its email says what
+			// is due. Stripe drop-in
 			// bookings are inserted with payment_status='pending' and fire
 			// this later — from the webhook on payment_intent.succeeded, or
 			// from BookingsController when a pre-confirmed payment_intent_id
@@ -1403,7 +1415,12 @@ final class BookingService {
 			return [
 				'status'     => 'pending_approval',
 				'booking_id' => $booking_id,
-				'message'    => __( 'Booking received — this class requires studio approval. You\'ll get an email as soon as it\'s reviewed.', 'gather-grove-booking' ),
+				'message'    => sprintf(
+					/* translators: 1: the studio's word for a class, lowercase (e.g. "class"), 2: the studio with its determiner (e.g. "the studio"), or its name alone when the studio is a name (e.g. "Alana") */
+					__( 'Booking received — this %1$s requires approval from %2$s. You\'ll get an email as soon as it\'s reviewed.', 'gather-grove-booking' ),
+					mb_strtolower( \GatherGrove\Booking\Utilities\LabelHelper::class_singular() ),
+					\GatherGrove\Booking\Utilities\LabelHelper::studio_ref( 'the' )
+				),
 				'data'       => $data,
 			];
 		}
@@ -1454,7 +1471,9 @@ final class BookingService {
 	 *     forfeits the credit; that is the studio's late-cancel policy and the
 	 *     reason the two paths exist at all.
 	 *
-	 * Money is untouched either way — neither path has ever issued a refund.
+	 * Card money is untouched either way — neither path issues a card refund.
+	 * Studio credit follows the pack rule (1.183.0): returned on a timely
+	 * cancel, forfeited on a late one — see restore_entitlements().
 	 *
 	 * @param int    $booking_id       Booking to retire.
 	 * @param string $reason           Optional human-readable reason.
@@ -1639,6 +1658,22 @@ final class BookingService {
 		// booking returns exactly what a cancelled one does.
 		$this->restore_entitlements( $booking, [ 'is_late' => $is_late ] );
 
+		// Card money (1.184.0, rule 162). An on-time cancel sends the card
+		// payment back to the studio's chosen destination — studio credit by
+		// default, or the card. A late cancel keeps it (rule 156). Idempotent:
+		// a booking the admin Refund button already refunded is skipped.
+		if ( ! $is_late ) {
+			CancellationRefund::refund(
+				$booking,
+				CancellationRefund::client_cancel_destination(),
+				sprintf(
+					/* translators: %d: booking ID */
+					__( 'Booking #%d cancelled in time — payment returned', 'gather-grove-booking' ),
+					$booking_id
+				)
+			);
+		}
+
 		// Post-commit: fire the cancellation action (NotificationService hooks
 		// the standard one). A late cancel gets its OWN action and deliberately
 		// does not fire the standard one: the client already knows they are not
@@ -1676,6 +1711,93 @@ final class BookingService {
 	}
 
 	/**
+	 * Retires every live booking on a session the STUDIO cancelled (1.183.0).
+	 *
+	 * Called by SessionService::cancel_session() after the session-cancelled
+	 * hooks (the email reads the confirmed bookings first). Each booking flips
+	 * to `cancelled` with a conditional UPDATE — so a second call, or a
+	 * booking cancelled meanwhile, is skipped — and then gets back what it
+	 * used via restore_entitlements(): never a late cancel, because the client
+	 * did nothing wrong. No per-booking cancellation email (the session email
+	 * already told them) and no waitlist promotion (there is no class).
+	 *
+	 * @return int Bookings retired by this call.
+	 */
+	public function retire_bookings_for_cancelled_session( int $session_id, string $reason ): int {
+		global $wpdb;
+
+		if ( $session_id <= 0 ) {
+			return 0;
+		}
+
+		$bookings = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT * FROM %i
+				 WHERE session_id = %d
+				   AND status IN ( 'confirmed', 'pending_approval' )",
+				DbTables::bookings(),
+				$session_id
+			)
+		);
+
+		$retired = 0;
+		foreach ( (array) $bookings as $booking ) {
+			$flipped = $wpdb->query(
+				$wpdb->prepare(
+					"UPDATE %i
+					 SET status = 'cancelled',
+					     cancellation_reason = %s,
+					     cancelled_at = UTC_TIMESTAMP(),
+					     updated_at = UTC_TIMESTAMP()
+					 WHERE id = %d
+					   AND status IN ( 'confirmed', 'pending_approval' )",
+					DbTables::bookings(),
+					sanitize_textarea_field( $reason ),
+					(int) $booking->id
+				)
+			);
+			if ( 1 !== (int) $flipped ) {
+				continue;
+			}
+			++$retired;
+
+			$this->restore_entitlements( $booking, [
+				'balance_reason' => sprintf(
+					/* translators: %d: booking ID */
+					__( 'Booking #%d — class cancelled by the studio, returned to credit', 'gather-grove-booking' ),
+					(int) $booking->id
+				),
+			] );
+			// The studio cancelled: a card payment always goes back to the card.
+			CancellationRefund::refund(
+				$booking,
+				CancellationRefund::TO_CARD,
+				sprintf(
+					/* translators: %d: booking ID */
+					__( 'Booking #%d — class cancelled by the studio, refunded', 'gather-grove-booking' ),
+					(int) $booking->id
+				)
+			);
+		}
+
+		if ( $retired > 0 ) {
+			$wpdb->update(
+				DbTables::sessions(),
+				[ 'seats_taken' => 0 ],
+				[ 'id' => $session_id ],
+				[ '%d' ],
+				[ '%d' ]
+			);
+			Logger::info( 'Studio-cancelled session: bookings retired and entitlements returned', [
+				'session_id' => $session_id,
+				'bookings'   => $retired,
+			] );
+		}
+
+		return $retired;
+	}
+
+	/**
 	 * Returns everything a retired booking consumed, post-commit (rule 7).
 	 *
 	 * The one place that knows what a booking took at creation time —
@@ -1692,10 +1814,8 @@ final class BookingService {
 	 *   - release_promo (bool|null, default null) — null = only when the
 	 *     booking was never paid (payment_status 'pending'); a paid booking's
 	 *     redemption is released by whichever path returns the money.
-	 *   - refund_balance (bool, default false) — credit a `balance`-paid
-	 *     booking's amount back to the payer's studio credit. Off by default:
-	 *     a plain cancel has never moved money (the admin refund path does);
-	 *     a rejection is the studio's decision and does.
+	 *   - refund_balance (bool) — accepted for compatibility; since 1.183.0
+	 *     studio credit is ALWAYS returned on a non-late retirement.
 	 *   - balance_reason (string) — ledger description for that credit.
 	 *
 	 * @param object               $booking Booking row (as read BEFORE the status flip).
@@ -1706,12 +1826,11 @@ final class BookingService {
 	public function restore_entitlements( object $booking, array $opts = [] ): array {
 		$booking_id     = (int) ( $booking->id ?? 0 );
 		$is_late        = ! empty( $opts['is_late'] );
-		$refund_balance = ! empty( $opts['refund_balance'] );
 		$payment_status = (string) ( $booking->payment_status ?? '' );
 		$payment_method = (string) ( $booking->payment_method ?? '' );
 		$release_promo  = array_key_exists( 'release_promo', $opts ) && null !== $opts['release_promo']
 			? (bool) $opts['release_promo']
-			: ( 'pending' === $payment_status );
+			: in_array( $payment_status, [ 'pending', PayAtDoor::STATUS ], true );
 
 		$result = [
 			'promo_released'   => 0,
@@ -1758,14 +1877,22 @@ final class BookingService {
 		// from the free build, where client_package_id is always null.
 		
 
-		// Studio-credit debit (rule 126). Only on request — see the option
-		// contract above. A split payment ('balance_and_card') is left for
-		// the admin refund path: the row records the full price, not the
-		// balance portion, so there is nothing safe to credit here.
-		if ( $refund_balance && ! $is_late ) {
+		// Studio credit (rule 126, 1.183.0). A timely cancel hands the credit
+		// back exactly like it hands back a pack session or a session credit —
+		// credit is prepaid value, and before 1.183.0 a client who cancelled
+		// in good time simply lost it. A late cancel forfeits it (rule 156),
+		// the same as the pack debit above. The ledger decides the amount and
+		// the payer (BalanceService::spent_on_booking): that covers a split
+		// credit + card booking (credit portion only; the card stays with the
+		// admin refund path), a household payer's credit, and a refund that
+		// already ran — so this can never pay twice.
+		if ( ! $is_late && ! \GatherGrove\Booking\Services\BalanceService::booking_has_credit_ledger( $booking_id ) ) {
+			// No ledger debit on record (a pre-audit-trail or hand-written
+			// booking): keep the old contract — credit the booking's price back
+			// only when the caller asked (a rejection).
 			$client_id = (int) ( $booking->client_id ?? 0 );
 			$amount    = (float) ( $booking->amount_paid ?? 0 );
-			if ( 'balance' === $payment_method && $client_id > 0 && $amount > 0 ) {
+			if ( ! empty( $opts['refund_balance'] ) && 'balance' === $payment_method && $client_id > 0 && $amount > 0 ) {
 				$credited = \GatherGrove\Booking\Services\BalanceService::credit(
 					$client_id,
 					$amount,
@@ -1777,11 +1904,17 @@ final class BookingService {
 					[ 'booking_id' => $booking_id ]
 				);
 				$result['balance_refunded'] = 'ok' === (string) ( $credited['status'] ?? '' );
-			} elseif ( 'balance_and_card' === $payment_method ) {
-				Logger::warning( 'restore_entitlements: split balance+card booking — balance portion needs the admin refund path', [
-					'booking_id' => $booking_id,
-				] );
 			}
+		} elseif ( ! $is_late ) {
+			$returned = \GatherGrove\Booking\Services\BalanceService::return_booking_credit(
+				$booking_id,
+				(string) ( $opts['balance_reason'] ?? sprintf(
+					/* translators: %d: booking ID */
+					__( 'Booking #%d cancelled — returned to credit', 'gather-grove-booking' ),
+					$booking_id
+				) )
+			);
+			$result['balance_refunded'] = $returned['amount'] > 0;
 		}
 
 		return $result;

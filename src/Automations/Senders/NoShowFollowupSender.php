@@ -89,6 +89,7 @@ final class NoShowFollowupSender extends AutomationSender {
 		if ( ! empty( $booking->class_id ) ) {
 			$class_post       = get_post( (int) $booking->class_id );
 			$this->class_name = $class_post ? (string) $class_post->post_title : '';
+			$this->label_class_id = (int) $booking->class_id;
 		}
 		$this->studio_name = (string) SettingsManager::get( 'branding.studio_name', (string) get_bloginfo( 'name' ) );
 
@@ -133,7 +134,7 @@ final class NoShowFollowupSender extends AutomationSender {
 			'heading'   => $this->template_heading( 'no_show_followup', __( 'We missed you', 'gather-grove-booking' ), $tokens ),
 			'intro'     => '' !== $intro ? $intro : $fallback,
 			'details'   => [],
-			'cta_label' => $this->template_cta_label( 'no_show_followup', __( 'Browse upcoming classes', 'gather-grove-booking' ), $tokens ),
+			'cta_label' => $this->template_cta_label( 'no_show_followup', __( 'Browse upcoming {class_label_plural_lower}', 'gather-grove-booking' ), $tokens ),
 			'cta_url'   => $this->template_cta_url( 'no_show_followup', $this->browse_url() ),
 			'extra_info' => $this->template_extra_info( 'no_show_followup', '', $tokens ),
 			'signoff'   => $this->template_signoff( 'no_show_followup', '', $tokens ),

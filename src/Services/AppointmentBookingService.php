@@ -125,6 +125,44 @@ final class AppointmentBookingService {
 		$row      = $validation['row'];
 		$resolved = $validation['resolved'];
 
+		// Provider / room / buffer check (#256), re-run here because the
+		// listing the client saw can be minutes old or hand-written. The lock
+		// makes check-then-book atomic across appointment bookings: without
+		// it two clients could take one provider on two different services
+		// in the same instant, each seeing the other's slot as free.
+		$locked = self::acquire_lock();
+		if ( ! $locked ) {
+			return [
+				'status'     => 'error',
+				'booking_id' => 0,
+				'message'    => __( 'We couldn\'t reserve that time just now. Please try again.', 'gather-grove-booking' ),
+				'error_code' => 'slot_busy',
+			];
+		}
+
+		try {
+			$conflict = AppointmentConflicts::conflict_message( $service_id, $slot_start_utc, (string) ( $resolved['end_utc'] ?? '' ) );
+			if ( '' !== $conflict ) {
+				return [
+					'status'     => 'error',
+					'booking_id' => 0,
+					'message'    => $conflict,
+					'error_code' => 'slot_conflict',
+				];
+			}
+
+			return $this->book_validated( $args, $service_id, $slot_start_utc, $resolved );
+		} finally {
+			self::release_lock();
+		}
+	}
+
+	/**
+	 * The part of book() that runs under the appointment lock.
+	 *
+	 * @return array Same shape as BookingService::create_booking().
+	 */
+	private function book_validated( array $args, int $service_id, string $slot_start_utc, array $resolved ): array {
 		$session_id = $this->create_or_reuse_session( $service_id, $slot_start_utc, $resolved );
 		if ( $session_id <= 0 ) {
 			return [
@@ -161,6 +199,23 @@ final class AppointmentBookingService {
 	// -------------------------------------------------------------------
 	// Internals
 	// -------------------------------------------------------------------
+
+	/** MySQL named lock serialising appointment bookings (#256). */
+	private const LOCK_NAME = 'gg_booking_appointment';
+
+	/**
+	 * Takes the appointment lock, waiting up to 10 seconds. Named locks are
+	 * per connection and independent of the booking transaction.
+	 */
+	private static function acquire_lock(): bool {
+		global $wpdb;
+		return '1' === (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK( %s, 10 )', self::LOCK_NAME ) );
+	}
+
+	private static function release_lock(): void {
+		global $wpdb;
+		$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK( %s )', self::LOCK_NAME ) );
+	}
 
 	/**
 	 * Atomically inserts or fetches the gg_sessions row for this slot.

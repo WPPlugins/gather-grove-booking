@@ -44,6 +44,7 @@ final class BookingConfirmedEmail extends EmailNotification {
 	private string $instructor_co_clause = '';
 	private string $instructor_team      = '';
 	private float  $amount_paid         = 0.0;
+	private float  $amount_due          = 0.0;
 	private string $currency            = 'USD';
 	private string $cancellation_policy = '';
 	private string $virtual_url         = '';
@@ -163,6 +164,9 @@ final class BookingConfirmedEmail extends EmailNotification {
 	 * Replaces {placeholder} tokens in a subject or body template.
 	 */
 	private function replace_placeholders( string $text ): string {
+		// Stored subject/body may use the label tokens the Placeholders hint
+		// lists ({class_label_singular} …) — resolve them like the defaults do.
+		$text = $this->replace_template_tokens( $text, $this->label_tokens( (int) $this->class_id, (int) $this->instructor_id ) );
 		return str_replace(
 			[ '{client_name}', '{class_name}', '{session_date}', '{session_time}', '{location_name}', '{instructor_name}', '{instructor_team}' ],
 			[ $this->client_name, $this->class_name, $this->session_date, $this->session_time, $this->location_name, $this->instructor_name, $this->instructor_team ],
@@ -182,10 +186,13 @@ final class BookingConfirmedEmail extends EmailNotification {
 			$this->class_name,
 			$this->gc_start,
 			$this->gc_end,
-			sprintf(
-				/* translators: %d: booking reference number */
-				__( 'Booking #%d', 'gather-grove-booking' ),
-				$this->booking_id
+			\GatherGrove\Booking\Services\Calendar\CalendarLinks::join_details(
+				sprintf(
+					/* translators: %d: booking reference number */
+					__( 'Booking #%d', 'gather-grove-booking' ),
+					$this->booking_id
+				),
+				(string) $this->virtual_url
 			),
 			LocationAddress::for_calendar( $this->location_id, $this->location_name, $this->virtual_url )
 		);
@@ -247,6 +254,9 @@ final class BookingConfirmedEmail extends EmailNotification {
 				'booking_id'          => $this->booking_id,
 				'amount_paid'         => $this->amount_paid > 0.0
 					? $this->format_currency( $this->amount_paid, $this->currency )
+					: '',
+				'amount_due'          => $this->amount_due > 0.0
+					? $this->format_currency( $this->amount_due, $this->currency )
 					: '',
 				'cancellation_policy' => $cancellation_policy,
 				'gcal_url'            => $gcal_url,
@@ -315,7 +325,7 @@ final class BookingConfirmedEmail extends EmailNotification {
 		$row = $wpdb->get_row(
 			$wpdb->prepare(
 				"SELECT b.id, b.session_id, b.client_id, b.guest_name, b.guest_email,
-				        b.amount_paid, b.currency, b.is_demo,
+				        b.amount_paid, b.total_amount, b.payment_method, b.payment_status, b.currency, b.is_demo,
 				        s.start_datetime, s.end_datetime,
 				        s.class_id, s.service_id, s.location_id, s.instructor_id, s.virtual_url
 				 FROM %i b
@@ -462,6 +472,11 @@ final class BookingConfirmedEmail extends EmailNotification {
 
 		// ── Payment ───────────────────────────────────────────────────────────
 		$this->amount_paid = (float) ( $row->amount_paid ?? 0.0 );
+		// Pay at the door (#254): nothing was charged online, so the email
+		// says what to bring instead of an "Amount paid" line.
+		$this->amount_due  = \GatherGrove\Booking\Services\PayAtDoor::is_owed( $row )
+			? max( 0.0, (float) ( $row->total_amount ?? 0.0 ) - $this->amount_paid )
+			: 0.0;
 		$this->currency    = ! empty( $row->currency ) ? $row->currency : 'USD';
 		$this->virtual_url = $row->virtual_url ?? '';
 		$this->is_demo     = 1 === (int) ( $row->is_demo ?? 0 );

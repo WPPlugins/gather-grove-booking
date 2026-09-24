@@ -17,6 +17,12 @@
 
 defined( 'ABSPATH' ) || exit;
 
+// Custom Labels (rule 124). get_template() injects $class_label / $instructor_label;
+// the settings preview renders templates directly, hence the fallbacks.
+$gg_class_label      = (string) ( $class_label ?? \GatherGrove\Booking\Utilities\LabelHelper::class_singular() );
+$gg_class_lower      = mb_strtolower( $gg_class_label );
+$gg_instructor_label = (string) ( $instructor_label ?? \GatherGrove\Booking\Utilities\LabelHelper::instructor_singular() );
+
 $gg_body_text  = (string) ( $styles['body_text_color']      ?? '#2c2c2c' );
 $gg_muted      = (string) ( $styles['footer_text_color']    ?? '#777' );
 $gg_card_bg    = (string) ( $styles['card_bg_color']        ?? '#f5f0e8' );
@@ -49,8 +55,9 @@ $gg_font_size  = absint( $styles['base_font_size']         ?? 15 );
 		echo esc_html( $intro );
 	} else {
 		printf(
-			/* translators: %s: studio name */
-			esc_html__( "You've been asked to cover a class at %s. Here are the details:", 'gather-grove-booking' ),
+			/* translators: 1: the studio's word for a class, lowercase (e.g. "class"), 2: studio name */
+			esc_html__( 'You\'ve been asked to cover a %1$s at %2$s. Here are the details:', 'gather-grove-booking' ),
+			esc_html( $gg_class_lower ),
 			esc_html( $studio_name ?? '' )
 		);
 	}
@@ -66,7 +73,7 @@ $gg_font_size  = absint( $styles['base_font_size']         ?? 15 );
 
 				<tr>
 					<td style="color:<?php echo esc_attr( $gg_muted ); ?>;font-size:13px;width:36%;vertical-align:top;text-transform:uppercase;letter-spacing:0.5px;">
-						<?php esc_html_e( 'Class', 'gather-grove-booking' ); ?>
+						<?php echo esc_html( $gg_class_label ); ?>
 					</td>
 					<td style="color:<?php echo esc_attr( $gg_body_text ); ?>;font-size:<?php echo (int) $gg_font_size; ?>px;font-weight:600;vertical-align:top;">
 						<?php echo esc_html( $class_name ?? '' ); ?>
@@ -129,11 +136,11 @@ $gg_font_size  = absint( $styles['base_font_size']         ?? 15 );
 <!-- Attendance link -->
 <?php if ( ! empty( $attendance_url ) ) : ?>
 <p style="margin:0 0 28px;text-align:center;">
-	<a href="<?php echo esc_url( $attendance_url ); ?>"
+	<a href="<?php echo esc_url( ! empty( $cta_url ) ? (string) $cta_url : $attendance_url ); ?>"
 		class="gg-email-btn" style="display:inline-block;background-color:<?php echo esc_attr( $gg_btn_bg ); ?>;color:<?php echo esc_attr( $gg_btn_text ); ?>;
 		padding:13px 26px;border-radius:<?php echo (int) $gg_btn_radius; ?>px;text-decoration:none;font-weight:600;
 		font-size:<?php echo (int) $gg_font_size; ?>px;letter-spacing:0.2px;">
-		<?php esc_html_e( 'View Class Roster', 'gather-grove-booking' ); ?>
+		<?php echo esc_html( ! empty( $cta_label ) ? (string) $cta_label : sprintf( /* translators: %s: the studio's word for a class (e.g. "Class") */ __( 'View %s Roster', 'gather-grove-booking' ), $gg_class_label ) ); ?>
 	</a>
 </p>
 <?php endif; ?>

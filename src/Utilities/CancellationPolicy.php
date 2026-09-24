@@ -57,7 +57,9 @@ final class CancellationPolicy {
 	 * Order of preference:
 	 *   1. The studio's own Cancellation Policy text, verbatim — the same
 	 *      string the booking form shows. Their words, their commitment.
-	 *   2. A window reminder that asks for notice and promises nothing.
+	 *   2. The window rule as the software applies it (1.184.0): on time →
+	 *      payment back (credit or card, per booking.cancel_refund_to);
+	 *      inside the window → late cancel, no refund.
 	 *   3. Nothing at all, when the studio has cleared the window (0).
 	 *
 	 * @return string Plain-text notice, or ''.
@@ -79,15 +81,30 @@ final class CancellationPolicy {
 			return '';
 		}
 
-		return sprintf(
-			/* translators: %d: number of hours' notice the studio asks for */
-			_n(
-				'Please let us know at least %d hour in advance if you can\'t make it, so your seat can go to someone else.',
-				'Please let us know at least %d hours in advance if you can\'t make it, so your seat can go to someone else.',
-				$window,
-				'gather-grove-booking'
-			),
-			$window
-		);
+		// Since 1.184.0 the window is enforced and an on-time cancel really
+		// returns the payment (rule 162), so the default notice can say so.
+		$to_card = \GatherGrove\Booking\Services\CancellationRefund::TO_CARD === \GatherGrove\Booking\Services\CancellationRefund::client_cancel_destination();
+
+		return $to_card
+			? sprintf(
+				/* translators: %d: cancellation window in hours */
+				_n(
+					'Cancel at least %d hour before class and you\'ll be refunded to your card (class-pack sessions and credit come back too). Later than that counts as a late cancel and isn\'t refunded.',
+					'Cancel at least %d hours before class and you\'ll be refunded to your card (class-pack sessions and credit come back too). Later than that counts as a late cancel and isn\'t refunded.',
+					$window,
+					'gather-grove-booking'
+				),
+				$window
+			)
+			: sprintf(
+				/* translators: %d: cancellation window in hours */
+				_n(
+					'Cancel at least %d hour before class and your payment comes back as studio credit for your next class (class-pack sessions come back too). Later than that counts as a late cancel and isn\'t refunded.',
+					'Cancel at least %d hours before class and your payment comes back as studio credit for your next class (class-pack sessions come back too). Later than that counts as a late cancel and isn\'t refunded.',
+					$window,
+					'gather-grove-booking'
+				),
+				$window
+			);
 	}
 }

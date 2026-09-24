@@ -7,10 +7,10 @@
  * the range and emits a list of bookable slot tuples {start_utc, end_utc,
  * capacity}.
  *
- * Does NOT touch gg_sessions on read — slots are computed on-demand. The
- * caller (Stage 3.B AppointmentBookingService) filters out slots that
- * collide with existing service-bound sessions before offering them to
- * the booker.
+ * Does NOT touch gg_sessions on read — slots are computed on-demand.
+ * filter_against_sessions() then removes full slots of this service and,
+ * through AppointmentConflicts, any slot the provider or room can't take
+ * (their classes, their other services, the service's buffers).
  *
  * See Appointments arc Stage 3.A.
  */
@@ -208,7 +208,9 @@ final class AvailabilityService {
 			$out[] = $slot;
 		}
 
-		return $out;
+		// The provider's other sessions (classes, other services) and the
+		// room, widened by the service's buffers (#256).
+		return AppointmentConflicts::filter_slots( $out, $service_id );
 	}
 
 	// -------------------------------------------------------------------

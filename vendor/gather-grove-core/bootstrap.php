@@ -142,6 +142,15 @@ if ( function_exists( 'add_action' ) ) {
 	\GatherGrove\Core\Portal\Shell\NavMenu::register_hooks();
 
 	/*
+	 * The Wording screen (0.63.0) — every term and sentence plugins register
+	 * with Vocabulary, editable by the studio without code. Wired here, from
+	 * the winning copy only, so a site where five plugins vendor core still
+	 * gets ONE menu item and ONE save handler. Admin-only hooks; nothing runs
+	 * on the front end.
+	 */
+	\GatherGrove\Core\Vocabulary\WordingPage::register_hooks();
+
+	/*
 	 * The studio own pages, marked as members area (0.35.0, spec §7.3). A
 	 * checkbox on the page editor, so a page a studio assembled themselves --
 	 * a GG widget, a members-only shortcode, their own layout -- can join the

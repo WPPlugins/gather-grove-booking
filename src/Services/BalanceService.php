@@ -213,6 +213,100 @@ final class BalanceService {
 		);
 	}
 
+	/**
+	 * Studio credit still spent on a booking, per payer — what the ledger says
+	 * was debited for it minus what has already come back (1.183.0).
+	 *
+	 * The ledger, not the booking row, is the source of truth: a split
+	 * booking's row records the full price, a household booking may have been
+	 * paid from the PARENT's credit, and a refund may already have run. Every
+	 * booking-time debit carries the booking id (BookingService step 7b);
+	 * every return below does too, so the figure falls to zero once returned.
+	 *
+	 * @return array<int, float> payer gg_clients.id => amount still spent (> 0 only).
+	 */
+	public static function spent_on_booking( int $booking_id ): array {
+		global $wpdb;
+
+		if ( $booking_id <= 0 ) {
+			return [];
+		}
+
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT client_id,
+				        SUM( CASE WHEN type = 'balance_debit' THEN amount ELSE -amount END ) AS net
+				 FROM %i
+				 WHERE booking_id = %d
+				   AND type IN ( 'balance_debit', 'balance_credit' )
+				   AND status = 'completed'
+				 GROUP BY client_id",
+				DbTables::transactions(),
+				$booking_id
+			)
+		);
+
+		$spent = [];
+		foreach ( (array) $rows as $row ) {
+			$net = round( (float) $row->net, 2 );
+			if ( $net > 0 && (int) $row->client_id > 0 ) {
+				$spent[ (int) $row->client_id ] = $net;
+			}
+		}
+		return $spent;
+	}
+
+	/**
+	 * Whether the ledger recorded a credit debit for this booking at all. False
+	 * for bookings written before the audit trail, or by hand (imports, tests):
+	 * for those "nothing still spent" means "never recorded", not "returned",
+	 * and callers fall back to the booking row (1.183.0).
+	 */
+	public static function booking_has_credit_ledger( int $booking_id ): bool {
+		global $wpdb;
+
+		if ( $booking_id <= 0 ) {
+			return false;
+		}
+
+		return (bool) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT 1 FROM %i WHERE booking_id = %d AND type = 'balance_debit' LIMIT 1",
+				DbTables::transactions(),
+				$booking_id
+			)
+		);
+	}
+
+	/**
+	 * Returns a booking's studio credit to whoever paid it (1.183.0). Safe to
+	 * call more than once, and from any path — cancel, studio cancel, reject,
+	 * admin refund: it only ever returns what spent_on_booking() still shows.
+	 *
+	 * @return array{amount: float, transaction_ids: int[]}
+	 */
+	public static function return_booking_credit( int $booking_id, string $reason ): array {
+		$returned = [ 'amount' => 0.0, 'transaction_ids' => [] ];
+
+		foreach ( self::spent_on_booking( $booking_id ) as $client_id => $amount ) {
+			$result = self::credit( $client_id, $amount, $reason, [ 'booking_id' => $booking_id ] );
+			if ( 'ok' === ( $result['status'] ?? '' ) ) {
+				$returned['amount']           += $amount;
+				$returned['transaction_ids'][] = (int) ( $result['transaction_id'] ?? 0 );
+			} else {
+				Logger::error( 'return_booking_credit: credit failed', [
+					'booking_id' => $booking_id,
+					'client_id'  => $client_id,
+					'amount'     => $amount,
+					'message'    => $result['message'] ?? '',
+				] );
+			}
+		}
+
+		$returned['amount'] = round( $returned['amount'], 2 );
+		return $returned;
+	}
+
 	// -------------------------------------------------------------------------
 	// Internals
 	// -------------------------------------------------------------------------

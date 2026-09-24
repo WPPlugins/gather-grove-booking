@@ -84,6 +84,10 @@ final class GiftCardEmail extends EmailNotification {
 				'value_display'  => $this->value_display,
 				'gift_message'   => $this->gift_message,
 				'redeem_url'     => $redeem_url,
+				// Printable card (1.182.0) — for handing the gift over in person.
+				'print_url'      => '' !== $this->card_uuid
+					? \GatherGrove\Booking\REST\Controllers\GiftCardRedeemController::print_url( (object) [ 'uuid' => $this->card_uuid ] )
+					: '',
 				'cta_label'      => $this->template_cta_label_for( 'gift_card', __( 'Redeem Your Gift Card', 'gather-grove-booking' ), $tokens ),
 				'heading'        => $this->template_heading_for( 'gift_card', '', $tokens ),
 				'signoff'        => $this->template_signoff_for( 'gift_card', '', $tokens ),

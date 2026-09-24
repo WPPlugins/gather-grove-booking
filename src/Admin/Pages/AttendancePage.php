@@ -20,6 +20,7 @@ use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\Payments\Gateways\StripeGateway;
 use GatherGrove\Booking\REST\Controllers\InstructorController;
 use GatherGrove\Booking\Services\BookingService;
+use GatherGrove\Booking\Services\PayAtDoor;
 use GatherGrove\Booking\Services\SessionInstructors;
 use GatherGrove\Booking\Services\TransactionService;
 use GatherGrove\Booking\Services\WaitlistService;
@@ -129,6 +130,8 @@ final class AttendancePage {
 				        b.booking_type,
 				        b.payment_status,
 				        b.payment_method,
+				        b.amount_paid,
+				        b.total_amount,
 				        b.client_package_id,
 				        b.status     AS booking_status,
 				        a.id         AS attendance_id,
@@ -385,6 +388,23 @@ final class AttendancePage {
 				}
 
 				$row_actions = $this->attendance_actions_html( $booking_id, $att_status );
+
+				// Pay at the door (#254): check-in is when the money arrives, so
+				// the roster carries the same Paid in cash / Paid by check
+				// buttons as the Bookings list.
+				$owed_at_door = PayAtDoor::is_owed( $attendee )
+					? max( 0.0, (float) ( $attendee->total_amount ?? 0 ) - (float) ( $attendee->amount_paid ?? 0 ) )
+					: 0.0;
+				if ( $can_manage && $owed_at_door > 0 ) {
+					$row_actions .= BookingsPage::settle_buttons_html(
+						(object) [
+							'id'             => $booking_id,
+							'payment_method' => $attendee->payment_method,
+							'payment_status' => $attendee->payment_status,
+						],
+						$owed_at_door
+					);
+				}
 				if ( $can_manage ) {
 					$row_actions .= sprintf(
 						'<button type="button" class="button-link gg-booking-action-link gg-booking-action-link--danger gg-booking-remove-attendee" data-booking-id="%d" data-client-name="%s" data-has-card-charge="%s" data-has-package="%s">%s</button>',
@@ -412,7 +432,21 @@ final class AttendancePage {
 					</td>
 					<td><?php echo esc_html( $email ); ?></td>
 					<td><?php $this->status_badge( (string) ( $attendee->booking_type ?? '' ) ); ?></td>
-					<td><?php $this->status_badge( (string) BookingAmountDisplay::payment_badge_value( $attendee ) ); ?></td>
+					<td>
+						<span class="gg-booking-payment-status"><?php $this->status_badge( (string) BookingAmountDisplay::payment_badge_value( $attendee ) ); ?></span>
+						<?php
+						if ( $owed_at_door > 0 ) {
+							printf(
+								'<span class="gg-booking-balance-due">%s</span>',
+								esc_html( sprintf(
+									/* translators: %s: amount owed */
+									__( '%s due at the door', 'gather-grove-booking' ),
+									CurrencyHelper::format( $owed_at_door, (string) SettingsManager::get( 'general.currency', 'USD' ) )
+								) )
+							);
+						}
+						?>
+					</td>
 					<td>
 						<?php
 						// `.gg-booking-attendance-status` is the hook gather-grove-admin.js

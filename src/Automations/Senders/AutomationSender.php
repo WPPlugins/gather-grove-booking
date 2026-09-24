@@ -50,6 +50,21 @@ abstract class AutomationSender extends EmailNotification {
 	 */
 	protected array $payload = [];
 
+	/**
+	 * Label context for the `{class_label_*}` / `{instructor_label_*}`
+	 * tokens (rule 124). A sender that knows the class or instructor sets
+	 * these in load_context() so a per-Class-Type or per-instructor label
+	 * applies; 0 = the studio's global Custom Labels.
+	 */
+	protected int $label_class_id = 0;
+
+	protected int $label_instructor_id = 0;
+
+	/**
+	 * @var array<string, string>|null
+	 */
+	private ?array $label_token_cache = null;
+
 	final public function __construct( object $row ) {
 		$this->row = $row;
 
@@ -301,13 +316,36 @@ abstract class AutomationSender extends EmailNotification {
 	}
 
 	/**
+	 * Replaces `{token}` placeholders. The studio's vocabulary tokens
+	 * ({@see EmailNotification::label_tokens()} — `{class_label_*}`,
+	 * `{instructor_label_*}`, `{service_label_*}`, `{studio_label_*}`,
+	 * `{the_studio}` …) are always available underneath the sender's own
+	 * tokens, so every default and every studio-edited field of every
+	 * automation can say "{class_label_plural_lower}" and follow a rename
+	 * (rule 124). A sender's own token of the same name wins.
+	 *
 	 * @param array<string, string> $tokens
 	 */
 	protected function replace_tokens( string $text, array $tokens ): string {
-		if ( empty( $tokens ) ) {
+		if ( '' === $text || ! str_contains( $text, '{' ) ) {
 			return $text;
 		}
+		$tokens += $this->automation_label_tokens();
 		return str_replace( array_keys( $tokens ), array_values( $tokens ), $text );
+	}
+
+	/**
+	 * The label tokens for this send, resolved once per sender instance with
+	 * the sender's class / instructor context (per-Class-Type and
+	 * per-instructor overrides apply when the sender knows them).
+	 *
+	 * @return array<string, string>
+	 */
+	private function automation_label_tokens(): array {
+		if ( null === $this->label_token_cache ) {
+			$this->label_token_cache = $this->label_tokens( $this->label_class_id, $this->label_instructor_id );
+		}
+		return $this->label_token_cache;
 	}
 
 	/**

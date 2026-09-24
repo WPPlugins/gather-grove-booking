@@ -69,6 +69,17 @@ final class InstructorCalendarFeed {
 	}
 
 	/**
+	 * Drops the cached feed so the next fetch rebuilds it — for changes a
+	 * subscriber should see before the 15-minute cache runs out (e.g. an
+	 * online link moved onto a facilitator's regular room).
+	 */
+	public static function flush( int $instructor_id ): void {
+		if ( $instructor_id > 0 ) {
+			delete_transient( self::CACHE_PREFIX . $instructor_id );
+		}
+	}
+
+	/**
 	 * Replaces the instructor's token with a fresh one — the old subscribe
 	 * URL stops resolving immediately (revocation) — and drops the cached
 	 * feed.

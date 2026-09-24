@@ -11,6 +11,10 @@
  * `https://zoom.us/s/{meeting_id}`, Zoom's own host-start URL, which asks
  * the host to sign in.
  *
+ * Sessions on a facilitator's regular room (or a class's fixed link) have
+ * no meeting of ours to start: {@see self::host_url()} hands the dashboard
+ * the room link itself, and a stale start link redirects to the room.
+ *
  * Who may start: anyone with `gg_manage_sessions` (the admin Sessions page
  * gate) or an instructor who teaches the session per
  * {@see SessionInstructors::teaches()} — lead of record, active substitute,
@@ -27,6 +31,7 @@ defined( 'ABSPATH' ) || exit;
 
 use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\REST\Controllers\InstructorController;
+use GatherGrove\Booking\Services\OnlineRoom\OnlineLinkResolver;
 use GatherGrove\Booking\Services\SessionInstructors;
 use GatherGrove\Booking\Utilities\Logger;
 
@@ -105,16 +110,56 @@ final class ZoomHostStartLink {
 			wp_die( esc_html__( 'You are not a host of this session.', 'gather-grove-booking' ), '', [ 'response' => 403 ] );
 		}
 
-		if ( ! self::has_meeting( $session ) ) {
+		$target = $this->redirect_target( $session );
+
+		if ( '' === $target ) {
 			wp_die( esc_html__( 'This session has no Zoom meeting to start.', 'gather-grove-booking' ), '', [ 'response' => 404 ] );
 		}
 
-		$target = $this->resolve_start_url( (string) $session->zoom_meeting_id, $session_id );
-
 		// Deliberately wp_redirect(), not wp_safe_redirect(): the target host
-		// is zoom.us, never this site.
-		wp_redirect( esc_url_raw( $target ), 302, 'Gather Grove Booking' ); // phpcs:ignore WordPress.Security.SafeRedirect.wp_redirect_wp_redirect -- External Zoom host URL by design.
+		// is zoom.us (or the facilitator's own meeting room), never this site.
+		wp_redirect( esc_url_raw( $target ), 302, 'Gather Grove Booking' ); // phpcs:ignore WordPress.Security.SafeRedirect.wp_redirect_wp_redirect -- External meeting host URL by design.
 		exit;
+	}
+
+	/**
+	 * Where a host's click lands: the meeting's fresh start_url when the
+	 * session has a plugin-created meeting, otherwise the session's own link
+	 * (a regular room has no separate host URL — the facilitator signs in to
+	 * their own room). '' when there is nothing to open.
+	 *
+	 * The second branch also rescues a "Start meeting" link printed on a page
+	 * before the session was moved onto a regular room: it opens the room,
+	 * not the deleted meeting.
+	 *
+	 * @param object $session gg_sessions row (id, zoom_meeting_id, virtual_url).
+	 */
+	public function redirect_target( object $session ): string {
+		if ( self::has_meeting( $session ) ) {
+			return $this->resolve_start_url( (string) $session->zoom_meeting_id, (int) ( $session->id ?? 0 ) );
+		}
+
+		$url = (string) ( $session->virtual_url ?? '' );
+
+		return ( '' !== $url && false !== filter_var( $url, FILTER_VALIDATE_URL ) ) ? $url : '';
+	}
+
+	/**
+	 * The host button's href for a session, or '' for no host button:
+	 * the start redirect for a plugin-created meeting, the room link itself
+	 * for a facilitator's regular room or a class's fixed link.
+	 *
+	 * @param object|array $session gg_sessions row (id, zoom_meeting_id,
+	 *                              virtual_url, virtual_url_source).
+	 */
+	public static function host_url( object|array $session ): string {
+		$row = (object) $session;
+
+		if ( self::has_meeting( $row ) ) {
+			return self::url( (int) ( $row->id ?? 0 ) );
+		}
+
+		return OnlineLinkResolver::is_standing_room( $row ) ? (string) $row->virtual_url : '';
 	}
 
 	/**

@@ -15,6 +15,12 @@
 
 defined( 'ABSPATH' ) || exit;
 
+// Custom Labels (rule 124). get_template() injects $class_label / $instructor_label;
+// the settings preview renders templates directly, hence the fallbacks.
+$gg_class_label      = (string) ( $class_label ?? \GatherGrove\Booking\Utilities\LabelHelper::class_singular() );
+$gg_class_lower      = mb_strtolower( $gg_class_label );
+$gg_instructor_label = (string) ( $instructor_label ?? \GatherGrove\Booking\Utilities\LabelHelper::instructor_singular() );
+
 $gg_body_text  = (string) ( $styles['body_text_color']      ?? '#2c2c2c' );
 $gg_muted      = (string) ( $styles['footer_text_color']    ?? '#777' );
 $gg_card_bg    = (string) ( $styles['card_bg_color']        ?? '#f5f0e8' );
@@ -61,7 +67,7 @@ $gg_font_size  = absint( $styles['base_font_size']         ?? 15 );
 				<?php if ( ! empty( $class_name ) ) : ?>
 				<tr>
 					<td style="color:<?php echo esc_attr( $gg_muted ); ?>;font-size:13px;width:36%;vertical-align:top;text-transform:uppercase;letter-spacing:0.5px;">
-						<?php esc_html_e( 'Class', 'gather-grove-booking' ); ?>
+						<?php echo esc_html( $gg_class_label ); ?>
 					</td>
 					<td style="color:<?php echo esc_attr( $gg_body_text ); ?>;font-size:<?php echo (int) $gg_font_size; ?>px;font-weight:600;vertical-align:top;">
 						<?php echo esc_html( $class_name ); ?>
@@ -131,20 +137,19 @@ $gg_font_size  = absint( $styles['base_font_size']         ?? 15 );
 
 <!-- CTA: claim spot -->
 <p style="margin:0 0 24px;text-align:center;">
-	<a href="<?php echo esc_url( $booking_url ?? home_url() ); ?>"
+	<a href="<?php echo esc_url( ! empty( $cta_url ) ? (string) $cta_url : $booking_url ?? home_url() ); ?>"
 		class="gg-email-btn" style="display:inline-block;background-color:<?php echo esc_attr( $gg_btn_bg ); ?>;color:<?php echo esc_attr( $gg_btn_text ); ?>;
 		padding:15px 36px;border-radius:<?php echo (int) $gg_btn_radius; ?>px;text-decoration:none;font-weight:700;
 		font-size:16px;letter-spacing:0.2px;">
-		<?php esc_html_e( 'Claim Your Spot', 'gather-grove-booking' ); ?>
+		<?php echo esc_html( ! empty( $cta_label ) ? (string) $cta_label : __( 'Claim Your Spot', 'gather-grove-booking' ) ); ?>
 	</a>
 </p>
 
+<?php
+// ONE closing line: the studio-editable sign-off (its default is this same
+// sentence — the template used to print both, so a custom sign-off appeared
+// under the hardcoded one).
+?>
 <p style="margin:0;font-size:13px;color:<?php echo esc_attr( $gg_muted ); ?>;text-align:center;">
-	<?php esc_html_e( 'This spot cannot be held without completing the booking.', 'gather-grove-booking' ); ?>
+	<?php echo esc_html( ! empty( $signoff ) ? (string) $signoff : __( 'This spot cannot be held without completing the booking.', 'gather-grove-booking' ) ); ?>
 </p>
-
-<?php if ( ! empty( $signoff ) ) : ?>
-<p style="margin:18px 0 0;color:<?php echo esc_attr( $gg_body_text ); ?>;font-size:<?php echo (int) $gg_font_size; ?>px;line-height:1.55;">
-	<?php echo esc_html( $signoff ); ?>
-</p>
-<?php endif; ?>

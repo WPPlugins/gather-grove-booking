@@ -33,6 +33,7 @@ use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\Services\SessionInstructors;
 use GatherGrove\Booking\Admin\Settings\SettingsManager;
 use GatherGrove\Booking\Utilities\DateTimeHelper;
+use GatherGrove\Booking\Utilities\LabelHelper;
 
 final class PreClassRosterSender extends AutomationSender {
 
@@ -116,6 +117,7 @@ final class PreClassRosterSender extends AutomationSender {
 		$class_post          = $session->class_id    ? get_post( (int) $session->class_id )    : null;
 		$location_post       = $session->location_id ? get_post( (int) $session->location_id ) : null;
 		$this->class_name    = $class_post    ? (string) $class_post->post_title    : '';
+		$this->label_class_id = (int) ( $session->class_id ?? 0 );
 		$this->location_name = $location_post ? (string) $location_post->post_title : '';
 
 		// Format session date/time.
@@ -240,7 +242,7 @@ final class PreClassRosterSender extends AutomationSender {
 		);
 
 		$details = [
-			[ 'label' => __( 'Class', 'gather-grove-booking' ),    'value' => $this->class_name ],
+			[ 'label' => LabelHelper::class_singular_for( $this->label_class_id ), 'value' => $this->class_name ],
 			[ 'label' => __( 'When', 'gather-grove-booking' ),     'value' => $this->session_when ],
 			[ 'label' => __( 'Location', 'gather-grove-booking' ), 'value' => $this->location_name ],
 			[ 'label' => __( 'Booked', 'gather-grove-booking' ),   'value' => sprintf( '%d / %d', $count, $this->capacity ) ],

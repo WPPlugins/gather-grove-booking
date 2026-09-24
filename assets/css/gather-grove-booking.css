@@ -6143,6 +6143,54 @@ a.gg-booking-inbox__main:focus-visible .gg-booking-inbox__title {
 }
 .gg-booking-promo-summary .gg-booking-promo-final { font-weight: 600; }
 
+/* Studio credit at checkout (1.182.0) — pack/membership modal + enrollment
+   panel. Same success palette as the promo summary: it is money off. */
+.gg-booking-credit-row {
+	margin-top: 12px;
+	padding: 10px 12px;
+	border: 1px solid var(--gg-color-success-soft);
+	border-radius: 4px;
+	background: var(--gg-color-success-soft);
+}
+.gg-booking-credit-row__toggle {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	font-weight: 600;
+	color: var(--gg-color-success);
+}
+.gg-booking-credit-row__summary {
+	margin-top: 4px;
+	font-size: 13px;
+	color: var(--gg-color-success);
+}
+.gg-booking-credit-row__summary:empty { display: none; }
+
+/* My Account — studio credit under the greeting (1.182.0). */
+.gg-booking-dashboard__credit {
+	margin: 6px 0 0;
+	font-size: 14px;
+}
+.gg-booking-dashboard__credit-amount {
+	display: inline-block;
+	padding: 2px 10px;
+	border-radius: 999px;
+	background: var(--gg-color-success-soft);
+	color: var(--gg-color-success);
+	font-weight: 600;
+}
+.gg-booking-dashboard__credit-hint { color: var(--gg-color-text-muted); }
+
+/* Result of a cancel on My Account (1.184.0). */
+.gg-booking-dashboard__cancel-result {
+	margin: 0 0 8px;
+	padding: 8px 12px;
+	border-radius: 4px;
+	background: var(--gg-color-success-soft);
+	color: var(--gg-color-success);
+	font-size: 14px;
+}
+
 /* Appointment rail promo row (#181) — reuses the promo classes above; the
    live Total line is its own block. */
 .gg-booking-appointment-promo-label { display: block; margin-bottom: 4px; font-weight: 600; }

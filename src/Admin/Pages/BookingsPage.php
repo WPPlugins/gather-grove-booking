@@ -21,6 +21,7 @@ use GatherGrove\Booking\Admin\Settings\SettingsManager;
 use GatherGrove\Booking\Admin\Ui;
 use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\Services\DemoMode;
+use GatherGrove\Booking\Services\PayAtDoor;
 use GatherGrove\Booking\Services\TransactionService;
 use GatherGrove\Booking\Utilities\BookingAmountDisplay;
 use GatherGrove\Booking\Utilities\CurrencyHelper;
@@ -762,6 +763,22 @@ final class BookingsPage {
 			? (float) $item->total_amount
 			: null;
 
+		// Pay at the door (#254): nothing has been paid, so "$0.00 … due (of
+		// $X)" would read as a deposit. Say what it is. The same
+		// .gg-booking-balance-due hook lets the settle JS drop it on success.
+		if ( PayAtDoor::is_owed( $item ) && null !== $total && $total > $paid ) {
+			printf(
+				'<span class="gg-booking-balance-due">%s</span>',
+				esc_html( sprintf(
+					/* translators: %s: amount owed */
+					__( '%s due at the door', 'gather-grove-booking' ),
+					CurrencyHelper::format( $total - $paid, $this->currency )
+				) )
+			);
+
+			return;
+		}
+
 		echo esc_html( CurrencyHelper::format( $paid, $this->currency ) );
 
 		if ( null !== $total && $total > $paid ) {
@@ -813,17 +830,52 @@ final class BookingsPage {
 				? (float) $item->total_amount
 				: null;
 			if ( null !== $total && $total > $paid ) {
-				$links .= sprintf(
-					'<button type="button" class="button-link gg-booking-settle-balance" data-booking-id="%d" data-balance-due="%s" data-nonce="%s">%s</button>',
-					$id,
-					esc_attr( number_format( $total - $paid, 2, '.', '' ) ),
-					esc_attr( wp_create_nonce( 'gather_grove_settle_balance' ) ),
-					esc_html__( 'Mark Settled', 'gather-grove-booking' )
-				);
+				$links .= self::settle_buttons_html( $item, $total - $paid );
 			}
 		}
 
 		Ui::row_actions( $links );
+	}
+
+	/**
+	 * The settle action(s) for a row with money still owed. A deposit
+	 * balance gets Mark Settled; a pay-at-the-door booking (#254) gets one
+	 * button per way the money can arrive, so the record says how it was
+	 * paid. All of them post to ajax_settle_balance. Public + static so the
+	 * Attendance roster renders the same buttons at check-in.
+	 */
+	public static function settle_buttons_html( object $item, float $due ): string {
+		$id    = absint( $item->id );
+		$nonce = wp_create_nonce( 'gather_grove_settle_balance' );
+		$due   = number_format( $due, 2, '.', '' );
+
+		if ( ! PayAtDoor::is_owed( $item ) ) {
+			return sprintf(
+				'<button type="button" class="button-link gg-booking-settle-balance" data-booking-id="%d" data-balance-due="%s" data-nonce="%s">%s</button>',
+				$id,
+				esc_attr( $due ),
+				esc_attr( $nonce ),
+				esc_html__( 'Mark Settled', 'gather-grove-booking' )
+			);
+		}
+
+		$labels = [
+			'cash'  => __( 'Paid in cash', 'gather-grove-booking' ),
+			'check' => __( 'Paid by check', 'gather-grove-booking' ),
+		];
+		$html = '';
+		foreach ( PayAtDoor::SETTLE_METHODS as $method ) {
+			$html .= sprintf(
+				'<button type="button" class="button-link gg-booking-settle-balance" data-booking-id="%d" data-balance-due="%s" data-method="%s" data-nonce="%s">%s</button>',
+				$id,
+				esc_attr( $due ),
+				esc_attr( $method ),
+				esc_attr( $nonce ),
+				esc_html( $labels[ $method ] )
+			);
+		}
+
+		return $html;
 	}
 
 	/**
@@ -1191,7 +1243,7 @@ final class BookingsPage {
 
 		global $wpdb;
 		$row = $wpdb->get_row( $wpdb->prepare(
-			"SELECT id, client_id, amount_paid, total_amount, payment_status
+			"SELECT id, client_id, amount_paid, total_amount, payment_status, payment_method
 			 FROM %i WHERE id = %d",
 			DbTables::bookings(),
 			$booking_id
@@ -1213,15 +1265,28 @@ final class BookingsPage {
 			wp_send_json_error( [ 'message' => __( 'No balance owed on this booking.', 'gather-grove-booking' ) ], 400 );
 		}
 
+		// Pay at the door (#254): the row's method becomes how the money
+		// actually arrived (cash / check), matching a Book a Client cash
+		// booking. A deposit row keeps its card method — the card paid the
+		// deposit.
+		$at_door = PayAtDoor::is_owed( $row );
+		$fields  = [
+			'amount_paid'    => number_format( $total, 2, '.', '' ),
+			'payment_status' => 'paid',
+			'updated_at'     => current_time( 'mysql', true ),
+		];
+		$settle_method = '';
+		if ( $at_door ) {
+			$settle_method            = PayAtDoor::settle_method( sanitize_text_field( wp_unslash( $_POST['method'] ?? '' ) ) );
+			$fields['payment_method'] = $settle_method;
+			$fields['transaction_id'] = 'admin_' . $settle_method;
+		}
+
 		$updated = $wpdb->update(
 			DbTables::bookings(),
-			[
-				'amount_paid'    => number_format( $total, 2, '.', '' ),
-				'payment_status' => 'paid',
-				'updated_at'     => current_time( 'mysql', true ),
-			],
+			$fields,
 			[ 'id' => $booking_id ],
-			[ '%s', '%s', '%s' ],
+			array_fill( 0, count( $fields ), '%s' ),
 			[ '%d' ]
 		);
 
@@ -1233,14 +1298,26 @@ final class BookingsPage {
 			'offline_payment',
 			(int) ( $row->client_id ?? 0 ),
 			$balance,
-			[
-				'booking_id'  => $booking_id,
-				'description' => 'Deposit balance settled offline',
-			]
+			$at_door
+				? [
+					'booking_id'     => $booking_id,
+					'payment_method' => $settle_method,
+					'description'    => 'Paid at the door (' . $settle_method . ')',
+				]
+				: [
+					'booking_id'  => $booking_id,
+					'description' => 'Deposit balance settled offline',
+				]
 		);
 
 		wp_send_json_success( [
-			'message'         => __( 'Balance marked settled.', 'gather-grove-booking' ),
+			'message'         => $at_door
+				? __( 'Marked paid.', 'gather-grove-booking' )
+				: __( 'Balance marked settled.', 'gather-grove-booking' ),
+			'payment_label'   => $at_door ? __( 'Paid', 'gather-grove-booking' ) : '',
+			'amount_label'    => $at_door
+				? CurrencyHelper::format( $total, (string) SettingsManager::get( 'general.currency', 'USD' ) )
+				: '',
 			'booking_id'      => $booking_id,
 			'balance_settled' => number_format( $balance, 2, '.', '' ),
 		] );
@@ -1439,23 +1516,47 @@ final class BookingsPage {
 					$money_moved = true;
 				}
 
-				if ( $balance_portion > 0 && ! empty( $booking->client_id ) ) {
-					$credit_result = \GatherGrove\Booking\Services\BalanceService::credit(
-						(int) $booking->client_id,
-						$balance_portion,
+				// The credit portion goes back from the ledger (1.183.0): to the
+				// payer who spent it, and only what is still spent — a cancel
+				// may already have returned it.
+				if ( $balance_portion > 0 ) {
+					$returned = \GatherGrove\Booking\Services\BalanceService::return_booking_credit(
+						$booking_id,
 						sprintf(
 							/* translators: %s: class name */
 							__( 'Refund credit (split payment): %s', 'gather-grove-booking' ),
 							$booking->class_name
-						),
-						[ 'booking_id' => $booking_id ]
+						)
 					);
-					if ( 'ok' === ( $credit_result['status'] ?? '' ) ) {
-						$balance_credit_id     = (int) $credit_result['transaction_id'];
-						$balance_credit_amount = $balance_portion;
+					if ( $returned['amount'] > 0 ) {
+						$balance_credit_id     = (int) ( $returned['transaction_ids'][0] ?? 0 );
+						$balance_credit_amount = $returned['amount'];
 						$money_moved           = true;
 					}
 				}
+			} elseif ( 'balance' === $refund_destination
+				&& 'balance' === (string) $booking->payment_method
+				&& \GatherGrove\Booking\Services\BalanceService::booking_has_credit_ledger( $booking_id )
+			) {
+				// Paid from studio credit: return exactly what the ledger still
+				// shows as spent, to whoever spent it (1.183.0). Zero means a
+				// cancel already gave it back — say so rather than pay twice.
+				$returned = \GatherGrove\Booking\Services\BalanceService::return_booking_credit(
+					$booking_id,
+					sprintf(
+						/* translators: %s: class name */
+						__( 'Refund credit: %s', 'gather-grove-booking' ),
+						$booking->class_name
+					)
+				);
+				if ( $returned['amount'] <= 0 ) {
+					wp_send_json_error( [
+						'message' => __( 'This booking\'s studio credit has already been returned (it was given back when the booking was cancelled).', 'gather-grove-booking' ),
+					] );
+				}
+				$balance_credit_id     = (int) ( $returned['transaction_ids'][0] ?? 0 );
+				$balance_credit_amount = $returned['amount'];
+				$money_moved           = true;
 			} elseif ( 'balance' === $refund_destination ) {
 				// Credit the client's studio balance instead of refunding
 				// the original payment method. Useful when the studio
@@ -1833,7 +1934,9 @@ final class BookingsPage {
 		$can_refund = ! empty( $booking->id )
 			&& ! in_array( $booking->payment_status ?? '', [ 'refunded', 'free' ], true )
 			&& (
-				'stripe' === ( $booking->payment_method ?? '' )
+				// Studio credit and credit + card are refundable too: the
+				// handler returns the credit from the ledger (1.183.0), #257.
+				in_array( $booking->payment_method ?? '', [ 'stripe', 'balance', 'balance_and_card' ], true )
 				|| ! empty( $booking->client_package_id )
 			);
 

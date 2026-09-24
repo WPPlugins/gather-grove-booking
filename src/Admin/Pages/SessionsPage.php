@@ -23,8 +23,12 @@ use GatherGrove\Booking\Admin\SessionCourseLink;
 use GatherGrove\Booking\Admin\Ui;
 use GatherGrove\Booking\Services\InstructorConflictChecker;
 use GatherGrove\Booking\Services\RoomConflictChecker;
+use GatherGrove\Booking\Plugin;
+use GatherGrove\Booking\Services\OnlineRoom\OnlineLinkResolver;
+use GatherGrove\Booking\Services\OnlineRoom\OnlineRoomService;
 use GatherGrove\Booking\Services\SessionService;
 use GatherGrove\Booking\Services\Zoom\ZoomHostStartLink;
+use GatherGrove\Booking\Utilities\LabelHelper;
 
 final class SessionsPage {
 
@@ -317,7 +321,7 @@ final class SessionsPage {
 				        s.location_id, s.room_id, s.schedule_block_id,
 				        s.notes AS session_note, s.is_overridden,
 				        s.course_lesson_id, s.cohort_id, s.cohort_position, s.recording_url,
-				        s.virtual_url, s.zoom_meeting_id,
+				        s.virtual_url, s.zoom_meeting_id, s.virtual_url_source,
 				        p_class.post_title    AS class_name,
 				        p_instr.post_title    AS instructor_name,
 				        sub_ip.post_title     AS sub_instructor_name,
@@ -365,7 +369,7 @@ final class SessionsPage {
 				        s.location_id, s.room_id, s.schedule_block_id,
 				        s.notes AS session_note, s.is_overridden,
 				        s.course_lesson_id, s.cohort_id, s.cohort_position, s.recording_url,
-				        s.virtual_url, s.zoom_meeting_id,
+				        s.virtual_url, s.zoom_meeting_id, s.virtual_url_source,
 				        p_class.post_title    AS class_name,
 				        p_instr.post_title    AS instructor_name,
 				        sub_ip.post_title     AS sub_instructor_name,
@@ -998,6 +1002,7 @@ final class SessionsPage {
 			. 'data-cohort-position="' . esc_attr( null === ( $item->cohort_position ?? null ) ? '' : (string) absint( $item->cohort_position ) ) . '" '
 			. 'data-recording-url="' . esc_attr( (string) ( $item->recording_url ?? '' ) ) . '" '
 			. 'data-virtual-url="' . esc_attr( (string) ( $item->virtual_url ?? '' ) ) . '" '
+			. 'data-session-link="' . esc_attr( OnlineLinkResolver::SOURCE_MANUAL === OnlineLinkResolver::effective_source( $item ) ? (string) ( $item->virtual_url ?? '' ) : '' ) . '" '
 			. 'data-start-meeting-url="' . esc_attr( ZoomHostStartLink::has_meeting( $item ) ? ZoomHostStartLink::url( $session_id ) : '' ) . '" '
 			. 'aria-label="' . esc_attr__( 'Session actions', 'gather-grove-booking' ) . '">';
 		$out .= '<option value="">' . esc_html__( 'Choose action…', 'gather-grove-booking' ) . '</option>';
@@ -1560,6 +1565,25 @@ final class SessionsPage {
 						<textarea id="gg-booking-edit-session-note" rows="2" class="large-text"></textarea>
 					</div>
 
+					<div class="gg-booking-modal__field">
+						<label for="gg-booking-edit-session-link">
+							<?php esc_html_e( 'Online link for this session', 'gather-grove-booking' ); ?>
+							<span class="gg-booking-modal__hint">
+								<?php esc_html_e( '(optional)', 'gather-grove-booking' ); ?>
+							</span>
+						</label>
+						<input type="url" id="gg-booking-edit-session-link" class="large-text" placeholder="https://" />
+						<p class="description">
+							<?php
+							printf(
+								/* translators: %s: the studio's word for an instructor, lowercase (e.g. "facilitator"). */
+								esc_html__( 'Only for this one session — it replaces the class link, the %s’s regular room and any automatic Zoom meeting. Leave blank to use those.', 'gather-grove-booking' ),
+								esc_html( mb_strtolower( LabelHelper::instructor_singular() ) )
+							);
+							?>
+						</p>
+					</div>
+
 				</div>
 
 				<div class="gg-booking-modal__message" id="gg-booking-edit-session-message" style="display:none;"></div>
@@ -1648,7 +1672,8 @@ final class SessionsPage {
 	}
 
 	/**
-	 * AJAX: mark a session complete and set all confirmed bookings to attended.
+	 * AJAX: mark a session complete and mark every still-unmarked confirmed
+	 * booking attended (marks already on the roster are kept).
 	 */
 	public function ajax_complete_session(): void {
 		if ( ! wp_verify_nonce(
@@ -1668,9 +1693,7 @@ final class SessionsPage {
 		}
 
 		global $wpdb;
-		$sessions_t  = DbTables::sessions();
-		$bookings_t  = DbTables::bookings();
-		$attendance_t = DbTables::attendance();
+		$sessions_t = DbTables::sessions();
 
 		$session = $wpdb->get_row(
 			$wpdb->prepare(
@@ -1703,63 +1726,15 @@ final class SessionsPage {
 			[ '%d' ]
 		);
 
-		// Get all confirmed bookings for this session.
-		$confirmed = $wpdb->get_results(
-			$wpdb->prepare(
-				"SELECT id, client_id FROM %i
-				 WHERE session_id = %d AND status = %s",
-				$bookings_t,
-				$session_id,
-				'confirmed'
-			)
-		);
-
-		$now = current_time( 'mysql', true );
-
-		foreach ( $confirmed as $booking ) {
-			$booking_id = absint( $booking->id );
-			$client_id  = $booking->client_id ? absint( $booking->client_id ) : null;
-
-			// Check for existing attendance record.
-			$existing = $wpdb->get_var(
-				$wpdb->prepare(
-					"SELECT id FROM %i WHERE booking_id = %d",
-					$attendance_t,
-					$booking_id
-				)
-			);
-
-			if ( $existing ) {
-				$wpdb->update(
-					$attendance_t,
-					[
-						'status'        => 'attended',
-						'checked_in_at' => $now,
-					],
-					[ 'id' => absint( $existing ) ],
-					[ '%s', '%s' ],
-					[ '%d' ]
-				);
-			} else {
-				$wpdb->insert(
-					$attendance_t,
-					[
-						'session_id'    => $session_id,
-						'booking_id'    => $booking_id,
-						'client_id'     => $client_id,
-						'status'        => 'attended',
-						'checked_in_at' => $now,
-					],
-					[ '%d', '%d', '%d', '%s', '%s' ]
-				);
-			}
-		}
+		// Rule 156 — fills only the rows nobody has marked, so a no-show taken
+		// on the roster survives the session being closed (#253).
+		$marked = \GatherGrove\Booking\Services\AttendanceService::mark_unmarked_attended( $session_id );
 
 		wp_send_json_success( [
 			'message' => sprintf(
 				/* translators: %d: number of attendees marked */
-				_n( 'Session complete. %d attendee marked.', 'Session complete. %d attendees marked.', count( $confirmed ), 'gather-grove-booking' ),
-				count( $confirmed )
+				_n( 'Session complete. %d attendee marked.', 'Session complete. %d attendees marked.', $marked, 'gather-grove-booking' ),
+				$marked
 			),
 		] );
 	}
@@ -2049,6 +2024,15 @@ final class SessionsPage {
 		$room       = absint( $_POST['room_id'] ?? 0 );
 		$capacity   = absint( $_POST['capacity'] ?? 0 );
 		$note       = sanitize_textarea_field( wp_unslash( $_POST['session_note'] ?? '' ) );
+		// Optional per-session online link (regular-room feature). Absent key =
+		// an older admin script that doesn't send it: leave the link alone.
+		$has_link   = isset( $_POST['session_link'] );
+		$link_raw   = $has_link ? trim( sanitize_text_field( wp_unslash( (string) $_POST['session_link'] ) ) ) : '';
+		$link       = OnlineLinkResolver::sanitize_url( esc_url_raw( $link_raw ) );
+
+		if ( $has_link && '' !== $link_raw && '' === $link ) {
+			wp_send_json_error( [ 'message' => __( 'The online link must be a full web address starting with https://', 'gather-grove-booking' ) ], 400 );
+		}
 
 		if ( ! $session_id || ! $date || ! $time ) {
 			wp_send_json_error( [ 'message' => __( 'Missing required fields.', 'gather-grove-booking' ) ], 400 );
@@ -2246,6 +2230,23 @@ final class SessionsPage {
 				500
 			);
 		}
+
+		// Online link: the admin's own link pins this session; clearing it
+		// hands the session back to the class / facilitator / location chain.
+		// Otherwise a new instructor (their regular room) or location may
+		// change which link applies. OnlineRoomService does both and removes
+		// any plugin-created Zoom meeting the session no longer uses.
+		$online_rooms = Plugin::instance()->get( OnlineRoomService::class );
+		if ( $has_link ) {
+			$online_rooms->set_manual_link( $session_id, $link );
+		}
+		if ( ! $has_link || '' === $link ) {
+			$online_rooms->reconcile_session( $session_id );
+		}
+
+		// A raised capacity opens seats the waitlist has been waiting for
+		// (#255). No-op when nothing opened or nobody is waiting.
+		( new \GatherGrove\Booking\Services\WaitlistService() )->offer_open_seats( $session_id );
 
 		Logger::info(
 			'Session edited manually.',

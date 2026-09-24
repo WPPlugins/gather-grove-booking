@@ -152,7 +152,9 @@ final class ApprovalService {
 		// still go through the webhook flow when payment_intent.succeeded
 		// arrives (WebhookController now respects pending_approval).
 		$payment_status = (string) $booking->payment_status;
-		if ( in_array( $payment_status, [ 'free', 'comp', 'paid', 'completed' ], true ) ) {
+		// A pay-at-the-door booking (#254) is final too — nothing online
+		// will ever confirm it.
+		if ( in_array( $payment_status, [ 'free', 'comp', 'paid', 'completed', PayAtDoor::STATUS ], true ) ) {
 			do_action(
 				'gather_grove_booking_payment_confirmed',
 				$booking_id,

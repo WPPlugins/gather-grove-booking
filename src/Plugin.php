@@ -66,6 +66,7 @@ use GatherGrove\Booking\Services\ApplicationApprovalListener;
 use GatherGrove\Booking\Services\ApplicationFormsBridge;
 use GatherGrove\Booking\Services\ChildFormLinkBridge;
 use GatherGrove\Booking\Services\FormWaiverBridge;
+use GatherGrove\Booking\Services\RecordingEligibility;
 use GatherGrove\Booking\Services\ApplicationGateService;
 use GatherGrove\Booking\Services\ClientService;
 use GatherGrove\Booking\Services\DemoModeBanner;
@@ -80,6 +81,7 @@ use GatherGrove\Booking\Services\RoleSwitcher;
 use GatherGrove\Booking\Services\SessionService;
 use GatherGrove\Booking\Services\UserSyncService;
 use GatherGrove\Booking\Services\Zoom\ZoomHostStartLink;
+use GatherGrove\Booking\Services\OnlineRoom\OnlineRoomService;
 use GatherGrove\Booking\Services\Zoom\ZoomMeetingService;
 use GatherGrove\Booking\Taxonomies\ClassCategoryColorMeta;
 use GatherGrove\Booking\Taxonomies\ClassCategoryTaxonomy;
@@ -245,6 +247,10 @@ final class Plugin {
 		$this->set( SessionService::class,      static fn(): SessionService      => new SessionService() );
 		$this->set( ZoomMeetingService::class,  static fn(): ZoomMeetingService  => new ZoomMeetingService() );
 		$this->set( ZoomHostStartLink::class,   static fn(): ZoomHostStartLink   => new ZoomHostStartLink() );
+		$this->set(
+			OnlineRoomService::class,
+			static fn( Plugin $c ): OnlineRoomService => new OnlineRoomService( null, $c->get( ZoomMeetingService::class ) )
+		);
 		$this->set( Admin::class,               static fn(): Admin               => new Admin() );
 		$this->set( Frontend::class,            static fn(): Frontend            => new Frontend() );
 		$this->set( ElementorManager::class,    static fn(): ElementorManager    => new ElementorManager() );
@@ -270,6 +276,10 @@ final class Plugin {
 		
 		// per-member links.
 		$this->set( FormWaiverBridge::class,    static fn(): FormWaiverBridge    => new FormWaiverBridge() );
+		// Courses' recording-policy seam (issue #234): answers
+		// requires_attendance / cohort_only from Booking's attendance + the
+		// session's cohort. Inert without Courses (the filter never runs).
+		$this->set( RecordingEligibility::class, static fn(): RecordingEligibility => new RecordingEligibility() );
 		
 		// closures are lazy so registering here is harmless, but the whole
 		// block strips along with its register_hooks() sites below).
@@ -451,10 +461,16 @@ final class Plugin {
 		// name no form (the reverse lookup returns nothing).
 		$this->get( FormWaiverBridge::class )->register_hooks();
 
+		// Recording eligibility for Courses' requires_attendance / cohort_only
+		// policies (issue #234). A filter Courses applies at read time; with
+		// Courses absent it is never called.
+		$this->get( RecordingEligibility::class )->register_hooks();
+
 		// Shared vocabulary (core 0.20.0): Booking's class/instructor/service
 		// terms become readable ecosystem-wide, bridged to the existing
-		// Custom Labels storage. Sibling plugins read; nothing here changes
-		// how Booking itself resolves labels.
+		// Custom Labels storage. From here on LabelHelper's global getters
+		// read through the same registry, so the core Wording screen's word
+		// (when set) outranks Custom Labels in Booking and every sibling alike.
 		\GatherGrove\Booking\Utilities\LabelHelper::register_vocabulary();
 
 		// Team Teaching (Phase 0): seed each generated session's co-instructor

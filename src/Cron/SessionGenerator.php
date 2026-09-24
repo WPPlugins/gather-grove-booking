@@ -24,6 +24,7 @@ namespace GatherGrove\Booking\Cron;
 defined( 'ABSPATH' ) || exit;
 
 use GatherGrove\Booking\Models\DbTables;
+use GatherGrove\Booking\Services\OnlineRoom\OnlineLinkResolver;
 use GatherGrove\Booking\Services\RoomConflictChecker;
 use GatherGrove\Booking\Utilities\DateTimeHelper;
 use GatherGrove\Booking\Utilities\Logger;
@@ -409,7 +410,10 @@ final class SessionGenerator {
 		// generation passes.
 		$inserted             = 0;
 		$now_for_db           = DateTimeHelper::format_for_db( $now );
-		$location_virtual_url = (string) get_post_meta( $location_id, 'gg_location_virtual_url', true );
+		// Online link for every row of this pass: class link > facilitator's
+		// regular room > location default (OnlineLinkResolver). Same value
+		// for the whole pass — class, instructor and location are fixed here.
+		$online_link = OnlineLinkResolver::for_new_class_session( $class_id, $instructor_id, $location_id );
 
 		foreach ( $occurrences as $start_dt ) {
 			$end_dt = DateTimeHelper::add_minutes( $start_dt, $rule->get_duration_minutes() );
@@ -450,23 +454,24 @@ final class SessionGenerator {
 			$result = $wpdb->insert(
 				DbTables::sessions(),
 				[
-					'uuid'              => Uuid::generate(),
-					'class_id'          => $class_id,
-					'instructor_id'     => $instructor_id,
-					'location_id'       => $location_id,
-					'room_id'           => $room_id > 0 ? $room_id : null,
-					'start_datetime'    => DateTimeHelper::format_for_db( $start_dt ),
-					'end_datetime'      => DateTimeHelper::format_for_db( $end_dt ),
-					'capacity'          => $capacity,
-					'seats_taken'       => 0,
-					'status'            => 'scheduled',
-					'is_substitute'     => 0,
-					'virtual_url'       => $location_virtual_url,
-					'schedule_block_id' => $block_id,
-					'created_at'        => $now_for_db,
-					'updated_at'        => $now_for_db,
+					'uuid'               => Uuid::generate(),
+					'class_id'           => $class_id,
+					'instructor_id'      => $instructor_id,
+					'location_id'        => $location_id,
+					'room_id'            => $room_id > 0 ? $room_id : null,
+					'start_datetime'     => DateTimeHelper::format_for_db( $start_dt ),
+					'end_datetime'       => DateTimeHelper::format_for_db( $end_dt ),
+					'capacity'           => $capacity,
+					'seats_taken'        => 0,
+					'status'             => 'scheduled',
+					'is_substitute'      => 0,
+					'virtual_url'        => $online_link['url'],
+					'virtual_url_source' => $online_link['source'],
+					'schedule_block_id'  => $block_id,
+					'created_at'         => $now_for_db,
+					'updated_at'         => $now_for_db,
 				],
-				[ '%s', '%d', '%d', '%d', '%d', '%s', '%s', '%d', '%d', '%s', '%d', '%s', '%s', '%s', '%s' ]
+				[ '%s', '%d', '%d', '%d', '%d', '%s', '%s', '%d', '%d', '%s', '%d', '%s', '%s', '%s', '%s', '%s' ]
 			);
 
 			if ( false === $result ) {
@@ -651,7 +656,10 @@ final class SessionGenerator {
 		$inserted             = 0;
 		$now                  = DateTimeHelper::now_utc();
 		$now_for_db           = DateTimeHelper::format_for_db( $now );
-		$location_virtual_url = (string) get_post_meta( $location_id, 'gg_location_virtual_url', true );
+		// Online link for every row of this pass: class link > facilitator's
+		// regular room > location default (OnlineLinkResolver). Same value
+		// for the whole pass — class, instructor and location are fixed here.
+		$online_link = OnlineLinkResolver::for_new_class_session( $class_id, $instructor_id, $location_id );
 
 		foreach ( $occurrences as $start_dt ) {
 			$end_dt = DateTimeHelper::add_minutes( $start_dt, $rule->get_duration_minutes() );
@@ -685,23 +693,24 @@ final class SessionGenerator {
 			$result = $wpdb->insert(
 				DbTables::sessions(),
 				[
-					'uuid'              => Uuid::generate(),
-					'class_id'          => $class_id,
-					'instructor_id'     => $instructor_id,
-					'location_id'       => $location_id,
-					'room_id'           => $room_id > 0 ? $room_id : null,
-					'start_datetime'    => DateTimeHelper::format_for_db( $start_dt ),
-					'end_datetime'      => DateTimeHelper::format_for_db( $end_dt ),
-					'capacity'          => $capacity,
-					'seats_taken'       => 0,
-					'status'            => 'scheduled',
-					'is_substitute'     => 0,
-					'virtual_url'       => $location_virtual_url,
-					'schedule_block_id' => 'course',
-					'created_at'        => $now_for_db,
-					'updated_at'        => $now_for_db,
+					'uuid'               => Uuid::generate(),
+					'class_id'           => $class_id,
+					'instructor_id'      => $instructor_id,
+					'location_id'        => $location_id,
+					'room_id'            => $room_id > 0 ? $room_id : null,
+					'start_datetime'     => DateTimeHelper::format_for_db( $start_dt ),
+					'end_datetime'       => DateTimeHelper::format_for_db( $end_dt ),
+					'capacity'           => $capacity,
+					'seats_taken'        => 0,
+					'status'             => 'scheduled',
+					'is_substitute'      => 0,
+					'virtual_url'        => $online_link['url'],
+					'virtual_url_source' => $online_link['source'],
+					'schedule_block_id'  => 'course',
+					'created_at'         => $now_for_db,
+					'updated_at'         => $now_for_db,
 				],
-				[ '%s', '%d', '%d', '%d', '%d', '%s', '%s', '%d', '%d', '%s', '%d', '%s', '%s', '%s', '%s' ]
+				[ '%s', '%d', '%d', '%d', '%d', '%s', '%s', '%d', '%d', '%s', '%d', '%s', '%s', '%s', '%s', '%s' ]
 			);
 
 			if ( false === $result ) {
@@ -905,28 +914,31 @@ final class SessionGenerator {
 				}
 			}
 
-			$location_virtual_url = (string) get_post_meta( $location_id, 'gg_location_virtual_url', true );
+			// Online link: class link > facilitator's regular room > location
+			// default (OnlineLinkResolver).
+			$online_link = OnlineLinkResolver::for_new_class_session( $class_id, $instructor_id, $location_id );
 
 			$result = $wpdb->insert(
 				$sessions,
 				[
-					'uuid'              => Uuid::generate(),
-					'class_id'          => $class_id,
-					'instructor_id'     => $instructor_id,
-					'location_id'      => $location_id,
-					'room_id'           => $room_id > 0 ? $room_id : null,
-					'start_datetime'    => $start_u,
-					'end_datetime'      => $end_u,
-					'capacity'          => $capacity,
-					'seats_taken'       => 0,
-					'status'            => 'scheduled',
-					'is_substitute'     => 0,
-					'virtual_url'       => $location_virtual_url,
-					'schedule_block_id' => 'course',
-					'created_at'        => $now_for_db,
-					'updated_at'        => $now_for_db,
+					'uuid'               => Uuid::generate(),
+					'class_id'           => $class_id,
+					'instructor_id'      => $instructor_id,
+					'location_id'        => $location_id,
+					'room_id'            => $room_id > 0 ? $room_id : null,
+					'start_datetime'     => $start_u,
+					'end_datetime'       => $end_u,
+					'capacity'           => $capacity,
+					'seats_taken'        => 0,
+					'status'             => 'scheduled',
+					'is_substitute'      => 0,
+					'virtual_url'        => $online_link['url'],
+					'virtual_url_source' => $online_link['source'],
+					'schedule_block_id'  => 'course',
+					'created_at'         => $now_for_db,
+					'updated_at'         => $now_for_db,
 				],
-				[ '%s', '%d', '%d', '%d', '%d', '%s', '%s', '%d', '%d', '%s', '%d', '%s', '%s', '%s', '%s' ]
+				[ '%s', '%d', '%d', '%d', '%d', '%s', '%s', '%d', '%d', '%s', '%d', '%s', '%s', '%s', '%s', '%s' ]
 			);
 
 			if ( false === $result ) {

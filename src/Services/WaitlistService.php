@@ -417,6 +417,115 @@ final class WaitlistService {
 	}
 
 	/**
+	 * Offers any seats a session now has open to the people waiting for it
+	 * (#255). Called after a studio edit that can raise capacity — Edit
+	 * Session, and a class save that applies capacity to upcoming sessions.
+	 *
+	 * A freed seat has always gone to the waitlist (cancel, reject, expiry);
+	 * a seat CREATED by raising capacity never did, so a studio that added
+	 * three spots to a full class left its waitlist waiting. Same promotion
+	 * path as a freed seat — hold + offer email + accept window — one per
+	 * open seat, capped at the number of people waiting. Idempotent: with no
+	 * open seat or nobody waiting it does nothing, so callers need not work
+	 * out whether capacity actually went up. Past and cancelled sessions are
+	 * skipped — an offer for a class that already happened is noise.
+	 *
+	 * @param int $session_id Row ID in gg_sessions.
+	 *
+	 * @return int Offers made.
+	 */
+	public function offer_open_seats( int $session_id ): int {
+		global $wpdb;
+
+		if ( $session_id <= 0 ) {
+			return 0;
+		}
+
+		$session = $wpdb->get_row(
+			$wpdb->prepare(
+				"SELECT capacity, seats_taken
+				 FROM %i
+				 WHERE id = %d
+				   AND status = 'scheduled'
+				   AND start_datetime > UTC_TIMESTAMP()",
+				DbTables::sessions(),
+				$session_id
+			)
+		);
+
+		if ( null === $session ) {
+			return 0;
+		}
+
+		$waiting = (int) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COUNT(*) FROM %i WHERE session_id = %d AND status = 'waiting'",
+				DbTables::waitlist(),
+				$session_id
+			)
+		);
+
+		$seats = self::seats_to_offer( (int) $session->capacity, (int) $session->seats_taken, $waiting );
+
+		return $seats > 0 ? $this->promote_for_freed_seats( $session_id, $seats ) : 0;
+	}
+
+	/**
+	 * Runs offer_open_seats() for every upcoming session of a class that has
+	 * someone waiting — the class-save path, which rewrites capacity on many
+	 * sessions in one UPDATE and has no per-row "before" value to compare.
+	 *
+	 * @param int $class_id ggrove_class post ID.
+	 *
+	 * @return int Offers made across all sessions.
+	 */
+	public function offer_open_seats_for_class( int $class_id ): int {
+		global $wpdb;
+
+		if ( $class_id <= 0 ) {
+			return 0;
+		}
+
+		$session_ids = $wpdb->get_col(
+			$wpdb->prepare(
+				"SELECT DISTINCT w.session_id
+				 FROM %i w
+				 INNER JOIN %i s ON s.id = w.session_id
+				 WHERE s.class_id = %d
+				   AND w.status = 'waiting'
+				   AND s.status = 'scheduled'
+				   AND s.start_datetime > UTC_TIMESTAMP()",
+				DbTables::waitlist(),
+				DbTables::sessions(),
+				$class_id
+			)
+		);
+
+		$offered = 0;
+		foreach ( (array) $session_ids as $session_id ) {
+			$offered += $this->offer_open_seats( (int) $session_id );
+		}
+		return $offered;
+	}
+
+	/**
+	 * How many offers a session can make right now: its open seats, capped at
+	 * the people waiting. Unlimited capacity (0, {@see CapacityService}) has
+	 * room for everyone waiting.
+	 */
+	public static function seats_to_offer( int $capacity, int $seats_taken, int $waiting ): int {
+		if ( $waiting <= 0 ) {
+			return 0;
+		}
+
+		if ( CapacityService::is_unlimited( $capacity ) ) {
+			return $waiting;
+		}
+
+		return max( 0, min( $waiting, $capacity - $seats_taken ) );
+	}
+
+	/**
 	 * Removes a waitlist entry and renumbers subsequent 'waiting' rows so
 	 * positions stay contiguous for the people still in line.
 	 *

@@ -14,6 +14,9 @@ namespace GatherGrove\Booking\REST\Controllers;
 defined( 'ABSPATH' ) || exit;
 
 use GatherGrove\Booking\Models\DbTables;
+use GatherGrove\Booking\Models\GiftCard;
+use GatherGrove\Booking\Utilities\CurrencyHelper;
+use GatherGrove\Booking\Services\GiftCardService;
 use GatherGrove\Booking\Services\ClientService;
 use GatherGrove\Booking\Services\PromoCodeService;
 use GatherGrove\Booking\Services\PromoGrantService;
@@ -179,6 +182,15 @@ final class PromoController {
 			);
 		}
 
+		// One box for both kinds of code (docs/gift-cards-everywhere-spec.md
+		// D1): buyers type a gift card into the promo field first, every time.
+		// A code that is a gift card is redeemed into the buyer's studio credit
+		// right here, and the checkout then spends that credit.
+		$gift_card = GiftCard::find_by_code( $code );
+		if ( null !== $gift_card ) {
+			return $this->redeem_gift_card_code( $code );
+		}
+
 		$result = PromoCodeService::validate( $code, $context, $amount, $class_id, $email, $client_id, $quantity, $package_id );
 
 		if ( $result['valid'] ) {
@@ -300,5 +312,63 @@ final class PromoController {
 			'member_count'        => $member_count,
 			'label'               => $result['label'] ?? '',
 		], 200 );
+	}
+	/**
+	 * The gift-card branch of the promo box. Always 200 with `valid:false` —
+	 * a gift card is not a discount on this line (it becomes credit), and a
+	 * checkout script that only knows promos then shows the message rather
+	 * than applying a phantom discount. `kind:'gift_card'` tells the newer
+	 * scripts to refresh the credit display and apply it.
+	 *
+	 * @return \WP_REST_Response
+	 */
+	private function redeem_gift_card_code( string $code ): \WP_REST_Response {
+		if ( ! is_user_logged_in() ) {
+			return new \WP_REST_Response(
+				[
+					'valid'          => false,
+					'kind'           => 'gift_card',
+					'login_required' => true,
+					'message'        => __( 'That\'s a gift card! Log in or create your free account to add it to your credit — then it applies to this purchase.', 'gather-grove-booking' ),
+				],
+				200
+			);
+		}
+
+		$client_id = ClientService::get_or_create( get_current_user_id() );
+		$result    = GiftCardService::redeem( $code, (int) $client_id );
+
+		if ( is_wp_error( $result ) ) {
+			return new \WP_REST_Response(
+				[
+					'valid'   => false,
+					'kind'    => 'gift_card',
+					'reason'  => $result->get_error_code(),
+					'message' => $result->get_error_message(),
+				],
+				200
+			);
+		}
+
+		$new_balance = (float) $result['new_balance'];
+
+		return new \WP_REST_Response(
+			[
+				'valid'                 => false,
+				'kind'                  => 'gift_card',
+				'redeemed'              => true,
+				'amount'                => (float) $result['amount'],
+				'amount_formatted'      => CurrencyHelper::format( (float) $result['amount'] ),
+				'new_balance'           => $new_balance,
+				'new_balance_formatted' => CurrencyHelper::format( $new_balance ),
+				'message'               => sprintf(
+					/* translators: 1: gift card amount, 2: the buyer's credit balance after redeeming */
+					__( '🎉 %1$s gift card added to your credit (%2$s available). It will be used for this purchase.', 'gather-grove-booking' ),
+					CurrencyHelper::format( (float) $result['amount'] ),
+					CurrencyHelper::format( $new_balance )
+				),
+			],
+			200
+		);
 	}
 }

@@ -21,6 +21,10 @@
  *   session's times changed (group sessions only; appointments have no move
  *   flow yet — cancel + rebook shows as delete + create).
  *
+ * FIXED LINKS WIN: a facilitator's regular meeting room, a class's own link
+ * or an admin's per-session link is never replaced by an automatic meeting
+ * — see {@see OnlineLinkResolver} for the full order.
+ *
  * ONE MEETING PER SESSION, not per booking: `virtual_url` is a session
  * column, and appointment slots can have capacity > 1 — so every attendee
  * on a slot shares the meeting. For capacity-1 Discovery Calls that is
@@ -49,6 +53,7 @@ defined( 'ABSPATH' ) || exit;
 use GatherGrove\Booking\Admin\Settings\SettingsManager;
 use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\Services\DemoMode;
+use GatherGrove\Booking\Services\OnlineRoom\OnlineLinkResolver;
 use GatherGrove\Booking\Utilities\Logger;
 
 final class ZoomMeetingService {
@@ -259,6 +264,37 @@ final class ZoomMeetingService {
 		}
 	}
 
+	/**
+	 * Gives a session that already has people booked its automatic meeting
+	 * — used when an admin moves upcoming sessions OFF a regular room and
+	 * back onto the location default (see OnlineRoomService). Normally a
+	 * meeting is created by the first paid booking; those bookings have
+	 * already happened here, so nothing else would create it.
+	 *
+	 * Every guard of the normal create path still applies (Zoom on, not a
+	 * demo booking, virtual location, no pinned link).
+	 *
+	 * @param int $session_id gg_sessions.id.
+	 */
+	public function ensure_meeting_for_session( int $session_id ): void {
+		global $wpdb;
+
+		if ( $session_id <= 0 || ! $this->is_enabled() ) {
+			return;
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$booking_id = (int) $wpdb->get_var( $wpdb->prepare(
+			"SELECT id FROM %i WHERE session_id = %d AND status = 'confirmed' ORDER BY id ASC LIMIT 1",
+			DbTables::bookings(),
+			$session_id
+		) );
+
+		if ( $booking_id > 0 ) {
+			$this->maybe_create_meeting( $session_id, $booking_id, 1 );
+		}
+	}
+
 	// ---------------------------------------------------------------------------
 	// Create path
 	// ---------------------------------------------------------------------------
@@ -270,10 +306,15 @@ final class ZoomMeetingService {
 	 *
 	 * Idempotency (also what makes the AS retry safe to replay):
 	 * - zoom_meeting_id already set        → done, nothing to do.
-	 * - virtual_url set AND differs from the location's default meta →
-	 *   someone placed a deliberate custom link; respect it, do nothing.
-	 * - virtual_url empty or still the snapshotted location default →
-	 *   create the meeting and overwrite.
+	 * - the session's link is pinned (virtual_url_source manual / class /
+	 *   facilitator, or a pre-column row whose link differs from the
+	 *   location default) → respect it, do nothing.
+	 * - virtual_url empty or still the snapshotted location default, but a
+	 *   class link or the facilitator's regular room applies now → write
+	 *   that link instead; NEVER create a meeting over a fixed link.
+	 * - otherwise → create the meeting and overwrite.
+	 *
+	 * Full resolution order: {@see OnlineLinkResolver}.
 	 *
 	 * @param int $session_id gg_sessions.id.
 	 * @param int $booking_id gg_bookings.id.
@@ -310,12 +351,43 @@ final class ZoomMeetingService {
 			return;
 		}
 
-		$location_default = (string) get_post_meta( $location_id, 'gg_location_virtual_url', true );
-		$current_url      = (string) ( $session->virtual_url ?? '' );
+		$source = OnlineLinkResolver::effective_source( $session );
 
-		if ( '' !== $current_url && $current_url !== $location_default ) {
-			// A deliberate custom link (not the snapshotted location default)
-			// — respect it.
+		if ( '' !== $source && OnlineLinkResolver::SOURCE_LOCATION !== $source ) {
+			// A pinned link — the admin's own session link, the class's fixed
+			// link or the facilitator's regular room (or, on rows from before
+			// virtual_url_source, any link that isn't the location default).
+			// Respect it.
+			return;
+		}
+
+		// The session still carries only the location placeholder. If a
+		// fixed link applies now (the facilitator set a regular room, or the
+		// class got its own link, after this session was generated), put
+		// THAT on the session instead of creating a meeting.
+		$fixed = (int) ( $session->class_id ?? 0 ) > 0
+			? OnlineLinkResolver::fixed_link( (int) $session->class_id, OnlineLinkResolver::active_instructor_id( $session ) )
+			: null;
+
+		if ( null !== $fixed ) {
+			global $wpdb;
+
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$wpdb->update(
+				DbTables::sessions(),
+				[
+					'virtual_url'        => $fixed['url'],
+					'virtual_url_source' => $fixed['source'],
+				],
+				[ 'id' => $session_id ],
+				[ '%s', '%s' ],
+				[ '%d' ]
+			);
+
+			Logger::info( 'ZoomMeetingService — fixed link applies; no meeting created', [
+				'session_id' => $session_id,
+				'source'     => $fixed['source'],
+			] );
 			return;
 		}
 
@@ -357,13 +429,16 @@ final class ZoomMeetingService {
 		$wpdb->update(
 			DbTables::sessions(),
 			[
-				'virtual_url'     => $join_url,
-				'zoom_meeting_id' => (int) $meeting_id,
+				'virtual_url'        => $join_url,
+				'zoom_meeting_id'    => (int) $meeting_id,
+				'virtual_url_source' => OnlineLinkResolver::SOURCE_ZOOM,
 			],
 			[ 'id' => $session_id ],
-			[ '%s', '%d' ],
+			[ '%s', '%d', '%s' ],
 			[ '%d' ]
 		);
+
+		ZoomJoinDetails::remember( $meeting_id, (string) ( $result['password'] ?? '' ) );
 
 		Logger::info( 'ZoomMeetingService — meeting created', [
 			'session_id' => $session_id,
@@ -437,11 +512,12 @@ final class ZoomMeetingService {
 		$wpdb->update(
 			DbTables::sessions(),
 			[
-				'virtual_url'     => null,
-				'zoom_meeting_id' => null,
+				'virtual_url'        => null,
+				'zoom_meeting_id'    => null,
+				'virtual_url_source' => null,
 			],
 			[ 'id' => (int) $session->id ],
-			[ '%s', '%d' ],
+			[ '%s', '%d', '%s' ],
 			[ '%d' ]
 		);
 	}

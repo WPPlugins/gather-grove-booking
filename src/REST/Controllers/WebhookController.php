@@ -261,7 +261,9 @@ final class WebhookController {
 		// price; this webhook only sees the card portion's amount_received and
 		// would corrupt amount_paid (and re-fire the confirmation) if it fell
 		// through to the booking lookup. Deliberate no-op.
-		if ( 'split_booking' === ( $metadata['gg_object_type'] ?? '' ) ) {
+		// Credit + card packs and enrollments (BalanceCheckout, 1.182.0) work
+		// the same way: fulfilled in the request, card portion only here.
+		if ( in_array( $metadata['gg_object_type'] ?? '', \GatherGrove\Booking\Payments\BalanceCheckout::OBJECT_TYPES, true ) ) {
 			return;
 		}
 

@@ -6,7 +6,9 @@
  *   1. An explicit frontend `redirect_to` (e.g. the Log In button on the
  *      Instructor Dashboard widget's guest view) is always honored.
  *   2. Instructors land on the configured Instructor Dashboard page.
- *   3. Clients land on the My Account page.
+ *   3. Members land on the My Account page — `gg_client` users, anyone with
+ *      an active Courses enrollment (soft check; Courses is never required),
+ *      and anyone a plugin opts in via `gather_grove/booking/login_redirect_to_account`.
  *   4. Admins and any other roles keep WordPress's default (wp-admin).
  */
 
@@ -72,7 +74,10 @@ final class LoginRedirectService {
 	 *   1. Admins (manage_options) → wp-admin URL.
 	 *   2. Instructors → general.instructor_dashboard_page_url →
 	 *      general.my_account_page_url → home.
-	 *   3. Clients → general.my_account_page_url → home.
+	 *   3. Members → general.my_account_page_url → home. A member is a
+	 *      `gg_client`, OR a user with an active Courses enrollment (a
+	 *      course-only student never gets `gg_client`), OR anyone the
+	 *      `gather_grove/booking/login_redirect_to_account` filter opts in.
 	 *   4. Anyone else → home.
 	 *
 	 * Returns home_url('/') for an invalid / non-existent user ID so
@@ -106,7 +111,7 @@ final class LoginRedirectService {
 			return home_url( '/' );
 		}
 
-		if ( in_array( 'gg_client', (array) $user->roles, true ) ) {
+		if ( self::is_account_member( $user ) ) {
 			$url = (string) SettingsManager::get( 'general.my_account_page_url', '' );
 			if ( '' !== $url ) {
 				return $url;
@@ -115,6 +120,65 @@ final class LoginRedirectService {
 		}
 
 		return home_url( '/' );
+	}
+
+	/**
+	 * Does this user belong on the member account page after login?
+	 *
+	 * Default: a `gg_client`, or a user holding an active Courses enrollment.
+	 * The filter lets any plugin (Courses, Communities, a site mu-plugin) opt
+	 * users in — or out — without Booking knowing about them.
+	 */
+	public static function is_account_member( WP_User $user ): bool {
+		$is_member = in_array( 'gg_client', (array) $user->roles, true )
+			|| self::has_active_course_enrollment( (int) $user->ID );
+
+		/**
+		 * Filter whether a (non-admin, non-instructor) user is sent to the My
+		 * Account page after login and by the Login widget's Dashboard link.
+		 *
+		 * @param bool    $is_member Default: gg_client role or an active Courses enrollment.
+		 * @param int     $user_id   The WP user id.
+		 * @param WP_User $user      The user.
+		 */
+		return (bool) apply_filters( 'gather_grove/booking/login_redirect_to_account', $is_member, (int) $user->ID, $user );
+	}
+
+	/**
+	 * Soft check for an active enrollment in Gather Grove Courses — a guarded
+	 * read of the Courses-owned `gg_courses_enrollments` table (the same probe
+	 * RecordingEligibility uses). No table (Courses not installed) → false.
+	 * The member id resolves through Courses' own
+	 * `gather_grove/courses/resolve_member_id` seam (identity by default).
+	 */
+	public static function has_active_course_enrollment( int $user_id ): bool {
+		if ( $user_id <= 0 ) {
+			return false;
+		}
+
+		global $wpdb;
+		$enrollments = $wpdb->prefix . 'gg_courses_enrollments';
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- cross-plugin table existence probe.
+		if ( $enrollments !== $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $enrollments ) ) ) {
+			return false;
+		}
+
+		$member_id = (int) apply_filters( 'gather_grove/courses/resolve_member_id', $user_id, $user_id );
+		if ( $member_id <= 0 ) {
+			return false;
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Courses-owned table read, once per login.
+		$found = $wpdb->get_var(
+			$wpdb->prepare( // %i-parity: dynamic (Courses-owned table built from the prefix)
+				"SELECT id FROM %i WHERE member_id = %d AND status = 'active' LIMIT 1",
+				$enrollments,
+				$member_id
+			)
+		);
+
+		return null !== $found && '' !== (string) $found;
 	}
 
 	/**

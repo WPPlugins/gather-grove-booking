@@ -358,6 +358,46 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 			]
 		);
 
+		// Tab labels — member-facing wording a studio makes its own. Blank
+		// (the default) keeps the translated built-in label; the placeholder
+		// shows it. Stored per widget, so two dashboards can differ.
+		$this->add_control(
+			'tab_labels_heading',
+			[
+				'label'     => esc_html__( 'Tab Labels', 'gather-grove-booking' ),
+				'type'      => \Elementor\Controls_Manager::HEADING,
+				'separator' => 'before',
+			]
+		);
+		foreach ( self::tab_label_defaults() as $gg_tab_key => $gg_tab_default ) {
+			$this->add_control(
+				'tab_label_' . $gg_tab_key,
+				[
+					/* translators: %s: the built-in tab label, e.g. "My Bookings" */
+					'label'       => sprintf( esc_html__( '"%s" tab', 'gather-grove-booking' ), esc_html( $gg_tab_default ) ),
+					'type'        => \Elementor\Controls_Manager::TEXT,
+					'default'     => '',
+					'placeholder' => $gg_tab_default,
+					'label_block' => false,
+				]
+			);
+		}
+		// Sibling-registered tabs, matched by id. Blank keeps the label the
+		// sibling supplies (Courses' own site-wide "Learning" setting), so a
+		// per-page rename here wins only when the studio types one.
+		foreach ( self::external_tab_label_controls() as $gg_tab_id => $gg_tab_name ) {
+			$this->add_control(
+				'tab_label_' . $gg_tab_id,
+				[
+					'label'       => $gg_tab_name,
+					'type'        => \Elementor\Controls_Manager::TEXT,
+					'default'     => '',
+					'placeholder' => esc_html__( 'Leave blank to use the plugin’s own label', 'gather-grove-booking' ),
+					'label_block' => false,
+				]
+			);
+		}
+
 		// Per-placement appearance (ADR 0001 payload 3c): Inherit the page brand,
 		// the Gather Grove default, or a named palette scoped to this widget.
 		$this->gg_register_palette_control(
@@ -1180,9 +1220,13 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 		// studio's outstanding cards must still redeem — Own-Your-Data), but only
 		// shown once the studio has actually issued a card, so a studio that never
 		// sold one doesn't surface an orphan field (mirrors the waivers gate).
+		// 1.182.0: also shown to anyone holding credit, so the balance and the
+		// redeem box are reachable before a studio has sold its first card
+		// (a card imported from a previous system, a refund to credit).
+		$viewer_credit      = $gg_client_id > 0 ? BalanceService::get_balance( $gg_client_id ) : 0.0;
 		$show_gift_card_tab = ( ( $settings['show_gift_card_redeem'] ?? 'yes' ) === 'yes' )
 			&& $gg_client_id > 0
-			&& \GatherGrove\Booking\Models\GiftCard::any_exist();
+			&& ( $viewer_credit > 0 || \GatherGrove\Booking\Models\GiftCard::any_exist() );
 
 		// Tabs appear whenever there's a second panel to switch to. The
 		// "My Bookings" panel always renders (greeting + the always-on
@@ -1212,9 +1256,9 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 			// Build a unified, order-sorted tab list (native + sibling) so a
 			// registered tab (e.g. Library at order 30) slots in by its `order`
 			// rather than always trailing. Native orders leave gaps for siblings.
-			$tab_defs = [ [ 'id' => 'bookings', 'label' => __( 'My Bookings', 'gather-grove-booking' ), 'order' => 0 ] ];
+			$tab_defs = [ [ 'id' => 'bookings', 'label' => self::tab_label( $settings, 'bookings' ), 'order' => 0 ] ];
 			if ( $show_profile ) {
-				$tab_defs[] = [ 'id' => 'profile', 'label' => __( 'My Profile', 'gather-grove-booking' ), 'order' => 10 ];
+				$tab_defs[] = [ 'id' => 'profile', 'label' => self::tab_label( $settings, 'profile' ), 'order' => 10 ];
 			}
 			// Notifications and Household are NOT tabs any more — both are
 			// "settings about me", which My Profile already is, so they fold
@@ -1222,24 +1266,24 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 			// the PREFERENCES screen; the actual notifications live in Inbox,
 			// and the fold is now labelled "Notification preferences".
 			if ( $show_waivers_tab ) {
-				$tab_defs[] = [ 'id' => 'waivers', 'label' => __( 'Waivers', 'gather-grove-booking' ), 'order' => 25 ];
+				$tab_defs[] = [ 'id' => 'waivers', 'label' => self::tab_label( $settings, 'waivers' ), 'order' => 25 ];
 			}
 			if ( ! $show_profile && $show_notif_prefs ) {
-				$tab_defs[] = [ 'id' => 'notifications', 'label' => __( 'Notification preferences', 'gather-grove-booking' ), 'order' => 20 ];
+				$tab_defs[] = [ 'id' => 'notifications', 'label' => self::tab_label( $settings, 'notifications' ), 'order' => 20 ];
 			}
 			if ( ! $show_profile && $show_household_tab ) {
-				$tab_defs[] = [ 'id' => 'household', 'label' => __( 'Household', 'gather-grove-booking' ), 'order' => 15 ];
+				$tab_defs[] = [ 'id' => 'household', 'label' => self::tab_label( $settings, 'household' ), 'order' => 15 ];
 			}
 			if ( $show_documents_tab ) {
 				// 27 — directly after Waivers (25). Both are paperwork the
 				// studio holds about you, and they are looked for together.
-				$tab_defs[] = [ 'id' => 'documents', 'label' => __( 'Documents', 'gather-grove-booking' ), 'order' => 27 ];
+				$tab_defs[] = [ 'id' => 'documents', 'label' => self::tab_label( $settings, 'documents' ), 'order' => 27 ];
 			}
 			if ( $show_gift_card_tab ) {
-				$tab_defs[] = [ 'id' => 'gift-card', 'label' => __( 'Gift Card', 'gather-grove-booking' ), 'order' => 22 ];
+				$tab_defs[] = [ 'id' => 'gift-card', 'label' => self::tab_label( $settings, 'gift_card' ), 'order' => 22 ];
 			}
 			foreach ( $external_tabs as $t ) {
-				$tab_defs[] = [ 'id' => $t['id'], 'label' => $t['label'], 'order' => $t['order'] ];
+				$tab_defs[] = [ 'id' => $t['id'], 'label' => self::tab_label( $settings, $t['id'], $t['label'] ), 'order' => $t['order'] ];
 			}
 			usort( $tab_defs, static fn( array $a, array $b ): int => $a['order'] <=> $b['order'] );
 
@@ -1261,6 +1305,23 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 			$user = wp_get_current_user();
 			echo '<div class="gg-booking-dashboard__greeting">';
 			echo '<h2 class="gg-booking-dashboard__client-name">' . esc_html( $greeting . ' ' . $user->display_name ) . '</h2>';
+			// Studio credit (1.182.0, spec D11): credit nobody can see is
+			// credit nobody spends. Shown whenever there is some.
+			if ( $viewer_credit > 0 ) {
+				echo '<p class="gg-booking-dashboard__credit">'
+					. '<span class="gg-booking-dashboard__credit-amount">'
+					. esc_html(
+						sprintf(
+							/* translators: %s: the client's studio credit balance */
+							__( 'Studio credit: %s', 'gather-grove-booking' ),
+							CurrencyHelper::format( $viewer_credit )
+						)
+					)
+					. '</span> '
+					. '<span class="gg-booking-dashboard__credit-hint">'
+					. esc_html__( 'It applies automatically at checkout — classes, packs, memberships and courses.', 'gather-grove-booking' )
+					. '</span></p>';
+			}
 			echo '</div>';
 		}
 
@@ -1408,6 +1469,57 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 	}
 
 	/**
+	 * Built-in dashboard tab labels, keyed by the `tab_label_{key}` control.
+	 * "My Bookings" etc. stay generic nouns (a booking is a booking whatever
+	 * a studio calls its classes), so they are editable per widget rather
+	 * than derived from the Custom Labels.
+	 *
+	 * @return array<string, string>
+	 */
+	public static function tab_label_defaults(): array {
+		return [
+			'bookings'      => __( 'My Bookings', 'gather-grove-booking' ),
+			'profile'       => __( 'My Profile', 'gather-grove-booking' ),
+			'household'     => __( 'Household', 'gather-grove-booking' ),
+			'notifications' => __( 'Notification preferences', 'gather-grove-booking' ),
+			'gift_card'     => __( 'Gift Card', 'gather-grove-booking' ),
+			'waivers'       => __( 'Waivers', 'gather-grove-booking' ),
+			'documents'     => __( 'Documents', 'gather-grove-booking' ),
+		];
+	}
+
+	/**
+	 * Per-widget rename controls for sibling-registered tabs, keyed by the
+	 * tab id the sibling registers (`gather_grove/booking/client_dashboard_tabs`
+	 * / `gather_grove/portal/tabs`). Courses' Library tab is `library`.
+	 *
+	 * @return array<string, string> id => control label
+	 */
+	public static function external_tab_label_controls(): array {
+		return [
+			'library' => __( 'Courses tab (Learning)', 'gather-grove-booking' ),
+		];
+	}
+
+	/**
+	 * The label for one dashboard tab: the widget's `tab_label_{key}` setting
+	 * when the studio typed one, else $fallback (a sibling tab's own label),
+	 * else the built-in default.
+	 *
+	 * @param array<string, mixed> $settings Widget settings.
+	 */
+	public static function tab_label( array $settings, string $key, string $fallback = '' ): string {
+		$custom = trim( (string) ( $settings[ 'tab_label_' . $key ] ?? '' ) );
+		if ( '' !== $custom ) {
+			return $custom;
+		}
+		if ( '' !== $fallback ) {
+			return $fallback;
+		}
+		return self::tab_label_defaults()[ $key ] ?? '';
+	}
+
+	/**
 	 * Collect sibling-registered portal tabs (ADR 0005 / courses-spec §6.1.1).
 	 *
 	 * Any plugin (Courses' Library, Communities, Pulse, …) appends a tab by
@@ -1520,7 +1632,7 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 				'value'    => $user->user_email,
 				'required' => true,
 				'readonly' => true,
-				'hint'     => __( 'Contact your studio to change your email address.', 'gather-grove-booking' ),
+				'hint'     => sprintf( /* translators: %s: the studio with its determiner (e.g. "your studio"), or its name alone when the studio is a name (e.g. "Alana") */ __( 'Contact %s to change your email address.', 'gather-grove-booking' ), \GatherGrove\Booking\Utilities\LabelHelper::studio_ref( 'your' ) ),
 			],
 			[
 				'id'    => 'gg-booking-profile-phone',
@@ -2082,31 +2194,31 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 			$active = static fn( string $s ): string => $s === $state ? ' gg-booking-dashboard__tab--active' : '';
 			echo '<div class="gg-booking-dashboard__tabs">';
 			echo '<button type="button" class="gg-booking-dashboard__tab' . esc_attr( $active( 'bookings' ) ) . '">'
-				. esc_html__( 'My Bookings', 'gather-grove-booking' )
+				. esc_html( self::tab_label( $settings, 'bookings' ) )
 				. '</button>';
 			if ( $show_profile ) {
 				echo '<button type="button" class="gg-booking-dashboard__tab' . esc_attr( $active( 'profile' ) ) . '">'
-					. esc_html__( 'My Profile', 'gather-grove-booking' )
+					. esc_html( self::tab_label( $settings, 'profile' ) )
 					. '</button>';
 			}
 			if ( $show_household ) {
 				echo '<button type="button" class="gg-booking-dashboard__tab' . esc_attr( $active( 'household' ) ) . '">'
-					. esc_html__( 'Household', 'gather-grove-booking' )
+					. esc_html( self::tab_label( $settings, 'household' ) )
 					. '</button>';
 			}
 			if ( $show_notif_prefs ) {
 				echo '<button type="button" class="gg-booking-dashboard__tab' . esc_attr( $active( 'notifications' ) ) . '">'
-					. esc_html__( 'Notifications', 'gather-grove-booking' )
+					. esc_html( self::tab_label( $settings, 'notifications' ) )
 					. '</button>';
 			}
 			if ( $show_waivers ) {
 				echo '<button type="button" class="gg-booking-dashboard__tab' . esc_attr( $active( 'waivers' ) ) . '">'
-					. esc_html__( 'Waivers', 'gather-grove-booking' )
+					. esc_html( self::tab_label( $settings, 'waivers' ) )
 					. '</button>';
 			}
 			if ( $show_gift_card ) {
 				echo '<button type="button" class="gg-booking-dashboard__tab' . esc_attr( $active( 'gift_card' ) ) . '">'
-					. esc_html__( 'Gift Card', 'gather-grove-booking' )
+					. esc_html( self::tab_label( $settings, 'gift_card' ) )
 					. '</button>';
 			}
 			echo '</div>';
@@ -2362,8 +2474,17 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 
 		echo '<div class="gg-booking-notif-groups" style="display:flex;flex-direction:column;gap:10px;">';
 		$sample_groups = [
-			[ __( 'Class reminders', 'gather-grove-booking' ), __( 'Upcoming class and schedule-change emails.', 'gather-grove-booking' ) ],
-			[ __( 'News & offers', 'gather-grove-booking' ), __( 'Studio news, promotions, and seasonal updates.', 'gather-grove-booking' ) ],
+			[
+				/* translators: %s: the studio's word for a class (e.g. "Class") */
+				sprintf( __( '%s reminders', 'gather-grove-booking' ), LabelHelper::class_singular() ),
+				/* translators: %s: the studio's word for a class, lowercase (e.g. "class") */
+				sprintf( __( 'Upcoming %s and schedule-change emails.', 'gather-grove-booking' ), mb_strtolower( LabelHelper::class_singular() ) ),
+			],
+			[
+				__( 'News & offers', 'gather-grove-booking' ),
+				/* translators: %s: the studio with its determiner (e.g. "the studio"), or its name alone when the studio is a name (e.g. "Alana") */
+				sprintf( __( 'News, promotions, and seasonal updates from %s.', 'gather-grove-booking' ), LabelHelper::studio_ref( 'the' ) ),
+			],
 		];
 		foreach ( $sample_groups as $group ) {
 			echo '<label class="gg-booking-notif-group-row" style="display:flex;align-items:flex-start;gap:10px;padding:12px 14px;border:1px solid var(--gg-color-border);border-radius:6px;">';
@@ -2393,7 +2514,7 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 	private function render_waivers_panel_preview(): void {
 		echo '<div class="gg-booking-dashboard__panel gg-booking-dashboard__waivers" id="gg-booking-panel-waivers">';
 		echo '<p class="gg-booking-dashboard__waivers-intro">'
-			. esc_html__( 'Review and sign your studio waivers. Signing ahead means a smoother checkout when you book.', 'gather-grove-booking' )
+			. esc_html__( 'Review and sign your waivers. Signing ahead means a smoother checkout when you book.', 'gather-grove-booking' )
 			. '</p>';
 
 		// One row carries a member name, mirroring the household rows the live
@@ -3297,7 +3418,7 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 				. '</button>';
 
 			echo '<p class="gg-booking-payment-methods__note">'
-				. esc_html__( 'Paying by bank transfer costs the studio far less than a card, so it is the kindest way to pay us — and it costs you nothing either way.', 'gather-grove-booking' )
+				. esc_html__( 'Paying by bank transfer costs us far less than a card, so it is the kindest way to pay us — and it costs you nothing either way.', 'gather-grove-booking' )
 				. '</p>';
 		}
 
@@ -3628,7 +3749,7 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 
 		echo '<div class="gg-booking-dashboard__panel gg-booking-dashboard__panel--hidden gg-booking-dashboard__waivers" id="gg-booking-panel-waivers">';
 		echo '<p class="gg-booking-dashboard__waivers-intro">';
-		echo esc_html__( 'Review and sign your studio waivers. Signing ahead means a smoother checkout when you book.', 'gather-grove-booking' );
+		echo esc_html__( 'Review and sign your waivers. Signing ahead means a smoother checkout when you book.', 'gather-grove-booking' );
 		if ( $show_headings ) {
 			echo ' ' . esc_html__( 'Each person taking part has their own — sign for each of them below.', 'gather-grove-booking' );
 		}
@@ -4205,9 +4326,10 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 			echo '<p class="gg-booking-household__member-note">'
 				. esc_html(
 					sprintf(
-						/* translators: %s: the household member's name */
-						__( '%s has their own account, so they book for themselves. If they would like you to book for them, they can turn that on in the Household section of their account — or ask the studio to set it up.', 'gather-grove-booking' ),
-						'' !== $name ? $name : __( 'This person', 'gather-grove-booking' )
+						/* translators: 1: the household member's name, 2: the studio with its determiner (e.g. "the studio"), or its name alone when the studio is a name (e.g. "Alana") */
+						__( '%1$s has their own account, so they book for themselves. If they would like you to book for them, they can turn that on in the Household section of their account — or ask %2$s to set it up.', 'gather-grove-booking' ),
+						'' !== $name ? $name : __( 'This person', 'gather-grove-booking' ),
+						LabelHelper::studio_ref( 'the' )
 					)
 				)
 				. '</p>';
@@ -4340,7 +4462,7 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 			. ' <strong>' . esc_html( CurrencyHelper::format( $balance ) ) . '</strong></p>';
 
 		echo '<p class="gg-booking-field-hint">'
-			. esc_html__( 'Enter your gift card code below. The full remaining value is added to your account balance, ready to spend on any class or appointment at checkout.', 'gather-grove-booking' )
+			. esc_html__( 'Enter your gift card code below. The full value is added to your studio credit, which applies automatically at checkout — on classes, packs, memberships, courses and appointments. You can also type the code straight into the "Gift card or promo code" box when you check out.', 'gather-grove-booking' )
 			. '</p>';
 
 		echo '<div class="gg-booking-gift-card-redeem">';
@@ -4372,7 +4494,7 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 			. esc_html__( 'Current account balance:', 'gather-grove-booking' )
 			. ' <strong>' . esc_html( CurrencyHelper::format( 0.0 ) ) . '</strong></p>';
 		echo '<p class="gg-booking-field-hint">'
-			. esc_html__( 'Enter your gift card code below. The full remaining value is added to your account balance, ready to spend on any class or appointment at checkout.', 'gather-grove-booking' )
+			. esc_html__( 'Enter your gift card code below. The full value is added to your studio credit, which applies automatically at checkout — on classes, packs, memberships, courses and appointments. You can also type the code straight into the "Gift card or promo code" box when you check out.', 'gather-grove-booking' )
 			. '</p>';
 		echo '<div class="gg-booking-gift-card-redeem">';
 		echo '<div class="gg-booking-form-row">';
@@ -4465,7 +4587,7 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 				(string) $row->class_name,
 				$gc_start,
 				$gc_end,
-				'',
+				\GatherGrove\Booking\Services\Calendar\CalendarLinks::join_details( '', (string) ( $row->virtual_url ?? '' ) ),
 				\GatherGrove\Booking\Utilities\LocationAddress::for_calendar(
 					(int) ( $row->location_id ?? 0 ),
 					(string) ( $row->location_name ?? '' ),
@@ -4475,7 +4597,9 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 			echo '<a class="gg-booking-btn gg-booking-btn--secondary" target="_blank" rel="noopener" href="' . esc_url( $gcal_url ) . '">' . esc_html__( 'Add to Calendar', 'gather-grove-booking' ) . '</a> ';
 		}
 
-		echo '<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-dashboard__cancel-btn" data-booking-id="' . esc_attr( (string) $row->id ) . '">';
+		// The confirm prompt says what this cancel actually does (1.184.0):
+		// a late cancel inside the window, or where the payment goes back.
+		echo '<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-dashboard__cancel-btn" data-booking-id="' . esc_attr( (string) $row->id ) . '" data-confirm="' . esc_attr( \GatherGrove\Booking\Services\CancellationRefund::confirm_message( $row ) ) . '">';
 		echo esc_html__( 'Cancel', 'gather-grove-booking' );
 		echo '</button>';
 		echo '</div>';

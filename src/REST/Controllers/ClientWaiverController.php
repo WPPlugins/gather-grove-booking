@@ -123,7 +123,7 @@ final class ClientWaiverController {
 		if ( null === $client || ! self::verify_token( (int) $client->id, $token ) ) {
 			$this->render_page(
 				'error',
-				__( 'This signing link is not valid. Please contact the studio.', 'gather-grove-booking' ),
+				sprintf( /* translators: %s: the studio with its determiner (e.g. "the studio"), or its name alone when the studio is a name (e.g. "Alana") */ __( 'This signing link is not valid. Please contact %s.', 'gather-grove-booking' ), \GatherGrove\Booking\Utilities\LabelHelper::studio_ref( 'the' ) ),
 				[],
 				''
 			);

@@ -17,9 +17,11 @@ use GatherGrove\Booking\Admin\Settings\SettingsManager;
 use GatherGrove\Booking\Admin\Ui;
 use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\Services\DemoMode;
+use GatherGrove\Booking\Services\PayAtDoor;
 use GatherGrove\Booking\Services\Reports\DemoFilter;
 use GatherGrove\Booking\Services\TransactionService;
 use GatherGrove\Booking\Utilities\Csv;
+use GatherGrove\Booking\Utilities\CurrencyHelper;
 use GatherGrove\Booking\Utilities\DateTimeHelper;
 
 final class ReportsPage {
@@ -353,9 +355,11 @@ final class ReportsPage {
 	// ---------------------------------------------------------------------
 
 	/**
-	 * Returns five headline KPIs with prior-period values + deltas.
+	 * Returns five headline KPIs with prior-period values + deltas, plus
+	 * `owed_at_door` ({amount, count}) — money booked at the door and not yet
+	 * collected, shown under the cards and never summed into revenue.
 	 *
-	 * @return array<string, array{value: float|int, prior: float|int, delta: ?float}>
+	 * @return array<string, array<string, float|int|null>>
 	 */
 	private function get_kpis( string $start, string $end, string $prior_start, string $prior_end ): array {
 		$revenue_now   = TransactionService::get_revenue( $start, $end );
@@ -399,6 +403,10 @@ final class ReportsPage {
 				'prior' => $fill_prior,
 				'delta' => $this->compute_delta( $fill_now, $fill_prior ),
 			],
+			// Not a card and never revenue (#254): money booked with no
+			// online payment and not yet collected. render_kpi_bar() shows it
+			// as a line under the cards when there is any.
+			'owed_at_door'    => PayAtDoor::outstanding( $start, $end ),
 		];
 	}
 
@@ -1981,6 +1989,23 @@ final class ReportsPage {
 			echo '</div>';
 		}
 		echo '</div>';
+
+		$owed = $kpis['owed_at_door'] ?? [ 'amount' => 0.0, 'count' => 0 ];
+		if ( (float) $owed['amount'] > 0 ) {
+			echo '<p class="gg-booking-kpi-cards__caption">';
+			echo esc_html( sprintf(
+				/* translators: 1: amount owed, 2: number of bookings */
+				_n(
+					'Still to collect at the door: %1$s on %2$d booking in this range. It counts as revenue once it is marked paid.',
+					'Still to collect at the door: %1$s across %2$d bookings in this range. It counts as revenue once it is marked paid.',
+					(int) $owed['count'],
+					'gather-grove-booking'
+				),
+				CurrencyHelper::format( (float) $owed['amount'], $currency ),
+				(int) $owed['count']
+			) );
+			echo '</p>';
+		}
 	}
 
 	/**
@@ -2853,9 +2878,20 @@ final class ReportsPage {
 		// every row's `data-instructor` are what gather-grove-admin.js scopes on.
 		Ui::toolbar_open( 'gg-booking-instructor-filter' );
 		?>
-			<label for="gg-instructor-filter" class="screen-reader-text"><?php esc_html_e( 'Filter by instructor', 'gather-grove-booking' ); ?></label>
+			<?php $gg_instr_plural_lower = mb_strtolower( \GatherGrove\Booking\Utilities\LabelHelper::instructor_plural() ); ?>
+			<label for="gg-instructor-filter" class="screen-reader-text">
+				<?php
+				/* translators: %s: the studio's singular instructor label, lowercase (e.g. "instructor") */
+				echo esc_html( sprintf( __( 'Filter by %s', 'gather-grove-booking' ), mb_strtolower( \GatherGrove\Booking\Utilities\LabelHelper::instructor_singular() ) ) );
+				?>
+			</label>
 			<select id="gg-instructor-filter" data-role="gg-instructor-filter">
-				<option value=""><?php esc_html_e( 'All instructors', 'gather-grove-booking' ); ?></option>
+				<option value="">
+					<?php
+					/* translators: %s: the studio's plural instructor label, lowercase (e.g. "instructors", "facilitators") */
+					echo esc_html( sprintf( __( 'All %s', 'gather-grove-booking' ), $gg_instr_plural_lower ) );
+					?>
+				</option>
 				<?php foreach ( $instructors as $i ) : ?>
 					<option value="<?php echo esc_attr( (string) $i->id ); ?>"><?php echo esc_html( $i->name ); ?></option>
 				<?php endforeach; ?>

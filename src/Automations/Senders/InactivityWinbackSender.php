@@ -134,7 +134,7 @@ final class InactivityWinbackSender extends AutomationSender {
 			'heading'   => $this->template_heading( 'inactivity_winback', __( 'We miss you', 'gather-grove-booking' ), $tokens ),
 			'intro'     => '' !== $intro ? $intro : $fallback,
 			'details'   => [],
-			'cta_label' => $this->template_cta_label( 'inactivity_winback', __( 'Find your next class', 'gather-grove-booking' ), $tokens ),
+			'cta_label' => $this->template_cta_label( 'inactivity_winback', __( 'Find your next {class_label_singular_lower}', 'gather-grove-booking' ), $tokens ),
 			'cta_url'   => $this->template_cta_url( 'inactivity_winback', $this->browse_url() ),
 			'extra_info' => $this->template_extra_info( 'inactivity_winback', '', $tokens ),
 			'signoff'   => $this->template_signoff( 'inactivity_winback', '', $tokens ),

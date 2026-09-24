@@ -75,7 +75,38 @@ final class MarketingFooter {
 	public const SETTING_SENDER = 'marketing.sender_name';
 
 	/**
-	 * Where these two lived before the move.
+	 * Settings key holding the site's own "why you are receiving this" sentence.
+	 *
+	 * ## 🚨 The sentence was hardcoded, and it was only true for a studio
+	 *
+	 * *"Class reminders and booking confirmations are separate and will keep
+	 * arriving."* On 2026-09-17 that went out from an audio-plugin company —
+	 * no classes, no bookings — to its beta testers, and read as a mistake.
+	 * The sentence has a real job: it tells the reader that unsubscribing from
+	 * marketing does not stop transactional mail. What it must not do is
+	 * assume WHICH transactional mail a site sends.
+	 *
+	 * 🔑 Empty means "use the default", never "no sentence" — see
+	 * {@see note()}. Core owns the key and the read because the footer is
+	 * core's; the field that edits it lives on Pulse's Sending screen, next to
+	 * the address, because Pulse is the only plugin that sends marketing mail.
+	 *
+	 * ⚠ In `marketing`, the group nothing else registers. See
+	 * {@see SETTING_ADDRESS} before moving it.
+	 */
+	public const SETTING_NOTE = 'marketing.receiving_note';
+
+	/**
+	 * The longest sentence the footer will carry, in characters.
+	 *
+	 * ⚠ Enforced on READ as well as by the screen that saves it. This is small
+	 * print under a legal block; a value written straight to the option must
+	 * not be able to turn it into a second email.
+	 */
+	public const NOTE_MAX = 300;
+
+	/**
+	 * Where these lived before the move.
 	 *
 	 * ⚠ Read as a fallback, never written. On a Booking site nothing can ever
 	 * have been stored there — proven, not assumed — but a studio running Pulse
@@ -146,6 +177,11 @@ final class MarketingFooter {
 			return $value;
 		}
 
+		// ⚠ A key added after the move has no older home to fall back to.
+		if ( ! isset( self::LEGACY[ $key ] ) ) {
+			return '';
+		}
+
 		$legacy = $settings->get( self::LEGACY[ $key ], '' );
 
 		return is_string( $legacy ) ? trim( $legacy ) : '';
@@ -166,6 +202,115 @@ final class MarketingFooter {
 	}
 
 	/**
+	 * A sentence as the footer will accept it: plain text, one line, capped.
+	 *
+	 * 🔑 The one definition of "plain text" for this field — the screen that
+	 * saves it and the read that renders it both come through here, so they
+	 * cannot disagree about what is allowed.
+	 *
+	 * ⚠ Tags are removed, and a URL is left as the characters somebody typed:
+	 * this class never turns one into a link. (A mail client may still choose
+	 * to make a bare address clickable on its own. Nothing sent from here can
+	 * stop that, and it is the client's link, not ours.)
+	 */
+	public static function clean_note( string $raw ): string {
+		$text = wp_strip_all_tags( $raw );
+		$text = trim( (string) preg_replace( '/\s+/u', ' ', $text ) );
+
+		return function_exists( 'mb_substr' ) ? mb_substr( $text, 0, self::NOTE_MAX ) : substr( $text, 0, self::NOTE_MAX );
+	}
+
+	/**
+	 * The site's own sentence, or '' when it has not written one.
+	 */
+	public static function custom_note(): string {
+		return self::clean_note( self::read( self::SETTING_NOTE ) );
+	}
+
+	/**
+	 * The sentence used when the site has not written its own.
+	 *
+	 * 🔑 **Chosen from what the site can actually send.** Class reminders and
+	 * booking confirmations are promised only where Booking is running to send
+	 * them; everywhere else the sentence names nothing it cannot be sure of.
+	 *
+	 * ⚠ Both are deliberately noun-free. `vocabulary-spec-draft.md` §3.3 found
+	 * that ZERO email templates read a studio's renamed labels, so a studio
+	 * that renames Member → Patron still gets "member" in the body — and §3.1
+	 * has since decided there is exactly one renameable person-noun. Rather
+	 * than hardcode the losing side of a decision that just landed, neither
+	 * sentence uses the noun at all. It reads better anyway, and it stops
+	 * being a lie the day the vocabulary work reaches email.
+	 */
+	public static function default_note(): string {
+		if ( self::sends_class_mail() ) {
+			return __( 'You are receiving this because you have an account here. Class reminders and booking confirmations are separate and will keep arriving.', 'gather-grove-core' );
+		}
+
+		return __( 'You are receiving this because you have an account here. Account and purchase emails are separate and will keep arriving.', 'gather-grove-core' );
+	}
+
+	/**
+	 * The sentence this site's footer carries.
+	 *
+	 * 🚨 **Never ''.** An empty or whitespace-only setting means "use the
+	 * default". The sentence is how a reader learns that unsubscribing here
+	 * leaves their receipts alone — a site may reword it, not remove it.
+	 *
+	 * ⚠ A custom sentence is the site's own words and is NOT run through
+	 * gettext; the defaults are.
+	 */
+	public static function note(): string {
+		$custom = self::custom_note();
+
+		return '' !== $custom ? $custom : self::default_note();
+	}
+
+	/**
+	 * Whether this site sends class reminders and booking confirmations.
+	 *
+	 * ⚠ `GATHER_GROVE_VERSION` is Booking's constant — the unprefixed name is
+	 * historical, from when Booking was the only plugin. Filterable because a
+	 * site can run Booking and take no bookings (the suite's own company
+	 * does), though the field on the Sending screen is the better answer.
+	 */
+	private static function sends_class_mail(): bool {
+		$sends = defined( 'GATHER_GROVE_VERSION' );
+
+		/**
+		 * Filters whether the default footer sentence mentions class reminders
+		 * and booking confirmations.
+		 *
+		 * @param bool $sends True when Gather Grove Booking is active.
+		 */
+		return (bool) apply_filters( 'gather_grove/email/marketing_footer_mentions_classes', $sends );
+	}
+
+	/**
+	 * The footer as a settings screen should show it: the real block, with a
+	 * link that goes nowhere.
+	 *
+	 * 🔑 Built by the same {@see markup()} a send uses and passed through the
+	 * same filter, so what somebody sees while editing the sentence is what a
+	 * reader gets — including anything a site's own filter does to it.
+	 *
+	 * @return string HTML, or '' while there is no postal address (a send is
+	 *                refused in that state, so there is nothing true to show).
+	 */
+	public static function preview(): string {
+		$address = self::address();
+
+		if ( '' === $address ) {
+			return '';
+		}
+
+		$html = self::markup( self::sender_name(), $address, '#', self::note() );
+
+		/** This filter is documented in {@see render()}. */
+		return (string) apply_filters( 'gather_grove/email/marketing_footer', $html, 0, UnsubscribeLink::SCOPE_ALL );
+	}
+
+	/**
 	 * The footer HTML for a send.
 	 *
 	 * @param int    $member_id WP user ID the mail is addressed to.
@@ -173,15 +318,18 @@ final class MarketingFooter {
 	 *                          returns '' — see the class docblock.
 	 * @param string $scope     Unsubscribe scope: `UnsubscribeLink::SCOPE_ALL`,
 	 *                          or a sequence/broadcast handle.
+	 * @param string $source    Optional `<kind>:<id>` naming the send, carried
+	 *                          on the link so the unsubscribe page can say which
+	 *                          email prompted it. See `UnsubscribeLink::VAR_SOURCE`.
 	 * @return string HTML, or '' when no footer applies.
 	 */
-	public static function render( int $member_id, string $purpose, string $scope = UnsubscribeLink::SCOPE_ALL ): string {
+	public static function render( int $member_id, string $purpose, string $scope = UnsubscribeLink::SCOPE_ALL, string $source = '' ): string {
 		if ( Consent::PURPOSE_MARKETING !== $purpose || $member_id <= 0 ) {
 			return '';
 		}
 
 		$address = self::address();
-		$link    = UnsubscribeLink::url( $member_id, Consent::CHANNEL_EMAIL, $scope );
+		$link    = UnsubscribeLink::url( $member_id, Consent::CHANNEL_EMAIL, $scope, $source );
 
 		// No address means the send should never have got here. Returning ''
 		// would silently ship a non-compliant email, so say so loudly in the
@@ -193,8 +341,30 @@ final class MarketingFooter {
 				. '</p>';
 		}
 
-		$sender = self::sender_name();
+		$html = self::markup( self::sender_name(), $address, $link, self::note() );
 
+		/**
+		 * Filters the marketing footer HTML.
+		 *
+		 * ⚠ Returning '' or stripping the unsubscribe link makes the send
+		 * non-compliant. The filter exists for restyling, not removal.
+		 *
+		 * @param string $html      The rendered footer.
+		 * @param int    $member_id Recipient user ID.
+		 * @param string $scope     Unsubscribe scope.
+		 */
+		return (string) apply_filters( 'gather_grove/email/marketing_footer', $html, $member_id, $scope );
+	}
+
+	/**
+	 * The block itself, for a send and for {@see preview()} alike.
+	 *
+	 * @param string $sender  Sender name, or ''.
+	 * @param string $address Postal address. Never '' — callers have checked.
+	 * @param string $link    Unsubscribe URL.
+	 * @param string $note    The closing sentence, as plain text.
+	 */
+	private static function markup( string $sender, string $address, string $link, string $note ): string {
 		/*
 		 * ## 🚨 This footer failed WCAG AA, and it is the one part of a
 		 * marketing email a reader is legally entitled to act on
@@ -225,28 +395,15 @@ final class MarketingFooter {
 		$html .= '<p style="margin:0;">';
 		$html .= '<a href="' . esc_url( $link ) . '" style="color:' . self::INK . ';">' . esc_html__( 'Unsubscribe', 'gather-grove-core' ) . '</a>';
 		$html .= ' &middot; ';
-		// ⚠ Deliberately noun-free. `vocabulary-spec-draft.md` §3.3 found that
-		// ZERO email templates read a studio's renamed labels, so a studio that
-		// renames Member → Patron still gets "member" in the body — and §3.1
-		// has since decided there is exactly one renameable person-noun. Rather
-		// than hardcode the losing side of a decision that just landed, this
-		// sentence avoids the noun altogether. It reads better anyway, and it
-		// stops being a lie the day the vocabulary work reaches email.
-		$html .= esc_html__( 'You are receiving this because you have an account here. Class reminders and booking confirmations are separate and will keep arriving.', 'gather-grove-core' );
+		// 🚨 The ONLY editable words in the block, and they arrive as plain
+		// text: escaped here, never trusted to have been cleaned on the way in.
+		// The link, the name and the address above are not the site's to
+		// reword. See {@see note()}.
+		$html .= esc_html( $note );
 		$html .= '</p>';
 		$html .= '</div>';
 
-		/**
-		 * Filters the marketing footer HTML.
-		 *
-		 * ⚠ Returning '' or stripping the unsubscribe link makes the send
-		 * non-compliant. The filter exists for restyling, not removal.
-		 *
-		 * @param string $html      The rendered footer.
-		 * @param int    $member_id Recipient user ID.
-		 * @param string $scope     Unsubscribe scope.
-		 */
-		return (string) apply_filters( 'gather_grove/email/marketing_footer', $html, $member_id, $scope );
+		return $html;
 	}
 
 	/**
@@ -258,14 +415,17 @@ final class MarketingFooter {
 	 *
 	 * @param int    $member_id WP user ID.
 	 * @param string $purpose   A `Consent::PURPOSE_*` constant.
+	 * @param string $source    Optional `<kind>:<id>` naming the send — the
+	 *                          same hint {@see render()} puts on the visible
+	 *                          link, so a one-click POST attributes too.
 	 * @return array<int, string> Header lines, empty for transactional mail.
 	 */
-	public static function headers( int $member_id, string $purpose ): array {
+	public static function headers( int $member_id, string $purpose, string $source = '' ): array {
 		if ( Consent::PURPOSE_MARKETING !== $purpose || $member_id <= 0 ) {
 			return array();
 		}
 
-		$link = UnsubscribeLink::url( $member_id, Consent::CHANNEL_EMAIL, UnsubscribeLink::SCOPE_ALL );
+		$link = UnsubscribeLink::url( $member_id, Consent::CHANNEL_EMAIL, UnsubscribeLink::SCOPE_ALL, $source );
 		if ( '' === $link ) {
 			return array();
 		}

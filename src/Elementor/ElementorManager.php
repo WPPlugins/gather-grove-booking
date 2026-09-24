@@ -888,10 +888,10 @@ final class ElementorManager {
 					// Approval-gated membership request flow. Plain __() per rule 92
 					// — all written via textContent.
 					'membershipRequestTitle'  => __( 'Request membership', 'gather-grove-booking' ),
-					'membershipRequestIntro'  => __( 'Request this membership. The studio will review it and email you — you won’t be charged until it’s approved.', 'gather-grove-booking' ),
+					'membershipRequestIntro'  => sprintf( /* translators: %s: the studio with its determiner (e.g. "The studio"), or its name alone when the studio is a name (e.g. "Alana") */ __( 'Request this membership. %s will review it and email you — you won’t be charged until it’s approved.', 'gather-grove-booking' ), \GatherGrove\Booking\Utilities\LabelHelper::studio_ref( 'the', true ) ),
 					'pwywBandHint'            => __( 'Sliding scale: ', 'gather-grove-booking' ),
 					'pwywAgreedHint'          => __( 'Leave blank to pay your agreed rate.', 'gather-grove-booking' ),
-					'membershipRequestNote'   => __( 'Anything you’d like the studio to know? (optional)', 'gather-grove-booking' ),
+					'membershipRequestNote'   => sprintf( /* translators: %s: the studio with its determiner (e.g. "the studio"), or its name alone when the studio is a name (e.g. "Alana") */ __( 'Anything you’d like %s to know? (optional)', 'gather-grove-booking' ), \GatherGrove\Booking\Utilities\LabelHelper::studio_ref( 'the' ) ),
 					'membershipRequestPhone'  => __( 'Phone number', 'gather-grove-booking' ),
 					'membershipRequestSubmit' => __( 'Submit request', 'gather-grove-booking' ),
 					'membershipRequestDone'   => __( 'Your request has been submitted.', 'gather-grove-booking' ),
@@ -989,6 +989,35 @@ final class ElementorManager {
 				'sessions'      => __( 'sessions', 'gather-grove-booking' ),
 				'submitting'    => __( 'Processing…', 'gather-grove-booking' ),
 				'success'       => __( 'Booking confirmed!', 'gather-grove-booking' ),
+				// Member-facing copy that names the studio / class follows the
+				// studio's own words (Custom Labels + core vocabulary `studio`).
+				// Plain __() — written via textContent (rule 92).
+				'pendingApproval'           => sprintf(
+					/* translators: 1: the studio's word for a class, lowercase (e.g. "class"), 2: the studio with its determiner (e.g. "the studio"), or its name alone when the studio is a name (e.g. "Alana") */
+					__( 'Booking received — this %1$s requires approval from %2$s. You\'ll get an email as soon as it\'s reviewed.', 'gather-grove-booking' ),
+					mb_strtolower( \GatherGrove\Booking\Utilities\LabelHelper::class_singular() ),
+					\GatherGrove\Booking\Utilities\LabelHelper::studio_ref( 'the' )
+				),
+				'householdLinkedNote'       => sprintf(
+					/* translators: 1: placeholder token {name} kept literally for the script, 2: the studio with its determiner (e.g. "the studio"), or its name alone when the studio is a name (e.g. "Alana") */
+					__( '%1$s has been added to your household. Because they have their own account, they choose whether you can book for them — they can turn that on from the Household section of their account, or %2$s can set it up.', 'gather-grove-booking' ),
+					'{name}',
+					\GatherGrove\Booking\Utilities\LabelHelper::studio_ref( 'the' )
+				),
+				'enrollmentPendingApproval' => sprintf(
+					/* translators: %s: the studio with its determiner (e.g. "the studio"), or its name alone when the studio is a name (e.g. "Alana") */
+					__( 'Your enrollment request has been received and is awaiting approval from %s. You\'ll get an email as soon as it\'s reviewed — if it can\'t be approved, any payment is refunded in full automatically.', 'gather-grove-booking' ),
+					\GatherGrove\Booking\Utilities\LabelHelper::studio_ref( 'the' )
+				),
+				'enrollmentCancelConfirm'   => sprintf(
+					/* translators: %s: placeholder token {title} kept literally for the script */
+					__( 'Cancel your enrollment in "%s"?', 'gather-grove-booking' ),
+					'{title}'
+				) . "\n\n" . sprintf(
+					/* translators: %s: the studio's possessive (e.g. "the studio’s", or "Alana’s" when the studio is a name) */
+					__( 'Your remaining sessions will be released and any refund will be issued per %s policy.', 'gather-grove-booking' ),
+					\GatherGrove\Booking\Utilities\LabelHelper::studio_possessive( 'the' )
+				),
 				'waitlistAdded' => __( "You've been added to the waitlist. We'll notify you if a spot opens up.", 'gather-grove-booking' ),
 				'redirectingToAccount' => __( 'Taking you to your account page…', 'gather-grove-booking' ),
 				'genericError'  => __( 'Something went wrong. Please try again.', 'gather-grove-booking' ),
@@ -1013,6 +1042,16 @@ final class ElementorManager {
 				'credits'       => __( 'Credits', 'gather-grove-booking' ),
 				'useOn'         => __( 'use on', 'gather-grove-booking' ),
 				'accountBalance' => __( 'Account Balance', 'gather-grove-booking' ),
+				// Studio credit at checkout (1.182.0).
+				'useCredit'          => __( 'Use my studio credit', 'gather-grove-booking' ),
+				'available'          => __( 'available', 'gather-grove-booking' ),
+				/* translators: %s: credit amount applied to the first payment */
+				'creditFirstPayment' => __( 'Your credit covers %s of your first payment. Renewals are charged to your card.', 'gather-grove-booking' ),
+				/* translators: %s: the total */
+				'creditCoversAll'    => __( 'Your credit covers the whole %s — no card needed.', 'gather-grove-booking' ),
+				/* translators: 1: credit applied, 2: amount charged to the card */
+				'creditSplit'        => __( 'Credit −%1$s · Card %2$s', 'gather-grove-booking' ),
+				'courseNoPromo'      => __( 'Promo codes can\'t be used on courses — this box takes gift cards.', 'gather-grove-booking' ),
 				'buyFor'        => __( 'buy for', 'gather-grove-booking' ),
 				'buyForYourself' => __( 'buy for yourself', 'gather-grove-booking' ),
 				// Family Accounts (Phase 3) — multi-member booking summary.

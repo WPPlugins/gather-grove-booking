@@ -2,6 +2,26 @@
 
 Gather Grove Booking: releases older than those listed in readme.txt.
 
+= 1.163.1 =
+* Fixed: since 1.162.0 the booking window opened from the schedule did nothing on some pages, because the booking script's settings were attached before the script existed. Found in the browser check, not by the tests; a test now pins the order.
+
+= 1.163.0 =
+* Changed: housekeeping found by review, none of it visible. Four empty placeholder files, twenty-nine methods nobody called, five unused constants, eight unused imports and about forty-five stylesheet rules that matched nothing are gone; three screens share one status-badge helper and three exports share one CSV writer; every dollar amount goes through the currency formatter (a studio charging in another currency saw a stray "$" in three places); the plugin's scripts keep their helpers under one namespace; and the developer notes stop describing widgets and list tables that were removed months ago.
+
+= 1.162.0 =
+* Changed: the public schedule, class lists, calendar and instructor dashboard now read each class's details once per page instead of several times per row, so busy schedules load with a handful of database reads.
+* Changed: the Front Desk roster, Waiver Compliance report, Invoices list, Bookings list, Clients list and CSV export, package shop and enrolment picker each make one read for the whole page instead of one per row.
+* Changed: attendance now has database indexes for the counts and reports that read it, so milestone and attendance lookups stop scanning the whole table as history grows; the mail log is indexed for the reminder sweep.
+* Changed: generating a season of sessions clears the schedule cache once, not once per session; scheduling an automation is a single write that cannot double-schedule under load; email styling and custom class labels are resolved once per batch of emails.
+* Changed: Booking's stylesheet and scripts load only on pages that actually contain a Booking widget.
+
+= 1.161.0 =
+* Fixed: typing a member's email address into the guest checkout — for a class, an appointment or a gift card — attached the booking to that member's account, emailed them a confirmation they never made, and quietly turned their account into a "guest" one. An address that belongs to a member is now asked to log in; a returning guest can still book without a password.
+* Fixed: "book for someone else" could be used without logging in, minting accounts for any email address and booking them past the waiver. It now requires a logged-in buyer, and the option only appears when you are logged in.
+* Fixed: the "you already have credit that covers this class" prompt listed a member's packs and balances to anyone who typed their email. It is only offered to logged-in members now.
+* Fixed: a family promo code took the household size from the form, so a single-person household could claim the large-family discount on twenty bookings from one code. The size is now the household on record.
+* Changed: checking a promo code while logged out gives the same answer whether the code is new-clients-only or already used by that address, so an address cannot be probed. Household invitations and gift-card redemption attempts are rate-limited.
+
 = 1.160.0 =
 🚨 Fixed: a declined card on a class that requires approval held the seat forever — nothing could cancel or sweep a pending-approval booking, and the retry took a second seat. It is released like any other failed payment now.
 🚨 Fixed: a class could be booked on an expired, used-up or wrong-class pack — only ownership of the pack was checked. Every condition is checked now, and a pack that fails to debit no longer leaves a "paid" seat behind.

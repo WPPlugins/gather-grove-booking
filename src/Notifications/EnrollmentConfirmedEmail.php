@@ -174,6 +174,9 @@ final class EnrollmentConfirmedEmail extends EmailNotification {
 	 * Replaces {placeholder} tokens in a subject or body template.
 	 */
 	private function replace_placeholders( string $text ): string {
+		// Stored subject/body may use the label tokens the Placeholders hint
+		// lists ({class_label_singular} …) — resolve them like the defaults do.
+		$text = $this->replace_template_tokens( $text, $this->label_tokens( (int) $this->class_id, (int) $this->instructor_id ) );
 		return str_replace(
 			[ '{client_name}', '{class_name}', '{session_count}', '{first_session}', '{location_name}', '{instructor_name}' ],
 			[
@@ -388,10 +391,13 @@ final class EnrollmentConfirmedEmail extends EmailNotification {
 					$this->class_name,
 					CalendarLinks::utc_compact( (string) $row->start_datetime ),
 					CalendarLinks::utc_compact( (string) $row->end_datetime ),
-					sprintf(
-						/* translators: %d: enrollment ID */
-						__( 'Enrollment #%d', 'gather-grove-booking' ),
-						$this->enrollment_id
+					CalendarLinks::join_details(
+						sprintf(
+							/* translators: %d: enrollment ID */
+							__( 'Enrollment #%d', 'gather-grove-booking' ),
+							$this->enrollment_id
+						),
+						(string) ( $row->virtual_url ?? '' )
 					),
 					LocationAddress::for_calendar(
 						(int) $row->location_id,

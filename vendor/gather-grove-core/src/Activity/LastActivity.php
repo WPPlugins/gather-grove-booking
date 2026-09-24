@@ -100,6 +100,10 @@ final class LastActivity {
 			return;
 		}
 
+		if ( ! self::stamps_recency( $payload ) ) {
+			return;
+		}
+
 		$stamp = self::to_utc_datetime( $payload['occurred_at'] ?? null );
 		if ( '' === $stamp ) {
 			return;
@@ -115,6 +119,50 @@ final class LastActivity {
 		}
 
 		update_user_meta( $member_id, self::META_KEY, $stamp );
+	}
+
+	/**
+	 * Whether this event is something the Member DID, rather than something
+	 * that happened to their address.
+	 *
+	 * ## 🚨 Not every event on the stream is a sign of life
+	 *
+	 * Pulse 0.60.0 put email engagement on the bus — `pulse.email_opened`,
+	 * `pulse.email_bounced`, `pulse.email_unsubscribed` — so that a member's
+	 * timeline can say *"opened the September newsletter"* and an automation
+	 * can wait for a click. An **open** is fired by Apple Mail Privacy
+	 * Protection prefetching a pixel on a phone in a drawer; a **bounce** is a
+	 * mailbox that no longer exists. Stamping recency on either would mark a
+	 * lapsed member active and hide them from the exact win-back the stamp
+	 * exists to feed.
+	 *
+	 * 🔑 The emitter says so in the payload — `context.passive = true` — so no
+	 * consumer has to keep a list of which kinds are inert, and a kind added
+	 * tomorrow is handled the day it is added. A **click** is a human act on a
+	 * link and does count, so the emitter leaves it off.
+	 *
+	 * The filter is the override for a site that disagrees in either
+	 * direction. Default `true` for anything that does not declare itself.
+	 *
+	 * @param array<string, mixed> $payload The `gather_grove/activity` payload.
+	 */
+	private static function stamps_recency( array $payload ): bool {
+		$passive = isset( $payload['context'] ) && is_array( $payload['context'] ) && ! empty( $payload['context']['passive'] );
+
+		if ( ! function_exists( 'apply_filters' ) ) {
+			return ! $passive;
+		}
+
+		/**
+		 * Filters whether an activity event advances the Member's recency.
+		 *
+		 * @since 0.61.0
+		 *
+		 * @param bool  $stamps  Whether to stamp. False when the payload
+		 *                       carries `context.passive`.
+		 * @param array $payload The activity payload.
+		 */
+		return (bool) apply_filters( 'gather_grove/activity/stamps_recency', ! $passive, $payload );
 	}
 
 	/**

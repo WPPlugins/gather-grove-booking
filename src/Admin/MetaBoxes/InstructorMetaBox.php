@@ -12,6 +12,9 @@ namespace GatherGrove\Booking\Admin\MetaBoxes;
 
 defined( 'ABSPATH' ) || exit;
 
+use GatherGrove\Booking\Admin\OnlineRoomAction;
+use GatherGrove\Booking\Services\OnlineRoom\OnlineLinkResolver;
+use GatherGrove\Booking\Services\OnlineRoom\OnlineRoomService;
 use GatherGrove\Booking\Utilities\LabelHelper;
 use WP_Post;
 
@@ -69,6 +72,7 @@ final class InstructorMetaBox {
 		$email          = (string) get_post_meta( $post->ID, 'gg_instructor_email', true );
 		$phone          = (string) get_post_meta( $post->ID, 'gg_instructor_phone', true );
 		$zoom_email     = (string) get_post_meta( $post->ID, 'gg_instructor_zoom_email', true );
+		$regular_room   = (string) get_post_meta( $post->ID, OnlineLinkResolver::INSTRUCTOR_ROOM_META, true );
 
 		// Specialties may be stored as JSON or as a serialized array (legacy). Normalize to array.
 		$raw_specialties = get_post_meta( $post->ID, 'gg_instructor_specialties', true );
@@ -149,6 +153,28 @@ final class InstructorMetaBox {
 					<input type="email" name="gg_instructor_zoom_email" id="gg_instructor_zoom_email"
 						value="<?php echo esc_attr( $zoom_email ); ?>" class="regular-text">
 					<p class="description"><?php esc_html_e( 'Auto-created Zoom meetings for this instructor\'s virtual sessions are hosted under this Zoom user. Must belong to a user on the studio\'s Zoom account. Leave blank to use the Default Host Email from Settings → Integrations.', 'gather-grove-booking' ); ?></p>
+				</td>
+			</tr>
+			<?php
+			// Regular meeting room (OnlineLinkResolver level 3). Wording follows
+			// the studio's word for an instructor (rule 124) — "Facilitator"
+			// where a studio renamed it.
+			$gg_person = mb_strtolower( LabelHelper::instructor_singular_for( (int) $post->ID ) );
+			?>
+			<tr>
+				<th scope="row"><label for="gg_instructor_regular_room_url"><?php esc_html_e( 'My regular meeting room', 'gather-grove-booking' ); ?></label></th>
+				<td>
+					<input type="url" name="gg_instructor_regular_room_url" id="gg_instructor_regular_room_url"
+						value="<?php echo esc_attr( $regular_room ); ?>" class="large-text" placeholder="https://zoom.us/j/…">
+					<p class="description"><?php
+						printf(
+							/* translators: %s: the studio's word for an instructor, lowercase (e.g. "facilitator"). */
+							esc_html__( 'Optional. One link this %s uses for every online class — people always join the same room, and no separate Zoom meeting is created per session. A class can still choose its own link on its edit screen.', 'gather-grove-booking' ),
+							esc_html( $gg_person )
+						);
+					?></p>
+					<p class="description"><?php esc_html_e( 'To get a Zoom link: in the Zoom app or at zoom.us, open Meetings → Personal Room and copy the Invite Link (your Personal Meeting Room). Or schedule a meeting, tick Recurring meeting, choose "No Fixed Time", save, and copy its invite link. Turn on the waiting room or a passcode in Zoom if you want one.', 'gather-grove-booking' ); ?></p>
+					<?php OnlineRoomAction::render_prompt( OnlineRoomService::SCOPE_INSTRUCTOR, $post ); ?>
 				</td>
 			</tr>
 			<tr>
@@ -437,6 +463,14 @@ final class InstructorMetaBox {
 		update_post_meta( $post_id, 'gg_instructor_email',    sanitize_email( wp_unslash( $_POST['gg_instructor_email'] ?? '' ) ) );
 		update_post_meta( $post_id, 'gg_instructor_phone',    sanitize_text_field( wp_unslash( $_POST['gg_instructor_phone'] ?? '' ) ) );
 		update_post_meta( $post_id, 'gg_instructor_zoom_email', sanitize_email( wp_unslash( $_POST['gg_instructor_zoom_email'] ?? '' ) ) );
+		if ( isset( $_POST['gg_instructor_regular_room_url'] ) ) {
+			$room_url = OnlineLinkResolver::sanitize_url( esc_url_raw( wp_unslash( (string) $_POST['gg_instructor_regular_room_url'] ) ) );
+			if ( '' === $room_url ) {
+				delete_post_meta( $post_id, OnlineLinkResolver::INSTRUCTOR_ROOM_META );
+			} else {
+				update_post_meta( $post_id, OnlineLinkResolver::INSTRUCTOR_ROOM_META, $room_url );
+			}
+		}
 
 		$allowed_cadences = [ 'immediate', 'daily', 'weekly', 'off' ];
 		$cadence_val      = sanitize_text_field( wp_unslash( $_POST['gg_instructor_notification_cadence'] ?? 'immediate' ) );

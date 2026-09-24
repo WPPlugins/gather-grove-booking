@@ -63,6 +63,11 @@ final class GiftCardService {
 	 *   @type string $transaction_id      Stripe PI id, or 'comp' for manual issuance.
 	 *   @type string $expires_at          'Y-m-d H:i:s' UTC, or omitted for no expiry.
 	 *   @type bool   $is_demo             Demo-mode flag (purgeable). Optional.
+	 *   @type string $code                Keep an existing code instead of
+	 *                                     generating one — for cards imported
+	 *                                     from a previous system, so the number
+	 *                                     printed on the buyer's card works.
+	 *                                     4–32 of A–Z, 0–9 and dashes; unique.
 	 * }
 	 * @return int|\WP_Error New gift card id, or WP_Error on invalid input.
 	 */
@@ -81,8 +86,27 @@ final class GiftCardService {
 			$status = GiftCard::STATUS_PENDING;
 		}
 
+		$code = self::generate_code();
+		if ( isset( $args['code'] ) && '' !== trim( (string) $args['code'] ) ) {
+			$code = GiftCard::normalize_code( (string) $args['code'] );
+			if ( ! preg_match( '/^[A-Z0-9-]{4,32}$/', $code ) ) {
+				return new \WP_Error(
+					'gg_gift_card_invalid_code',
+					__( 'A gift card code must be 4 to 32 letters, numbers or dashes.', 'gather-grove-booking' ),
+					[ 'status' => 400 ]
+				);
+			}
+			if ( null !== GiftCard::find_by_code( $code ) ) {
+				return new \WP_Error(
+					'gg_gift_card_code_taken',
+					__( 'A gift card with that code already exists.', 'gather-grove-booking' ),
+					[ 'status' => 409 ]
+				);
+			}
+		}
+
 		$data = [
-			'code'          => self::generate_code(),
+			'code'          => $code,
 			'initial_value' => $value,
 			'balance'       => $value,
 			'currency'      => SettingsManager::get( 'general.currency', 'USD' ),
@@ -245,6 +269,11 @@ final class GiftCardService {
 		global $wpdb;
 		$table   = DbTables::gift_cards();
 		$now      = current_time( 'mysql', true );
+
+		// Resolve the stored spelling first (find_by_code forgives case,
+		// spaces and dashes); the locked read below then matches it exactly.
+		$resolved = GiftCard::find_by_code( $code );
+		$code     = null !== $resolved ? (string) $resolved->code : $code;
 
 		$wpdb->query( 'START TRANSACTION' );
 

@@ -25,6 +25,7 @@ use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\Admin\Settings\SettingsManager;
 use GatherGrove\Booking\Utilities\LocationAddress;
 use GatherGrove\Booking\Utilities\DateTimeHelper;
+use GatherGrove\Booking\Utilities\LabelHelper;
 
 final class PreClassPrepSender extends AutomationSender {
 
@@ -73,6 +74,7 @@ final class PreClassPrepSender extends AutomationSender {
 		}
 
 		$this->class_id = (int) ( $booking->class_id ?? 0 );
+		$this->label_class_id = $this->class_id;
 
 		// Recipient — gg_clients first, fall back to guest fields.
 		if ( ! empty( $booking->client_id ) ) {
@@ -177,7 +179,7 @@ final class PreClassPrepSender extends AutomationSender {
 		);
 
 		$details = [
-			[ 'label' => __( 'Class', 'gather-grove-booking' ), 'value' => $this->class_name ],
+			[ 'label' => LabelHelper::class_singular_for( $this->class_id ), 'value' => $this->class_name ],
 			[ 'label' => __( 'When', 'gather-grove-booking' ),  'value' => $this->session_when ],
 		];
 		if ( '' !== $this->virtual_url ) {
@@ -186,7 +188,7 @@ final class PreClassPrepSender extends AutomationSender {
 			$details[] = [ 'label' => __( 'Where', 'gather-grove-booking' ), 'value' => trim( $this->location_name . ' · ' . $this->location_address, ' ·' ) ];
 		}
 
-		$default_cta_label = '' !== $this->virtual_url ? __( 'Join the class', 'gather-grove-booking' ) : '';
+		$default_cta_label = '' !== $this->virtual_url ? __( 'Join the {class_label_singular_lower}', 'gather-grove-booking' ) : '';
 
 		return $this->get_template( 'automation-generic.php', [
 			'heading'   => $this->template_heading( 'pre_class_prep', __( 'See you soon!', 'gather-grove-booking' ), $tokens ),

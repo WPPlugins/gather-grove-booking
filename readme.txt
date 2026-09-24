@@ -4,7 +4,7 @@ Tags: class booking, yoga, studio, appointments, elementor
 Requires at least: 6.8
 Tested up to: 7.1
 Requires PHP: 8.2
-Stable tag: 1.178.1
+Stable tag: 1.186.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -36,11 +36,43 @@ The free version is fully functional for running a real studio:
 * **Music teachers and schools** — appointment-style lessons with availability windows and optional deposits, alongside recurring group classes.
 * **Pottery, craft and maker studios** — small capacities, multiple rooms, and a roster you can mark present in one action.
 * **Wellness practitioners** — one-to-one appointments shown in the visitor's own timezone, with a self-service client dashboard.
+* **Breathwork, meditation and sound-healing facilitators** — circles, workshops and sound baths with capacity limits, a waitlist when they fill, and a waiver signed before anyone arrives.
+* **Coaches, mentors and private sessions** — bookable one-to-one slots with availability windows and optional deposits, so clients pick a time without the back-and-forth.
+* **Online facilitators** — virtual classes and appointments, with the Zoom meeting created for you and the join link in every confirmation and reminder.
 * **Community programs and co-ops** — free and comp bookings with no payment gateway required, and waiver compliance across a whole roster.
 
 = Built for Elementor =
 
 The client-facing pages (booking form, class schedule, appointment booking, client dashboard) are Elementor widgets, so you design them visually alongside the rest of your site. **The free Elementor plugin is required** to display these on your site. Elementor Pro is *optional* — it unlocks dynamic tags and one-click Theme Builder starter pages, but is not required for booking to work.
+
+= Part of the Gather Grove suite =
+
+Gather Grove Booking works entirely on its own. It is also one part of Gather Grove, a family of plugins for running and growing a creative business on your own WordPress site. The plugins share one admin, one list of people, and one look, so a studio can add what it needs as it grows:
+
+* **Gather Grove Pulse** — email broadcasts, automated sequences and a contact list that knows who booked, joined or enrolled.
+* **Gather Grove Communities** — private member spaces with rooms, an activity feed and direct messages.
+* **Gather Grove Courses** — self-paced and cohort-based online courses.
+* **Gather Grove Forms** — applications, intake forms and RSVPs that feed the rest of the suite.
+* **Gather Grove Companion** — an AI assistant for your admin, and a chat helper for your visitors.
+* **Gather Grove Notion Sync** — free; sends bookings and form entries to your Notion workspace.
+
+Together they serve creators, mentors, facilitators and anyone running a private community or an online program, as well as studios. Learn more at [gathergrove.io](https://gathergrove.io/).
+
+= Free and Professional =
+
+Everything listed above is free, and stays free. The free plugin has no locked features, never expires, and is not a trial.
+
+**Gather Grove Booking Professional** is a separate plugin, available from gathergrove.io, for studios that sell more than drop-ins. It adds:
+
+* Memberships and class packs
+* Gift cards
+* Family and household accounts
+* Multi-instructor scheduling
+* Enrollment-style courses
+* Custom email branding
+* Advanced reporting drill-downs
+
+Compare every feature, line by line, at [gathergrove.io/docs/pricing](https://gathergrove.io/docs/pricing/).
 
 == Installation ==
 
@@ -55,6 +87,10 @@ The client-facing pages (booking form, class schedule, appointment booking, clie
 = Do I need Elementor? =
 
 Yes — the free Elementor plugin is required to display the booking form, schedule, and other client-facing pages. The admin and booking engine run without it, but your visitors need the Elementor widgets to book.
+
+= Do I need the other Gather Grove plugins? =
+
+No. Booking is complete on its own. The other Gather Grove plugins are optional and add email, communities, courses, forms and more when you want them.
 
 = Do I need Elementor Pro? =
 
@@ -99,6 +135,55 @@ Terms of service: https://explore.zoom.us/en/terms/ — Privacy policy: https://
 6. Settings — currency, timezone, formats and page URLs, plus the Booking, Notifications, Brand, Email, Payments and Integrations tabs.
 
 == Changelog ==
+
+= 1.186.0 =
+* Added: online reminder emails now include a "Trouble with the link?" line with the Zoom Meeting ID and passcode, for devices that open the link and still ask for a passcode.
+
+= 1.185.0 =
+* Changed: with no Stripe connected, a booking on a priced class or appointment is now recorded as unpaid and due at the door, not as free. Mark it "Paid in cash" or "Paid by check" on the booking or the attendance roster. The unused "Require Payment at Booking" setting is removed.
+* Fixed: private appointments are no longer offered at times the instructor is teaching or the room is in use, and Buffer Time is now enforced.
+* Fixed: raising a class's capacity offers the new seats to the waitlist.
+* Fixed: when a substitute claims a class through Find a Sub, booked clients are told.
+* Fixed: Mark Complete no longer turns no-shows into "attended".
+* Fixed: "Add to Google Calendar" links for online classes include the join link.
+* Fixed: bookings paid with studio credit can be refunded from the booking.
+
+= 1.184.0 =
+* New: a cancelled booking now gets its card payment back automatically. When the studio cancels a class, the card is refunded. When a client cancels before the cancellation window, the payment comes back as studio credit (default) or to the card — your choice in Settings → Bookings.
+* New: the cancellation window is enforced. Cancelling inside it is a late cancel (nothing refunded), and My Account says so before the client confirms.
+* Improved: the cancellation email and confirmation emails now say exactly what happens to the payment.
+* Fixed: a Find a Sub claim now emails the booked clients, and Mark Complete keeps No-Show and Excused marks already on the roster.
+* Fixed: raising a class's capacity offers the new seats to the waitlist, and Google calendar links include the online join link.
+
+= 1.183.0 =
+* Fixed: cancelling a class in good time now returns the studio credit it was paid with (including the credit part of a credit + card booking), just like pack sessions. A late cancel still forfeits it.
+* Fixed: when the studio cancels a session, every booking on it is now cancelled and gets back its pack session, session credit or studio credit. Before, bookings stayed "confirmed" on the cancelled class and nothing was returned.
+* Fixed: an admin refund can no longer return the same credit twice.
+
+= 1.182.0 =
+* New: one "Gift card or promo code" box at checkout. A gift card code typed there is added to the buyer's studio credit and used on the spot.
+* New: studio credit now pays for class packs, course enrollments and a membership's first payment, not just classes. Credit covers what it can; the card pays the rest, and no card is needed when credit covers it all.
+* New: printable gift cards with a QR code, "how to use" steps in the gift card email, gift card search in the admin, and "Redeem a gift card code" on the client page.
+* New: My Account shows the client's studio credit. Gift card codes ignore case, spaces and dashes, and cards imported from another system can keep their original number.
+* Fixed: on the booking form, the "balance + card" option disappeared as soon as the page loaded, so partial credit could not be used.
+
+= 1.181.0 =
+* New: "My regular meeting room" on each facilitator — one link for every live session (a Zoom Personal Room or a recurring no-fixed-time meeting). Booking stops creating a new Zoom meeting per session for them.
+* New: per-class "Online link" (use the facilitator's room, a new Zoom meeting each time, or a fixed link) and a per-session link in Edit Session.
+* New: "Use this room for upcoming sessions" moves upcoming sessions to the room in one click and deletes the old per-session Zoom meetings.
+
+= 1.180.0 =
+* Improved: automated emails (welcome, follow-ups, milestones, waitlist and more) now use your own words for sessions and facilitators.
+* Improved: words set in Gather Grove → Wording now apply everywhere in Booking, and Settings → General → Custom Labels shows when Wording overrides them.
+* Fixed: saved email subjects and bodies now fill in the {class_label_…} placeholders instead of showing them as-is.
+* Vendors Gather Grove Core 0.63.1 (fixes saving on the Wording screen).
+
+= 1.179.0 =
+* New: your words, everywhere. Name your studio (even your own name), and choose what members see for sessions and facilitators in Gather Grove → Wording — emails, the account page, booking messages and errors all follow.
+* New: every booking email button now uses the button text you set in Settings → Emails, and the reminder shows your own "before we begin" notes in one tidy box.
+* New: rename the tabs on the member account page from the Client Dashboard widget.
+* Improved: members enrolled in a course land on their account page after signing in.
+* Vendors Gather Grove Core 0.63.0.
 
 = 1.178.1 =
 * Maintenance: the WordPress.org build no longer includes a file that only the paid membership-applications screen uses. Nothing changes for your studio.
@@ -216,26 +301,6 @@ Terms of service: https://explore.zoom.us/en/terms/ — Privacy policy: https://
 * Added: promo codes now work on the enrolment checkout link, so an offer made at an info session or agreed with one student can be redeemed by typing the code — the discount is worked out on your server from the code and the package price, never from the link.
 * Added: a promo code can be limited to specific packages, so a code written for one programme cannot be spent on anything else.
 * Fixed: a code that cannot be used says so and returns you to the page you typed it on, instead of quietly sending you to Stripe at the full price.
-
-= 1.163.1 =
-* Fixed: since 1.162.0 the booking window opened from the schedule did nothing on some pages, because the booking script's settings were attached before the script existed. Found in the browser check, not by the tests; a test now pins the order.
-
-= 1.163.0 =
-* Changed: housekeeping found by review, none of it visible. Four empty placeholder files, twenty-nine methods nobody called, five unused constants, eight unused imports and about forty-five stylesheet rules that matched nothing are gone; three screens share one status-badge helper and three exports share one CSV writer; every dollar amount goes through the currency formatter (a studio charging in another currency saw a stray "$" in three places); the plugin's scripts keep their helpers under one namespace; and the developer notes stop describing widgets and list tables that were removed months ago.
-
-= 1.162.0 =
-* Changed: the public schedule, class lists, calendar and instructor dashboard now read each class's details once per page instead of several times per row, so busy schedules load with a handful of database reads.
-* Changed: the Front Desk roster, Waiver Compliance report, Invoices list, Bookings list, Clients list and CSV export, package shop and enrolment picker each make one read for the whole page instead of one per row.
-* Changed: attendance now has database indexes for the counts and reports that read it, so milestone and attendance lookups stop scanning the whole table as history grows; the mail log is indexed for the reminder sweep.
-* Changed: generating a season of sessions clears the schedule cache once, not once per session; scheduling an automation is a single write that cannot double-schedule under load; email styling and custom class labels are resolved once per batch of emails.
-* Changed: Booking's stylesheet and scripts load only on pages that actually contain a Booking widget.
-
-= 1.161.0 =
-* Fixed: typing a member's email address into the guest checkout — for a class, an appointment or a gift card — attached the booking to that member's account, emailed them a confirmation they never made, and quietly turned their account into a "guest" one. An address that belongs to a member is now asked to log in; a returning guest can still book without a password.
-* Fixed: "book for someone else" could be used without logging in, minting accounts for any email address and booking them past the waiver. It now requires a logged-in buyer, and the option only appears when you are logged in.
-* Fixed: the "you already have credit that covers this class" prompt listed a member's packs and balances to anyone who typed their email. It is only offered to logged-in members now.
-* Fixed: a family promo code took the household size from the form, so a single-person household could claim the large-family discount on twenty bookings from one code. The size is now the household on record.
-* Changed: checking a promo code while logged out gives the same answer whether the code is new-clients-only or already used by that address, so an address cannot be probed. Household invitations and gift-card redemption attempts are rate-limited.
 
 Older releases are listed in changelog.txt, included with the plugin and viewable at https://plugins.svn.wordpress.org/gather-grove-booking/trunk/changelog.txt
 

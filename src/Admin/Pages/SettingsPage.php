@@ -237,13 +237,21 @@ final class SettingsPage {
 									$heading    = (string) ( $stored['heading']    ?? '' );
 									$body       = (string) ( $stored['body']       ?? '' );
 									$extra_info = (string) ( $stored['extra_info'] ?? '' );
+									// A `notice_default` callout shows its default text until
+									// the studio saves the field, so the textarea starts
+									// pre-filled with it (saving untouched keeps the text;
+									// clearing it hides the block). Only while never saved.
+									$is_notice  = ! empty( $info['notice_default'] );
+									if ( $is_notice && ! array_key_exists( 'extra_info', (array) $stored ) ) {
+										$extra_info = \GatherGrove\Booking\Admin\Settings\EmailSettings::default_notice( (string) $key );
+									}
 									$signoff    = (string) ( $stored['signoff']    ?? '' );
 									$cta_label  = (string) ( $stored['cta_label']  ?? '' );
 									$cta_url    = (string) ( $stored['cta_url']    ?? '' );
 									$has_cta    = (bool) ( $info['has_cta'] ?? false );
 									$has_custom = (
 										'' !== $subject || '' !== $heading || '' !== $body
-										|| '' !== $extra_info || '' !== $signoff
+										|| ( '' !== $extra_info && ! $is_notice ) || '' !== $signoff
 										|| '' !== $cta_label || '' !== $cta_url
 									);
 									$base_name  = 'gather_grove_email[templates][' . $key . ']';
@@ -297,10 +305,15 @@ final class SettingsPage {
 										</label>
 										<textarea name="<?php echo esc_attr( $base_name . '[extra_info]' ); ?>"
 												  rows="3"
-												  placeholder="<?php echo esc_attr( (string) ( $info['extra_info'] ?? '' ) ); ?>"
+												  placeholder="<?php echo esc_attr( $is_notice ? '' : (string) ( $info['extra_info'] ?? '' ) ); ?>"
+												  <?php echo $is_notice ? 'data-gg-notice-default="' . esc_attr( \GatherGrove\Booking\Admin\Settings\EmailSettings::default_notice( (string) $key ) ) . '"' : ''; ?>
 												  class="gg-booking-template-textarea"><?php echo esc_textarea( $extra_info ); ?></textarea>
 										<p class="description gg-booking-template-hint">
-											<?php esc_html_e( 'Optional callout box rendered between the details and the closing — handy for prep instructions, what-happens-next notes, internal reminders, etc. Leave blank to hide the callout (or to use the placeholder default if one is shown).', 'gather-grove-booking' ); ?>
+											<?php if ( $is_notice ) : ?>
+												<?php esc_html_e( 'This box is on by default with the text above. Edit it to say it your way, or clear it and save to hide the box.', 'gather-grove-booking' ); ?>
+											<?php else : ?>
+												<?php esc_html_e( 'Optional callout box rendered between the details and the closing — handy for prep instructions, what-happens-next notes, internal reminders, etc. Leave blank to hide the callout (or to use the placeholder default if one is shown).', 'gather-grove-booking' ); ?>
+											<?php endif; ?>
 										</p>
 
 										<label class="gg-booking-template-label gg-booking-template-label--spaced">

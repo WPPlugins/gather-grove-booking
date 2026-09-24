@@ -46,7 +46,7 @@ $gg_item_kind = (string) ( $gift_item_kind ?? '' ); // 'membership' | 'package' 
 	if ( 'booking' === $gg_context ) {
 		printf(
 			/* translators: %s: studio name */
-			esc_html__( 'A class has been booked for you at %s!', 'gather-grove-booking' ),
+			esc_html__( 'Someone has booked a spot for you at %s!', 'gather-grove-booking' ),
 			esc_html( $studio_name ?? '' )
 		);
 	} elseif ( '' !== $gg_item_name && 'membership' === $gg_item_kind ) {
@@ -59,7 +59,7 @@ $gg_item_kind = (string) ( $gift_item_kind ?? '' ); // 'membership' | 'package' 
 	} elseif ( '' !== $gg_item_name ) {
 		printf(
 			/* translators: 1: package name, 2: studio name */
-			esc_html__( 'You&rsquo;ve been gifted a class pack at %2$s: %1$s!', 'gather-grove-booking' ),
+			esc_html__( 'You&rsquo;ve been gifted a package at %2$s: %1$s!', 'gather-grove-booking' ),
 			esc_html( $gg_item_name ),
 			esc_html( $studio_name ?? '' )
 		);
@@ -104,9 +104,9 @@ $gg_item_kind = (string) ( $gift_item_kind ?? '' ); // 'membership' | 'package' 
 <p style="margin:0 0 16px;color:<?php echo esc_attr( $gg_body_text ); ?>;font-size:<?php echo (int) $gg_font_size; ?>px;">
 	<?php
 	if ( 'booking' === $gg_context ) {
-		esc_html_e( 'Once logged in you can book classes and manage your account.', 'gather-grove-booking' );
+		echo esc_html( sprintf( /* translators: %s: the studio's word for classes, plural, lowercase (e.g. "classes"). */ __( 'Once logged in you can book %s and manage your account.', 'gather-grove-booking' ), mb_strtolower( \GatherGrove\Booking\Utilities\LabelHelper::class_plural() ) ) );
 	} else {
-		esc_html_e( 'Once logged in you can view your packages, book classes, and manage your account.', 'gather-grove-booking' );
+		echo esc_html( sprintf( /* translators: %s: the studio's word for classes, plural, lowercase (e.g. "classes"). */ __( 'Once logged in you can view your packages, book %s, and manage your account.', 'gather-grove-booking' ), mb_strtolower( \GatherGrove\Booking\Utilities\LabelHelper::class_plural() ) ) );
 	}
 	?>
 </p>

@@ -113,6 +113,37 @@ $locale = function_exists( 'get_locale' ) ? (string) get_locale() : 'en-US';
 		 * ⚠ !important throughout: these override INLINE styles, and inline
 		 * wins over a stylesheet without it.
 		 */
+		/*
+		 * 🔑 "Hide on desktop": drawn only below the breakpoint. Outside the
+		 * query it is hidden; the query's mirror rule shows it. A client that
+		 * drops <style> shows it everywhere — nothing lost, only not hidden.
+		 */
+		.gg-hide-desktop { display: none; max-height: 0; overflow: hidden; }
+
+		/*
+		 * 🚨 **The gap between paragraphs was never set by anybody.** The body
+		 * cell carries a `line-height` and a `font-size`, and the `<p>` inside
+		 * it — whatever the consumer's content template or Pulse's editor
+		 * produced — carried NO margin at all. So every client applied its own
+		 * default: browsers `1em`, Outlook's Word engine something else
+		 * entirely, and the same newsletter had different rhythm in each. That
+		 * is an undefined value, not a customisable one.
+		 *
+		 * ⚠ **No `!important`, unlike every rule in the media query below.**
+		 * A consumer that sets the margin inline on its own `<p>` — which is
+		 * what Pulse's renderer does, because the Word engine reads inline
+		 * styles and ignores this block — must WIN over this. `!important`
+		 * here would make a per-block spacing control silently inert in every
+		 * browser-based client while working in Outlook, which is the most
+		 * confusing possible way for it to break.
+		 *
+		 * 🔑 So this rule is the floor for consumers that inline nothing
+		 * (Booking's transactional templates), and the inline margin is the
+		 * ceiling for the one that does.
+		 */
+		.gg-body p { margin: 0 0 <?php echo esc_attr( (string) $paragraph_gap ); ?>px; }
+		.gg-body p:last-child { margin-bottom: 0; }
+
 		@media only screen and (max-width: 600px) {
 			.gg-shell    { padding: 16px 8px !important; }
 			.gg-body     { padding: 24px 20px !important; }
@@ -136,6 +167,9 @@ $locale = function_exists( 'get_locale' ) ? (string) get_locale() : 'en-US';
 			 * honest failure: nothing is lost, only not hidden.
 			 */
 			.gg-hide-mobile { display: none !important; max-height: 0 !important; overflow: hidden !important; }
+
+			/* …and the mirror: a block marked "hide on desktop" is shown here only. */
+			.gg-hide-desktop { display: block !important; max-height: none !important; overflow: visible !important; }
 
 			/*
 			 * 🚨 **The shell is only the FIRST layer of padding, and it is not
@@ -291,7 +325,7 @@ $locale = function_exists( 'get_locale' ) ? (string) get_locale() : 'en-US';
 
 					<!-- ── Body ── -->
 					<tr>
-						<td class="gg-body<?php echo $body_flush ? ' gg-body--flush' : ''; ?>" style="padding:<?php echo $body_flush ? '40px 0' : '40px'; ?>;color:<?php echo esc_attr( $body_text ); ?>;font-size:<?php echo esc_attr( (string) $base_font_size ); ?>px;line-height:1.7;font-family:<?php echo esc_attr( $font_family ); ?>;">
+						<td class="gg-body<?php echo $body_flush ? ' gg-body--flush' : ''; ?>" style="padding:<?php echo $body_flush ? '40px 0' : '40px'; ?>;color:<?php echo esc_attr( $body_text ); ?>;font-size:<?php echo esc_attr( (string) $base_font_size ); ?>px;line-height:<?php echo esc_attr( $line_height ); ?>;font-family:<?php echo esc_attr( $font_family ); ?>;">
 							<?php echo wp_kses_post( $content ); ?>
 						</td>
 					</tr>

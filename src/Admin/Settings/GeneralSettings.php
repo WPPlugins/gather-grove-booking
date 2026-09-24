@@ -25,6 +25,7 @@ namespace GatherGrove\Booking\Admin\Settings;
 use GatherGrove\Booking\Services\DemoDataService;
 use GatherGrove\Booking\Services\DemoMode;
 use GatherGrove\Booking\Services\DemoSeeder;
+use GatherGrove\Booking\Utilities\LabelHelper;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -564,12 +565,14 @@ final class GeneralSettings {
 		echo esc_html__( 'Override the default "Class" and "Instructor" wording with your studio\'s language (Gathering, Session, Workshop, Facilitator, Teacher, Coach, etc.). Leave blank to keep the defaults.', 'gather-grove-booking' );
 		echo '</p>';
 
+		$this->render_labels_wording_note();
+
 		echo '<div style="max-width:680px;background:#f6f7f7;border:1px solid #c3c4c7;border-radius:4px;padding:10px 14px;margin:8px 0 4px;">';
 		echo '<p style="margin:0 0 4px;"><strong>' . esc_html__( 'Where these labels apply', 'gather-grove-booking' ) . '</strong></p>';
 		echo '<ul style="margin:0 0 8px 18px;list-style:disc;">';
 		echo '<li>' . esc_html__( 'Gather Grove admin submenu labels (e.g. "Classes" → "Gatherings")', 'gather-grove-booking' ) . '</li>';
 		echo '<li>' . esc_html__( 'Frontend widget output (empty-state messages, section headings, default copy)', 'gather-grove-booking' ) . '</li>';
-		echo '<li>' . esc_html__( 'Email body copy (Stage 2 — coming soon)', 'gather-grove-booking' ) . '</li>';
+		echo '<li>' . esc_html__( 'Email copy — confirmations, reminders and automated emails', 'gather-grove-booking' ) . '</li>';
 		echo '</ul>';
 
 		echo '<p style="margin:6px 0 4px;"><strong>' . esc_html__( 'Where they intentionally don\'t', 'gather-grove-booking' ) . '</strong></p>';
@@ -581,8 +584,62 @@ final class GeneralSettings {
 		echo '</div>';
 
 		echo '<p class="description" style="max-width:680px;">';
-		echo esc_html__( 'Coming in Stage 2: per-Class-Type overrides (so your Yoga classes can stay "Class" while your Sound Bath classes show as "Gathering") and per-instructor overrides.', 'gather-grove-booking' );
+		echo esc_html__( 'Per-Class-Type and per-instructor labels (so your Yoga classes can stay "Class" while your Sound Bath classes show as "Gathering") are set on each Class Type and instructor, and win over these for that class or person.', 'gather-grove-booking' );
 		echo '</p>';
+	}
+
+	/**
+	 * One line tying this section to core's Wording screen: these labels
+	 * are what every Gather Grove plugin reads for class / instructor /
+	 * appointment (via the shared vocabulary), and a word set on the Wording
+	 * screen takes precedence (LabelHelper::register_vocabulary()).
+	 */
+	private function render_labels_wording_note(): void {
+		$page = '\GatherGrove\Core\Vocabulary\WordingPage';
+		if ( ! class_exists( $page ) || ! class_exists( '\GatherGrove\Core\Vocabulary\Vocabulary' ) ) {
+			return;
+		}
+
+		echo '<p class="description" style="max-width:680px;">';
+		echo wp_kses(
+			sprintf(
+				/* translators: %s: URL of the Wording screen. */
+				__( 'These labels are shared with every Gather Grove plugin and appear in grey on the <a href="%s">Wording</a> screen. A word typed there takes precedence over the one here.', 'gather-grove-booking' ),
+				esc_url( $page::url() )
+			),
+			[ 'a' => [ 'href' => [] ] ]
+		);
+		echo '</p>';
+	}
+
+	/**
+	 * Under a Custom Labels field: says so when the Wording screen is
+	 * overriding it, so a studio never edits a value that has no effect
+	 * without being told.
+	 *
+	 * @param string $term 'class', 'instructor' or 'service'.
+	 * @param string $form 'singular' or 'plural'.
+	 */
+	private function render_wording_override_note( string $term, string $form ): void {
+		$override = LabelHelper::wording_override( $term, $form );
+		if ( '' === $override ) {
+			return;
+		}
+
+		$page = '\GatherGrove\Core\Vocabulary\WordingPage';
+		$url  = class_exists( $page ) ? $page::url() : '';
+
+		echo '<p class="description"><strong>';
+		echo wp_kses(
+			sprintf(
+				/* translators: 1: the word set on the Wording screen, 2: URL of the Wording screen. */
+				__( 'In use: “%1$s”, set on the <a href="%2$s">Wording</a> screen. Clear it there to use this field.', 'gather-grove-booking' ),
+				esc_html( $override ),
+				esc_url( $url )
+			),
+			[ 'a' => [ 'href' => [] ] ]
+		);
+		echo '</strong></p>';
 	}
 
 	/**
@@ -600,6 +657,8 @@ final class GeneralSettings {
 		);
 
 		echo '<p class="description">' . esc_html__( 'How a single offering is named (e.g. Class, Gathering, Session, Workshop, Event).', 'gather-grove-booking' ) . '</p>';
+
+		$this->render_wording_override_note( 'class', 'singular' );
 	}
 
 	/**
@@ -617,6 +676,8 @@ final class GeneralSettings {
 		);
 
 		echo '<p class="description">' . esc_html__( 'The plural form (e.g. Classes, Gatherings, Sessions, Workshops, Events).', 'gather-grove-booking' ) . '</p>';
+
+		$this->render_wording_override_note( 'class', 'plural' );
 	}
 
 	/**
@@ -634,6 +695,8 @@ final class GeneralSettings {
 		);
 
 		echo '<p class="description">' . esc_html__( 'How a single person leading offerings is named (e.g. Instructor, Facilitator, Teacher, Coach, Guide).', 'gather-grove-booking' ) . '</p>';
+
+		$this->render_wording_override_note( 'instructor', 'singular' );
 	}
 
 	/**
@@ -651,6 +714,8 @@ final class GeneralSettings {
 		);
 
 		echo '<p class="description">' . esc_html__( 'The plural form (e.g. Instructors, Facilitators, Teachers, Coaches, Guides).', 'gather-grove-booking' ) . '</p>';
+
+		$this->render_wording_override_note( 'instructor', 'plural' );
 	}
 
 	/**
@@ -668,6 +733,8 @@ final class GeneralSettings {
 		);
 
 		echo '<p class="description">' . esc_html__( 'How you refer to a single appointment / reservation / service (e.g. Appointment, Reservation, Session, Booking, Visit).', 'gather-grove-booking' ) . '</p>';
+
+		$this->render_wording_override_note( 'service', 'singular' );
 	}
 
 	/**
@@ -685,6 +752,8 @@ final class GeneralSettings {
 		);
 
 		echo '<p class="description">' . esc_html__( 'The plural form (e.g. Appointments, Reservations, Sessions, Bookings, Visits).', 'gather-grove-booking' ) . '</p>';
+
+		$this->render_wording_override_note( 'service', 'plural' );
 	}
 
 	/**

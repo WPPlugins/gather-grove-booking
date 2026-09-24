@@ -80,6 +80,9 @@ final class InstructorBookingEmail extends EmailNotification {
 			'{enrolled}'        => (string) $this->enrolled,
 			'{capacity}'        => (string) $this->capacity,
 		];
+		// Custom Labels (rule 124) so CTA / heading defaults and studio-typed
+		// text can say {class_label_singular} etc.
+		$tokens += $this->label_tokens();
 
 		return $this->get_template(
 			'instructor-booking-notification.php',
@@ -107,6 +110,9 @@ final class InstructorBookingEmail extends EmailNotification {
 	 * Replaces {placeholder} tokens in a subject or body template.
 	 */
 	private function replace_placeholders( string $text ): string {
+		// Stored subject/body may use the label tokens the Placeholders hint
+		// lists ({class_label_singular} …) — resolve them like the defaults do.
+		$text = $this->replace_template_tokens( $text, $this->label_tokens( 0, (int) $this->instructor_id ) );
 		return str_replace(
 			[ '{instructor_name}', '{class_name}', '{session_date}', '{client_name}', '{enrolled}', '{capacity}' ],
 			[ $this->instructor_name, $this->class_name, $this->formatted_date, $this->client_name, (string) $this->enrolled, (string) $this->capacity ],

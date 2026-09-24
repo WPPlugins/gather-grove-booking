@@ -153,14 +153,28 @@ final class Swatches {
 	 * with `printf()`. Every value is escaped here; the caller echoes the
 	 * result with a `phpcs:ignore` that says so.
 	 *
+	 * ## Compact
+	 *
+	 * 🔑 Rob, 2026-09-06, on a Sending tab that had grown three rows of dots
+	 * under each of ten colours: *"I don't want it to be super busy, but do
+	 * want people to be able to easily access their site brand colors."* So
+	 * `$compact` shows ONLY the site's own colours inline — the ones a studio
+	 * reaches for — and a "More colours" button that opens the whole library
+	 * as a popover. Without a site palette the first group stands in.
+	 *
 	 * @param string                                                                             $input_id The id of the input a click fills.
 	 * @param array<int, array{id: string, label: string, swatches: array<string, string>}>|null $groups   Defaults to {@see groups()}.
+	 * @param bool                                                                               $compact  The site's colours inline, the rest behind a button.
 	 */
-	public static function html( string $input_id, ?array $groups = null ): string {
+	public static function html( string $input_id, ?array $groups = null, bool $compact = false ): string {
 		$groups = $groups ?? self::groups();
 
 		if ( array() === $groups || '' === $input_id ) {
 			return '';
+		}
+
+		if ( $compact ) {
+			return self::compact_html( $input_id, $groups );
 		}
 
 		$html = sprintf( '<div class="gg-swatches" data-gg-swatches-for="%s">', esc_attr( $input_id ) );
@@ -190,6 +204,65 @@ final class Swatches {
 		}
 
 		return $html . '</div>';
+	}
+
+	/**
+	 * @param array<int, array{id: string, label: string, swatches: array<string, string>}> $groups
+	 */
+	private static function compact_html( string $input_id, array $groups ): string {
+		$inline = $groups[0]['swatches'];
+
+		foreach ( $groups as $group ) {
+			if ( 'site' === $group['id'] ) {
+				$inline = $group['swatches'];
+				break;
+			}
+		}
+
+		$html  = sprintf( '<div class="gg-swatches gg-swatches--compact" data-gg-swatches-for="%s">', esc_attr( $input_id ) );
+		$html .= '<span class="gg-swatches__inline">';
+
+		foreach ( array_slice( $inline, 0, 8, true ) as $hex => $label ) {
+			$html .= self::swatch( (string) $hex, (string) $label );
+		}
+
+		$html .= '</span>';
+		$html .= sprintf(
+			'<button type="button" class="gg-swatches__more" aria-expanded="false">%s</button>',
+			esc_html__( 'More colours', 'gather-grove-core' )
+		);
+		$html .= '<div class="gg-swatches__all" hidden>';
+
+		foreach ( $groups as $group ) {
+			$html .= sprintf(
+				'<span class="gg-swatches__group" role="group" aria-label="%s"><span class="gg-swatches__label" aria-hidden="true">%s</span>',
+				esc_attr( (string) $group['label'] ),
+				esc_html( (string) $group['label'] )
+			);
+
+			foreach ( (array) $group['swatches'] as $hex => $label ) {
+				$html .= self::swatch( (string) $hex, (string) $label );
+			}
+
+			$html .= '</span>';
+		}
+
+		return $html . '</div></div>';
+	}
+
+	/** One dot, or '' for a value that is not a six-digit hex. */
+	private static function swatch( string $hex, string $label ): string {
+		$hex = strtolower( $hex );
+
+		if ( 1 !== preg_match( '/^#[0-9a-f]{6}$/', $hex ) ) {
+			return '';
+		}
+
+		return sprintf(
+			'<button type="button" class="gg-swatch" data-gg-swatch="%1$s" title="%2$s" aria-label="%2$s" style="background-color:%1$s"></button>',
+			esc_attr( $hex ),
+			esc_attr( sprintf( '%s %s', $label, $hex ) )
+		);
 	}
 
 	private static function role_label( string $key ): string {

@@ -71,7 +71,7 @@ final class FirstClassInTypeSender extends AutomationSender {
 			'first_class_in_type',
 			sprintf(
 				/* translators: %s: class type / class name */
-				__( "Excited for your first %s class!", 'gather-grove-booking' ),
+				__( "Excited for your first %s {class_label_singular_lower}!", 'gather-grove-booking' ),
 				$this->type_name ?: $this->class_name
 			),
 			$this->tokens()
@@ -83,7 +83,7 @@ final class FirstClassInTypeSender extends AutomationSender {
 		$intro    = $this->template_intro( 'first_class_in_type', $tokens );
 		$fallback = sprintf(
 			/* translators: 1: client name 2: class name 3: type name */
-			__( "Hi %1\$s — looking forward to having you in %2\$s. It's your first %3\$s class with us, so just come a little early and we'll show you the ropes.", 'gather-grove-booking' ),
+			__( "Hi %1\$s — looking forward to having you in %2\$s. It's your first %3\$s {class_label_singular_lower} with us, so just come a little early and we'll show you the ropes.", 'gather-grove-booking' ),
 			$this->client_name,
 			$this->class_name,
 			$this->type_name ?: $this->class_name
@@ -91,7 +91,7 @@ final class FirstClassInTypeSender extends AutomationSender {
 
 		return $this->get_template( 'automation-generic.php', [
 			'heading'   => $this->template_heading( 'first_class_in_type', __( 'Trying something new', 'gather-grove-booking' ), $tokens ),
-			'intro'     => '' !== $intro ? $intro : $fallback,
+			'intro'     => '' !== $intro ? $intro : $this->replace_tokens( $fallback, $tokens ),
 			'details'   => [],
 			'cta_label' => $this->template_cta_label( 'first_class_in_type', '', $tokens ),
 			'cta_url'   => $this->template_cta_url( 'first_class_in_type', '' ),

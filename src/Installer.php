@@ -133,6 +133,7 @@ final class Installer {
 				is_overridden TINYINT(1) NOT NULL DEFAULT 0,
 				virtual_url VARCHAR(500) NULL,
 				zoom_meeting_id BIGINT UNSIGNED NULL,
+				virtual_url_source VARCHAR(20) NULL,
 				notes TEXT NULL,
 				schedule_block_id VARCHAR(36) NULL,
 				course_lesson_id BIGINT UNSIGNED NULL,

@@ -17,6 +17,7 @@ defined( 'ABSPATH' ) || exit;
 use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\Admin\Settings\SettingsManager;
 use GatherGrove\Booking\Utilities\DateTimeHelper;
+use GatherGrove\Booking\Utilities\LabelHelper;
 
 final class PostClassFollowupSender extends AutomationSender {
 
@@ -90,6 +91,8 @@ final class PostClassFollowupSender extends AutomationSender {
 		$instructor_post       = $row->instructor_id ? get_post( (int) $row->instructor_id ) : null;
 		$location_post         = $row->location_id   ? get_post( (int) $row->location_id ) : null;
 		$this->class_name      = $class_post      ? (string) $class_post->post_title : '';
+		$this->label_class_id      = (int) ( $row->class_id ?? 0 );
+		$this->label_instructor_id = (int) ( $row->instructor_id ?? 0 );
 		$this->instructor_name = $instructor_post ? (string) $instructor_post->post_title : '';
 
 		// Format session date/time in the location's timezone when available.
@@ -149,8 +152,8 @@ final class PostClassFollowupSender extends AutomationSender {
 		);
 
 		$details = [
-			[ 'label' => __( 'Class', 'gather-grove-booking' ),      'value' => $this->class_name ],
-			[ 'label' => __( 'Instructor', 'gather-grove-booking' ), 'value' => $this->instructor_name ],
+			[ 'label' => LabelHelper::class_singular_for( $this->label_class_id ),           'value' => $this->class_name ],
+			[ 'label' => LabelHelper::instructor_singular_for( $this->label_instructor_id ), 'value' => $this->instructor_name ],
 			[ 'label' => __( 'When', 'gather-grove-booking' ),       'value' => trim( $this->session_date . ' · ' . $this->session_time, ' ·' ) ],
 		];
 
@@ -158,7 +161,7 @@ final class PostClassFollowupSender extends AutomationSender {
 			'heading'   => $this->template_heading( 'post_class_followup', __( 'Thanks for coming!', 'gather-grove-booking' ), $tokens ),
 			'intro'     => '' !== $intro ? $intro : $fallback,
 			'details'   => $details,
-			'cta_label' => $this->template_cta_label( 'post_class_followup', __( 'Browse upcoming classes', 'gather-grove-booking' ), $tokens ),
+			'cta_label' => $this->template_cta_label( 'post_class_followup', __( 'Browse upcoming {class_label_plural_lower}', 'gather-grove-booking' ), $tokens ),
 			'cta_url'   => $this->template_cta_url( 'post_class_followup', $this->browse_url() ),
 			'extra_info' => $this->template_extra_info( 'post_class_followup', '', $tokens ),
 			'signoff'   => $this->template_signoff( 'post_class_followup', '', $tokens ),

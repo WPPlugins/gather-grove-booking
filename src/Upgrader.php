@@ -707,6 +707,28 @@ final class Upgrader {
 			}
 		}
 
+		// Regular meeting room: gg_sessions.virtual_url_source — which level
+		// (manual / class / facilitator / location / zoom) put the session's
+		// online link there (OnlineLinkResolver). NULL on every existing row
+		// is correct: the resolver reads NULL with the heuristic Zoom v1 always
+		// used, so nothing changes for a studio until it sets a regular room.
+		if ( ! get_option( 'gather_grove_migration_session_virtual_url_source_v1' ) ) {
+			if ( self::add_session_virtual_url_source_column() ) {
+				update_option( 'gather_grove_migration_session_virtual_url_source_v1', '1' );
+			}
+		}
+
+		// Customizable wording: the reminder's "prepare" tips and the waitlist's
+		// "what happens next" note used to be hardcoded BESIDE their editable
+		// Extra Info box; they are now that one box, where a saved blank hides
+		// it. A site that had saved the Emails screen stored '' there — which
+		// used to mean "no extra box" while the hardcoded copy still showed —
+		// so seed the default text into it once and members keep seeing it.
+		if ( ! get_option( 'gather_grove_migration_email_notice_defaults_v1' ) ) {
+			self::seed_email_notice_defaults();
+			update_option( 'gather_grove_migration_email_notice_defaults_v1', '1' );
+		}
+
 		// Flush rewrite rules when GATHER_GROVE_REWRITE_VERSION bumps. Runs at
 		// init priority 20, after Frontend::register_rewrite_rules() at priority
 		// 10, so new rules are registered before the flush rebuilds WP's cache.
@@ -721,6 +743,35 @@ final class Upgrader {
 			&& get_option( 'gather_grove_version' ) !== GATHER_GROVE_VERSION
 		) {
 			update_option( 'gather_grove_version', GATHER_GROVE_VERSION );
+		}
+	}
+
+	/**
+	 * For each `notice_default` email callout whose Extra Info was saved
+	 * blank, store the default text (see the migration comment in
+	 * maybe_upgrade()). Never-saved entries are left alone — the sender
+	 * already shows the default for those — and saved text is never touched.
+	 */
+	public static function seed_email_notice_defaults(): void {
+		$option = get_option( 'gather_grove_email', [] );
+		if ( ! is_array( $option ) || ! is_array( $option['templates'] ?? null ) ) {
+			return;
+		}
+
+		$changed = false;
+		foreach ( \GatherGrove\Booking\Admin\Settings\EmailSettings::get_template_keys() as $key => $info ) {
+			if ( empty( $info['notice_default'] ) || ! is_array( $option['templates'][ $key ] ?? null ) ) {
+				continue;
+			}
+			$entry = $option['templates'][ $key ];
+			if ( array_key_exists( 'extra_info', $entry ) && '' === trim( (string) $entry['extra_info'] ) ) {
+				$option['templates'][ $key ]['extra_info'] = \GatherGrove\Booking\Admin\Settings\EmailSettings::default_notice( (string) $key );
+				$changed = true;
+			}
+		}
+
+		if ( $changed ) {
+			update_option( 'gather_grove_email', $option );
 		}
 	}
 
@@ -1224,6 +1275,16 @@ final class Upgrader {
 		return self::apply_column_migration( DbTables::sessions(), [
 			'zoom_meeting_id' => 'BIGINT UNSIGNED NULL',
 		], 'Session zoom_meeting_id column' );
+	}
+
+	/**
+	 * Adds gg_sessions.virtual_url_source (regular meeting room). See
+	 * OnlineLinkResolver for the values; NULL = written before the column.
+	 */
+	private static function add_session_virtual_url_source_column(): bool {
+		return self::apply_column_migration( DbTables::sessions(), [
+			'virtual_url_source' => 'VARCHAR(20) NULL',
+		], 'Session virtual_url_source column' );
 	}
 
 	/**

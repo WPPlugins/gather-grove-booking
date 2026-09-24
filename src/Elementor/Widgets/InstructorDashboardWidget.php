@@ -1240,7 +1240,7 @@ final class InstructorDashboardWidget extends \Elementor\Widget_Base {
 				"SELECT s.id, s.class_id, s.start_datetime, s.end_datetime,
 						s.capacity, s.seats_taken, s.status, s.location_id,
 						s.is_substitute, s.sub_instructor_id, s.instructor_id,
-						s.virtual_url, s.zoom_meeting_id,
+						s.virtual_url, s.zoom_meeting_id, s.virtual_url_source,
 						p.post_title AS class_name,
 						lp.post_title AS location_name
 				 FROM %i s
@@ -1436,17 +1436,24 @@ final class InstructorDashboardWidget extends \Elementor\Widget_Base {
 			}
 			echo '</div>';
 
-			// Virtual session: the host's Start link (plugin-created Zoom
-			// meeting — resolves Zoom's short-lived start_url at click time via
-			// ZoomHostStartLink) and the attendee join link. Same-day-or-future
-			// scheduled sessions only; a past or cancelled session has nothing
-			// to start.
+			// Virtual session: the host's button and the attendee join link.
+			// Host button (ZoomHostStartLink::host_url): a plugin-created Zoom
+			// meeting gets "Start Zoom Meeting" (resolves Zoom's short-lived
+			// start_url at click time); a facilitator's regular room or a
+			// class's fixed link gets "Open Meeting Room", which is simply that
+			// link — there is no separate host URL, and no old meeting to point
+			// at. Same-day-or-future scheduled sessions only; a past or
+			// cancelled session has nothing to start.
 			$virtual_url = (string) ( $session->virtual_url ?? '' );
 			if ( '' !== $virtual_url && ! $is_cancelled && ! $is_completed && ! $is_past_day ) {
+				$host_url = ZoomHostStartLink::host_url( $session );
 				echo '<div class="gg-booking-instructor-dashboard__virtual-actions">';
 				if ( ZoomHostStartLink::has_meeting( $session ) ) {
-					echo '<a class="gg-booking-btn gg-booking-btn--primary gg-booking-btn--sm gg-booking-instructor-dashboard__start-meeting-btn" target="_blank" rel="noopener" href="' . esc_url( ZoomHostStartLink::url( (int) $session->id ) ) . '">'
+					echo '<a class="gg-booking-btn gg-booking-btn--primary gg-booking-btn--sm gg-booking-instructor-dashboard__start-meeting-btn" target="_blank" rel="noopener" href="' . esc_url( $host_url ) . '">'
 						. esc_html__( 'Start Zoom Meeting', 'gather-grove-booking' ) . '</a>';
+				} elseif ( '' !== $host_url ) {
+					echo '<a class="gg-booking-btn gg-booking-btn--primary gg-booking-btn--sm gg-booking-instructor-dashboard__start-meeting-btn gg-booking-instructor-dashboard__open-room-btn" target="_blank" rel="noopener" href="' . esc_url( $host_url ) . '">'
+						. esc_html__( 'Open Meeting Room', 'gather-grove-booking' ) . '</a>';
 				}
 				echo '<a class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-instructor-dashboard__join-btn" target="_blank" rel="noopener" href="' . esc_url( $virtual_url ) . '">'
 					. esc_html__( 'Join Link', 'gather-grove-booking' ) . '</a>';

@@ -218,7 +218,7 @@ final class ServiceMetaBox {
 							value="<?php echo esc_attr( $buffer_after > 0 ? (string) $buffer_after : '0' ); ?>"
 							min="0" step="5" class="small-text"> <?php esc_html_e( 'min after', 'gather-grove-booking' ); ?>
 					</label>
-					<p class="description"><?php esc_html_e( 'Prep / cleanup buffer applied around each booked slot. Reserved for a future conflict-detection feature; not enforced today.', 'gather-grove-booking' ); ?></p>
+					<p class="description"><?php esc_html_e( 'Time kept free before and after each appointment. A slot is not offered when the provider or room has a class or another booking inside this margin.', 'gather-grove-booking' ); ?></p>
 				</td>
 			</tr>
 			<tr>
@@ -277,7 +277,7 @@ final class ServiceMetaBox {
 						data-nonce="<?php echo esc_attr( wp_create_nonce( 'gather_grove_quick_add' ) ); ?>">
 						+ <?php esc_html_e( 'Add New Room', 'gather-grove-booking' ); ?>
 					</a>
-					<p class="description"><?php esc_html_e( 'Optional. When set, appointments at this service are blocked from overlapping other bookings in the same room.', 'gather-grove-booking' ); ?></p>
+					<p class="description"><?php esc_html_e( 'Optional. When set, a slot is not offered while a class or another appointment is using this room.', 'gather-grove-booking' ); ?></p>
 				</td>
 			</tr>
 			<tr>

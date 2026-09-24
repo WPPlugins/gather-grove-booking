@@ -108,9 +108,9 @@ $display_intro = ! empty( $intro )
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 28px;">
 	<tr>
 		<td align="center">
-			<a href="<?php echo esc_url( $payment_url ?? '' ); ?>"
+			<a href="<?php echo esc_url( ! empty( $cta_url ) ? (string) $cta_url : $payment_url ?? '' ); ?>"
 				style="display:inline-block;padding:14px 36px;background-color:<?php echo esc_attr( $gg_btn_bg ); ?>;color:<?php echo esc_attr( $gg_btn_text ); ?>;text-decoration:none;border-radius:<?php echo (int) $gg_btn_radius; ?>px;font-size:16px;font-weight:600;">
-				<?php esc_html_e( 'Pay Now', 'gather-grove-booking' ); ?>
+				<?php echo esc_html( ! empty( $cta_label ) ? (string) $cta_label : __( 'Pay Now', 'gather-grove-booking' ) ); ?>
 			</a>
 		</td>
 	</tr>

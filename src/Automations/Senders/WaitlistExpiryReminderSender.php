@@ -26,6 +26,7 @@ defined( 'ABSPATH' ) || exit;
 use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\Admin\Settings\SettingsManager;
 use GatherGrove\Booking\Utilities\DateTimeHelper;
+use GatherGrove\Booking\Utilities\LabelHelper;
 
 final class WaitlistExpiryReminderSender extends AutomationSender {
 
@@ -94,6 +95,7 @@ final class WaitlistExpiryReminderSender extends AutomationSender {
 		if ( ! empty( $row->class_id ) ) {
 			$class_post       = get_post( (int) $row->class_id );
 			$this->class_name = $class_post ? (string) $class_post->post_title : '';
+			$this->label_class_id = (int) $row->class_id;
 		}
 
 		// Format session date/time in the location's timezone.
@@ -153,21 +155,21 @@ final class WaitlistExpiryReminderSender extends AutomationSender {
 		$intro    = $this->template_intro( 'waitlist_expiry_reminder', $tokens );
 		$fallback = sprintf(
 			/* translators: 1: client name 2: class name 3: session when */
-			__( "Hi %1\$s — %2\$s on %3\$s is coming up and you're still on the waitlist. The class hasn't opened up a spot yet, but we'll let you know if it does. If you'd rather try a different session, browse the schedule below.", 'gather-grove-booking' ),
+			__( "Hi %1\$s — %2\$s on %3\$s is coming up and you're still on the waitlist. The {class_label_singular_lower} hasn't opened up a spot yet, but we'll let you know if it does. If you'd rather try a different session, browse the schedule below.", 'gather-grove-booking' ),
 			$this->client_name,
 			$this->class_name,
 			$this->session_when
 		);
 
 		$details = [
-			[ 'label' => __( 'Class', 'gather-grove-booking' ),    'value' => $this->class_name ],
+			[ 'label' => LabelHelper::class_singular_for( $this->label_class_id ), 'value' => $this->class_name ],
 			[ 'label' => __( 'When', 'gather-grove-booking' ),     'value' => $this->session_when ],
 			[ 'label' => __( 'Position', 'gather-grove-booking' ), 'value' => $this->position > 0 ? '#' . $this->position : '' ],
 		];
 
 		return $this->get_template( 'automation-generic.php', [
 			'heading'   => $this->template_heading( 'waitlist_expiry_reminder', __( 'Still on the waitlist', 'gather-grove-booking' ), $tokens ),
-			'intro'     => '' !== $intro ? $intro : $fallback,
+			'intro'     => '' !== $intro ? $intro : $this->replace_tokens( $fallback, $tokens ),
 			'details'   => $details,
 			'cta_label' => $this->template_cta_label( 'waitlist_expiry_reminder', __( 'Browse other sessions', 'gather-grove-booking' ), $tokens ),
 			'cta_url'   => $this->template_cta_url( 'waitlist_expiry_reminder', $this->browse_url() ),

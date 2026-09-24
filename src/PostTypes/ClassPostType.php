@@ -289,7 +289,7 @@ final class ClassPostType {
 			// Cancel every confirmed booking on the session.
 			$bookings = $wpdb->get_results(
 				$wpdb->prepare(
-					"SELECT id FROM %i
+					"SELECT * FROM %i
 					 WHERE session_id = %d
 					   AND status = %s",
 					$bookings_t,
@@ -322,6 +322,19 @@ final class ClassPostType {
 				);
 
 				++$bookings_cancelled;
+
+				// Hand back what the booking used — pack session, session
+				// credit, studio credit, invoice (1.183.0). The studio removed
+				// the class, so this is never a late cancel.
+				( new \GatherGrove\Booking\Services\BookingService() )->restore_entitlements( $booking, [
+					'balance_reason' => __( 'Class cancelled by the studio — returned to credit', 'gather-grove-booking' ),
+				] );
+				// The studio cancelled: a card payment always goes back to the card (1.184.0).
+				\GatherGrove\Booking\Services\CancellationRefund::refund(
+					$booking,
+					\GatherGrove\Booking\Services\CancellationRefund::TO_CARD,
+					__( 'Class cancelled by the studio — refunded', 'gather-grove-booking' )
+				);
 
 				/**
 				 * Notify the client that their booking has been cancelled.

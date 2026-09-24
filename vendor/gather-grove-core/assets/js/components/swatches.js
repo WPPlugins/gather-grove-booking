@@ -67,6 +67,54 @@
 
 		fill( input, hex );
 		mark( row, hex );
+		closeAll();
+	} );
+
+	// ── The compact row's "More colours" popover ─────────────────────
+
+	function closeAll() {
+		var open = document.querySelectorAll( '.gg-swatches__all:not([hidden])' );
+
+		for ( var i = 0; i < open.length; i++ ) {
+			open[ i ].hidden = true;
+
+			var more = open[ i ].parentNode.querySelector( '.gg-swatches__more' );
+
+			if ( more ) {
+				more.setAttribute( 'aria-expanded', 'false' );
+			}
+		}
+	}
+
+	document.addEventListener( 'click', function ( event ) {
+		var more = event.target && event.target.closest ? event.target.closest( '.gg-swatches__more' ) : null;
+
+		if ( ! more ) {
+			// A click anywhere else closes an open library.
+			if ( ! ( event.target.closest && event.target.closest( '.gg-swatches__all' ) ) ) {
+				closeAll();
+			}
+
+			return;
+		}
+
+		event.preventDefault();
+
+		var all = more.parentNode.querySelector( '.gg-swatches__all' );
+		var opening = all && all.hidden;
+
+		closeAll();
+
+		if ( all && opening ) {
+			all.hidden = false;
+			more.setAttribute( 'aria-expanded', 'true' );
+		}
+	} );
+
+	document.addEventListener( 'keydown', function ( event ) {
+		if ( 'Escape' === event.key ) {
+			closeAll();
+		}
 	} );
 
 	// Reflect a value typed or picked elsewhere.

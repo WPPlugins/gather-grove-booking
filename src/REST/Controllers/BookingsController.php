@@ -33,6 +33,7 @@ use GatherGrove\Booking\Services\CapacityService;
 use GatherGrove\Booking\Services\ClientService;
 use GatherGrove\Booking\Services\DemoMode;
 use GatherGrove\Booking\Services\PackageService;
+use GatherGrove\Booking\Services\PayAtDoor;
 use GatherGrove\Booking\Services\PromoCodeService;
 use GatherGrove\Booking\Services\PromoGrantService;
 use GatherGrove\Booking\Services\TransactionService;
@@ -919,6 +920,19 @@ final class BookingsController {
 		// never engaged from this controller.
 		$bypass_waitlist = false;
 
+		// Pay at the door (#254): a price is owed, nothing funded it (no pack,
+		// no studio credit, not a demo), and there is no gateway to charge.
+		// The booking is recorded as unpaid with the amount due — never as
+		// free — and settled by staff when the money is collected.
+		$pay_at_door = ! $payment_required
+			&& ! $pay_with_balance
+			&& ! $pay_with_balance_and_card
+			&& 'package' !== $booking_type
+			&& 'package' !== $requested_payment_method
+			&& empty( $client_package_id )
+			&& ! DemoMode::should_stamp_demo( $session_id )
+			&& PayAtDoor::applies( (float) $amount, null !== PaymentManager::get_active() );
+
 		// Create the booking first (seat is held; payment pending).
 		$service = new BookingService();
 		$result  = $service->create_booking( [
@@ -965,6 +979,7 @@ final class BookingsController {
 			// much to pull from studio credit inside its transaction.
 			'balance_debit_amount' => $pay_with_balance_and_card ? $split_balance_amt : null,
 			'amount_paid'       => ( $pay_with_balance || $pay_with_balance_and_card ) ? (float) $amount : 0.00,
+			'total_amount'      => $pay_at_door ? (float) $amount : null,
 			'payment_status'    => ( $pay_with_balance || $pay_with_balance_and_card )
 				? 'paid'
 				: ( $payment_required ? 'pending' : ( $amount <= 0.00 ? 'free' : 'pending' ) ),
@@ -972,7 +987,7 @@ final class BookingsController {
 				? 'balance_and_card'
 				: ( $pay_with_balance
 					? 'balance'
-					: ( $payment_required ? 'stripe' : null ) ),
+					: ( $payment_required ? 'stripe' : ( $pay_at_door ? PayAtDoor::METHOD : null ) ) ),
 			'transaction_id'    => $pay_with_balance_and_card ? $split_card_pi_id : null,
 			'notes'             => $notes,
 			'tnc_accepted'      => $tnc_accepted,
@@ -1459,8 +1474,26 @@ final class BookingsController {
 		$booking_id = Booking::resolve_handle( $request->get_param( 'id' ) );
 		$reason     = sanitize_textarea_field( (string) $request->get_param( 'reason' ) );
 
+		// The cancellation window is enforced here (1.184.0, rule 162). Until
+		// now `booking.cancellation_window_hours` was only quoted in emails:
+		// every self-cancel was "on time", even at the door. Inside the window
+		// it is a late cancel — seat released, nothing refunded (rule 156).
+		global $wpdb;
+		$start = (string) $wpdb->get_var(
+			$wpdb->prepare(
+				'SELECT s.start_datetime FROM %i b JOIN %i s ON s.id = b.session_id WHERE b.id = %d',
+				DbTables::bookings(),
+				DbTables::sessions(),
+				$booking_id
+			)
+		);
+		$is_late = \GatherGrove\Booking\Services\CancellationRefund::is_inside_window( $start );
+
 		$service = new BookingService();
-		$success = $service->cancel_booking( $booking_id, $reason, get_current_user_id() );
+		\GatherGrove\Booking\Services\CancellationRefund::$last = null;
+		$success = $is_late
+			? $service->late_cancel_booking( $booking_id, $reason, get_current_user_id() )
+			: $service->cancel_booking( $booking_id, $reason, get_current_user_id() );
 
 		if ( ! $success ) {
 			return new \WP_Error(
@@ -1470,10 +1503,20 @@ final class BookingsController {
 			);
 		}
 
+		$refund  = \GatherGrove\Booking\Services\CancellationRefund::$last;
+		$message = $is_late
+			? __( 'Booking cancelled. Because it was within the cancellation window, this counts as a late cancel and nothing is refunded.', 'gather-grove-booking' )
+			: __( 'Booking cancelled.', 'gather-grove-booking' );
+		if ( ! $is_late && is_array( $refund ) && '' !== ( $refund['message'] ?? '' ) ) {
+			$message .= ' ' . $refund['message'];
+		}
+
 		return new \WP_REST_Response(
 			[
-				'success' => true,
-				'message' => __( 'Booking cancelled.', 'gather-grove-booking' ),
+				'success'     => true,
+				'late_cancel' => $is_late,
+				'refund'      => $refund,
+				'message'     => $message,
 			],
 			200
 		);
@@ -1816,34 +1859,9 @@ final class BookingsController {
 	 *                 (the buyer keeps slightly more credit; the total is unchanged).
 	 */
 	public static function split_portions( float $amount, float $available_balance ): array {
-		$amount = round( $amount, 2 );
-
-		if ( $amount <= 0 ) {
-			return [ 'mode' => 'card', 'balance' => 0.00, 'card' => 0.00 ];
-		}
-		if ( $available_balance >= $amount ) {
-			return [ 'mode' => 'balance', 'balance' => $amount, 'card' => 0.00 ];
-		}
-		if ( $available_balance <= 0 ) {
-			return [ 'mode' => 'card', 'balance' => 0.00, 'card' => $amount ];
-		}
-
-		$balance = round( min( $available_balance, $amount ), 2 );
-		$card    = round( $amount - $balance, 2 );
-		if ( $card > 0 && $card < 0.50 ) {
-			$shift   = round( 0.50 - $card, 2 );
-			$card    = 0.50;
-			$balance = round( $balance - $shift, 2 );
-		}
-
-		// Degenerate sub-dollar prices: if flooring the card at 50¢ leaves no
-		// balance to apply, it isn't a split — it's a plain card charge.
-		if ( $balance <= 0 ) {
-			return [ 'mode' => 'card', 'balance' => 0.00, 'card' => $amount ];
-		}
-
-		return [ 'mode' => 'split', 'balance' => $balance, 'card' => $card ];
+		return \GatherGrove\Booking\Payments\BalanceCheckout::portions( $amount, $available_balance );
 	}
+
 
 	/**
 	 * Charges the card portion of a split (balance + card) booking, synchronously.
@@ -1865,122 +1883,16 @@ final class BookingsController {
 		string $existing_pi_id,
 		int $session_id
 	): array {
-		try {
-			// 3DS resubmit: verify the already-confirmed intent rather than
-			// re-charge. The id is client-supplied, so it goes through the same
-			// verifier as the drop-in path (audit B9): succeeded, for at least
-			// the card portion, in the site's currency, tagged as a split for
-			// THIS session — and never one already settling another booking
-			// (a replayed $50 intent must not shrink a $60 booking's debit).
-			if ( '' !== $existing_pi_id ) {
-				$verdict = \GatherGrove\Booking\Payments\PaymentIntentVerifier::verify(
-					$existing_pi_id,
-					$card_amount,
-					$currency,
-					[
-						'gg_object_type' => 'split_booking',
-						'session_id'     => (string) $session_id,
-					]
-				);
-				if ( ! $verdict['ok'] ) {
-					return [
-						'result'   => 'error',
-						'wp_error' => new \WP_Error(
-							'gg_split_card_unconfirmed',
-							__( 'Card payment was not completed. Please try again.', 'gather-grove-booking' ),
-							[ 'status' => 402, 'reason' => $verdict['error'] ]
-						),
-					];
-				}
-				if ( \GatherGrove\Booking\Payments\PaymentIntentVerifier::already_consumed( $existing_pi_id ) ) {
-					return [
-						'result'   => 'error',
-						'wp_error' => new \WP_Error(
-							'gg_split_card_replayed',
-							__( 'That card payment has already been used for another booking.', 'gather-grove-booking' ),
-							[ 'status' => 402 ]
-						),
-					];
-				}
-				return [
-					'result'            => 'succeeded',
-					'payment_intent_id' => $existing_pi_id,
-					'card_amount'       => (float) $verdict['amount_received'],
-				];
-			}
-
-			if ( '' === $payment_method_id ) {
-				return [
-					'result'   => 'error',
-					'wp_error' => new \WP_Error(
-						'gg_split_card_required',
-						__( 'Card details are required to cover the remaining balance.', 'gather-grove-booking' ),
-						[ 'status' => 400 ]
-					),
-				];
-			}
-
-			$stripe = new \Stripe\StripeClient(
-				(string) \GatherGrove\Booking\Admin\Settings\SettingsManager::get( 'payments.stripe_secret_key' )
-			);
-
-			$intent = $stripe->paymentIntents->create( [
-				'amount'              => (int) round( $card_amount * 100 ),
-				'currency'            => strtolower( $currency ),
-				'payment_method'      => $payment_method_id,
-				'confirmation_method' => 'manual',
-				'confirm'             => true,
-				'return_url'          => home_url(),
-				'metadata'            => [
-					'gg_object_type' => 'split_booking',
-					'session_id'     => (string) $session_id,
-					'plugin'         => 'gather-grove-booking',
-				],
-			] );
-
-			if ( 'requires_action' === $intent->status ) {
-				return [
-					'result'            => 'requires_action',
-					'client_secret'     => (string) $intent->client_secret,
-					'payment_intent_id' => (string) $intent->id,
-				];
-			}
-			if ( 'succeeded' === $intent->status ) {
-				return [
-					'result'            => 'succeeded',
-					'payment_intent_id' => (string) $intent->id,
-					'card_amount'       => round( (float) $intent->amount / 100, 2 ),
-				];
-			}
-
-			return [
-				'result'   => 'error',
-				'wp_error' => new \WP_Error(
-					'gg_split_card_failed',
-					__( 'Card payment could not be completed.', 'gather-grove-booking' ),
-					[ 'status' => 402 ]
-				),
-			];
-		} catch ( \Stripe\Exception\CardException $e ) {
-			return [
-				'result'   => 'error',
-				'wp_error' => new \WP_Error( 'gg_card_error', $e->getMessage(), [ 'status' => 402 ] ),
-			];
-		} catch ( \Throwable $e ) {
-			Logger::error( 'Split-payment card charge failed', [
-				'session_id' => $session_id,
-				'error'      => $e->getMessage(),
-			] );
-			return [
-				'result'   => 'error',
-				'wp_error' => new \WP_Error(
-					'gg_server_error',
-					__( 'Something went wrong processing your card. Please try again.', 'gather-grove-booking' ),
-					[ 'status' => 500 ]
-				),
-			];
-		}
+		return \GatherGrove\Booking\Payments\BalanceCheckout::charge_card(
+			$card_amount,
+			$currency,
+			$payment_method_id,
+			$existing_pi_id,
+			'split_booking',
+			[ 'session_id' => (string) $session_id ]
+		);
 	}
+
 
 	/**
 	 * Refunds the captured card portion when a split booking fails after the
@@ -1994,48 +1906,9 @@ final class BookingsController {
 		int $client_id,
 		string $reason
 	): void {
-		// Route through the swappable gateway registry (audit D7 Tier-2 seam)
-		// so integration tests can drive this path with a fake gateway.
-		// refund_payment(id, 0.00) = full refund of the card portion, same as
-		// the direct StripeGateway::refund(id, null) call this replaces.
-		$gateway = \GatherGrove\Booking\Payments\PaymentManager::get_active();
-		if ( null === $gateway ) {
-			Logger::error( 'SPLIT-CARD AUTO-REFUND FAILED — no active payment gateway; manual refund required.', [
-				'payment_intent_id' => $pi_id,
-				'amount'            => $card_amount,
-			] );
-			return;
-		}
-		$refund = $gateway->refund_payment( $pi_id, 0.00 );
-
-		if ( $refund['success'] ) {
-			TransactionService::log(
-				'refund',
-				$client_id,
-				-$card_amount,
-				[
-					'stripe_id'      => $refund['refund_id'],
-					'payment_method' => 'stripe',
-					'description'    => sprintf(
-						/* translators: %s: booking failure reason */
-						__( 'Auto-refund (split-payment booking failed): %s', 'gather-grove-booking' ),
-						$reason
-					),
-				]
-			);
-			Logger::info( 'Split-payment card auto-refunded after booking failure', [
-				'payment_intent_id' => $pi_id,
-				'amount'            => $card_amount,
-			] );
-			return;
-		}
-
-		Logger::error( 'Split-payment AUTO-REFUND FAILED — manual intervention required.', [
-			'payment_intent_id' => $pi_id,
-			'amount'            => $card_amount,
-			'refund_error'      => $refund['error'],
-		] );
+		\GatherGrove\Booking\Payments\BalanceCheckout::refund_card( $pi_id, $card_amount, $client_id, $reason );
 	}
+
 
 	/**
 	 * Returns the price for a session based on booking type and class meta.

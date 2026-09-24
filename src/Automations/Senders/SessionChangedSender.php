@@ -101,6 +101,7 @@ final class SessionChangedSender extends AutomationSender {
 		if ( ! empty( $booking->class_id ) ) {
 			$class_post       = get_post( (int) $booking->class_id );
 			$this->class_name = $class_post ? (string) $class_post->post_title : '';
+			$this->label_class_id = (int) $booking->class_id;
 		}
 
 		$old      = is_array( $this->payload['old'] ?? null ) ? $this->payload['old'] : [];
@@ -141,7 +142,7 @@ final class SessionChangedSender extends AutomationSender {
 		return $this->template_subject(
 			'session_changed',
 			/* translators: %s: class name */
-		sprintf( __( 'Update: your %s booking has changed', 'gather-grove-booking' ), $this->class_name ?: __( 'class', 'gather-grove-booking' ) ),
+		sprintf( __( 'Update: your %s booking has changed', 'gather-grove-booking' ), $this->class_name ?: '{class_label_singular_lower}' ),
 			$this->tokens()
 		);
 	}
@@ -151,7 +152,7 @@ final class SessionChangedSender extends AutomationSender {
 		$intro    = $this->template_intro( 'session_changed', $tokens );
 		$fallback = sprintf(
 			/* translators: 1: client name 2: class name */
-			__( 'Hi %1$s, a class you are booked for has been updated. Here is what changed.', 'gather-grove-booking' ),
+			__( 'Hi %1$s, {class_label_with_article} you are booked for has been updated. Here is what changed.', 'gather-grove-booking' ),
 			$this->client_name
 		);
 
@@ -170,13 +171,13 @@ final class SessionChangedSender extends AutomationSender {
 		}
 
 		if ( '' !== $this->old_instructor && $this->old_instructor !== $this->new_instructor ) {
-			$details[] = [ 'label' => __( 'Instructor was', 'gather-grove-booking' ), 'value' => $this->old_instructor ];
-			$details[] = [ 'label' => __( 'Instructor now', 'gather-grove-booking' ), 'value' => $this->new_instructor ];
+			$details[] = [ 'label' => $this->replace_tokens( __( '{instructor_label_singular} was', 'gather-grove-booking' ), [] ), 'value' => $this->old_instructor ];
+			$details[] = [ 'label' => $this->replace_tokens( __( '{instructor_label_singular} now', 'gather-grove-booking' ), [] ), 'value' => $this->new_instructor ];
 		}
 
 		return $this->get_template( 'automation-generic.php', [
-			'heading'   => $this->template_heading( 'session_changed', __( 'Your class has been updated', 'gather-grove-booking' ), $tokens ),
-			'intro'     => '' !== $intro ? $intro : $fallback,
+			'heading'   => $this->template_heading( 'session_changed', __( 'Your {class_label_singular_lower} has been updated', 'gather-grove-booking' ), $tokens ),
+			'intro'     => '' !== $intro ? $intro : $this->replace_tokens( $fallback, $tokens ),
 			'details'   => $details,
 			'cta_label' => $this->template_cta_label( 'session_changed', '', $tokens ),
 			'cta_url'   => $this->template_cta_url( 'session_changed', '' ),

@@ -29,6 +29,28 @@ final class SessionService {
 			'gather_grove_generate_sessions_for_class',
 			[ $this, 'handle_generate_for_class' ]
 		);
+
+		// Studio cancelled a session → give every booking back what it used
+		// (1.183.0). Priority 100 = after SessionCancelledEmail (priority 10),
+		// which finds its recipients among the CONFIRMED bookings. A hook, not
+		// a call inside cancel_session(), because four different places
+		// cancel a session (this service, the Sessions admin page, the class
+		// post type, the series cancel) and every one fires this action.
+		add_action( 'gather_grove_session_cancelled', [ $this, 'retire_bookings_after_cancel' ], 100, 2 );
+	}
+
+	/**
+	 * Handler for gather_grove_session_cancelled (priority 100). Idempotent:
+	 * paths that already cancelled their bookings leave nothing to retire.
+	 *
+	 * @param int    $session_id Cancelled session.
+	 * @param string $reason     Optional reason from the canceller.
+	 */
+	public function retire_bookings_after_cancel( int $session_id, $reason = '' ): void {
+		( new BookingService() )->retire_bookings_for_cancelled_session(
+			$session_id,
+			'' !== (string) $reason ? (string) $reason : __( 'Session cancelled by the studio', 'gather-grove-booking' )
+		);
 	}
 
 	/**
@@ -99,6 +121,9 @@ final class SessionService {
 		// SessionsPage::ajax_cancel_session so admin + instructor share one path.
 		do_action( 'gather_grove_session_cancelled', $session_id, $reason );
 		do_action( 'gather_grove/booking/session_cancelled', $session_id );
+
+		// Bookings are retired + refunded by retire_bookings_after_cancel(),
+		// hooked on the first action above at priority 100 (1.183.0).
 
 		return true;
 	}
@@ -247,7 +272,7 @@ final class SessionService {
 			// ii. Pull confirmed bookings for this session.
 			$bookings = $wpdb->get_results(
 				$wpdb->prepare(
-					"SELECT id, client_id FROM %i
+					"SELECT * FROM %i
 					 WHERE session_id = %d
 					   AND status = %s",
 					$bookings_t,
@@ -302,6 +327,19 @@ final class SessionService {
 				);
 
 				$results['bookings_cancelled']++;
+
+				// Hand back what the booking used — pack session, session
+				// credit, studio credit, invoice (1.183.0; the studio cancelled,
+				// so never a late cancel). Before this a series cancel kept it all.
+				( new BookingService() )->restore_entitlements( $booking, [
+					'balance_reason' => __( 'Class cancelled by the studio — returned to credit', 'gather-grove-booking' ),
+				] );
+				// The studio cancelled: a card payment always goes back to the card (1.184.0).
+				\GatherGrove\Booking\Services\CancellationRefund::refund(
+					$booking,
+					\GatherGrove\Booking\Services\CancellationRefund::TO_CARD,
+					__( 'Class cancelled by the studio — refunded', 'gather-grove-booking' )
+				);
 
 				/**
 				 * Fires after a booking is cancelled as part of a series cancellation.

@@ -73,7 +73,7 @@ final class MilestoneClassCountSender extends AutomationSender {
 			'milestone_class_count',
 			sprintf(
 				/* translators: %d: milestone number */
-				__( "%d classes — that's something to celebrate!", 'gather-grove-booking' ),
+				__( "%d {class_label_plural_lower} — that's something to celebrate!", 'gather-grove-booking' ),
 				$this->milestone
 			),
 			$this->tokens()
@@ -85,20 +85,20 @@ final class MilestoneClassCountSender extends AutomationSender {
 		$intro    = $this->template_intro( 'milestone_class_count', $tokens );
 		$fallback = sprintf(
 			/* translators: 1: client name 2: milestone */
-			__( 'Hi %1$s, you just hit %2$d attended classes with us. That kind of consistency really shows — keep it up!', 'gather-grove-booking' ),
+			__( 'Hi %1$s, you just hit %2$d attended {class_label_plural_lower} with us. That kind of consistency really shows — keep it up!', 'gather-grove-booking' ),
 			$this->client_name,
 			$this->milestone
 		);
 
 		$default_heading = sprintf(
 			/* translators: %d: milestone count */
-			__( "%d classes strong", 'gather-grove-booking' ),
+			__( "%d {class_label_plural_lower} strong", 'gather-grove-booking' ),
 			$this->milestone
 		);
 
 		return $this->get_template( 'automation-generic.php', [
 			'heading'   => $this->template_heading( 'milestone_class_count', $default_heading, $tokens ),
-			'intro'     => '' !== $intro ? $intro : $fallback,
+			'intro'     => '' !== $intro ? $intro : $this->replace_tokens( $fallback, $tokens ),
 			'details'   => [],
 			'cta_label' => $this->template_cta_label( 'milestone_class_count', '', $tokens ),
 			'cta_url'   => $this->template_cta_url( 'milestone_class_count', '' ),

@@ -218,7 +218,7 @@ final class IntakeService {
 				'status'     => 'fail',
 				'entry_uuid' => '',
 				'error_code' => 'intake_required',
-				'reason'     => __( 'This booking requires a short intake form, and forms are currently unavailable. Please contact the studio.', 'gather-grove-booking' ),
+				'reason'     => sprintf( /* translators: %s: the studio with its determiner (e.g. "the studio"), or its name alone when the studio is a name (e.g. "Alana") */ __( 'This booking requires a short intake form, and forms are currently unavailable. Please contact %s.', 'gather-grove-booking' ), \GatherGrove\Booking\Utilities\LabelHelper::studio_ref( 'the' ) ),
 			];
 		}
 

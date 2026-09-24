@@ -28,6 +28,7 @@ defined( 'ABSPATH' ) || exit;
 use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\Admin\Settings\SettingsManager;
 use GatherGrove\Booking\Utilities\DateTimeHelper;
+use GatherGrove\Booking\Utilities\LabelHelper;
 
 final class ClassFullAlertSender extends AutomationSender {
 
@@ -96,6 +97,7 @@ final class ClassFullAlertSender extends AutomationSender {
 		$class_post          = $session->class_id    ? get_post( (int) $session->class_id )    : null;
 		$location_post       = $session->location_id ? get_post( (int) $session->location_id ) : null;
 		$this->class_name    = $class_post    ? (string) $class_post->post_title    : '';
+		$this->label_class_id = (int) ( $session->class_id ?? 0 );
 		$this->location_name = $location_post ? (string) $location_post->post_title : '';
 
 		try {
@@ -167,7 +169,7 @@ final class ClassFullAlertSender extends AutomationSender {
 		);
 
 		$details = [
-			[ 'label' => __( 'Class', 'gather-grove-booking' ),     'value' => $this->class_name ],
+			[ 'label' => LabelHelper::class_singular_for( $this->label_class_id ), 'value' => $this->class_name ],
 			[ 'label' => __( 'When', 'gather-grove-booking' ),      'value' => $this->session_when ],
 			[ 'label' => __( 'Location', 'gather-grove-booking' ),  'value' => $this->location_name ],
 			[ 'label' => __( 'Capacity', 'gather-grove-booking' ),  'value' => sprintf( '%d / %d (%d%%)', $this->seats_taken, $this->capacity, $pct_now ) ],
@@ -175,7 +177,7 @@ final class ClassFullAlertSender extends AutomationSender {
 		];
 
 		return $this->get_template( 'automation-generic.php', [
-			'heading'   => $this->template_heading( 'class_full_alert', __( 'A class is filling up fast', 'gather-grove-booking' ), $tokens ),
+			'heading'   => $this->template_heading( 'class_full_alert', sprintf( /* translators: %s: the studio's word for a class with its article, e.g. "A class". */ __( '%s is filling up fast', 'gather-grove-booking' ), LabelHelper::class_with_article_for( $this->label_class_id, true ) ), $tokens ),
 			'intro'     => '' !== $intro ? $intro : $fallback,
 			'details'   => $details,
 			'cta_label' => $this->template_cta_label( 'class_full_alert', '', $tokens ),

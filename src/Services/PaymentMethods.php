@@ -205,7 +205,7 @@ final class PaymentMethods {
 			return [
 				'status'        => 'error',
 				'client_secret' => '',
-				'message'       => __( 'Bank payments are not switched on for this studio.', 'gather-grove-booking' ),
+				'message'       => sprintf( /* translators: %s: the studio with its determiner (e.g. "this studio"), or its name alone when the studio is a name (e.g. "Alana") */ __( 'Bank payments are not switched on for %s.', 'gather-grove-booking' ), \GatherGrove\Booking\Utilities\LabelHelper::studio_ref( 'this' ) ),
 			];
 		}
 

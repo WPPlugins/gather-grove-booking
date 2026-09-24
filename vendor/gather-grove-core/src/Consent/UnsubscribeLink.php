@@ -75,6 +75,27 @@ final class UnsubscribeLink {
 	/** Query var carrying the optional scope ('all' or a sequence handle). */
 	public const VAR_SCOPE = 'gg_unsub_scope';
 
+	/**
+	 * Query var naming the send the link was minted for (`<kind>:<id>`, e.g.
+	 * `broadcast:12`), so the plugin that renders the page can attribute the
+	 * unsubscribe to the email it came from.
+	 *
+	 * ## 🔑 An attribution hint, deliberately NOT part of the signature
+	 *
+	 * The token signs the member and the channel — the two facts that decide
+	 * whether the link may act. Which email carried the link decides nothing
+	 * about whether the opt-out is honoured; it only decides which broadcast's
+	 * report gets the row. A member who edits it in their address bar can
+	 * misattribute their own unsubscribe to a different email they were sent
+	 * (the renderer checks the send log for that), and nothing else. Signing
+	 * it would mean an old link stopped working the day the format changed —
+	 * and an unsubscribe link that stops working is the one failure this class
+	 * exists to prevent.
+	 *
+	 * @since 0.61.0
+	 */
+	public const VAR_SOURCE = 'gg_unsub_from';
+
 	/** Scope value meaning "all marketing on this channel". */
 	public const SCOPE_ALL = 'all';
 
@@ -85,9 +106,12 @@ final class UnsubscribeLink {
 	 * @param string $channel   A `Consent::CHANNEL_*` constant.
 	 * @param string $scope     `SCOPE_ALL`, or a sequence/broadcast handle for
 	 *                          the narrower "just this one" arm.
+	 * @param string $source    Optional `<kind>:<id>` naming the send this link
+	 *                          rides in — see {@see VAR_SOURCE}. Omitted from
+	 *                          the URL when empty.
 	 * @return string Absolute URL, or '' when the member id is unusable.
 	 */
-	public static function url( int $member_id, string $channel = Consent::CHANNEL_EMAIL, string $scope = self::SCOPE_ALL ): string {
+	public static function url( int $member_id, string $channel = Consent::CHANNEL_EMAIL, string $scope = self::SCOPE_ALL, string $source = '' ): string {
 		if ( $member_id <= 0 || ! function_exists( 'home_url' ) ) {
 			return '';
 		}
@@ -97,6 +121,10 @@ final class UnsubscribeLink {
 			self::VAR_TOKEN  => self::sign( $member_id, $channel ),
 			self::VAR_SCOPE  => $scope,
 		);
+
+		if ( '' !== $source ) {
+			$args[ self::VAR_SOURCE ] = $source;
+		}
 
 		return add_query_arg( $args, home_url( '/' ) );
 	}
