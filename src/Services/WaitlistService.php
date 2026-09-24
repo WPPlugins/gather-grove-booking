@@ -167,6 +167,19 @@ final class WaitlistService {
 		// skips this so a re-join attempt does not re-send the email.
 		do_action( 'gather_grove_waitlist_joined', $waitlist_id, $session_id, $client_id );
 
+		// Activity stream (activity-events.md §2). Silent for guest joins —
+		// a row with only guest_email has no Member the event could be about,
+		// and emit() no-ops on the non-positive id. Demand always reads low
+		// here as a result; count gg_waitlist for that, not this stream.
+		// `(int) null` is 0, which is exactly the guest case — resolve() takes
+		// an int and emit() no-ops on the non-positive result it returns.
+		ActivityEmitter::waitlist_joined(
+			ActivityEmitter::resolve_user_id_from_client_id( (int) $client_id ),
+			$session_id,
+			$waitlist_id,
+			$position
+		);
+
 		return $waitlist_id;
 	}
 
@@ -232,10 +245,13 @@ final class WaitlistService {
 				return false;
 			}
 
-			// Find the next person in line.
+			// Find the next person in line. `client_id` comes along for the
+			// activity emission at the end — read here inside the transaction
+			// rather than re-queried after it, because by then the row may
+			// have been rolled back to 'waiting' underneath us.
 			$entry = $wpdb->get_row(
 				$wpdb->prepare(
-					"SELECT id FROM %i
+					"SELECT id, client_id FROM %i
 					 WHERE session_id = %d AND status = 'waiting'
 					 ORDER BY position ASC
 					 LIMIT 1",
@@ -250,6 +266,7 @@ final class WaitlistService {
 			}
 
 			$waitlist_id = (int) $entry->id;
+			$client_id   = (int) $entry->client_id;
 
 			// Calculate the acceptance deadline in UTC.
 			$accept_window_hours = (int) SettingsManager::get( 'booking.waitlist_accept_window_hours', 12 );
@@ -352,7 +369,51 @@ final class WaitlistService {
 			return false;
 		}
 
+		// 🚨 OUTSIDE the try/catch above, and it has to stay outside.
+		//
+		// That block exists to undo a promotion when a listener throws: it
+		// puts the row back to 'waiting' and releases the held seat. Emitting
+		// inside it would place the entire `gather_grove/activity` bus — and
+		// every current and future subscriber on it, Communities' feed ingest
+		// and Pulse included — inside that undo. A feed-write deadlock would
+		// then quietly cancel a member's offer and hand their seat to the next
+		// person in line. Notifications earn that coupling because an offer
+		// nobody was told about is worse than no offer; a timeline row does
+		// not, and a seat is not ours to spend on bookkeeping.
+		//
+		// Being out here also makes the event mean what it says: it fires only
+		// once the offer has actually survived and gone out.
+		ActivityEmitter::waitlist_promoted(
+			ActivityEmitter::resolve_user_id_from_client_id( $client_id ),
+			$session_id,
+			$waitlist_id
+		);
+
 		return true;
+	}
+
+	/**
+	 * Offers up to $seats freed seats, one waiter each.
+	 *
+	 * promote_next() hands out exactly ONE seat per call, so a group cancel
+	 * (or rejection) that frees N seats must call it N times or N-1 seats sit
+	 * idle behind a queue. Stops at the first refusal — no waiter left, or
+	 * the session is full again.
+	 *
+	 * @param int $session_id Row ID in gg_sessions.
+	 * @param int $seats      Seats just freed (group_size); floored at 1.
+	 *
+	 * @return int Offers actually made.
+	 */
+	public function promote_for_freed_seats( int $session_id, int $seats ): int {
+		$offered = 0;
+		for ( $i = 0; $i < max( 1, $seats ); $i++ ) {
+			if ( ! $this->promote_next( $session_id ) ) {
+				break;
+			}
+			++$offered;
+		}
+		return $offered;
 	}
 
 	/**
@@ -594,27 +655,40 @@ final class WaitlistService {
 			return;
 		}
 
-		$stale_ids = array_map( fn( $row ) => (int) $row->id, $stale_rows );
-
-		// Count expired offers per session so we can release exactly the
-		// right number of held seats for each session in one UPDATE.
+		// Expire each offer with a GUARDED update — the row must still be
+		// 'notified' and still past its deadline at write time. Between the
+		// SELECT above and this write the waiter may have accepted (their
+		// booking flipped the row to 'accepted' and now owns the held seat):
+		// an unguarded UPDATE overwrote that to 'expired' and the release
+		// below then decremented a seat a confirmed booking was standing on.
+		// rows_affected is the only trustworthy count of what actually
+		// expired, so the seat release and the log are built from it.
+		$stale_ids           = [];
 		$expired_per_session = [];
 		foreach ( $stale_rows as $row ) {
-			$sid = (int) $row->session_id;
+			$affected = $wpdb->query(
+				$wpdb->prepare(
+					"UPDATE %i
+					 SET status = 'expired', updated_at = UTC_TIMESTAMP()
+					 WHERE id = %d
+					   AND status = 'notified'
+					   AND accept_by < UTC_TIMESTAMP()",
+					DbTables::waitlist(),
+					(int) $row->id
+				)
+			);
+			if ( false === $affected || (int) $affected < 1 ) {
+				continue; // Accepted / removed since the read — its seat is spoken for.
+			}
+			$stale_ids[] = (int) $row->id;
+			$sid         = (int) $row->session_id;
+
 			$expired_per_session[ $sid ] = ( $expired_per_session[ $sid ] ?? 0 ) + 1;
 		}
 
-		// The expired ids ride as one comma list through FIND_IN_SET() — all
-		// integers from our own SELECT above, never user input (wp.org Round 12).
-		$wpdb->query(
-			$wpdb->prepare(
-				"UPDATE %i
-				 SET status = 'expired', updated_at = UTC_TIMESTAMP()
-				 WHERE FIND_IN_SET( id, %s )",
-				DbTables::waitlist(),
-				implode( ',', $stale_ids )
-			)
-		);
+		if ( empty( $stale_ids ) ) {
+			return;
+		}
 
 		// Release the held seat for each expired offer. GREATEST guards
 		// against any prior drift that would otherwise push seats_taken

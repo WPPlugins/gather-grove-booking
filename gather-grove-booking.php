@@ -3,7 +3,7 @@
  * Plugin Name: Gather Grove Booking
  * Plugin URI:  https://gathergrove.io/docs/booking
  * Description: Class scheduling and booking for studios, wellness centers, and community programs.
- * Version:     1.95.9
+ * Version:     1.178.1
  * Author:      Rob Hewitt / Gather Grove
  * Author URI:  https://gathergrove.io
  * Text Domain: gather-grove-booking
@@ -18,12 +18,12 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'GATHER_GROVE_VERSION',          '1.95.9' );
+define( 'GATHER_GROVE_VERSION',          '1.178.1' );
 // Bump this whenever any CPT/taxonomy/rewrite registration changes — every
 // install will flush its rule cache on next admin page load. Existing studios
 // hit a "page not found" on /classes/{slug}/ when WP's rule cache was built
 // before the CPT registration finalised; the auto-flush is the cure.
-define( 'GATHER_GROVE_REWRITE_VERSION',  '9' );
+define( 'GATHER_GROVE_REWRITE_VERSION',  '10' );
 define( 'GATHER_GROVE_PLUGIN_FILE',      __FILE__ );
 define( 'GATHER_GROVE_PLUGIN_DIR',       plugin_dir_path( __FILE__ ) );
 define( 'GATHER_GROVE_PLUGIN_URL',       plugin_dir_url( __FILE__ ) );
@@ -51,7 +51,7 @@ require_once GATHER_GROVE_PLUGIN_DIR . 'vendor/gather-grove-core/gg-core-loader.
 // vendor/gather-grove-core/src/Core.php::VERSION; bin/vendor-core.sh prints the
 // version it syncs, and CI version-coherence guards the bump.
 GG_Core_Loader::offer(
-	'0.21.0',
+	'0.57.0',
 	GATHER_GROVE_PLUGIN_DIR . 'vendor/gather-grove-core/bootstrap.php'
 );
 

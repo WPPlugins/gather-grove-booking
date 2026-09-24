@@ -325,7 +325,7 @@ final class DemoSeeder {
 					}
 				}
 			}
-			update_post_meta( $cid, 'gg_class_schedule_blocks', wp_json_encode( $blocks_meta ) );
+			update_post_meta( $cid, 'gg_class_schedule_blocks', wp_json_encode( $blocks_meta, JSON_UNESCAPED_UNICODE ) );
 
 			// Team Teaching: seed co-instructors when the catalog lists them.
 			// The seeder inserts sessions directly (not via SessionGenerator),
@@ -339,7 +339,7 @@ final class DemoSeeder {
 					}
 				}
 				if ( ! empty( $co_ids ) ) {
-					update_post_meta( $cid, 'gg_class_co_instructor_ids', wp_json_encode( $co_ids ) );
+					update_post_meta( $cid, 'gg_class_co_instructor_ids', wp_json_encode( $co_ids, JSON_UNESCAPED_UNICODE ) );
 					foreach ( $sessions as $__s ) {
 						\GatherGrove\Booking\Services\SessionInstructors::set_session_team( (int) $__s['id'], $co_ids );
 					}

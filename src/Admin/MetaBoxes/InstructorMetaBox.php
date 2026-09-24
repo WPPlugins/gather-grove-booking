@@ -456,7 +456,7 @@ final class InstructorMetaBox {
 			: [];
 		$specialties = array_values( array_filter( $specialties_raw, 'strlen' ) );
 		$specialties = array_slice( $specialties, 0, 10 );
-		update_post_meta( $post_id, 'gg_instructor_specialties', wp_json_encode( $specialties ) );
+		update_post_meta( $post_id, 'gg_instructor_specialties', wp_json_encode( $specialties, JSON_UNESCAPED_UNICODE ) );
 
 		// External links (repeatable {label,url}) — sanitized + capped by the
 		// shared InstructorLinks helper (same reader/sanitizer the dashboard
@@ -465,7 +465,7 @@ final class InstructorMetaBox {
 			? map_deep( wp_unslash( $_POST['gg_instructor_links'] ), 'sanitize_text_field' ) // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- sanitized field-wise via map_deep here, then strictly (URL scheme, cap) inside InstructorLinks::sanitize().
 			: [];
 		$links     = \GatherGrove\Booking\Utilities\InstructorLinks::sanitize( $links_raw );
-		update_post_meta( $post_id, 'gg_instructor_links', wp_json_encode( $links ) );
+		update_post_meta( $post_id, 'gg_instructor_links', wp_json_encode( $links, JSON_UNESCAPED_UNICODE ) );
 
 		// Custom Labels (rule 124). Per-instructor singular only — plural
 		// is derived from singular via LabelHelper::pluralize() with the

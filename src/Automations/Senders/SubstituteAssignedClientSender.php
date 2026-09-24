@@ -10,6 +10,7 @@
  *
  * Skipped at dispatch when:
  *   - the booking has been cancelled
+ *   - the session has been cancelled (or is otherwise no longer scheduled)
  *   - the substitute has been cleared in the meantime AND the session
  *     is back to its original instructor (the original-state restore
  *     fires its own gather_grove_substitute_cleared event — no need
@@ -51,7 +52,7 @@ final class SubstituteAssignedClientSender extends AutomationSender {
 			$wpdb->prepare(
 				"SELECT b.client_id, b.guest_name, b.guest_email, b.status,
 				        s.id AS session_id, s.start_datetime, s.location_id, s.class_id,
-				        s.is_substitute, s.sub_instructor_id
+				        s.is_substitute, s.sub_instructor_id, s.status AS session_status
 				 FROM %i b
 				 LEFT JOIN %i s ON s.id = b.session_id
 				 WHERE b.id = %d",
@@ -65,6 +66,10 @@ final class SubstituteAssignedClientSender extends AutomationSender {
 			return false;
 		}
 		if ( 'cancelled' === ( $booking->status ?? '' ) ) {
+			return false;
+		}
+		// A cancelled session has no instructor to cover it.
+		if ( 'scheduled' !== ( $booking->session_status ?? '' ) ) {
 			return false;
 		}
 

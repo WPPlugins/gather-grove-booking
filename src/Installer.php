@@ -251,7 +251,10 @@ final class Installer {
 				created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 				updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
 				PRIMARY KEY  (id),
-				UNIQUE KEY session_booking (session_id,booking_id)
+				UNIQUE KEY session_booking (session_id,booking_id),
+				KEY booking_id (booking_id),
+				KEY client_status (client_id,status),
+				KEY status_created (status,created_at)
 			) ENGINE=InnoDB {$charset_collate};"
 		);
 
@@ -270,6 +273,7 @@ final class Installer {
 				purchase_price DECIMAL(10,2) NOT NULL DEFAULT 0.00,
 				pending_rate DECIMAL(10,2) NULL,
 				pending_rate_effective DATETIME NULL,
+				grace_until DATETIME NULL,
 				currency CHAR(3) NOT NULL DEFAULT 'USD',
 				payment_status VARCHAR(20) NOT NULL DEFAULT 'paid',
 				transaction_id VARCHAR(200) NULL,
@@ -320,12 +324,15 @@ final class Installer {
 				stripe_customer_id VARCHAR(200) NULL,
 				phone VARCHAR(30) NULL,
 				date_of_birth DATE NULL,
+				birth_month TINYINT UNSIGNED NULL,
 				emergency_contact_name VARCHAR(100) NULL,
 				emergency_contact_phone VARCHAR(30) NULL,
 				studio_credit_balance DECIMAL(10,2) NOT NULL DEFAULT 0.00,
 				internal_notes TEXT NULL,
 				internal_tags VARCHAR(500) NULL,
 				household_parent_id BIGINT UNSIGNED NULL,
+				household_manager TINYINT(1) NOT NULL DEFAULT 0,
+				household_supported TINYINT(1) NOT NULL DEFAULT 0,
 				is_guest TINYINT(1) NOT NULL DEFAULT 0,
 				is_demo TINYINT(1) NOT NULL DEFAULT 0,
 				guest_token VARCHAR(64) NULL,
@@ -365,7 +372,8 @@ final class Installer {
 				PRIMARY KEY  (id),
 				KEY recipient_email (recipient_email),
 				KEY notification_type (notification_type),
-				KEY sent_at (sent_at)
+				KEY sent_at (sent_at),
+				KEY related (related_type,related_id)
 			) ENGINE=InnoDB {$charset_collate};"
 		);
 
@@ -447,6 +455,8 @@ final class Installer {
 				new_clients_only TINYINT(1) NOT NULL DEFAULT 0,
 				min_quantity SMALLINT UNSIGNED NOT NULL DEFAULT 1,
 				applies_to_renewals TINYINT(1) NOT NULL DEFAULT 0,
+				per_client_period VARCHAR(10) NOT NULL DEFAULT 'lifetime',
+				birthday_month_only TINYINT(1) NOT NULL DEFAULT 0,
 				tiers JSON NULL,
 				expires_at DATETIME NULL,
 				active TINYINT(1) NOT NULL DEFAULT 1,
@@ -728,10 +738,55 @@ final class Installer {
 				signed_at DATETIME NOT NULL,
 				ip_address VARCHAR(45) NOT NULL DEFAULT '',
 				method VARCHAR(16) NOT NULL DEFAULT 'online',
+				entry_uuid CHAR(36) NULL,
 				PRIMARY KEY  (id),
 				UNIQUE KEY uuid (uuid),
 				KEY client_waiver (client_id,waiver_id),
-				KEY waiver_id (waiver_id)
+				KEY waiver_id (waiver_id),
+				KEY entry_uuid (entry_uuid)
+			) ENGINE=InnoDB {$charset_collate};"
+		);
+
+		// -----------------------------------------------------------------------
+		// {prefix}gg_sub_requests — instructor-raised "find me a sub" requests
+		//
+		// Deliberately a REQUEST log, not a second source of truth for who is
+		// teaching. The teaching assignment continues to live where it always
+		// has — sessions.is_substitute + sessions.sub_instructor_id — and a
+		// claim here simply writes that. Two records of "who teaches this" is
+		// precisely the drift this table must not create.
+		//
+		// `status` runs open|claimed|cancelled|expired. The partial-unique
+		// behaviour MySQL lacks is emulated by `open_key`: it holds the
+		// session_id while the row is open and NULL once it is not, so the
+		// UNIQUE index permits any number of closed rows per session but only
+		// one open one. NULLs are not compared by UNIQUE in MySQL, which is
+		// exactly the property being used here.
+		//
+		// dbDelta — see the gg_client_documents note above.
+		// -----------------------------------------------------------------------
+		dbDelta(
+			"CREATE TABLE " . DbTables::sub_requests() . " (
+				id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+				uuid CHAR(36) NOT NULL DEFAULT '',
+				session_id BIGINT UNSIGNED NOT NULL,
+				open_key BIGINT UNSIGNED NULL,
+				requested_by BIGINT UNSIGNED NOT NULL,
+				reason VARCHAR(255) NOT NULL DEFAULT '',
+				status VARCHAR(16) NOT NULL DEFAULT 'open',
+				claimed_by BIGINT UNSIGNED NULL,
+				claimed_at DATETIME NULL,
+				cancelled_at DATETIME NULL,
+				last_escalated_at DATETIME NULL,
+				created_at DATETIME NOT NULL,
+				updated_at DATETIME NOT NULL,
+				PRIMARY KEY  (id),
+				UNIQUE KEY uuid (uuid),
+				UNIQUE KEY one_open_per_session (open_key),
+				KEY session_id (session_id),
+				KEY status (status),
+				KEY requested_by (requested_by),
+				KEY claimed_by (claimed_by)
 			) ENGINE=InnoDB {$charset_collate};"
 		);
 
@@ -776,12 +831,20 @@ final class Installer {
 		// Lifecycle: pending → approved → fulfilled, or pending → rejected. Rows are
 		// never deleted (audit trail, rule 11) — status carries the state. See
 		
+		//
+		// 🔑 `client_id` is WHO THE ACCESS IS FOR; `requested_by_client_id` is
+		// WHO ASKED (1.169.0). They differ whenever a payer requests on behalf
+		// of a household member — the booking gate asks about the member, so
+		// the approval has to land on the member, while every email about the
+		// request still has to reach the adult who filed it. NULL means the
+		// two are the same person, which is what every pre-1.169.0 row is.
 		// -----------------------------------------------------------------------
 		dbDelta(
 			"CREATE TABLE " . DbTables::membership_requests() . " (
 				id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
 				uuid CHAR(36) NOT NULL DEFAULT '',
 				client_id BIGINT UNSIGNED NOT NULL,
+				requested_by_client_id BIGINT UNSIGNED NULL,
 				package_id BIGINT UNSIGNED NOT NULL,
 				status VARCHAR(20) NOT NULL DEFAULT 'pending',
 				proposed_amount DECIMAL(10,2) NULL,

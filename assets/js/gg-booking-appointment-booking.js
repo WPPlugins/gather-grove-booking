@@ -229,6 +229,9 @@
 			selectedSlot: null, // { start_utc, end_utc, start_label, end_label, capacity, seats_taken }
 			stripe:       null,
 			cardElement:  null,
+			// Stripe Element 'change' → complete. False until the booker has
+			// typed a full card; an untouched field never fires the event.
+			cardComplete: false,
 			busy:         false,
 			// Timezone display. studioTz comes from the slots response; viewerTz from Intl.
 			// showStudioTime lets the viewer flip back to studio time — useful when they're
@@ -237,6 +240,9 @@
 			viewerTz:       TZ.viewer(),
 			showStudioTime: false,
 			lastSlots:      [],
+			// The payload of the most recent POST /appointments, replayed verbatim
+			// after the waiver signing flow (#180).
+			lastPayload:    null,
 			// Pre-booking intake: '' until the form is submitted (or the server
 			// pre-satisfied the step from an earlier unconsumed submission).
 			intakeEntryUuid: intakeEl ? ( intakeEl.getAttribute( 'data-intake-entry-uuid' ) || '' ) : ''
@@ -340,6 +346,9 @@
 			state.cardElement = elements.create( 'card' );
 			state.cardElement.mount( cardMount );
 			state.cardElement.on( 'change', function ( e ) {
+				// Tracked so submitBooking() can refuse to create a booking +
+				// PaymentIntent the confirm step would immediately reject.
+				state.cardComplete = !! e.complete;
 				if ( cardErrors ) {
 					cardErrors.textContent = e.error ? e.error.message : '';
 				}
@@ -425,6 +434,13 @@
 		// per-member funding re-resolution.
 		wireMemberSelector( root, paySelect, restUrl, nonce, serviceId, updateStripeVisibility );
 
+		// Promo codes (#181) — own block; null when the widget rendered no row.
+		var promo = wirePromo( root, restUrl, nonce, serviceId, paySelect, updateStripeVisibility );
+
+		// Buy-a-bundle (1.151.0) — the quantity block under the payment select;
+		// null when the widget offered no bundle.
+		var bundle = wireBundlePurchase( root, paySelect, currency );
+
 		// Auto-load the initial day's slots on first render. PHP sets
 		// data-initial-date (today, or the first offered day in calendar mode);
 		// fall back to whatever cell is pre-marked active.
@@ -456,7 +472,8 @@
 		function updateStripeVisibility() {
 			if ( ! cardWrap ) { return; }
 			var method = paySelect ? paySelect.value : '';
-			cardWrap.style.display = ( 'stripe' === method ) ? 'block' : 'none';
+			// A bundle is a card purchase too — the same mount takes the card.
+			cardWrap.style.display = ( 'stripe' === method || 'purchase_package' === method ) ? 'block' : 'none';
 		}
 
 		function loadSlots( date ) {
@@ -554,6 +571,24 @@
 			}
 
 			var method = paySelect ? paySelect.value : 'stripe';
+
+			// Card gate: POST /appointments creates the booking AND the
+			// PaymentIntent before the card is ever confirmed, so an empty or
+			// incomplete card used to leave a seat-holding pending row behind
+			// (which a logged-out booker could not cancel) and the immediate
+			// retry landed on the waitlist. Refuse up front instead — Stripe
+			// would refuse the confirm anyway.
+			if ( ( 'stripe' === method || 'purchase_package' === method ) && state.cardElement && ! state.cardComplete ) {
+				showFeedback( 'Please complete your card details before booking.', true );
+				if ( cardErrors && ! cardErrors.textContent ) {
+					cardErrors.textContent = 'Your card details are incomplete.';
+				}
+				if ( cardWrap && typeof cardWrap.scrollIntoView === 'function' ) {
+					cardWrap.scrollIntoView( { behavior: 'smooth', block: 'center' } );
+				}
+				return;
+			}
+
 			state.busy = true;
 			setBookBusy( true );
 			showFeedback( 'Processing…', false );
@@ -618,6 +653,16 @@
 				payload.book_for_client_id = parseInt( apptMemberRadio.value, 10 );
 			}
 
+			// Service Packs (#70) — the chosen pack row id rides along; the server
+			// re-verifies ownership + service coverage before spending a session.
+			if ( method === 'package' && paySelect ) {
+				var apptPackOpt = paySelect.options[ paySelect.selectedIndex ];
+				var apptPackId  = apptPackOpt ? parseInt( apptPackOpt.dataset.clientPackageId, 10 ) : 0;
+				if ( apptPackId > 0 ) {
+					payload.client_package_id = apptPackId;
+				}
+			}
+
 			// Family Accounts (Phase 2) — when paying with the payer's own balance
 			// spent on a member (owner='payer'), forward the debit target. Server
 			// re-validates (actor + can_manage). Member's-own / self balance carry
@@ -632,27 +677,116 @@
 				}
 			}
 
+			// Buy-a-bundle (1.151.0): the pack + quantity ride along; the card
+			// itself is turned into a PaymentMethod inside sendBooking() so the
+			// post-waiver replay mints a fresh one. Promo codes never apply to
+			// a bundle purchase (the server refuses the combination).
+			if ( method === 'purchase_package' ) {
+				var bundleSel = bundle ? bundle.selection() : null;
+				if ( ! bundleSel ) {
+					state.busy = false;
+					setBookBusy( false );
+					showFeedback( 'Please choose a session bundle.', true );
+					return;
+				}
+				payload.purchase_package_id = bundleSel.packageId;
+				payload.quantity            = bundleSel.quantity;
+			}
+
+			// Promo (#181): forward the validated code so the server re-derives
+			// the discount from the service price. Added before lastPayload is
+			// captured, so the post-waiver replay carries it too.
+			if ( method !== 'purchase_package' && promo && promo.applied() ) {
+				payload.promo_id   = promo.applied().promo_id;
+				payload.promo_code = promo.applied().code;
+				if ( promo.applied().final_amount <= 0 ) {
+					payload.payment_method = 'free';
+				}
+			}
+
+			state.lastPayload = payload;
+			sendBooking( payload );
+		}
+
+		// POST the (possibly replayed) payload and route the outcome. Split out
+		// of submitBooking() so the waiver flow can re-send the exact request
+		// the server refused, without rebuilding it from the form.
+		function sendBooking( payload ) {
+			// Buy-a-bundle: the server charges synchronously (purchase-and-book
+			// pattern), so it needs a PaymentMethod up front. Minted HERE, per
+			// send, rather than in submitBooking(): a PaymentMethod used on a
+			// confirm cannot be reused, and the waiver flow replays this exact
+			// payload after a 403 — a fresh one each time keeps the replay valid.
+			if ( 'purchase_package' === payload.payment_method && ! payload.payment_intent_id ) {
+				if ( ! state.stripe || ! state.cardElement ) {
+					handleBookingError( { message: 'Card field is not ready.' } );
+					return;
+				}
+				state.stripe.createPaymentMethod( { type: 'card', card: state.cardElement } )
+					.then( function ( pm ) {
+						if ( pm.error ) {
+							handleBookingError( { message: pm.error.message || 'Card details are incomplete.' } );
+							return;
+						}
+						var withCard = Object.assign( {}, payload, { payment_method_id: pm.paymentMethod.id } );
+						return postAppointment( withCard ).then( function ( res ) { routeBookingResponse( res, payload ); } );
+					} )
+					.catch( function () {
+						handleBookingError( { message: 'Network error. Please try again.' } );
+					} );
+				return;
+			}
+
 			postAppointment( payload )
-				.then( function ( res ) {
-					if ( ! res.ok ) {
-						handleBookingError( res.body );
-						return;
-					}
-					var body = res.body || {};
-
-					// Stripe path: server returned a client_secret. Confirm
-					// the payment client-side, then we're done — webhook
-					// settles the row.
-					if ( body.requires_payment && body.client_secret ) {
-						confirmStripePayment( body );
-						return;
-					}
-
-					handleBookingSuccess( body );
-				} )
+				.then( function ( res ) { routeBookingResponse( res, payload ); } )
 				.catch( function () {
 					handleBookingError( { message: 'Network error. Please try again.' } );
 				} );
+		}
+
+		// Routes a POST /appointments outcome. `payload` is what was sent
+		// (minus the one-shot payment_method_id) so a 3DS round-trip can
+		// re-POST it with the confirmed intent's id.
+		function routeBookingResponse( res, payload ) {
+			if ( ! res.ok ) {
+				handleBookingError( res.body );
+				return;
+			}
+			var body = res.body || {};
+
+			// Buy-a-bundle 3DS: the card needs authentication. Run it, then
+			// re-POST with the confirmed intent's id — the server verifies it
+			// against the intent's own metadata + amount before fulfilling.
+			if ( 'requires_action' === body.status && body.client_secret ) {
+				if ( ! state.stripe ) {
+					handleBookingError( { message: 'Card field is not ready.' } );
+					return;
+				}
+				state.stripe.handleCardAction( body.client_secret )
+					.then( function ( actionResult ) {
+						if ( actionResult.error ) {
+							handleBookingError( { message: actionResult.error.message || 'Card authentication failed.' } );
+							return;
+						}
+						var resubmit = Object.assign( {}, payload, { payment_intent_id: actionResult.paymentIntent.id } );
+						delete resubmit.payment_method_id;
+						return postAppointment( resubmit ).then( function ( r2 ) { routeBookingResponse( r2, payload ); } );
+					} )
+					.catch( function () {
+						handleBookingError( { message: 'Payment confirmation was interrupted. Please try again.' } );
+					} );
+				return;
+			}
+
+			// Stripe path: server returned a client_secret. Confirm
+			// the payment client-side, then we're done — webhook
+			// settles the row.
+			if ( body.requires_payment && body.client_secret ) {
+				confirmStripePayment( body );
+				return;
+			}
+
+			handleBookingSuccess( body );
 		}
 
 		function postAppointment( payload ) {
@@ -689,7 +823,7 @@
 						// payment_status='pending' booking owned by the
 						// caller (rule 79 — guest-cancel exception, but
 						// applies here too since we're logged in).
-						fireAndForgetCancel( body.booking_id );
+						fireAndForgetCancel( body.booking_uuid || body.booking_id );
 						handleBookingError( { message: result.error.message || 'Card payment failed.' } );
 						return;
 					}
@@ -700,17 +834,21 @@
 					handleBookingSuccess( body );
 				} )
 				.catch( function () {
-					fireAndForgetCancel( body.booking_id );
+					fireAndForgetCancel( body.booking_uuid || body.booking_id );
 					handleBookingError( { message: 'Card payment failed.' } );
 				} );
 		}
 
-		function fireAndForgetCancel( bookingId ) {
-			if ( ! bookingId ) { return; }
-			fetch( restUrl + 'bookings/' + bookingId + '/cancel', {
+		// Prefer the uuid: the cancel route admits a logged-out booker only by
+		// uuid (a numeric id → 401), and the whole point is releasing the seat
+		// right now rather than waiting for the 15-minute sweep.
+		function fireAndForgetCancel( bookingHandle ) {
+			if ( ! bookingHandle ) { return; }
+			fetch( restUrl + 'bookings/' + encodeURIComponent( bookingHandle ) + '/cancel', {
 				method: 'POST',
 				credentials: 'same-origin',
-				headers: { 'X-WP-Nonce': nonce }
+				headers: { 'Content-Type': 'application/json', 'X-WP-Nonce': nonce },
+				body: JSON.stringify( { reason: 'Card payment did not complete.' } )
 			} ).catch( function () { /* best-effort */ } );
 		}
 
@@ -732,6 +870,15 @@
 				html += '<p class="gg-booking-appointment-success-id">'
 					+ escapeHtml( 'Reference: ' + reference ) + '</p>';
 			}
+			// Buy-a-bundle (1.151.0): what is left on the pack just bought.
+			if ( body.bundle ) {
+				var left = body.bundle.sessions_remaining;
+				html += '<p class="gg-booking-appointment-success-bundle">'
+					+ escapeHtml( 'Your bundle: ' + ( left === null || left === undefined
+						? 'unlimited sessions remaining'
+						: left + ( 1 === Number( left ) ? ' session' : ' sessions' ) + ' remaining' ) )
+					+ '</p>';
+			}
 			html    += '</div>';
 
 			root.innerHTML = html;
@@ -750,6 +897,22 @@
 			setBookBusy( false );
 
 			var code = ( body && body.code ) ? String( body.code ) : '';
+
+			// Waiver gate (403 gg_waiver_required). The widget skips the render-time
+			// waiver gate for logged-out bookers (no client row exists yet), so the
+			// server is the first to notice a missing signature — by then it has
+			// created the guest's client row and minted a signing token for it.
+			// Swap the book panel for the signing flow and replay the same
+			// payload once every waiver is signed. Nothing was charged: the
+			// Stripe confirm only runs after a 2xx, so the replay is a plain
+			// re-POST. Before this the refusal was shown with nothing to sign,
+			// and a guest on a waiver-required service could never book (#180).
+			var gate = ( body && body.data ) || {};
+			if ( 'gg_waiver_required' === code && gate.waivers && gate.waivers.length && state.lastPayload ) {
+				startWaiverFlow( gate.waivers, ( gate.data && gate.data.sign_token ) || gate.sign_token || '' );
+				return;
+			}
+
 			showFeedback( ( body && body.message ) || 'Booking failed. Please try again.', true );
 
 			// Concurrent-booking parity with the class flow: if the slot filled
@@ -772,6 +935,190 @@
 				if ( intakeForm )   { intakeForm.style.display = ''; }
 				intakeEl.scrollIntoView( { behavior: 'smooth', block: 'center' } );
 			}
+		}
+
+		/**
+		 * Step-through waiver signing in place of the book panel. Mirrors the
+		 * class flow's renderWaiverSigningInto() (gather-grove-booking.js) —
+		 * same markup classes so the shared stylesheet applies — but lives here
+		 * because that bundle is not enqueued on appointment pages and rule 81
+		 * keeps the IIFEs self-contained.
+		 *
+		 * @param {Array}  waivers   [{id, title, content, version, form_backed, form_url}]
+		 * @param {string} signToken Server-issued credential authorising a
+		 *                           logged-out signature ('' when logged in).
+		 */
+		function startWaiverFlow( waivers, signToken ) {
+			var flowEl = root.querySelector( '.gg-booking-appointment-waiver-flow' );
+			if ( ! flowEl ) {
+				flowEl = document.createElement( 'div' );
+				flowEl.className = 'gg-booking-appointment-waiver-flow';
+				if ( bookPanel && bookPanel.parentNode ) {
+					bookPanel.parentNode.insertBefore( flowEl, bookPanel );
+				} else {
+					root.appendChild( flowEl );
+				}
+			}
+			if ( bookPanel ) { bookPanel.style.display = 'none'; }
+			showFeedback( '', false );
+
+			// A form-backed waiver is signed by completing a Forms form, not by
+			// ticking a box — its content is only an introduction. Those are
+			// listed last as links; no replay, the person books again after.
+			var pending    = [];
+			var formBacked = [];
+			waivers.forEach( function ( w ) {
+				if ( w && w.form_backed && w.form_url ) {
+					formBacked.push( w );
+				} else if ( w && w.id ) {
+					pending.push( w );
+				}
+			} );
+
+			function finish() {
+				if ( flowEl.parentNode ) { flowEl.parentNode.removeChild( flowEl ); }
+				if ( bookPanel ) { bookPanel.style.display = 'block'; }
+				state.busy = true;
+				setBookBusy( true );
+				showFeedback( 'Processing…', false );
+				sendBooking( state.lastPayload );
+			}
+
+			function showFormBacked() {
+				flowEl.innerHTML = '';
+				var titleEl = document.createElement( 'h3' );
+				titleEl.className   = 'gg-booking-waiver-title';
+				titleEl.textContent = 'One more thing before you book';
+				var introEl = document.createElement( 'p' );
+				introEl.className   = 'gg-booking-waiver-form-intro';
+				introEl.textContent = 'Please complete the following, then come back and finish your booking.';
+				flowEl.appendChild( titleEl );
+				flowEl.appendChild( introEl );
+				formBacked.forEach( function ( waiver ) {
+					var row  = document.createElement( 'div' );
+					row.className = 'gg-booking-waiver-form-item';
+					var name = document.createElement( 'strong' );
+					name.textContent = waiver.title;
+					var link = document.createElement( 'a' );
+					link.className   = 'gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-waiver-form-link';
+					link.href        = waiver.form_url;
+					link.target      = '_blank';
+					link.rel         = 'noopener';
+					link.textContent = 'Open the form';
+					row.appendChild( name );
+					row.appendChild( link );
+					flowEl.appendChild( row );
+				} );
+			}
+
+			function showNext() {
+				if ( pending.length === 0 ) {
+					if ( formBacked.length ) {
+						showFormBacked();
+						return;
+					}
+					finish();
+					return;
+				}
+
+				var waiver = pending.shift();
+				flowEl.innerHTML = '';
+
+				var titleEl = document.createElement( 'h3' );
+				titleEl.className   = 'gg-booking-waiver-title';
+				titleEl.textContent = waiver.title || '';
+
+				// Server-sanitised the_content HTML (WaiverService::get_waiver_for_display).
+				var contentEl = document.createElement( 'div' );
+				contentEl.className = 'gg-booking-waiver-content';
+				contentEl.innerHTML = waiver.content || '';
+
+				var agreeLabel = document.createElement( 'label' );
+				agreeLabel.className = 'gg-booking-waiver-agree-label';
+				var checkbox = document.createElement( 'input' );
+				checkbox.type      = 'checkbox';
+				checkbox.id        = 'gg-booking-appt-waiver-agree-' + waiver.id;
+				checkbox.className = 'gg-booking-waiver-agree-checkbox';
+				agreeLabel.appendChild( checkbox );
+				agreeLabel.appendChild( document.createTextNode( ' I have read and agree to this waiver.' ) );
+
+				var waiverFeedback = document.createElement( 'div' );
+				waiverFeedback.className = 'gg-booking-field-feedback';
+
+				var signBtn = document.createElement( 'button' );
+				signBtn.type        = 'button';
+				signBtn.className   = 'gg-booking-btn gg-booking-btn-primary gg-booking-waiver-sign-btn';
+				signBtn.textContent = 'Sign & Continue';
+				signBtn.disabled    = true;
+
+				checkbox.addEventListener( 'change', function () {
+					signBtn.disabled = ! checkbox.checked;
+				} );
+
+				signBtn.addEventListener( 'click', function () {
+					signBtn.disabled    = true;
+					signBtn.textContent = 'Signing…';
+					waiverFeedback.textContent = '';
+
+					signWaiver( waiver.id, waiver.version || '', signToken )
+						.then( function ( result ) {
+							if ( result.ok ) {
+								showNext();
+								return;
+							}
+							signBtn.disabled    = false;
+							signBtn.textContent = 'Sign & Continue';
+							waiverFeedback.textContent = ( result.body && result.body.message ) || 'Something went wrong. Please try again.';
+						} )
+						.catch( function () {
+							signBtn.disabled    = false;
+							signBtn.textContent = 'Sign & Continue';
+							waiverFeedback.textContent = 'Connection error. Please try again.';
+						} );
+				} );
+
+				flowEl.appendChild( titleEl );
+				flowEl.appendChild( contentEl );
+				flowEl.appendChild( agreeLabel );
+				flowEl.appendChild( waiverFeedback );
+				flowEl.appendChild( signBtn );
+			}
+
+			showNext();
+			if ( typeof flowEl.scrollIntoView === 'function' ) {
+				flowEl.scrollIntoView( { behavior: 'smooth', block: 'center' } );
+			}
+		}
+
+		// POST /waivers/{id}/sign. The sign token is what authorises a logged-out
+		// signer (the server reads the client_id out of it); a logged-in signer
+		// is authenticated by the cookie + nonce and the token is simply absent.
+		// book_for_client_id rides along when the booking is for a household
+		// member so the signature records against them (server re-checks
+		// can_manage).
+		function signWaiver( waiverId, version, signToken ) {
+			var body = { version: version };
+			if ( signToken ) {
+				body.sign_token = signToken;
+			}
+			if ( state.lastPayload && state.lastPayload.book_for_client_id ) {
+				body.book_for_client_id = state.lastPayload.book_for_client_id;
+			}
+			return fetch( restUrl + 'waivers/' + encodeURIComponent( waiverId ) + '/sign', {
+				method: 'POST',
+				credentials: 'same-origin',
+				headers: {
+					'Content-Type': 'application/json',
+					'X-WP-Nonce': nonce
+				},
+				body: JSON.stringify( body )
+			} ).then( function ( r ) {
+				return r.json().then( function ( b ) {
+					return { ok: r.ok, body: b };
+				}, function () {
+					return { ok: r.ok, body: null };
+				} );
+			} );
 		}
 
 		function setBookBusy( busy ) {
@@ -810,6 +1157,322 @@
 	}
 
 	/**
+	 * Buy-a-bundle (1.151.0) — the inline quantity block under the payment
+	 * select.
+	 *
+	 * The widget renders one <option value="purchase_package"> per service
+	 * pack the viewer could buy for this service, each carrying the pack's
+	 * data-* (id, variable-qty flag, min/max, unit price, sessions per unit,
+	 * fixed sessions/price). Selecting one reveals the block: a −/+ stepper on
+	 * a variable pack (default = min, clamped to min..max) and the live
+	 * "N sessions × $111 = $333 · 1 used for this appointment, N−1 saved for
+	 * later" line; a fixed pack shows the summary only. The promo row hides
+	 * while a bundle is chosen (the server refuses the combination). Every
+	 * figure is display-only — the server recomputes from the package meta.
+	 *
+	 * Returns { selection() } → { packageId, quantity } for the chosen bundle
+	 * option (null when none is selected), or null when no bundle was offered.
+	 */
+	function wireBundlePurchase( root, paySelect, currency ) {
+		var block = root.querySelector( '.gg-booking-appointment-bundle' );
+		if ( ! block || ! paySelect ) { return null; }
+
+		var stepper  = block.querySelector( '.gg-booking-appointment-bundle-stepper' );
+		var minusBtn = block.querySelector( '.gg-booking-appointment-bundle-minus' );
+		var plusBtn  = block.querySelector( '.gg-booking-appointment-bundle-plus' );
+		var input    = block.querySelector( '.gg-booking-appointment-bundle-qty' );
+		var summary  = block.querySelector( '.gg-booking-appointment-bundle-summary' );
+		var promoRow = root.querySelector( '[data-gg-appt-promo]' );
+		var cur      = block.getAttribute( 'data-currency' ) || currency || 'USD';
+		var qty      = 0;
+
+		function money( n ) {
+			try {
+				return new Intl.NumberFormat( undefined, { style: 'currency', currency: cur } ).format( n );
+			} catch ( e ) {
+				return '$' + Number( n ).toFixed( 2 );
+			}
+		}
+
+		function current() {
+			var o = paySelect.options[ paySelect.selectedIndex ];
+			return ( o && 'purchase_package' === o.value ) ? o : null;
+		}
+
+		function spec( o ) {
+			var variable = '1' === o.dataset.variableQty;
+			var min      = Math.max( 1, parseInt( o.dataset.qtyMin, 10 ) || 1 );
+			var max      = Math.max( min, parseInt( o.dataset.qtyMax, 10 ) || min );
+			return {
+				packageId: parseInt( o.dataset.purchasePackageId, 10 ) || 0,
+				variable:  variable,
+				min:       variable ? min : 1,
+				max:       variable ? max : 1,
+				unitPrice: parseFloat( o.dataset.unitPrice ) || 0,
+				perUnit:   Math.max( 1, parseInt( o.dataset.sessionsPerUnit, 10 ) || 1 ),
+				fixedSessions: parseInt( o.dataset.fixedSessions, 10 ) || 0,
+				fixedPrice:    parseFloat( o.dataset.fixedPrice ) || 0
+			};
+		}
+
+		function clamp( n, sp ) {
+			n = parseInt( n, 10 );
+			if ( isNaN( n ) ) { n = sp.min; }
+			return Math.min( sp.max, Math.max( sp.min, n ) );
+		}
+
+		function render() {
+			var o = current();
+			if ( promoRow ) { promoRow.style.display = o ? 'none' : ''; }
+			if ( ! o ) {
+				block.style.display = 'none';
+				return;
+			}
+			var sp = spec( o );
+			qty = clamp( qty || sp.min, sp );
+			block.style.display = '';
+
+			var sessions, total, line;
+			if ( sp.variable ) {
+				if ( stepper ) { stepper.style.display = ''; }
+				if ( input ) {
+					input.value = String( qty );
+					input.min   = String( sp.min );
+					input.max   = String( sp.max );
+				}
+				if ( minusBtn ) { minusBtn.disabled = qty <= sp.min; }
+				if ( plusBtn )  { plusBtn.disabled  = qty >= sp.max; }
+				sessions = qty * sp.perUnit;
+				total    = Math.round( sp.unitPrice * qty * 100 ) / 100;
+				line     = qty + ( 1 === qty ? ' session' : ' sessions' ) + ' × ' + money( sp.unitPrice ) + ' = ' + money( total );
+			} else {
+				if ( stepper ) { stepper.style.display = 'none'; }
+				sessions = sp.fixedSessions;
+				total    = sp.fixedPrice || sp.unitPrice;
+				line     = ( sessions > 0 ? sessions + ' sessions for ' : '' ) + money( total );
+			}
+			var saved = Math.max( 0, sessions - 1 );
+			line += ' · 1 used for this appointment, ' + saved + ( 1 === saved ? ' session' : ' sessions' ) + ' saved for later';
+			if ( summary ) { summary.textContent = line; }
+		}
+
+		paySelect.addEventListener( 'change', render );
+		if ( minusBtn ) {
+			minusBtn.addEventListener( 'click', function () {
+				var o = current();
+				if ( ! o ) { return; }
+				qty = clamp( qty - 1, spec( o ) );
+				render();
+			} );
+		}
+		if ( plusBtn ) {
+			plusBtn.addEventListener( 'click', function () {
+				var o = current();
+				if ( ! o ) { return; }
+				qty = clamp( qty + 1, spec( o ) );
+				render();
+			} );
+		}
+		if ( input ) {
+			input.addEventListener( 'change', function () {
+				var o = current();
+				if ( ! o ) { return; }
+				qty = clamp( input.value, spec( o ) );
+				render();
+			} );
+		}
+		render();
+
+		return {
+			selection: function () {
+				var o = current();
+				if ( ! o ) { return null; }
+				var sp = spec( o );
+				return { packageId: sp.packageId, quantity: sp.variable ? clamp( qty || sp.min, sp ) : 1 };
+			}
+		};
+	}
+
+	/**
+	 * Promo codes on the appointment rail (#181).
+	 *
+	 * Apply → POST /promo/validate (context appointments, the service price,
+	 * the guest's typed email so per-client gates can run) → on success hold
+	 * { promo_id, code, final_amount } for submitBooking() and rewrite the
+	 * live Total line (and the deposit figure, recomputed from the discounted
+	 * total with the service's deposit rule). Remove undoes all of it. The
+	 * server recomputes every amount from the service price regardless.
+	 *
+	 * Returns { applied() } — null when the widget rendered no promo row.
+	 */
+	function wirePromo( root, restUrl, nonce, serviceId, paySelect, onTotalChanged ) {
+		var row = root.querySelector( '[data-gg-appt-promo]' );
+		if ( ! row ) { return null; }
+
+		var input    = row.querySelector( '.gg-booking-appointment-promo-input' );
+		var applyBtn = row.querySelector( '.gg-booking-appointment-promo-apply' );
+		var feedback = row.querySelector( '.gg-booking-appointment-promo-feedback' );
+		var totalEl  = row.querySelector( '.gg-booking-appointment-total' );
+		var origEl   = row.querySelector( '.gg-booking-appointment-total-original' );
+		var finalEl  = row.querySelector( '.gg-booking-appointment-total-final' );
+		var depEl    = row.querySelector( '.gg-booking-appointment-total-deposit' );
+		if ( ! input || ! applyBtn ) { return null; }
+
+		var price        = parseFloat( row.getAttribute( 'data-price' ) || '0' );
+		var currency     = row.getAttribute( 'data-currency' ) || 'USD';
+		var depositType  = row.getAttribute( 'data-deposit-type' ) || 'none';
+		var depositValue = parseFloat( row.getAttribute( 'data-deposit-value' ) || '0' );
+		var applied      = null;
+		var busy         = false;
+
+		function money( n ) {
+			try {
+				return new Intl.NumberFormat( undefined, { style: 'currency', currency: currency } ).format( n );
+			} catch ( e ) {
+				return '$' + Number( n ).toFixed( 2 );
+			}
+		}
+
+		// Same clamping as DepositCalculator::for_service(): a deposit that
+		// meets or exceeds the total collapses to "no deposit".
+		function depositFor( total ) {
+			if ( 'none' === depositType || depositValue <= 0 || total <= 0 ) { return 0; }
+			var d = 'percent' === depositType ? Math.round( total * depositValue ) / 100 : depositValue;
+			d = Math.max( 0, Math.min( d, total ) );
+			return d >= total ? 0 : Math.round( d * 100 ) / 100;
+		}
+
+		function say( text, isError ) {
+			if ( ! feedback ) { return; }
+			feedback.textContent = text || '';
+			feedback.className = 'gg-booking-promo-feedback gg-booking-appointment-promo-feedback' + ( isError ? ' is-error' : ( text ? ' is-ok' : '' ) );
+		}
+
+		function renderTotal() {
+			var finalAmount = applied ? applied.final_amount : price;
+			if ( finalEl ) { finalEl.textContent = finalAmount <= 0 ? 'Free' : money( finalAmount ); }
+			if ( origEl ) {
+				origEl.textContent    = applied ? money( price ) : '';
+				origEl.style.display  = applied ? '' : 'none';
+			}
+			if ( totalEl ) { totalEl.classList.toggle( 'is-discounted', !! applied ); }
+			if ( depEl ) {
+				var dep = depositFor( finalAmount );
+				depEl.textContent    = dep > 0 ? ' · ' + money( dep ) + ' deposit now' : '';
+				depEl.style.display  = dep > 0 ? '' : 'none';
+			}
+			syncPaymentSelect( finalAmount );
+			if ( typeof onTotalChanged === 'function' ) { onTotalChanged(); }
+		}
+
+		// A code that zeroes the total makes the booking free: offer (and
+		// select) a Free option so the card field hides and the payload says
+		// so. Removing the code puts the select back the way it was.
+		function syncPaymentSelect( finalAmount ) {
+			if ( ! paySelect ) { return; }
+			var freeOpt = paySelect.querySelector( 'option[data-gg-promo-free]' );
+			if ( finalAmount <= 0 ) {
+				if ( ! freeOpt ) {
+					freeOpt = document.createElement( 'option' );
+					freeOpt.value = 'free';
+					freeOpt.textContent = 'Free';
+					freeOpt.setAttribute( 'data-gg-promo-free', '1' );
+					paySelect.appendChild( freeOpt );
+				}
+				paySelect.value = 'free';
+			} else if ( freeOpt ) {
+				if ( paySelect.value === 'free' ) {
+					paySelect.value = paySelect.querySelector( 'option[value="stripe"]' ) ? 'stripe' : paySelect.options[ 0 ].value;
+				}
+				freeOpt.parentNode.removeChild( freeOpt );
+			}
+		}
+
+		function reset() {
+			applied        = null;
+			input.value    = '';
+			input.disabled = false;
+			applyBtn.textContent = 'Apply';
+			say( '', false );
+			renderTotal();
+		}
+
+		function apply() {
+			if ( busy ) { return; }
+			if ( applied ) { reset(); return; }
+
+			var code = ( input.value || '' ).trim();
+			if ( ! code ) {
+				say( 'Enter a promo code.', true );
+				return;
+			}
+
+			// Guest bookers type their email in the panel; members are
+			// resolved from the session server-side.
+			var emailEl = root.querySelector( '.gg-booking-appointment-guest-email' );
+			var body = {
+				code:       code,
+				context:    'appointments',
+				service_id: serviceId,
+				amount:     price,
+				email:      emailEl ? ( emailEl.value || '' ).trim() : ''
+			};
+
+			busy = true;
+			applyBtn.disabled = true;
+			say( 'Checking…', false );
+
+			fetch( restUrl + 'promo/validate', {
+				method: 'POST',
+				credentials: 'same-origin',
+				headers: { 'Content-Type': 'application/json', 'X-WP-Nonce': nonce },
+				body: JSON.stringify( body )
+			} )
+				.then( function ( r ) { return r.json().then( function ( data ) { return { ok: r.ok, data: data }; } ); } )
+				.then( function ( res ) {
+					busy = false;
+					applyBtn.disabled = false;
+					var data = res.data || {};
+					if ( ! res.ok || ! data.valid ) {
+						applied = null;
+						say( data.message || 'Invalid promo code.', true );
+						renderTotal();
+						return;
+					}
+					applied = {
+						promo_id:     parseInt( data.promo_id, 10 ) || 0,
+						code:         code,
+						final_amount: Math.max( 0, parseFloat( data.final_amount ) || 0 ),
+						discount:     parseFloat( data.discount ) || 0,
+						label:        data.label || ''
+					};
+					// Below the Stripe minimum the server books it free.
+					if ( applied.final_amount > 0 && applied.final_amount < 0.5 ) { applied.final_amount = 0; }
+					input.disabled = true;
+					applyBtn.textContent = 'Remove';
+					say( ( applied.label ? applied.label + ' ' : '' ) + 'applied!', false );
+					renderTotal();
+				} )
+				.catch( function () {
+					busy = false;
+					applyBtn.disabled = false;
+					applied = null;
+					say( 'Could not apply code. Please try again.', true );
+					renderTotal();
+				} );
+		}
+
+		applyBtn.addEventListener( 'click', apply );
+		input.addEventListener( 'keydown', function ( e ) {
+			if ( 'Enter' === e.key ) { e.preventDefault(); apply(); }
+		} );
+
+		return {
+			applied: function () { return applied; }
+		};
+	}
+
+	/**
 	 * Family Accounts (Phase 2) — appointment member selector behaviour.
 	 *
 	 * On selecting a member: RE-RESOLVE the studio-credit balance options for the
@@ -827,10 +1490,45 @@
 		// Snapshot the server-rendered self balance option(s) so "Myself" can
 		// restore them without a round-trip.
 		var selfBalanceHtml = [];
+		// Same for the viewer's own service-pack options (Service Packs, #70):
+		// packs are self-only in v1, so they leave while a member is picked and
+		// come back on "Myself".
+		var selfPackHtml = [];
 		if ( paySelect ) {
 			Array.prototype.forEach.call( paySelect.querySelectorAll( 'option[value="balance"]' ), function ( opt ) {
 				selfBalanceHtml.push( opt.outerHTML );
 			} );
+			// Buy-a-bundle options (1.151.0) are self-only too.
+			Array.prototype.forEach.call( paySelect.querySelectorAll( 'option[value="package"], option[value="purchase_package"]' ), function ( opt ) {
+				selfPackHtml.push( opt.outerHTML );
+			} );
+		}
+
+		function removePackOptions() {
+			var hadPackSelected = paySelect.value === 'package' || paySelect.value === 'purchase_package';
+			Array.prototype.forEach.call( paySelect.querySelectorAll( 'option[value="package"], option[value="purchase_package"]' ), function ( opt ) {
+				opt.parentNode.removeChild( opt );
+			} );
+			if ( hadPackSelected ) {
+				var first = paySelect.querySelector( 'option:not([disabled])' );
+				if ( first ) { first.selected = true; }
+			}
+		}
+
+		function restorePackOptions() {
+			if ( ! selfPackHtml.length || paySelect.querySelector( 'option[value="package"], option[value="purchase_package"]' ) ) {
+				return;
+			}
+			var anchor = paySelect.firstChild;
+			selfPackHtml.forEach( function ( html ) {
+				var tmp = document.createElement( 'select' );
+				tmp.innerHTML = html;
+				var opt = tmp.firstChild;
+				if ( anchor ) { paySelect.insertBefore( opt, anchor ); }
+				else { paySelect.appendChild( opt ); }
+			} );
+			var firstPack = paySelect.querySelector( 'option[value="package"]' );
+			if ( firstPack ) { firstPack.selected = true; }
 		}
 
 		function rebuildBalanceOptions( balances ) {
@@ -879,7 +1577,8 @@
 			var memberId = parseInt( e.target.value, 10 ) || 0;
 
 			if ( memberId <= 0 ) {
-				// "Myself" — restore the server-rendered self balance option(s).
+				// "Myself" — restore the server-rendered self balance option(s)
+				// and the viewer's own pack option(s).
 				Array.prototype.forEach.call( paySelect.querySelectorAll( 'option[value="balance"]' ), function ( opt ) {
 					opt.parentNode.removeChild( opt );
 				} );
@@ -891,11 +1590,14 @@
 					if ( anchor ) { paySelect.insertBefore( opt, anchor ); }
 					else { paySelect.appendChild( opt ); }
 				} );
+				restorePackOptions();
 				if ( typeof onRebuilt === 'function' ) { onRebuilt(); }
 				return;
 			}
 
-			// Member — fetch the member + payer balance options.
+			// Member — packs are self-only (v1), then fetch the member + payer
+			// balance options.
+			removePackOptions();
 			var url = restUrl + 'appointments/funding?service_id=' + encodeURIComponent( serviceId )
 				+ '&book_for_client_id=' + encodeURIComponent( memberId );
 			fetch( url, { credentials: 'same-origin', headers: { 'X-WP-Nonce': nonce } } )
@@ -976,6 +1678,12 @@
 				.then( function ( r ) { return r.json().then( function ( b ) { return { ok: r.ok, body: b }; } ); } )
 				.then( function ( result ) {
 					save.disabled = false;
+					if ( result.ok && result.body && result.body.invite ) {
+						// Linking an adult sends an invitation; they join on accept.
+						if ( emailEl ) { emailEl.value = ''; }
+						setFeedback( result.body.message || '', true );
+						return;
+					}
 					if ( ! result.ok || ! result.body || ! result.body.client_id ) {
 						setFeedback( ( result.body && result.body.message ) || 'Could not add that member.', false );
 						return;
@@ -995,11 +1703,40 @@
 		} );
 	}
 
+	/**
+	 * Why a just-linked adult did not become a bookable option. Same copy and
+	 * same placement rules as the booking form's version.
+	 */
+	function showLinkedAdultNote( selector, name ) {
+		var note = selector.querySelector( '.gg-booking-member-selector__linked-note' );
+		if ( ! note ) {
+			note = document.createElement( 'p' );
+			note.className = 'gg-booking-member-selector__linked-note';
+			note.setAttribute( 'role', 'status' );
+			selector.appendChild( note );
+		}
+		note.textContent = ( name ? name : 'That person' )
+			+ ' has been added to your household. Because they have their own account,'
+			+ ' they choose whether you can book for them — they can turn that on from'
+			+ ' the Household section of their account, or the studio can set it up.';
+	}
+
 	function appendMemberOption( selector, member ) {
 		var options = selector.querySelector( '.gg-booking-member-selector__options' );
 		if ( ! options ) {
 			return;
 		}
+
+		// 🚨 Mirrors gather-grove-booking.js exactly (1.168.0): only a
+		// dependent, or an adult who has agreed to be booked for, may be
+		// offered. Appending a plain linked adult would name someone
+		// AppointmentsController then refuses with 403. `--empty` stays put —
+		// nothing bookable was added.
+		if ( ! member.is_dependent && ! member.is_supported ) {
+			showLinkedAdultNote( selector, member.name || '' );
+			return;
+		}
+
 		var label = document.createElement( 'label' );
 		label.className = 'gg-booking-member-selector__option';
 

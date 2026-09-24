@@ -159,6 +159,11 @@ final class Bootstrap {
 				Menu::enqueue_assets( (string) $hook );
 			}
 		);
+
+		// Shared admin chrome on shell-owned screens (0.22.0) — the shell's
+		// three pages plus every folded module page get body.gg-admin, the
+		// same convention each plugin applies to its own screens.
+		add_filter( 'admin_body_class', [ Menu::class, 'add_body_class' ] );
 	}
 
 	/**

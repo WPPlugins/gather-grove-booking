@@ -156,6 +156,14 @@ use GatherGrove\Booking\Elementor\Widgets\SessionsListWidget;
 final class ElementorManager {
 
 	/**
+	 * current_document_has_booking_widget() memo (null = not yet asked).
+	 */
+	private ?bool $document_has_booking_widget = null;
+
+	/** Handle for the canonical design-tokens stylesheet (assets/css/tokens/tokens.css). */
+	public const TOKENS_HANDLE = 'gg-booking-tokens';
+
+	/**
 	 * Registers Elementor hooks. Called from Plugin after 'elementor/loaded'.
 	 */
 	public function init(): void {
@@ -163,6 +171,16 @@ final class ElementorManager {
 			return;
 		}
 
+		// ⚠ This hook was missing until 1.128.0. register_categories() existed,
+		// complete with title and icon, but nothing ever called it — so the
+		// 'gather-grove-booking' category every widget below declares was never
+		// registered, and Elementor's panel only renders sections for
+		// REGISTERED categories. All 15 Booking widgets were therefore absent
+		// from the widget list and reachable only by typing a search term.
+		// Measured in the editor on Elementor 4.0.9: 15 panel sections, none of
+		// them Booking's. Communities, Courses and Forms all hook this; Booking
+		// was the only one that did not.
+		add_action( 'elementor/elements/categories_registered', [ $this, 'register_categories' ] );
 		add_action( 'elementor/widgets/register',                [ $this, 'register_widgets' ] );
 		add_action( 'elementor/dynamic_tags/register',           [ $this, 'register_dynamic_tags' ] );
 		add_action( 'elementor/frontend/after_register_scripts', [ $this, 'register_scripts' ] );
@@ -177,10 +195,12 @@ final class ElementorManager {
 		// enqueuing per-widget. Fires only inside the editor preview.
 		add_action( 'elementor/preview/enqueue_scripts',         [ $this, 'enqueue_preview_scripts' ] );
 
-		// Invalidate ScheduleWidget transient cache whenever a booking lands.
+		// Invalidate ScheduleWidget transient cache whenever a booking lands,
+		// and ONCE per generation run — not per generated session, which was
+		// four range-DELETEs on wp_options for every row a nightly run inserted.
 		add_action( 'gather_grove_booking_confirmed', [ ScheduleWidget::class, 'invalidate_cache' ] );
 		add_action( 'gather_grove_booking_cancelled', [ ScheduleWidget::class, 'invalidate_cache' ] );
-		add_action( 'gather_grove_session_generated', [ ScheduleWidget::class, 'invalidate_cache' ] );
+		add_action( 'gather_grove_sessions_generated', [ ScheduleWidget::class, 'invalidate_cache' ] );
 	}
 
 	/**
@@ -494,7 +514,9 @@ final class ElementorManager {
 			GATHER_GROVE_VERSION,
 			true
 		);
-
+		// Localised at REGISTRATION so the config rides along whenever the
+		// handle reaches the page — by a widget's get_script_depends() at
+		// render, not only by the page-level enqueue below.
 		wp_register_script(
 			'gather-grove-booking',
 			GATHER_GROVE_PLUGIN_URL . 'assets/js/gather-grove-booking.js',
@@ -553,6 +575,10 @@ final class ElementorManager {
 				// "Enable Sign-Up"). Same controller as the GGLogin modal, but
 				// the widget renders its OWN panels so its styling applies.
 				'registerUrl' => esc_url_raw( rest_url( 'gather-grove/booking/v1/auth/register' ) ),
+				// Magic-link request endpoint (LoginWidget "Sign-in Method",
+				// ADR 0013). The link ITSELF lands on /auth/magic — a browser
+				// flow the JS never touches.
+				'magicRequestUrl' => esc_url_raw( rest_url( 'gather-grove/booking/v1/auth/magic-request' ) ),
 				'nonce'       => Nonce::for_output(),
 				'i18n'        => [
 					// Plain __() — JS writes via textContent so pre-escaped
@@ -630,26 +656,157 @@ final class ElementorManager {
 				],
 			]
 		);
+
+		// 🚨 LAST, after every handle above exists. wp_localize_script() on a
+		// handle that is not yet registered returns false and attaches nothing —
+		// 1.162.0 called this before the booking handles were registered, so
+		// `gatherGroveBooking` never reached the schedule page and the booking
+		// script bailed on its first line. AssetLocalizeOrderTest pins this.
+		$this->localize_core_config();
 	}
 
 	/**
 	 * Registers the frontend stylesheet.
 	 */
 	public function register_styles(): void {
+		// Canonical GG design tokens (--gg-color-primary-strong, --gg-color-surface-raised,
+		// spacing/radius/shadow). The widget stylesheet authors against them, so it
+		// must never load without them (issue #177: hover states and the account
+		// popover collapsed to transparent on pages where Communities was not
+		// loading its own copy). Sibling plugins ship the same file; reuse whichever
+		// handle is already registered so the tokens are printed once.
+		$tokens = self::TOKENS_HANDLE;
+		foreach ( [ 'gg-communities-tokens', 'gg-courses-tokens' ] as $sibling ) {
+			if ( wp_style_is( $sibling, 'registered' ) ) {
+				$tokens = $sibling;
+				break;
+			}
+		}
+		if ( self::TOKENS_HANDLE === $tokens && ! wp_style_is( $tokens, 'registered' ) ) {
+			wp_register_style(
+				$tokens,
+				GATHER_GROVE_PLUGIN_URL . 'assets/css/tokens/tokens.css',
+				[],
+				GATHER_GROVE_VERSION
+			);
+		}
+
 		wp_register_style(
 			'gather-grove-booking',
 			GATHER_GROVE_PLUGIN_URL . 'assets/css/gather-grove-booking.css',
-			[],
+			[ $tokens ],
 			GATHER_GROVE_VERSION
 		);
 	}
 
 	/**
-	 * Enqueues the frontend stylesheet on every Elementor-rendered page so
-	 * widgets are styled inside the editor preview as well as on the front end.
+	 * Enqueues the frontend stylesheet page-wide — inside the Elementor editor
+	 * / preview unconditionally (the canvas renders widgets from JS templates
+	 * too, so nothing on the PHP side can declare them), and on the live site
+	 * only when the document actually carries a Booking widget (rule 4).
+	 *
+	 * A widget rendered from somewhere this cannot see (a Theme Builder
+	 * template, a nested template shortcode) still gets the sheet: every
+	 * widget declares it in get_style_depends() and Elementor enqueues that
+	 * at render, exactly as Stripe.js has always ridden on
+	 * get_script_depends(). Non-widget surfaces (ShellStrip) enqueue it
+	 * explicitly themselves.
 	 */
 	public function enqueue_styles(): void {
+		if ( ! $this->should_enqueue_page_wide() ) {
+			return;
+		}
+
 		wp_enqueue_style( 'gather-grove-booking' );
+	}
+
+	/**
+	 * Page-wide enqueue decision shared by enqueue_styles() / enqueue_scripts().
+	 */
+	private function should_enqueue_page_wide(): bool {
+		return $this->is_elementor_editor_context() || $this->current_document_has_booking_widget();
+	}
+
+	/**
+	 * Editor or preview iframe — the contexts where the canvas needs every
+	 * asset up front.
+	 */
+	private function is_elementor_editor_context(): bool {
+		if ( ! class_exists( '\Elementor\Plugin' ) || ! isset( \Elementor\Plugin::$instance ) ) {
+			return false;
+		}
+
+		try {
+			$elementor = \Elementor\Plugin::$instance;
+			if ( isset( $elementor->editor ) && $elementor->editor->is_edit_mode() ) {
+				return true;
+			}
+			if ( isset( $elementor->preview ) && $elementor->preview->is_preview_mode() ) {
+				return true;
+			}
+		} catch ( \Throwable $e ) {
+			return false;
+		}
+
+		return false;
+	}
+
+	/**
+	 * Does the Elementor document being viewed contain a Booking widget
+	 * (any `gg_*` widgetType, at any nesting depth)? Memoised per request.
+	 */
+	private function current_document_has_booking_widget(): bool {
+		if ( null !== $this->document_has_booking_widget ) {
+			return $this->document_has_booking_widget;
+		}
+
+		$this->document_has_booking_widget = false;
+
+		if ( ! class_exists( '\Elementor\Plugin' ) || ! isset( \Elementor\Plugin::$instance ) ) {
+			return false;
+		}
+
+		try {
+			$post_id = (int) get_queried_object_id();
+			if ( $post_id <= 0 ) {
+				$post_id = (int) get_the_ID();
+			}
+			if ( $post_id <= 0 || ! isset( \Elementor\Plugin::$instance->documents ) ) {
+				return false;
+			}
+
+			$document = \Elementor\Plugin::$instance->documents->get( $post_id );
+			if ( ! $document || ! method_exists( $document, 'get_elements_data' ) ) {
+				return false;
+			}
+
+			$this->document_has_booking_widget = self::elements_contain_booking_widget( (array) $document->get_elements_data() );
+		} catch ( \Throwable $e ) {
+			$this->document_has_booking_widget = false;
+		}
+
+		return $this->document_has_booking_widget;
+	}
+
+	/**
+	 * Walks an Elementor elements tree for a `gg_*` widget.
+	 *
+	 * @param array<int, mixed> $elements
+	 */
+	public static function elements_contain_booking_widget( array $elements ): bool {
+		foreach ( $elements as $element ) {
+			if ( ! is_array( $element ) ) {
+				continue;
+			}
+			if ( 'widget' === ( $element['elType'] ?? '' ) && str_starts_with( (string) ( $element['widgetType'] ?? '' ), 'gg_' ) ) {
+				return true;
+			}
+			if ( ! empty( $element['elements'] ) && is_array( $element['elements'] ) && self::elements_contain_booking_widget( $element['elements'] ) ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**
@@ -670,8 +827,17 @@ final class ElementorManager {
 	 * we're rendering on the front end.
 	 */
 	public function enqueue_scripts(): void {
-		wp_enqueue_script( 'gather-grove-booking-core' );
+		if ( ! $this->should_enqueue_page_wide() ) {
+			return;
+		}
 
+		wp_enqueue_script( 'gather-grove-booking-core' );
+	}
+
+	/**
+	 * The `gatherGrove` config object, attached to the registered core handle.
+	 */
+	private function localize_core_config(): void {
 		wp_localize_script(
 			'gather-grove-booking-core',
 			'gatherGrove',
@@ -687,9 +853,14 @@ final class ElementorManager {
 					'cancelConfirm'        => esc_html__( 'Cancel this booking?', 'gather-grove-booking' ),
 					// Payment methods (1.77.0). Written via textContent, so
 					// plain __() per rule 92 for anything with an apostrophe.
-					'removeCardConfirm'    => __( 'Remove this card?', 'gather-grove-booking' ),
+					'removeCardConfirm'    => __( 'Remove this payment method?', 'gather-grove-booking' ),
 					'stripeUnavailable'    => __( 'Card payments are not available right now. Please try again later.', 'gather-grove-booking' ),
+					// Bank accounts (1.102.0). collectBankAccountForSetup is
+					// absent on older Stripe.js, so this is reachable.
+					'bankUnavailable'      => __( 'Adding a bank account is not available in this browser. Please try a different one, or add a card instead.', 'gather-grove-booking' ),
 					'billingChangeError'   => __( 'We could not save that. Please try again.', 'gather-grove-booking' ),
+					'rateChangeError'      => __( 'We could not save that. Please try again.', 'gather-grove-booking' ),
+					'rateChangeInvalid'    => __( 'Please enter an amount.', 'gather-grove-booking' ),
 					'genericError'         => __( 'Something went wrong. Please try again.', 'gather-grove-booking' ),
 					'cancelError'          => esc_html__( 'Cancellation failed. Please try again.', 'gather-grove-booking' ),
 					'saving'               => esc_html__( 'Saving…', 'gather-grove-booking' ),
@@ -718,6 +889,8 @@ final class ElementorManager {
 					// — all written via textContent.
 					'membershipRequestTitle'  => __( 'Request membership', 'gather-grove-booking' ),
 					'membershipRequestIntro'  => __( 'Request this membership. The studio will review it and email you — you won’t be charged until it’s approved.', 'gather-grove-booking' ),
+					'pwywBandHint'            => __( 'Sliding scale: ', 'gather-grove-booking' ),
+					'pwywAgreedHint'          => __( 'Leave blank to pay your agreed rate.', 'gather-grove-booking' ),
 					'membershipRequestNote'   => __( 'Anything you’d like the studio to know? (optional)', 'gather-grove-booking' ),
 					'membershipRequestPhone'  => __( 'Phone number', 'gather-grove-booking' ),
 					'membershipRequestSubmit' => __( 'Submit request', 'gather-grove-booking' ),
@@ -761,6 +934,18 @@ final class ElementorManager {
 					'shortPassword'    => __( 'Password must be at least 8 characters.', 'gather-grove-booking' ),
 					'genericError'     => __( 'Sign-up failed. Please check your details and try again.', 'gather-grove-booking' ),
 					'networkError'     => __( 'Network error. Please check your connection and try again.', 'gather-grove-booking' ),
+					// Phone gate (booking.require_phone, default ON).
+					// AuthController::register() refuses a phone-less
+					// registration, so the modal MUST render the field whenever
+					// the setting is on — without it sign-up is unreachable:
+					// the visitor is told to enter a number with nowhere to
+					// type one. LoginWidget has read this setting since the
+					// gate shipped; GGLogin was never taught to (rule 148 keeps
+					// the two renderers separate, so a fix to one misses the
+					// other).
+					'requirePhone'     => (bool) SettingsManager::get( 'booking.require_phone', true ),
+					'phoneLabel'       => __( 'Phone', 'gather-grove-booking' ),
+					'phoneRequired'    => __( 'Please enter a phone number.', 'gather-grove-booking' ),
 				],
 			]
 		);
@@ -790,7 +975,18 @@ final class ElementorManager {
 			'currencySymbol'       => \GatherGrove\Booking\Utilities\CurrencyHelper::symbol(
 				(string) SettingsManager::get( 'general.currency', 'USD' )
 			),
+			// The ISO code itself, lowercased, for Stripe Elements. The deferred
+			// -intent Payment Element (1.116.0) is constructed in the browser
+			// before any intent exists, so it needs the currency up front to
+			// decide which payment methods this studio can actually offer —
+			// `currencySymbol` above is for display and cannot answer that.
+			'currency'             => strtolower( (string) SettingsManager::get( 'general.currency', 'USD' ) ),
 			'i18n'                 => [
+				// Variable-quantity packs (1.150.0) — the card / modal total line.
+				'total'         => __( 'Total', 'gather-grove-booking' ),
+				'for'           => _x( 'for', 'as in "Total: $333 for 3 sessions"', 'gather-grove-booking' ),
+				'session'       => __( 'session', 'gather-grove-booking' ),
+				'sessions'      => __( 'sessions', 'gather-grove-booking' ),
 				'submitting'    => __( 'Processing…', 'gather-grove-booking' ),
 				'success'       => __( 'Booking confirmed!', 'gather-grove-booking' ),
 				'waitlistAdded' => __( "You've been added to the waitlist. We'll notify you if a spot opens up.", 'gather-grove-booking' ),
@@ -800,8 +996,17 @@ final class ElementorManager {
 				'waiverAgree'   => __( 'I have read and agree to this waiver.', 'gather-grove-booking' ),
 				'waiverSign'    => __( 'Sign & Continue', 'gather-grove-booking' ),
 				'signing'       => __( 'Signing…', 'gather-grove-booking' ),
+				// Form-as-Waiver: an agreement that needs answers is completed
+				// on its own page, not inside checkout. Written via textContent
+				// — plain __() per rule 92.
+				'waiverFormTitle' => __( 'One more thing before you book', 'gather-grove-booking' ),
+				'waiverFormIntro' => __( 'Please complete the following, then come back and finish your booking.', 'gather-grove-booking' ),
+				'waiverFormOpen'  => __( 'Open the form', 'gather-grove-booking' ),
 				'yourCredits'   => __( 'Your Credits', 'gather-grove-booking' ),
 				'buyAPackage'   => __( 'Buy a Package', 'gather-grove-booking' ),
+				// Subscribe-and-book (1.147.0) — the in-flow membership group.
+				'subscribe'     => __( 'Subscribe', 'gather-grove-booking' ),
+				'membershipPending' => __( 'Your membership is being set up. Once the first payment settles you can book this class from the schedule.', 'gather-grove-booking' ),
 				'payNow'        => __( 'Pay Now', 'gather-grove-booking' ),
 				'free'          => __( 'Free', 'gather-grove-booking' ),
 				// Family Accounts (Phase 2) — funding picker group labels.

@@ -78,6 +78,16 @@ final class LoginWidget extends \Elementor\Widget_Base {
 		return [ 'gather-grove-booking-core', 'gather-grove-login' ];
 	}
 
+	/**
+	 * Rule 4 — the shared stylesheet loads only when a Booking widget is on
+	 * the page: declared here, enqueued by Elementor at render.
+	 *
+	 * @return string[]
+	 */
+	public function get_style_depends(): array {
+		return [ 'gather-grove-booking' ];
+	}
+
 	// ---------------------------------------------------------------------------
 	// Controls
 	// ---------------------------------------------------------------------------
@@ -193,6 +203,24 @@ final class LoginWidget extends \Elementor\Widget_Base {
 			]
 		);
 
+		// Presentation only — the `general.magic_login` setting is server
+		// truth (ADR 0013). When that setting is 'off', magic modes fall back
+		// to the password form at render time no matter what is picked here.
+		$this->add_control(
+			'signin_method',
+			[
+				'label'       => esc_html__( 'Sign-in Method', 'gather-grove-booking' ),
+				'type'        => \Elementor\Controls_Manager::SELECT,
+				'default'     => 'password',
+				'options'     => [
+					'password' => esc_html__( 'Password', 'gather-grove-booking' ),
+					'magic'    => esc_html__( 'Magic link (email a one-click sign-in link)', 'gather-grove-booking' ),
+					'both'     => esc_html__( 'Both — magic link first, password behind a switch', 'gather-grove-booking' ),
+				],
+				'description' => esc_html__( 'Magic-link modes need "Magic-Link Sign-In" enabled in Gather Grove → Settings → General; when it\'s off, the password form renders regardless.', 'gather-grove-booking' ),
+			]
+		);
+
 		$this->add_control(
 			'show_heading',
 			[
@@ -303,6 +331,88 @@ final class LoginWidget extends \Elementor\Widget_Base {
 				'default'     => esc_html__( 'Log In', 'gather-grove-booking' ),
 				'description' => esc_html__( 'The text on the trigger button shown in Button + Modal display mode.', 'gather-grove-booking' ),
 				'condition'   => [ 'display_mode!' => 'inline' ],
+			]
+		);
+
+		$this->add_control(
+			'magic_heading_controls',
+			[
+				'label'     => esc_html__( 'Magic-Link Panel', 'gather-grove-booking' ),
+				'type'      => \Elementor\Controls_Manager::HEADING,
+				'separator' => 'before',
+				'condition' => [ 'signin_method!' => 'password' ],
+			]
+		);
+
+		$this->add_control(
+			'magic_heading_text',
+			[
+				'label'     => esc_html__( 'Heading', 'gather-grove-booking' ),
+				'type'      => \Elementor\Controls_Manager::TEXT,
+				'default'   => esc_html__( 'Sign in', 'gather-grove-booking' ),
+				'condition' => [ 'signin_method!' => 'password' ],
+			]
+		);
+
+		$this->add_control(
+			'magic_intro_text',
+			[
+				'label'     => esc_html__( 'Intro Text', 'gather-grove-booking' ),
+				'type'      => \Elementor\Controls_Manager::TEXTAREA,
+				'default'   => esc_html__( 'Enter your email and we\'ll send you a one-click sign-in link. No password to remember.', 'gather-grove-booking' ),
+				'condition' => [ 'signin_method!' => 'password' ],
+			]
+		);
+
+		$this->add_control(
+			'magic_email_label',
+			[
+				'label'     => esc_html__( 'Email Field Label', 'gather-grove-booking' ),
+				'type'      => \Elementor\Controls_Manager::TEXT,
+				'default'   => esc_html__( 'Email', 'gather-grove-booking' ),
+				'condition' => [ 'signin_method!' => 'password' ],
+			]
+		);
+
+		$this->add_control(
+			'magic_submit_text',
+			[
+				'label'     => esc_html__( 'Submit Button Text', 'gather-grove-booking' ),
+				'type'      => \Elementor\Controls_Manager::TEXT,
+				'default'   => esc_html__( 'Email me a sign-in link', 'gather-grove-booking' ),
+				'condition' => [ 'signin_method!' => 'password' ],
+			]
+		);
+
+		$this->add_control(
+			'magic_success_text',
+			[
+				'label'     => esc_html__( 'Success Message', 'gather-grove-booking' ),
+				'type'      => \Elementor\Controls_Manager::TEXTAREA,
+				'default'   => esc_html__( 'Check your email — your link is on its way. It works once, within 24 hours.', 'gather-grove-booking' ),
+				'condition' => [ 'signin_method!' => 'password' ],
+			]
+		);
+
+		$this->add_control(
+			'magic_switch_text',
+			[
+				'label'       => esc_html__( '"Prefer a password?" Link Text', 'gather-grove-booking' ),
+				'type'        => \Elementor\Controls_Manager::TEXT,
+				'default'     => esc_html__( 'Prefer a password?', 'gather-grove-booking' ),
+				'description' => esc_html__( 'Shown on the magic-link panel in "Both" mode; switches to the password form in place.', 'gather-grove-booking' ),
+				'condition'   => [ 'signin_method' => 'both' ],
+			]
+		);
+
+		$this->add_control(
+			'password_switch_text',
+			[
+				'label'       => esc_html__( '"Use a sign-in link" Link Text', 'gather-grove-booking' ),
+				'type'        => \Elementor\Controls_Manager::TEXT,
+				'default'     => esc_html__( 'Use a sign-in link instead', 'gather-grove-booking' ),
+				'description' => esc_html__( 'Shown on the password form in "Both" mode; switches back to the magic-link panel.', 'gather-grove-booking' ),
+				'condition'   => [ 'signin_method' => 'both' ],
 			]
 		);
 
@@ -1542,41 +1652,83 @@ final class LoginWidget extends \Elementor\Widget_Base {
 	 *                                         panel in the editor (rule 117).
 	 */
 	private function build_form_html( array $settings, bool $for_editor = false ): string {
+		$method           = $this->resolve_signin_method( $settings );
 		$register_enabled = 'yes' === ( $settings['show_signup_link'] ?? '' );
 
-		if ( ! $register_enabled ) {
+		// Magic-only mode is one panel, full stop — the register flow is
+		// password-shaped, and under the 'anyone' policy the magic link IS
+		// the sign-up. A studio wanting sign-up alongside magic uses 'both'.
+		if ( 'magic' === $method ) {
+			return $this->build_magic_form_html( $settings, false, false );
+		}
+
+		if ( 'password' === $method && ! $register_enabled ) {
 			return $this->build_login_form_html( $settings, false, false );
 		}
 
-		// Editor: render BOTH panels visible (no wrapper, no `hidden`) so the
-		// studio can style the register panel. The wrapper is omitted on purpose
+		// Editor: render EVERY panel visible (no wrapper, no `hidden`) so the
+		// studio can style each one. The wrapper is omitted on purpose
 		// — gg-booking-login.js runs in the editor preview iframe too, and its
 		// applyInitialView() would otherwise collapse the wrapper to one panel.
 		// Without the wrapper, the switch links + applyInitialView are inert
-		// (their `closest('.gg-booking-login-auth')` is null), leaving both
+		// (their `closest('.gg-booking-login-auth')` is null), leaving all
 		// panels on screen.
 		if ( $for_editor ) {
 			// Panel labels obey the "Show editor hint" toggle (off by default).
 			$show_hint = $this->gg_show_editor_hint( $settings );
-			$login_lbl = $show_hint ? '<div class="gg-booking-editor-placeholder__preview-label">' . esc_html__( 'Log In panel', 'gather-grove-booking' ) . '</div>' : '';
+			$magic_lbl = $show_hint ? '<div class="gg-booking-editor-placeholder__preview-label">' . esc_html__( 'Magic-link panel', 'gather-grove-booking' ) . '</div>' : '';
+			$login_lbl = $show_hint ? '<div class="gg-booking-editor-placeholder__preview-label' . ( 'both' === $method ? ' gg-booking-editor-placeholder__preview-label--spaced' : '' ) . '">' . esc_html__( 'Log In panel', 'gather-grove-booking' ) . '</div>' : '';
 			$reg_lbl   = $show_hint ? '<div class="gg-booking-editor-placeholder__preview-label gg-booking-editor-placeholder__preview-label--spaced">' . esc_html__( 'Register panel', 'gather-grove-booking' ) . '</div>' : '';
-			return $login_lbl
-				. $this->build_login_form_html( $settings, true, false )
-				. $reg_lbl
-				. $this->build_register_form_html( $settings, false );
+
+			$html = '';
+			if ( 'both' === $method ) {
+				$html .= $magic_lbl . $this->build_magic_form_html( $settings, true, false );
+			}
+			$html .= $login_lbl . $this->build_login_form_html( $settings, $register_enabled, false );
+			if ( $register_enabled ) {
+				$html .= $reg_lbl . $this->build_register_form_html( $settings, false );
+			}
+			return $html;
 		}
 
-		$default_view = 'register' === ( $settings['default_view'] ?? 'login' ) ? 'register' : 'login';
+		// Live render shows exactly one panel (the default); the others are
+		// `hidden` until the visitor switches (gg-booking-login.js). In
+		// 'both' mode the magic panel leads — that's the mode's whole point.
+		$default_view = 'both' === $method
+			? 'magic'
+			: ( 'register' === ( $settings['default_view'] ?? 'login' ) ? 'register' : 'login' );
 
-		// Live render shows exactly one panel (the default); the other is
-		// `hidden` until the visitor switches (gg-booking-login.js).
-		$login_hidden    = 'register' === $default_view;
-		$register_hidden = 'login' === $default_view;
+		$html = '<div class="gg-booking-login-auth" data-gg-default-view="' . esc_attr( $default_view ) . '">';
+		if ( 'both' === $method ) {
+			$html .= $this->build_magic_form_html( $settings, true, 'magic' !== $default_view );
+		}
+		$html .= $this->build_login_form_html( $settings, $register_enabled, 'login' !== $default_view );
+		if ( $register_enabled ) {
+			$html .= $this->build_register_form_html( $settings, 'register' !== $default_view );
+		}
+		return $html . '</div>';
+	}
 
-		return '<div class="gg-booking-login-auth" data-gg-default-view="' . esc_attr( $default_view ) . '">'
-			. $this->build_login_form_html( $settings, true, $login_hidden )
-			. $this->build_register_form_html( $settings, $register_hidden )
-			. '</div>';
+	/**
+	 * The effective sign-in method for this render. The widget control is
+	 * presentation only — `general.magic_login` is server truth (ADR 0013),
+	 * so when the studio turns the feature off, magic modes fall back to the
+	 * password form rather than rendering a panel whose endpoint refuses.
+	 */
+	private function resolve_signin_method( array $settings ): string {
+		$method = (string) ( $settings['signin_method'] ?? 'password' );
+		if ( ! in_array( $method, [ 'password', 'magic', 'both' ], true ) ) {
+			$method = 'password';
+		}
+
+		if ( 'password' !== $method ) {
+			$policy = (string) SettingsManager::get( 'general.magic_login', 'members' );
+			if ( ! in_array( $policy, [ 'members', 'anyone' ], true ) ) {
+				return 'password';
+			}
+		}
+
+		return $method;
 	}
 
 	/**
@@ -1611,6 +1763,11 @@ final class LoginWidget extends \Elementor\Widget_Base {
 		$forgot_url      = '' !== $forgot_override ? $forgot_override : wp_lostpassword_url();
 
 		$signup_url      = isset( $settings['signup_link_url']['url'] ) ? trim( (string) $settings['signup_link_url']['url'] ) : '';
+
+		// 'Both' mode: the password panel offers the way back to the leading
+		// magic-link panel (in-place switch, same machinery as register).
+		$magic_switch      = 'both' === $this->resolve_signin_method( $settings );
+		$magic_switch_text = (string) ( $settings['password_switch_text'] ?? __( 'Use a sign-in link instead', 'gather-grove-booking' ) );
 
 		ob_start();
 		?>
@@ -1659,11 +1816,16 @@ final class LoginWidget extends \Elementor\Widget_Base {
 				<?php echo esc_html( $submit_text ); ?>
 			</button>
 
-			<?php if ( $show_forgot_link || $register_enabled ) : ?>
+			<?php if ( $show_forgot_link || $register_enabled || $magic_switch ) : ?>
 				<div class="gg-booking-login-form__links">
 					<?php if ( $show_forgot_link && '' !== $forgot_url ) : ?>
 						<a href="<?php echo esc_url( $forgot_url ); ?>" class="gg-booking-login-form__link">
 							<?php echo esc_html( $forgot_text ); ?>
+						</a>
+					<?php endif; ?>
+					<?php if ( $magic_switch && '' !== $magic_switch_text ) : ?>
+						<a href="#" data-gg-auth-switch="magic" class="gg-booking-login-form__link">
+							<?php echo esc_html( $magic_switch_text ); ?>
 						</a>
 					<?php endif; ?>
 					<?php if ( $register_enabled ) : ?>
@@ -1677,6 +1839,75 @@ final class LoginWidget extends \Elementor\Widget_Base {
 							<?php echo esc_html( $signup_text ); ?>
 						</a>
 					<?php endif; ?>
+				</div>
+			<?php endif; ?>
+		</form>
+		<?php
+		return (string) ob_get_clean();
+	}
+
+	/**
+	 * Builds the magic-link panel `<form>` (ADR 0013). Reuses the login form's
+	 * element classes so every Style section applies with no extra controls.
+	 * `data-gg-auth="magic"` routes gg-booking-login.js to POST
+	 * /auth/magic-request; the success copy rides `data-gg-magic-success` (the
+	 * PasswordResetWidget slot pattern) so JS can swap the fields for the
+	 * "check your email" state. The `website` input is the honeypot — real
+	 * visitors never see it.
+	 *
+	 * @param array<string, mixed> $settings
+	 * @param bool                 $switch_enabled 'Both' mode: show the
+	 *                                             "Prefer a password?" in-place
+	 *                                             switch to the login panel.
+	 * @param bool                 $hidden         Render with the `hidden`
+	 *                                             attribute (non-default panel).
+	 */
+	private function build_magic_form_html( array $settings, bool $switch_enabled, bool $hidden ): string {
+		$show_heading = 'yes' === ( $settings['show_heading'] ?? '' );
+
+		$heading_text = (string) ( $settings['magic_heading_text'] ?? __( 'Sign in', 'gather-grove-booking' ) );
+		$intro_text   = (string) ( $settings['magic_intro_text']   ?? __( 'Enter your email and we\'ll send you a one-click sign-in link. No password to remember.', 'gather-grove-booking' ) );
+		$email_label  = (string) ( $settings['magic_email_label']  ?? __( 'Email', 'gather-grove-booking' ) );
+		$submit_text  = (string) ( $settings['magic_submit_text']  ?? __( 'Email me a sign-in link', 'gather-grove-booking' ) );
+		$success_text = (string) ( $settings['magic_success_text'] ?? __( 'Check your email — your link is on its way. It works once, within 24 hours.', 'gather-grove-booking' ) );
+		$switch_text  = (string) ( $settings['magic_switch_text']  ?? __( 'Prefer a password?', 'gather-grove-booking' ) );
+
+		ob_start();
+		?>
+		<form class="gg-booking-login-form gg-booking-login-form--magic" data-gg-auth="magic" data-gg-auth-view="magic" data-gg-magic-success="<?php echo esc_attr( $success_text ); ?>" novalidate<?php echo $hidden ? ' hidden' : ''; ?>>
+			<?php if ( $show_heading && '' !== $heading_text ) : ?>
+				<h2 class="gg-booking-login-form__heading"><?php echo esc_html( $heading_text ); ?></h2>
+			<?php endif; ?>
+
+			<?php if ( '' !== $intro_text ) : ?>
+				<p class="gg-booking-login-form__intro"><?php echo esc_html( $intro_text ); ?></p>
+			<?php endif; ?>
+
+			<div class="gg-booking-login-form__error" role="alert" aria-live="assertive"></div>
+			<div class="gg-booking-login-form__success" role="status" aria-live="polite"></div>
+
+			<label class="gg-booking-login-form__field">
+				<span class="gg-booking-login-form__label"><?php echo esc_html( $email_label ); ?></span>
+				<input
+					type="email"
+					name="email"
+					class="gg-booking-login-form__input"
+					autocomplete="email"
+					required
+				/>
+			</label>
+
+			<input type="text" name="website" value="" class="gg-booking-login-form__hp" tabindex="-1" autocomplete="off" aria-hidden="true" hidden />
+
+			<button type="submit" class="gg-booking-btn gg-booking-btn--primary gg-booking-login-form__submit">
+				<?php echo esc_html( $submit_text ); ?>
+			</button>
+
+			<?php if ( $switch_enabled && '' !== $switch_text ) : ?>
+				<div class="gg-booking-login-form__links">
+					<a href="#" data-gg-auth-switch="login" class="gg-booking-login-form__link">
+						<?php echo esc_html( $switch_text ); ?>
+					</a>
 				</div>
 			<?php endif; ?>
 		</form>
@@ -2686,8 +2917,8 @@ final class LoginWidget extends \Elementor\Widget_Base {
 	private function kses_form_tags(): array {
 		$tags = wp_kses_allowed_html( 'post' );
 
-		$tags['form']   = [ 'class' => true, 'novalidate' => true, 'method' => true, 'action' => true, 'id' => true, 'hidden' => true, 'data-gg-auth' => true, 'data-gg-auth-view' => true ];
-		$tags['input']  = [ 'type' => true, 'name' => true, 'class' => true, 'value' => true, 'autocomplete' => true, 'required' => true, 'placeholder' => true, 'checked' => true, 'tabindex' => true, 'id' => true, 'aria-hidden' => true, 'minlength' => true ];
+		$tags['form']   = [ 'class' => true, 'novalidate' => true, 'method' => true, 'action' => true, 'id' => true, 'hidden' => true, 'data-gg-auth' => true, 'data-gg-auth-view' => true, 'data-gg-magic-success' => true ];
+		$tags['input']  = [ 'type' => true, 'name' => true, 'class' => true, 'value' => true, 'autocomplete' => true, 'required' => true, 'placeholder' => true, 'checked' => true, 'tabindex' => true, 'id' => true, 'aria-hidden' => true, 'minlength' => true, 'hidden' => true ];
 		$tags['button'] = [ 'type' => true, 'class' => true, 'id' => true ];
 		$tags['label']  = [ 'class' => true, 'for' => true ];
 

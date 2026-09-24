@@ -87,6 +87,41 @@ final class DateTimeHelper {
 	}
 
 	/**
+	 * The lowest and highest DATETIME MySQL will store.
+	 *
+	 * An unset date bound binds one of these, never ''. MySQL 8 refuses
+	 * to compare a DATETIME column with '' ("Incorrect DATETIME value")
+	 * and it refuses BEFORE evaluating the row — so the
+	 * `( %s = '' OR col >= %s )` flag form that works for text and
+	 * integer columns kills the whole statement for date columns, even
+	 * when the flag is true. (1.157.0 shipped exactly that; on MySQL 8.4
+	 * the admin Sessions and Bookings lists returned nothing.) Bind a
+	 * real datetime at each end instead and compare directly.
+	 */
+	public const DB_DATETIME_MIN = '1000-01-01 00:00:00';
+	public const DB_DATETIME_MAX = '9999-12-31 23:59:59';
+
+	/**
+	 * A lower bound safe to bind against a DATETIME column: the value
+	 * itself, or the minimum datetime when the bound is unset.
+	 *
+	 * @param string $from 'Y-m-d H:i:s' (UTC) or '' for "no lower bound".
+	 */
+	public static function db_lower_bound( string $from ): string {
+		return '' === $from ? self::DB_DATETIME_MIN : $from;
+	}
+
+	/**
+	 * An upper bound safe to bind against a DATETIME column: the value
+	 * itself, or the maximum datetime when the bound is unset.
+	 *
+	 * @param string $to 'Y-m-d H:i:s' (UTC) or '' for "no upper bound".
+	 */
+	public static function db_upper_bound( string $to ): string {
+		return '' === $to ? self::DB_DATETIME_MAX : $to;
+	}
+
+	/**
 	 * Parses a MySQL DATETIME string and returns a UTC DateTimeImmutable.
 	 *
 	 * Treats the input as UTC (as all DB values must be per CLAUDE.md).
@@ -162,6 +197,46 @@ final class DateTimeHelper {
 	}
 
 	/**
+	 * A session's own length in whole minutes, from its stored start and end.
+	 *
+	 * Session rows are the authority on how long a session actually runs: a
+	 * one-off is routinely scheduled shorter or longer than its class default
+	 * (a 90-minute class run at 120 for a fair, a 90 trimmed to 75). Reading
+	 * `gg_class_duration_minutes` instead books the right slot but shows the
+	 * member the wrong number, which is invisible until someone compares the
+	 * site against a printed schedule.
+	 *
+	 * $class_default is used only when the row carries no usable end.
+	 *
+	 * @param string|null $start_datetime Session start, DB format.
+	 * @param string|null $end_datetime   Session end, DB format.
+	 * @param int         $class_default  Fallback, the class's duration meta.
+	 *
+	 * @return int Duration in minutes, never negative.
+	 */
+	public static function session_duration_minutes(
+		?string $start_datetime,
+		?string $end_datetime,
+		int $class_default = 0
+	): int {
+		if ( null !== $start_datetime && null !== $end_datetime && '' !== $end_datetime ) {
+			try {
+				$start   = self::from_db( $start_datetime );
+				$end     = self::from_db( $end_datetime );
+				$minutes = (int) round( ( $end->getTimestamp() - $start->getTimestamp() ) / 60 );
+				if ( $minutes > 0 ) {
+					return $minutes;
+				}
+			} catch ( \Throwable $e ) {
+				// Unparseable row — the class default is all we have left.
+				return max( 0, $class_default );
+			}
+		}
+
+		return max( 0, $class_default );
+	}
+
+	/**
 	 * Returns true if $dt is strictly after the current UTC moment.
 	 *
 	 * @param \DateTimeImmutable $dt Any datetime.
@@ -224,6 +299,22 @@ final class DateTimeHelper {
 		}
 
 		return self::to_utc( $dt );
+	}
+
+	/**
+	 * Today's date (or any date format) in the SITE's timezone.
+	 *
+	 * For anything that asks "is it this client's birthday / anniversary
+	 * today", the studio's calendar day is the one that matters — not
+	 * UTC's, and not the database server's. Bind the result into SQL as a
+	 * string instead of reaching for CURDATE().
+	 *
+	 * @param string                  $format PHP date format, default 'Y-m-d'.
+	 * @param \DateTimeImmutable|null $now    The instant to render; defaults to now.
+	 */
+	public static function site_local_date( string $format = 'Y-m-d', ?\DateTimeImmutable $now = null ): string {
+		$now = $now ?? self::now_utc();
+		return self::to_local( $now, self::get_site_timezone() )->format( $format );
 	}
 
 	/**

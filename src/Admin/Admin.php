@@ -52,6 +52,7 @@ use GatherGrove\Booking\Admin\Settings\GeneralSettings;
 use GatherGrove\Booking\Admin\Settings\NotificationSettings;
 use GatherGrove\Booking\Admin\Settings\IntegrationsSettings;
 use GatherGrove\Booking\Admin\Settings\PaymentSettings;
+use GatherGrove\Booking\Admin\Settings\SettingsCapabilities;
 use GatherGrove\Booking\Admin\Settings\SettingsManager;
 use GatherGrove\Booking\Utilities\LabelHelper;
 
@@ -119,6 +120,7 @@ final class Admin {
 		// Page-level hook registration.
 		$this->dashboard_page->init();              // transient invalidation hooks
 		$this->sessions_page->register_ajax_hooks();   // wp_ajax_gather_grove_cancel/complete_session
+		( new SessionCourseLink() )->register_ajax_hooks(); // wp_ajax_gather_grove_link_session_course
 		$this->attendance_page->register_ajax_hooks(); // wp_ajax_gather_grove_mark_attendance
 		$this->bookings_page->register_ajax_hooks();   // wp_ajax_gather_grove_cancel_booking
 		$this->clients_page->init();                   // wp_ajax_gather_grove_admin_cancel_membership
@@ -217,7 +219,8 @@ final class Admin {
 
 		// Core WordPress hooks.
 		add_action( 'admin_menu',            [ $this, 'register_menu_pages' ] );
-		add_action( 'admin_enqueue_scripts', [ $this, 'enqueue_assets' ] );
+		add_action( 'admin_enqueue_scripts', [ $this, 'enqueue_assets' ], 20 ); // After core's shell (10), so its gg-admin-chrome handle exists to alias.
+
 
 		// `gg-admin` body class on every GG admin context — GG submenu
 		// pages AND GG CPT edit/list screens. The CSS chrome-override
@@ -242,6 +245,12 @@ final class Admin {
 	 * admin_init hooks before that action fires.
 	 */
 	private function boot_settings(): void {
+		// Must run before `admin_init`: options.php resolves
+		// option_page_capability_* during the save request, and without these
+		// filters every tab falls back to core's manage_options default —
+		// which is the dead-save bug SettingsCapabilities documents.
+		SettingsCapabilities::register();
+
 		( new GeneralSettings() )->init();
 		( new BookingSettings() )->init();
 		( new NotificationSettings() )->init();
@@ -356,18 +365,20 @@ final class Admin {
 		// Waiver compliance. Sits beside Clients because it answers a question
 		// about the roster, not about revenue — and is free in both builds:
 		// a studio that can't see who is unsigned can't act on the one thing a
-		// waiver is for.
+		// waiver is for. Labeled "Waiver Compliance" (matching its own H1) to
+		// distinguish it from the waiver-documents CPT entry further down,
+		// which is also titled "Waivers" in the sidebar.
 		add_submenu_page(
 			self::MENU_SLUG,
-			esc_html__( 'Waivers', 'gather-grove-booking' ),
-			esc_html__( 'Waivers', 'gather-grove-booking' ),
+			esc_html__( 'Waiver Compliance', 'gather-grove-booking' ),
+			esc_html__( 'Waiver Compliance', 'gather-grove-booking' ),
 			'gg_manage_clients',
 			'gg-booking-waivers',
 			[ $this->waivers_page, 'render' ]
 		);
 
 		// Attendance — registered under the Gather Grove parent so its hookname
-		// resolves correctly (gather-grove_page_gg-attendance), then hidden from
+		// resolves correctly (gather-grove_page_gg-booking-attendance), then hidden from
 		// the sidebar via CSS in hide_hidden_menu_items(). It must remain in
 		// $submenu so user_can_access_admin_page() can locate it on direct visits.
 		add_submenu_page(
@@ -386,6 +397,7 @@ final class Admin {
 		// studio running with "Gatherings" sees that wording here.
 		$classes_label     = \GatherGrove\Booking\Utilities\LabelHelper::class_plural();
 		$instructors_label = \GatherGrove\Booking\Utilities\LabelHelper::instructor_plural();
+		$services_label    = \GatherGrove\Booking\Utilities\LabelHelper::service_plural();
 
 		add_submenu_page(
 			self::MENU_SLUG,
@@ -430,12 +442,14 @@ final class Admin {
 		);
 
 		// Services — appointments / reservations primitive (Appointments arc).
+		// Submenu label honours the Custom Labels service override (rule 124),
+		// matching the Classes / Instructors submenus above.
 		// CPT registered with show_in_menu=false; manual submenu mirrors the
 		// Rooms + Waivers pattern.
 		add_submenu_page(
 			self::MENU_SLUG,
-			esc_html__( 'Services', 'gather-grove-booking' ),
-			esc_html__( 'Services', 'gather-grove-booking' ),
+			$services_label,
+			$services_label,
 			'gg_manage_classes',
 			'edit.php?post_type=ggrove_service',
 			''
@@ -489,6 +503,8 @@ final class Admin {
 
 		
 		// Menu label carries a pending-count bubble so studios notice new requests.
+		// The count includes membership applications held in GG Forms that this
+		// user may review (1.177.0) — the page lists both, so the badge does too.
 		
 
 		// ── Analysis + config ───────────────────────────────────────────────
@@ -562,8 +578,12 @@ final class Admin {
 		}
 
 		$screen_id = (string) ( $screen->id ?? '' );
+		// 'gg-booking-', not 'gg-': the broad match also hit sibling GG
+		// plugins' screens (gg-forms-*, gg-courses-*, …) and injected this
+		// modal markup into their footers. The modal's only consumers are
+		// the Sessions and Attendance pages, both under gg-booking-* slugs.
 		$is_gg     = false !== strpos( $screen_id, 'gather-grove-booking' )
-			|| false !== strpos( $screen_id, 'gg-' )
+			|| false !== strpos( $screen_id, 'gg-booking-' )
 			|| in_array(
 				$screen->post_type ?? '',
 				[ 'ggrove_class', 'ggrove_instructor', 'ggrove_location', 'ggrove_room', 'ggrove_service', 'ggrove_package' ],
@@ -714,6 +734,11 @@ final class Admin {
 									<select id="gg-booking-mb-comp-pkg" style="margin-left:10px;display:none;">
 										<option value=""><?php esc_html_e( '— select package —', 'gather-grove-booking' ); ?></option>
 									</select>
+									<?php // Variable-quantity service packs (1.150.0): how many units to grant. ?>
+									<span id="gg-booking-mb-comp-qty-wrap" style="margin-left:10px;display:none;">
+										<label for="gg-booking-mb-comp-qty"><?php esc_html_e( 'Quantity', 'gather-grove-booking' ); ?></label>
+										<input type="number" id="gg-booking-mb-comp-qty" class="small-text" min="1" step="1" value="1">
+									</span>
 								</label>
 
 								<label>
@@ -826,6 +851,9 @@ final class Admin {
 			'booking_cancelled'     => 'booking-cancelled.php',
 			'booking_reminder'      => 'booking-reminder.php',
 			'instructor_booking'    => 'instructor-booking-notification.php',
+			'enrollment_confirmed'  => 'enrollment-confirmed.php',
+			'enrollment_cancelled'  => 'enrollment-cancelled.php',
+			'instructor_enrollment' => 'instructor-enrollment-notification.php',
 			'session_cancelled'     => 'session-cancelled.php',
 			'waitlist_joined'       => 'waitlist-joined.php',
 			'waitlist_notified'     => 'waitlist-notified.php',
@@ -929,6 +957,57 @@ final class Admin {
 			'new_location'             => 'The Studio Annex',
 			'old_instructor'           => 'Jane Smith',
 			'new_instructor'           => 'Sam Rivera',
+			// Grace window + sliding scale (pwyw spec §6/§7a).
+			'grace_date'               => 'May 6, 2026',
+			'current_rate'             => '$650.00',
+			'band'                     => '$500.00 – $800.00',
+			'note'                     => 'This is a sliding scale. Everyone pays what they can within this range. We will never ask you to explain your number.',
+			// Course enrollment (rule 157) — one email covering N dates, so
+			// the preview needs a real multi-row schedule rather than the
+			// single session_date/session_time pair above.
+			'enrollment_id'            => 18,
+			'session_count'            => 4,
+			'ics_url'                  => '#',
+			'roster_url'               => '#',
+			'booked_for'               => '',
+			'sessions'                 => [
+				[
+					'date'            => 'Monday, September 21, 2026',
+					'time'            => '5:30 PM',
+					'location_name'   => 'The Studio',
+					'instructor_name' => 'Jane Smith',
+					'gcal_url'        => '#',
+					'enrolled'        => 6,
+					'capacity'        => 12,
+				],
+				[
+					'date'            => 'Monday, September 28, 2026',
+					'time'            => '5:30 PM',
+					'location_name'   => 'The Studio',
+					'instructor_name' => 'Jane Smith',
+					'gcal_url'        => '#',
+					'enrolled'        => 6,
+					'capacity'        => 12,
+				],
+				[
+					'date'            => 'Monday, October 5, 2026',
+					'time'            => '5:30 PM',
+					'location_name'   => 'The Studio',
+					'instructor_name' => 'Jane Smith',
+					'gcal_url'        => '#',
+					'enrolled'        => 5,
+					'capacity'        => 12,
+				],
+				[
+					'date'            => 'Monday, October 12, 2026',
+					'time'            => '5:30 PM',
+					'location_name'   => 'The Studio',
+					'instructor_name' => 'Jane Smith',
+					'gcal_url'        => '#',
+					'enrolled'        => 5,
+					'capacity'        => 12,
+				],
+			],
 		];
 
 		// Resolve all stored template fields for this key so the preview
@@ -1050,6 +1129,9 @@ final class Admin {
 			'substitute_assigned_client'  => [ 'Class', 'When', 'Instructor', 'Originally' ],
 			'waitlist_expiry_reminder'    => [ 'Class', 'When', 'Position' ],
 			'new_class_announcement'      => [ 'About' ],
+			'membership_grace_ending'     => [ 'Membership', 'Access continues until' ],
+			'membership_grace_expired'    => [ 'Membership' ],
+			'membership_rate_check_in'    => [ 'Membership', 'Your current rate', 'The range' ],
 		];
 
 		if ( ! isset( $type_lookup[ $type ] ) ) {
@@ -1080,6 +1162,9 @@ final class Admin {
 			'Originally'         => $sample['original_instructor_name'],
 			'Position'           => '#' . $sample['position'],
 			'About'              => $sample['class_summary'],
+			'Access continues until' => $sample['grace_date'],
+			'Your current rate'  => $sample['current_rate'],
+			'The range'          => $sample['band'],
 		];
 
 		$rows = [];
@@ -1388,17 +1473,26 @@ final class Admin {
 	}
 
 	/**
-	 * Enqueues admin CSS and JS only on Gather Grove admin pages.
+	 * Enqueues admin CSS and JS only on Booking-owned admin pages.
 	 *
 	 * Loads on:
-	 *   - Top-level Gather Grove pages (hook contains 'gg-')
+	 *   - Booking's own admin pages (hook contains 'gg-booking-' — covers every
+	 *     registered slug incl. the hidden Attendance / Factory Reset pages,
+	 *     whose hooks resolve as e.g. `gather-grove_page_gg-booking-attendance`)
 	 *   - post.php / post-new.php for our custom post types (so meta-box
 	 *     JavaScript — media uploader, recurrence toggles — is available)
+	 *   - edit.php list screens for those same CPTs
+	 *
+	 * Deliberately NOT a bare 'gg-' match: sibling Gather Grove plugins
+	 * (Companion, Courses, Notion Sync, Communities) and the core-hosted shell
+	 * pages also live on gg-* slugs, and Booking's 4k-line admin stylesheet
+	 * carries unscoped rules that would leak into their screens (core 0.22.0
+	 * sets body.gg-admin on all of them).
 	 *
 	 * @param string $hook Current admin page hook suffix.
 	 */
 	public function enqueue_assets( string $hook ): void {
-		$is_gg_page = false !== strpos( $hook, 'gg-' );
+		$is_gg_page = false !== strpos( $hook, 'gg-booking-' );
 
 		$is_cpt_edit = false;
 		if ( in_array( $hook, [ 'post.php', 'post-new.php' ], true ) ) {
@@ -1427,12 +1521,36 @@ final class Admin {
 			wp_enqueue_media();
 		}
 
+		// Core's tokens + component sheets as registered handles (AdminAssets);
+		// our sheet depends on them so it always lands after and can build on
+		// .gg-card / .gg-badge / .gg-banner / .gg-empty-state.
+		AdminAssets::register();
+
 		wp_enqueue_style(
 			'gather-grove-admin',
 			GATHER_GROVE_PLUGIN_URL . 'assets/admin/css/gather-grove-admin.css',
-			[],
+			AdminAssets::dependencies(),
 			GATHER_GROVE_VERSION
 		);
+
+		// 🚨 Admin-safe brand tokens, inlined AFTER our stylesheet so they win.
+		//
+		// Our admin CSS reads --gg-color-text / -surface / -background, and on
+		// an admin screen those are already set to the studio's FRONT-END
+		// palette: Companion's Assets\TokensEnqueue inlines it on every
+		// wp-admin screen, unscoped. On a dark-brand studio that made this
+		// dashboard's <h1> render at 1.01:1 — cream on WP's #f0f0f1 chrome,
+		// invisible — plus eight more AA failures on the same screen.
+		//
+		// core 0.47.2's admin_css() re-points those same token NAMES at WP's
+		// admin chrome and contrast-clamps the identity hues, so every rule in
+		// gather-grove-admin.css becomes correct without editing any of them.
+		if ( class_exists( '\\GatherGrove\\Core\\Brand\\StyleBridge' ) ) {
+			wp_add_inline_style(
+				'gather-grove-admin',
+				( new \GatherGrove\Core\Brand\StyleBridge() )->admin_css()
+			);
+		}
 
 		wp_enqueue_script(
 			'gather-grove-admin',
@@ -1482,6 +1600,7 @@ final class Admin {
 					'confirmCancel'        => esc_html__( 'Are you sure you want to cancel this session? All confirmed clients will be notified.', 'gather-grove-booking' ),
 					'confirmComplete'      => esc_html__( 'Mark this session as complete? All confirmed bookings will be marked as attended.', 'gather-grove-booking' ),
 					'confirmCancelBooking' => esc_html__( 'Are you sure you want to cancel this booking?', 'gather-grove-booking' ),
+					'cancelled'            => esc_html__( 'Cancelled', 'gather-grove-booking' ),
 					'processing'           => esc_html__( 'Processing…', 'gather-grove-booking' ),
 					'error'                => esc_html__( 'An error occurred. Please try again.', 'gather-grove-booking' ),
 					'demoPurgeConfirm'     => esc_html__( 'Permanently delete all demo data? Your real bookings, clients, and history are not touched.', 'gather-grove-booking' ),
@@ -2154,9 +2273,15 @@ final class Admin {
 
 		$out = [];
 		foreach ( $packages as $pkg ) {
+			// Variable-quantity service packs (1.150.0): the comp dropdown
+			// shows a quantity field for these, defaulting to the minimum.
+			[ $qty_min, $qty_max ] = \GatherGrove\Booking\Services\PackageService::quantity_bounds( (int) $pkg->ID );
 			$out[] = [
-				'id'    => (int) $pkg->ID,
-				'title' => html_entity_decode( get_the_title( $pkg->ID ), ENT_QUOTES | ENT_HTML5, 'UTF-8' ),
+				'id'           => (int) $pkg->ID,
+				'title'        => html_entity_decode( get_the_title( $pkg->ID ), ENT_QUOTES | ENT_HTML5, 'UTF-8' ),
+				'variable_qty' => \GatherGrove\Booking\Services\PackageService::is_variable_quantity( (int) $pkg->ID ),
+				'qty_min'      => $qty_min,
+				'qty_max'      => $qty_max,
 			];
 		}
 		return $out;

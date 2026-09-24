@@ -34,7 +34,6 @@ use GatherGrove\Booking\REST\Controllers\ScheduleFragmentController;
 use GatherGrove\Booking\REST\Controllers\ClassBrowseFragmentController;
 use GatherGrove\Booking\REST\Controllers\SessionCreditsController;
 use GatherGrove\Booking\REST\Controllers\SessionsCalendarController;
-use GatherGrove\Booking\REST\Controllers\SessionsController;
 use GatherGrove\Booking\REST\Controllers\PromoController;
 use GatherGrove\Booking\REST\Controllers\ReportsController;
 use GatherGrove\Booking\REST\Controllers\WaiversController;
@@ -148,7 +147,6 @@ final class RestApi {
 	 * Initialises all route controllers.
 	 */
 	public function register_routes(): void {
-		( new SessionsController() )->register_routes();
 		( new SessionsCalendarController() )->register_routes();
 		( new ScheduleFragmentController() )->register_routes();
 		( new ClassBrowseFragmentController() )->register_routes();

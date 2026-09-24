@@ -14,6 +14,7 @@ namespace GatherGrove\Booking\Models;
 defined( 'ABSPATH' ) || exit;
 
 use GatherGrove\Booking\PostTypes\InvoicePostType;
+use GatherGrove\Booking\Utilities\RowCachePrimer;
 
 final class Invoice {
 
@@ -193,6 +194,53 @@ final class Invoice {
 	}
 
 	/**
+	 * Returns the live (non-terminal) invoices raised against one linked object.
+	 *
+	 * Used to retire an invoice when the thing it bills for goes away — see
+	 * {@see \GatherGrove\Booking\Services\InvoiceService::void_for_booking()}.
+	 * Terminal invoices are deliberately excluded: a paid invoice is history,
+	 * not something to void.
+	 *
+	 * @param string $linked_type  'booking', 'package', or 'membership'.
+	 * @param int    $linked_id    ID of the linked object.
+	 * @return object[]
+	 */
+	public static function find_live_by_linked( string $linked_type, int $linked_id ): array {
+		if ( '' === $linked_type || $linked_id <= 0 ) {
+			return [];
+		}
+
+		$posts = get_posts( [
+			'post_type'      => InvoicePostType::POST_TYPE,
+			'post_status'    => [
+				InvoicePostType::STATUS_DRAFT,
+				InvoicePostType::STATUS_SENT,
+				InvoicePostType::STATUS_SEND_FAILED,
+			],
+			'meta_query'     => [ // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+				'relation' => 'AND',
+				[
+					'key'   => 'gg_invoice_linked_type',
+					'value' => $linked_type,
+				],
+				[
+					'key'   => 'gg_invoice_linked_id',
+					'value' => $linked_id,
+					'type'  => 'NUMERIC',
+				],
+			],
+			'posts_per_page' => 50,
+			'fields'         => 'ids',
+		] );
+
+		if ( empty( $posts ) ) {
+			return [];
+		}
+
+		return array_values( array_filter( array_map( [ self::class, 'find' ], array_map( 'intval', $posts ) ) ) );
+	}
+
+	/**
 	 * Returns paginated invoices for the admin list table.
 	 *
 	 * @param array $args {
@@ -325,6 +373,11 @@ final class Invoice {
 				)
 			);
 		}
+
+		// One post + meta prime for the page: get_post() below is then a cache
+		// hit and hydrate()'s META_KEYS reads cost nothing per row (they were
+		// one meta-cache fill per invoice).
+		RowCachePrimer::prime_posts( array_map( static fn( $row ): int => (int) $row->ID, $posts ?: [] ) );
 
 		$items = array_map(
 			static function ( $row ) {

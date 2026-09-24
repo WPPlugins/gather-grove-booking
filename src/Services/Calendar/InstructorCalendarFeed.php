@@ -33,6 +33,7 @@ defined( 'ABSPATH' ) || exit;
 
 use GatherGrove\Booking\Admin\Settings\SettingsManager;
 use GatherGrove\Booking\Models\DbTables;
+use GatherGrove\Booking\Utilities\LocationAddress;
 
 final class InstructorCalendarFeed {
 
@@ -173,7 +174,7 @@ final class InstructorCalendarFeed {
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
 				"SELECT s.id, s.start_datetime, s.end_datetime, s.virtual_url,
-				        s.seats_taken, s.capacity, s.service_id,
+				        s.seats_taken, s.capacity, s.service_id, s.location_id,
 				        cp.post_title AS class_name,
 				        sp.post_title AS service_name,
 				        lp.post_title AS location_name
@@ -231,14 +232,22 @@ final class InstructorCalendarFeed {
 				);
 			}
 
-			$location = (string) ( $row->location_name ?? '' );
+			// A calendar entry's LOCATION is what the instructor's phone hands
+			// to a maps lookup on the way to class — a brand name geocodes to
+			// nothing, which bites hardest on the substitute covering a room
+			// they have never taught in.
+			$location = LocationAddress::for_calendar(
+				(int) ( $row->location_id ?? 0 ),
+				(string) ( $row->location_name ?? '' ),
+				$virtual_url
+			);
 
 			$events[] = [
 				'uid'         => 'session-' . (int) $row->id . '@' . $host,
 				'start'       => (string) $row->start_datetime,
 				'end'         => (string) $row->end_datetime,
 				'summary'     => $summary,
-				'location'    => '' !== $location ? $location : $virtual_url,
+				'location'    => $location,
 				'description' => $description,
 				'url'         => $virtual_url,
 			];

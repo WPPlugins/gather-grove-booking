@@ -155,23 +155,45 @@ final class InvoiceService {
 	 * @return string|\WP_Error
 	 */
 	public static function generate_invoice_number(): string|\WP_Error {
-		$current_year = (int) gmdate( 'Y' );
-		$stored       = (string) SettingsManager::get( 'invoice.number_sequence', '0' );
+		global $wpdb;
 
-		// The stored value is "YYYY:SEQ" or just "0" on first run.
-		$parts      = explode( ':', $stored );
-		$stored_year = isset( $parts[0] ) ? (int) $parts[0] : 0;
-		$sequence    = isset( $parts[1] ) ? (int) $parts[1] : 0;
-
-		if ( $stored_year !== $current_year ) {
-			$sequence = 0;
+		// The get → increment → set below was never atomic despite the
+		// docblock (audit B24): two connections creating invoices in the same
+		// instant both read SEQ and both wrote SEQ+1, colliding on
+		// INV-YYYY-NNNN. The transactions advisory-lock pattern makes the
+		// triple atomic across connections; GET_LOCK is connection-scoped
+		// and released on every exit path (and if the connection dies).
+		$mutex    = 'gg_invoice_number';
+		$acquired = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK( %s, 5 )', $mutex ) );
+		if ( 1 !== $acquired ) {
+			Logger::error( 'InvoiceService: could not acquire the invoice-number lock' );
+			return new \WP_Error( 'gg_invoice_number_locked', __( 'Could not allocate an invoice number. Please try again.', 'gather-grove-booking' ) );
 		}
 
-		$sequence++;
+		try {
+			$current_year = (int) gmdate( 'Y' );
+			// Read the option fresh — a cached value is exactly what the lock
+			// is protecting against.
+			wp_cache_delete( 'alloptions', 'options' );
+			$stored = (string) SettingsManager::get( 'invoice.number_sequence', '0' );
 
-		SettingsManager::set( 'invoice.number_sequence', $current_year . ':' . $sequence );
+			// The stored value is "YYYY:SEQ" or just "0" on first run.
+			$parts       = explode( ':', $stored );
+			$stored_year = isset( $parts[0] ) ? (int) $parts[0] : 0;
+			$sequence    = isset( $parts[1] ) ? (int) $parts[1] : 0;
 
-		return sprintf( 'INV-%d-%04d', $current_year, $sequence );
+			if ( $stored_year !== $current_year ) {
+				$sequence = 0;
+			}
+
+			$sequence++;
+
+			SettingsManager::set( 'invoice.number_sequence', $current_year . ':' . $sequence );
+
+			return sprintf( 'INV-%d-%04d', $current_year, $sequence );
+		} finally {
+			$wpdb->query( $wpdb->prepare( 'SELECT RELEASE_LOCK( %s )', $mutex ) );
+		}
 	}
 
 	// ---------------------------------------------------------------------------
@@ -204,13 +226,13 @@ final class InvoiceService {
 			return new \WP_Error( 'gg_stripe_not_configured', __( 'Stripe is not configured.', 'gather-grove-booking' ) );
 		}
 
-		\Stripe\Stripe::setApiKey( $secret_key );
+		$stripe = new \Stripe\StripeClient( $secret_key );
 
 		$currency = strtolower( (string) SettingsManager::get( 'general.currency', 'USD' ) );
 		$amount_cents = (int) round( $invoice->gg_invoice_amount * 100 );
 
 		try {
-			$price = \Stripe\Price::create( [
+			$price = $stripe->prices->create( [
 				'unit_amount'  => $amount_cents,
 				'currency'     => $currency,
 				'product_data' => [
@@ -222,7 +244,7 @@ final class InvoiceService {
 				],
 			] );
 
-			$link = \Stripe\PaymentLink::create( [
+			$link = $stripe->paymentLinks->create( [
 				'line_items' => [
 					[
 						'price'    => $price->id,
@@ -360,6 +382,13 @@ final class InvoiceService {
 			]
 		);
 
+		// Rule 156 (extension): PAID is terminal too. A Stripe Payment Link is
+		// reusable by default — settling it does NOT retire it, so the link in
+		// the customer's inbox stays chargeable and a second click bills them
+		// again. Void and expire already kill the link; paid has to as well or
+		// the most common terminal state is the one that leaks.
+		self::deactivate_stripe_payment_link( $invoice->id );
+
 		Logger::info( 'Invoice paid', [
 			'invoice_id' => $invoice->id,
 			'number'     => $invoice->gg_invoice_number,
@@ -376,6 +405,55 @@ final class InvoiceService {
 	// ---------------------------------------------------------------------------
 	// Status mutations
 	// ---------------------------------------------------------------------------
+
+	/**
+	 * Deactivates the invoice's Stripe Payment Link, if it has one.
+	 *
+	 * Rule 156: a GG status change is invisible to Stripe. Until the link is
+	 * flipped `active = false` it stays payable from the customer's inbox —
+	 * voiding or expiring the invoice on our side does NOT stop a payment.
+	 *
+	 * Deliberately best-effort: the local status change is the source of truth
+	 * and must not be blocked by a Stripe outage. Failures are logged loudly
+	 * with the link id so the link can be killed by hand.
+	 *
+	 * @param int $invoice_id  Post ID.
+	 * @return bool  True when the link is (now) inactive or there was none.
+	 */
+	public static function deactivate_stripe_payment_link( int $invoice_id ): bool {
+		$link_id = (string) get_post_meta( $invoice_id, 'gg_invoice_stripe_link_id', true );
+		if ( '' === $link_id ) {
+			return true; // Nothing to deactivate.
+		}
+
+		$secret_key = (string) SettingsManager::get( 'payments.stripe_secret_key', '' );
+		if ( '' === $secret_key ) {
+			Logger::error( 'Stripe Payment Link NOT deactivated — Stripe is not configured', [
+				'invoice_id' => $invoice_id,
+				'link_id'    => $link_id,
+			] );
+			return false;
+		}
+
+		try {
+			( new \Stripe\StripeClient( $secret_key ) )->paymentLinks->update( $link_id, [ 'active' => false ] );
+		} catch ( \Stripe\Exception\ApiErrorException $e ) {
+			// Loud: the customer can still pay this link until someone acts.
+			Logger::error( 'Stripe Payment Link deactivation FAILED — link is still payable', [
+				'invoice_id' => $invoice_id,
+				'link_id'    => $link_id,
+				'error'      => $e->getMessage(),
+			] );
+			return false;
+		}
+
+		Logger::info( 'Stripe Payment Link deactivated', [
+			'invoice_id' => $invoice_id,
+			'link_id'    => $link_id,
+		] );
+
+		return true;
+	}
 
 	/**
 	 * Marks an invoice as expired.
@@ -397,6 +475,9 @@ final class InvoiceService {
 			'ID'          => $invoice_id,
 			'post_status' => InvoicePostType::STATUS_EXPIRED,
 		] );
+
+		// Rule 156 — an expired invoice must not remain payable at Stripe.
+		self::deactivate_stripe_payment_link( $invoice_id );
 
 		Logger::info( 'Invoice expired', [
 			'invoice_id' => $invoice_id,
@@ -427,12 +508,66 @@ final class InvoiceService {
 			'post_status' => InvoicePostType::STATUS_VOID,
 		] );
 
+		// Rule 156 — voiding on our side does not stop a payment; kill the link.
+		self::deactivate_stripe_payment_link( $invoice_id );
+
 		Logger::info( 'Invoice voided', [
 			'invoice_id' => $invoice_id,
 			'number'     => $invoice->gg_invoice_number,
 		] );
 
 		return true;
+	}
+
+	/**
+	 * Voids any live invoice raised against a booking that has been cancelled.
+	 *
+	 * Rule 156 (extension): retiring a booking on our side is invisible to
+	 * Stripe. Without this, cancelling a booking left its invoice `gg_sent`
+	 * with a live Payment Link — the client is billed for a seat they no longer
+	 * hold, and nothing in the system ever notices. Observed on prod: a
+	 * double-booking was cancelled seconds after it was made and its $20 link
+	 * stayed payable for two weeks.
+	 *
+	 * Deliberately NOT called for a late cancel. That is the whole policy
+	 * distinction the two cancellation paths encode: a late cancel releases the
+	 * seat but not the money, so its invoice must stay collectable.
+	 *
+	 * Best-effort and never fatal — the cancellation itself has already
+	 * committed by the time this runs, and a Stripe outage must not undo it.
+	 *
+	 * @param int $booking_id  Booking that was cancelled.
+	 * @return int  Number of invoices voided.
+	 */
+	public static function void_for_booking( int $booking_id ): int {
+		if ( $booking_id <= 0 ) {
+			return 0;
+		}
+
+		$voided = 0;
+
+		foreach ( Invoice::find_live_by_linked( 'booking', $booking_id ) as $invoice ) {
+			$result = self::mark_void( (int) $invoice->id );
+
+			if ( is_wp_error( $result ) ) {
+				Logger::error( 'Invoice NOT voided after booking cancellation', [
+					'booking_id' => $booking_id,
+					'invoice_id' => $invoice->id,
+					'error'      => $result->get_error_message(),
+				] );
+				continue;
+			}
+
+			++$voided;
+
+			Logger::info( 'Invoice voided — its booking was cancelled', [
+				'booking_id' => $booking_id,
+				'invoice_id' => $invoice->id,
+				'number'     => $invoice->gg_invoice_number,
+			] );
+		}
+
+		return $voided;
 	}
 
 	// ---------------------------------------------------------------------------
@@ -520,39 +655,27 @@ final class InvoiceService {
 			return;
 		}
 
-		global $wpdb;
+		$gg_client_id = ClientService::get_or_create( (int) $invoice->gg_invoice_client_id );
 
-		$gg_client_id = ClientService::get_or_create( $invoice->gg_invoice_client_id );
-
-		$sessions_total     = (int) get_post_meta( $package_id, 'gg_package_sessions', true );
-		$validity_days      = (int) get_post_meta( $package_id, 'gg_package_validity_days', true );
-		$sessions_remaining = $sessions_total > 0 ? $sessions_total : null;
-		$expires_at         = $validity_days > 0
-			? gmdate( 'Y-m-d H:i:s', time() + ( $validity_days * DAY_IN_SECONDS ) )
-			: null;
-
-		$wpdb->insert(
-			DbTables::client_packages(),
-			[
-				'client_id'          => $gg_client_id,
-				'package_id'         => $package_id,
-				'sessions_total'     => $sessions_total > 0 ? $sessions_total : null,
-				'sessions_remaining' => $sessions_remaining,
-				'purchase_price'     => $invoice->gg_invoice_amount,
-				'currency'           => SettingsManager::get( 'general.currency', 'USD' ),
-				'payment_status'     => 'paid',
-				'transaction_id'     => 'invoice_' . $invoice->id,
-				'status'             => 'active',
-				'expires_at'         => $expires_at,
-				'purchased_at'       => current_time( 'mysql', true ),
-			],
-			[ '%d', '%d', '%d', '%d', '%f', '%s', '%s', '%s', '%s', '%s', '%s' ]
-		);
+		// Route through the ONE package writer. The direct INSERT this
+		// replaced wrote no `uuid` (rule 143 — the second invoice-paid pack
+		// on a site tripped the UNIQUE key and the insert silently failed,
+		// leaving a paid invoice with nothing behind it), logged no
+		// `purchase` transaction (rule 32 — invisible to Reports) and fired
+		// neither gather_grove_package_purchased nor the activity /
+		// product-access hooks. purchase_package() does all of it; the
+		// invoice reference rides as the row's transaction_id and the ledger
+		// files the money as an invoice payment, not a Stripe charge.
+		//
+		
+		// from the free build, where no invoice can link to a package.
+		$client_package_id = 0;
+		
 
 		Logger::info( 'Invoice fulfillment: package created', [
 			'invoice_id'        => $invoice->id,
 			'package_id'        => $package_id,
-			'client_package_id' => $wpdb->insert_id,
+			'client_package_id' => $client_package_id,
 		] );
 	}
 
@@ -606,6 +729,15 @@ final class InvoiceService {
 			return;
 		}
 
+		// A booking that has already been retired holds no seat. The money is
+		// still recorded below (a LATE cancel keeps its charge by design, rule
+		// 156, and a paid link on a cancelled seat is the studio's to refund)
+		// — but the payment-confirmed action must not fire: it sends "you're
+		// booked" for a class the client is not attending, and re-runs every
+		// per-seat listener (Zoom, automations) for a dead row.
+		$booking_status = (string) ( $booking->status ?? 'confirmed' );
+		$is_retired     = in_array( $booking_status, [ 'cancelled', 'late_cancel' ], true );
+
 		$wpdb->update(
 			DbTables::bookings(),
 			[
@@ -623,7 +755,24 @@ final class InvoiceService {
 		Logger::info( 'Invoice fulfillment: booking marked paid', [
 			'invoice_id' => $invoice->id,
 			'booking_id' => $booking_id,
+			'status'     => $booking_status,
 		] );
+
+		if ( $is_retired ) {
+			Logger::warning( 'Invoice fulfillment: payment recorded against a retired booking — no confirmation sent', [
+				'invoice_id' => $invoice->id,
+				'booking_id' => $booking_id,
+				'status'     => $booking_status,
+			] );
+			return;
+		}
+
+		// Rule 125: a pending_approval booking hears "you're confirmed" only
+		// once a human approves — ApprovalService::approve() re-fires the
+		// payment-confirmed action then, exactly as WebhookController defers.
+		if ( 'confirmed' !== $booking_status ) {
+			return;
+		}
 
 		// Rule 83 — fire the payment-confirmed action so NotificationService
 		// sends the client confirmation and instructor immediate-cadence

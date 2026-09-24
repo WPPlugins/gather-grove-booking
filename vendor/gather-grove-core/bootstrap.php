@@ -17,6 +17,8 @@
  * @package GatherGrove\Core
  */
 
+defined( 'ABSPATH' ) || exit;
+
 // Guard: only the first (winning) copy bootstraps; later requires are inert.
 if ( defined( 'GG_CORE_BOOTSTRAPPED' ) ) {
 	return;
@@ -39,8 +41,17 @@ spl_autoload_register(
 		$relative = substr( $class, $length );
 		$file     = __DIR__ . '/src/' . str_replace( '\\', '/', $relative ) . '.php';
 
+		// `require_once`, not `require`. PHP normally never autoloads a class
+		// it has already declared, so the two are equivalent on every ordinary
+		// path — but not on all of them: a `'\Fully\Qualified\Name::method'`
+		// callable string (leading backslash) is normalised for
+		// `class_exists()` and NOT for the callable lookup, so the autoloader
+		// fires a second time for a class already in memory. With plain
+		// `require` that is a fatal redeclare on whatever page the consumer
+		// was rendering. Costing a member-facing page for a caller's leading
+		// backslash is not a trade worth making.
 		if ( is_file( $file ) ) {
-			require $file;
+			require_once $file;
 		}
 	},
 	true,  // Throw on registration failure.
@@ -119,4 +130,81 @@ if ( function_exists( 'add_action' ) ) {
 	 */
 	\GatherGrove\Core\REST\Nonce::register_hooks();
 	\GatherGrove\Core\REST\PublicRoutes::register_hooks();
+
+	/*
+	 * Portal Shell — sections as nav-menu items (0.30.0, slice S2). Two hooks,
+	 * both dormant until WordPress asks: a metabox on Appearance → Menus, and
+	 * the render-time hydration that keeps a placed item pointing somewhere
+	 * real. Wired here rather than behind `is_admin()` because
+	 * `wp_setup_nav_menu_item` fires on the FRONT end too — that is where the
+	 * URL resolution actually matters.
+	 */
+	\GatherGrove\Core\Portal\Shell\NavMenu::register_hooks();
+
+	/*
+	 * The studio own pages, marked as members area (0.35.0, spec §7.3). A
+	 * checkbox on the page editor, so a page a studio assembled themselves --
+	 * a GG widget, a members-only shortcode, their own layout -- can join the
+	 * boundary manifest it would otherwise be invisible to.
+	 *
+	 * Admin-only by nature (add_meta_boxes / save_post never fire on the front
+	 * end), so it is wired unconditionally like the nav menu above rather than
+	 * behind an is_admin() check that would only restate what the hooks do.
+	 */
+	\GatherGrove\Core\Portal\Shell\MemberSurfaceMeta::register_hooks();
+
+	/*
+	 * Member recency (0.32.0). Listens to the shared `gather_grove/activity`
+	 * bus and materializes "when did this Member last do anything" per
+	 * data-model.md §2.1, so a lifecycle query does not scan the stream.
+	 * Core-owned rather than Booking-owned on purpose: only the shared bus sees
+	 * the whole person, and a Booking-only view would call someone lapsed while
+	 * they were completing lessons every day.
+	 */
+	\GatherGrove\Core\Activity\LastActivity::register_hooks();
+
+	/*
+	 * The PWA tier, slice P1 (0.36.0, `pwa-tier-spec.md`). A manifest served
+	 * from a query arg and the head tags that make a member surface
+	 * installable -- the studio's own icon and name on a member's home screen,
+	 * with no app store, no review queue and no developer account.
+	 *
+	 * Core's rather than any plugin's for two reasons the spec sets out at
+	 * length: a Booking-only studio deserves the app, and there must be
+	 * exactly ONE manifest per site -- which is the problem GG_Core_Loader
+	 * arbitration already solves.
+	 *
+	 * anywhere in this payload.
+	 */
+	\GatherGrove\Core\Pwa\Manifest::register_hooks();
+	\GatherGrove\Core\Pwa\Install::register_hooks();
+
+	/*
+	 * P2 (0.37.0): the service worker and the one page it caches.
+	 *
+	 * 🚨 The worker NEVER caches an HTML document. A service worker cache is
+	 * shared by every profile on the device and survives logout, so a cached
+	 * room or DM thread is one member's private messages served to the next
+	 * person who opens the app.
+	 *
+	 * 🚨 This is the ONE thing in core that writes a rewrite rule -- a worker's
+	 * SCOPE derives from its URL, so unlike the manifest it cannot live on a
+	 * query arg. It carries the smallest possible flush: a stamp keyed on the
+	 * core version.
+	 */
+	\GatherGrove\Core\Pwa\ServiceWorker::register_hooks();
+	\GatherGrove\Core\Pwa\Offline::register_hooks();
+
+	/*
+	 * P3 (0.38.0): web push. The studio's site signs its own notifications
+	 * with its own VAPID key and posts them straight to the browser vendor --
+	 * 🔑 there is NO Gather Grove server in the path, which is why push does
+	 * not compromise the self-hosted posture and costs a studio nothing.
+	 *
+	 * 🚨 The payload carries a name and a link, NEVER a message body: a
+	 * notification renders on a lock screen.
+	 */
+	\GatherGrove\Core\Pwa\Push\Rest::register_hooks();
+	\GatherGrove\Core\Pwa\Push\Sender::register_hooks();
+	\GatherGrove\Core\Pwa\Push\Notifier::register_hooks();
 }

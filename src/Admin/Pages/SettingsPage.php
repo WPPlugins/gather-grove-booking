@@ -15,10 +15,13 @@ namespace GatherGrove\Booking\Admin\Pages;
 
 defined( 'ABSPATH' ) || exit;
 
+use GatherGrove\Booking\Admin\Ui;
 use GatherGrove\Booking\Admin\Notices\OnboardingNotice;
 use GatherGrove\Booking\Admin\Settings\AutomationSettings;
+use GatherGrove\Booking\Admin\Settings\SettingsCapabilities;
 use GatherGrove\Booking\Automations\AutomationConfig;
 use GatherGrove\Booking\Automations\AutomationType;
+use GatherGrove\Booking\Services\BirthdayMonth;
 
 final class SettingsPage {
 
@@ -85,6 +88,40 @@ final class SettingsPage {
 	];
 
 	/**
+	 * The tabs this user may actually use.
+	 *
+	 * 🚨 Visibility is derived from *saveability*, deliberately and in one
+	 * place. The bug this whole class of guard exists to prevent is a tab that
+	 * renders, accepts edits, and then refuses to save — which is exactly what
+	 * every tab did before `SettingsCapabilities` registered its filters, and
+	 * exactly what Payments would still do for a Gather Grove Admin if it were
+	 * merely left out of the save map without also being hidden here.
+	 *
+	 * So: never hide a tab without removing its group from
+	 * `SettingsCapabilities::SAVEABLE_GROUPS`, and never remove a group from
+	 * that list without hiding its tab. `can_save()` is the single source of
+	 * truth for both.
+	 *
+	 * @return array<string, string> tab id => label, in TABS order.
+	 */
+	private static function visible_tabs(): array {
+		$visible = [];
+
+		foreach ( self::TABS as $tab_id => $tab_label ) {
+			// 'status' is a read-only System Status panel — it posts nothing,
+			// so it has no settings group and is gated by the page capability
+			// alone.
+			$group = self::TAB_SETTINGS[ $tab_id ]['option_group'] ?? '';
+
+			if ( '' === $group || SettingsCapabilities::can_save( $group ) ) {
+				$visible[ $tab_id ] = $tab_label;
+			}
+		}
+
+		return $visible;
+	}
+
+	/**
 	 * Renders the Settings admin page.
 	 */
 	public function render(): void {
@@ -101,19 +138,17 @@ final class SettingsPage {
 			$active_tab = 'brand';
 		}
 
-		if ( ! array_key_exists( $active_tab, self::TABS ) ) {
+		if ( ! array_key_exists( $active_tab, self::visible_tabs() ) ) {
 			$active_tab = 'general';
 		}
 
 		$current = self::TAB_SETTINGS[ $active_tab ] ?? null;
 
 		?>
-		<div class="wrap">
-			<h1 class="wp-heading-inline"><?php esc_html_e( 'Gather Grove Settings', 'gather-grove-booking' ); ?></h1>
-			<hr class="wp-header-end">
+		<?php Ui::page_open( __( 'Gather Grove Settings', 'gather-grove-booking' ), '', null, '', 'gg-booking-settings' ); ?>
 
 			<nav class="nav-tab-wrapper" aria-label="<?php esc_attr_e( 'Settings tabs', 'gather-grove-booking' ); ?>">
-				<?php foreach ( self::TABS as $tab_id => $tab_label ) : ?>
+				<?php foreach ( self::visible_tabs() as $tab_id => $tab_label ) : ?>
 					<a href="<?php echo esc_url( admin_url( 'admin.php?page=gg-booking-settings&tab=' . $tab_id ) ); ?>"
 					   class="nav-tab <?php echo $active_tab === $tab_id ? 'nav-tab-active' : ''; ?>">
 						<?php echo esc_html( $tab_label ); ?>
@@ -157,7 +192,7 @@ final class SettingsPage {
 
 							<div class="gg-booking-email-preview-col">
 								<div class="gg-booking-email-preview-sticky">
-									<div style="display:flex;align-items:center;gap:12px;margin-bottom:10px;">
+									<div class="gg-booking-email-preview-head">
 										<strong><?php esc_html_e( 'Live Preview', 'gather-grove-booking' ); ?></strong>
 										<button type="button" id="gg-booking-email-preview-refresh" class="button button-small">
 											<?php esc_html_e( 'Refresh', 'gather-grove-booking' ); ?>
@@ -179,14 +214,14 @@ final class SettingsPage {
 						<div class="gg-booking-email-two-col">
 
 							<div class="gg-booking-email-fields-col">
-								<p class="description" style="margin-bottom:12px;">
+								<p class="description gg-booking-mb-3">
 									<?php esc_html_e( 'Customize the subject line and intro paragraph for each notification. Leave fields blank to use the default text. Placeholders are replaced with live data when the email sends.', 'gather-grove-booking' ); ?>
 								</p>
-								<p style="margin:0 0 20px;">
+								<p class="gg-booking-mb-5">
 									<button type="button" class="button" id="gg-booking-template-reset-all">
 										<?php esc_html_e( 'Reset All Templates to Defaults', 'gather-grove-booking' ); ?>
 									</button>
-									<span class="description" style="margin-left:8px;">
+									<span class="description gg-booking-ml-2">
 										<?php esc_html_e( 'Clears every subject and body field. Click Save Settings to apply.', 'gather-grove-booking' ); ?>
 									</span>
 								</p>
@@ -240,7 +275,7 @@ final class SettingsPage {
 											   placeholder="<?php echo esc_attr( (string) ( $info['subject'] ?? '' ) ); ?>"
 											   class="regular-text gg-booking-template-input">
 
-										<label class="gg-booking-template-label" style="margin-top:14px;">
+										<label class="gg-booking-template-label gg-booking-template-label--spaced">
 											<?php esc_html_e( 'Heading', 'gather-grove-booking' ); ?>
 										</label>
 										<input type="text"
@@ -249,7 +284,7 @@ final class SettingsPage {
 											   placeholder="<?php echo esc_attr( (string) ( $info['heading'] ?? '' ) ); ?>"
 											   class="regular-text gg-booking-template-input">
 
-										<label class="gg-booking-template-label" style="margin-top:14px;">
+										<label class="gg-booking-template-label gg-booking-template-label--spaced">
 											<?php esc_html_e( 'Intro Paragraph', 'gather-grove-booking' ); ?>
 										</label>
 										<textarea name="<?php echo esc_attr( $base_name . '[body]' ); ?>"
@@ -257,18 +292,18 @@ final class SettingsPage {
 												  placeholder="<?php echo esc_attr( (string) ( $info['body'] ?? '' ) ); ?>"
 												  class="gg-booking-template-textarea"><?php echo esc_textarea( $body ); ?></textarea>
 
-										<label class="gg-booking-template-label" style="margin-top:14px;">
+										<label class="gg-booking-template-label gg-booking-template-label--spaced">
 											<?php esc_html_e( 'Extra Info / Notice', 'gather-grove-booking' ); ?>
 										</label>
 										<textarea name="<?php echo esc_attr( $base_name . '[extra_info]' ); ?>"
 												  rows="3"
 												  placeholder="<?php echo esc_attr( (string) ( $info['extra_info'] ?? '' ) ); ?>"
 												  class="gg-booking-template-textarea"><?php echo esc_textarea( $extra_info ); ?></textarea>
-										<p class="description" style="margin-top:4px;font-size:11px;">
+										<p class="description gg-booking-template-hint">
 											<?php esc_html_e( 'Optional callout box rendered between the details and the closing — handy for prep instructions, what-happens-next notes, internal reminders, etc. Leave blank to hide the callout (or to use the placeholder default if one is shown).', 'gather-grove-booking' ); ?>
 										</p>
 
-										<label class="gg-booking-template-label" style="margin-top:14px;">
+										<label class="gg-booking-template-label gg-booking-template-label--spaced">
 											<?php esc_html_e( 'Closing / Sign-Off', 'gather-grove-booking' ); ?>
 										</label>
 										<textarea name="<?php echo esc_attr( $base_name . '[signoff]' ); ?>"
@@ -310,7 +345,7 @@ final class SettingsPage {
 										</p>
 
 										<?php if ( $has_custom ) : ?>
-										<p style="margin-top:8px;">
+										<p class="gg-booking-mt-2">
 											<a href="#" class="gg-booking-template-reset-content" data-key="<?php echo esc_attr( $key ); ?>">
 												<?php esc_html_e( 'Reset to defaults', 'gather-grove-booking' ); ?>
 											</a>
@@ -326,11 +361,11 @@ final class SettingsPage {
 
 							<div class="gg-booking-email-preview-col">
 								<div class="gg-booking-email-preview-sticky">
-									<div style="display:flex;align-items:center;gap:12px;margin-bottom:10px;">
+									<div class="gg-booking-email-preview-head">
 										<strong><?php esc_html_e( 'Template Preview', 'gather-grove-booking' ); ?></strong>
-										<span id="gg-booking-email-preview-status-tpl" style="color:#666;font-size:12px;"></span>
+										<span id="gg-booking-email-preview-status-tpl" class="gg-booking-muted"></span>
 									</div>
-									<p class="description" style="margin-bottom:10px;font-size:11px;">
+									<p class="description gg-booking-email-preview-hint">
 										<?php esc_html_e( 'Click "Preview" on any template to load it here.', 'gather-grove-booking' ); ?>
 									</p>
 									<div class="gg-booking-email-preview-frame-wrap">
@@ -367,6 +402,7 @@ final class SettingsPage {
 				<?php \GatherGrove\Booking\Admin\Settings\BrandSettings::render_brand_tab_top(); ?>
 			<?php endif; ?>
 
+			<?php Ui::card_open( '', '', '', 'gg-booking-settings-card' ); ?>
 			<form method="post" action="options.php" class="gg-settings-form" data-gg-settings-tab="<?php echo esc_attr( (string) $active_tab ); ?>">
 				<?php
 				settings_fields( $current['option_group'] );
@@ -374,9 +410,10 @@ final class SettingsPage {
 				submit_button( esc_html__( 'Save Settings', 'gather-grove-booking' ) );
 				?>
 			</form>
+			<?php Ui::card_close(); ?>
 
 			<?php endif; ?>
-		</div>
+		<?php Ui::page_close(); ?>
 		<?php
 	}
 
@@ -403,7 +440,7 @@ final class SettingsPage {
 			<form method="post" action="options.php" id="gg-booking-automations-form">
 				<?php settings_fields( AutomationSettings::OPTION_NAME ); ?>
 
-				<p class="description" style="max-width:680px;margin-bottom:14px;">
+				<p class="description gg-booking-settings-lede">
 					<?php
 					printf(
 						/* translators: %s: link to Templates sub-tab */
@@ -413,23 +450,21 @@ final class SettingsPage {
 					?>
 				</p>
 
-				<h2 style="margin-top:18px;"><?php esc_html_e( 'Core Automations', 'gather-grove-booking' ); ?></h2>
-				<p class="description" style="max-width:680px;">
-					<?php esc_html_e( 'Always available — toggle on or off as needed.', 'gather-grove-booking' ); ?>
-				</p>
+				<?php Ui::card_open( __( 'Core Automations', 'gather-grove-booking' ), __( 'Always available — toggle on or off as needed.', 'gather-grove-booking' ) ); ?>
 
 				<?php foreach ( $core_keys as $type ) : ?>
 					<?php $this->render_automation_row( $type, $stored ); ?>
 				<?php endforeach; ?>
 
-				<h2 style="margin-top:28px;"><?php esc_html_e( 'Add-On Automations', 'gather-grove-booking' ); ?></h2>
-				<p class="description" style="max-width:680px;">
-					<?php esc_html_e( 'Disabled by default. Expand and enable any you want to use.', 'gather-grove-booking' ); ?>
-				</p>
+				<?php Ui::card_close(); ?>
+
+				<?php Ui::card_open( __( 'Add-On Automations', 'gather-grove-booking' ), __( 'Disabled by default. Expand and enable any you want to use.', 'gather-grove-booking' ) ); ?>
 
 				<?php foreach ( $addon_keys as $type ) : ?>
 					<?php $this->render_automation_row( $type, $stored ); ?>
 				<?php endforeach; ?>
+
+				<?php Ui::card_close(); ?>
 
 				<?php submit_button( esc_html__( 'Save Automations', 'gather-grove-booking' ) ); ?>
 
@@ -478,7 +513,7 @@ final class SettingsPage {
 					<?php endif; ?>
 				</span>
 				<span class="gg-booking-template-accordion__actions">
-					<small style="color:#666;">
+					<small class="gg-booking-muted">
 						<?php echo esc_html( ucfirst( $audience ) ); ?>
 						<?php if ( $is_force ) : ?>
 							· <?php esc_html_e( 'always sends', 'gather-grove-booking' ); ?>
@@ -492,11 +527,11 @@ final class SettingsPage {
 			</summary>
 			<div class="gg-booking-template-accordion__body">
 
-				<p class="description" style="margin:0 0 12px;">
+				<p class="description gg-booking-mb-3">
 					<?php echo esc_html( (string) $meta['description'] ); ?>
 				</p>
 
-				<label style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">
+				<label class="gg-booking-inline-label">
 					<input type="hidden" name="<?php echo esc_attr( $name_prefix . '[enabled]' ); ?>" value="0">
 					<input type="checkbox"
 						   id="<?php echo esc_attr( $id_prefix . '_enabled' ); ?>"
@@ -507,7 +542,7 @@ final class SettingsPage {
 				</label>
 
 				<?php if ( $has_delay ) : ?>
-				<p style="margin:8px 0;">
+				<p class="gg-booking-my-2">
 					<label for="<?php echo esc_attr( $id_prefix . '_delay' ); ?>">
 						<?php
 						switch ( $delay_unit ) {
@@ -537,14 +572,53 @@ final class SettingsPage {
 				</p>
 				<?php endif; ?>
 
+				<?php if ( AutomationType::BIRTHDAY_GREETING === $type ) : ?>
+					<?php $this->render_birthday_timing( $name_prefix, $id_prefix, $row ); ?>
+				<?php endif; ?>
+
 				<?php if ( ! empty( $meta['per_class'] ) ) : ?>
-				<p class="description" style="margin-top:8px;font-size:11px;color:#666;">
+				<p class="description gg-booking-template-hint gg-booking-muted">
 					<?php esc_html_e( 'This automation can be overridden per class on the Class edit screen.', 'gather-grove-booking' ); ?>
 				</p>
 				<?php endif; ?>
 
 			</div>
 		</details>
+		<?php
+	}
+
+	/**
+	 * Birthday Greeting timing radios (1.178.0, docs/birthday-month-spec.md).
+	 *
+	 * @param array<string, mixed> $row Stored values for birthday_greeting.
+	 */
+	private function render_birthday_timing( string $name_prefix, string $id_prefix, array $row ): void {
+		// The saved form row first; otherwise what the sweep will actually use
+		// (BirthdayMonth::mode() reads through SettingsManager, which also sees
+		// a value written with SettingsManager::set() as a flat key — the same
+		// fallback the Enabled checkbox takes via AutomationConfig::resolve()).
+		$timing = isset( $row['timing'] )
+			? ( 'month' === $row['timing'] ? 'month' : 'day' )
+			: BirthdayMonth::mode();
+		$name   = $name_prefix . '[timing]';
+		?>
+		<fieldset class="gg-booking-my-2">
+			<legend><?php esc_html_e( 'Send it:', 'gather-grove-booking' ); ?></legend>
+			<label class="gg-booking-inline-label">
+				<input type="radio" id="<?php echo esc_attr( $id_prefix . '_timing_day' ); ?>"
+					   name="<?php echo esc_attr( $name ); ?>" value="day" <?php checked( 'day', $timing ); ?>>
+				<span><?php esc_html_e( 'On their birthday (needs a full birth date)', 'gather-grove-booking' ); ?></span>
+			</label>
+			<br>
+			<label class="gg-booking-inline-label">
+				<input type="radio" id="<?php echo esc_attr( $id_prefix . '_timing_month' ); ?>"
+					   name="<?php echo esc_attr( $name ); ?>" value="month" <?php checked( 'month', $timing ); ?>>
+				<span><?php esc_html_e( 'At the start of their birthday month (a month is enough)', 'gather-grove-booking' ); ?></span>
+			</label>
+			<p class="description gg-booking-muted">
+				<?php esc_html_e( 'Monthly: everyone with a birthday this month is greeted on the 1st, and anyone who adds their month later is greeted the next morning. Choosing it mid-month greets this month’s birthdays at the next daily run. Either way, each client gets one birthday email per year. It also switches the profile’s Birthday field to a month picker.', 'gather-grove-booking' ); ?>
+			</p>
+		</fieldset>
 		<?php
 	}
 }

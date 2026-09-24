@@ -71,6 +71,9 @@ final class CronManager {
 	 */
 	private const HOOK_EXPIRE_INVOICES = 'gather_grove_expire_invoices';
 
+	/** Chases sub requests nobody has claimed yet. Never cancels anything. */
+	private const HOOK_ESCALATE_SUBS = 'gather_grove_escalate_sub_requests';
+
 	/**
 	 * WP-Cron hook: 5-minute sweep of stuck 'pending' bookings.
 	 */
@@ -103,6 +106,13 @@ final class CronManager {
 	private const HOOK_AUTOMATION_DAILY = AutomationDailySweepJob::HOOK;
 
 	/**
+	 * Site-local hour (0–23) the daily automation sweep runs at. Early
+	 * morning: birthday / anniversary rows are queued before the studio's
+	 * day starts, and after midnight local so "today" is settled.
+	 */
+	public const AUTOMATION_DAILY_LOCAL_HOUR = 6;
+
+	/**
 	 * Demo Mode nightly wipe-and-reseed (Phase 4d). Scheduled daily but
 	 * dormant unless the GATHER_GROVE_DEMO_RESET_NIGHTLY constant opts in.
 	 */
@@ -133,6 +143,14 @@ final class CronManager {
 	private const HOOK_AUTO_ENROLL = 'gather_grove_booking_auto_enroll';
 
 	/** Daily sweep that catches any membership auto-enrolment missed. */
+	/**
+	 * "Your class starts soon" — the bell notification the PWA tier's P4 found
+	 * did not exist. Five-minutely, because the sweep is stateless: the
+	 * notification's own dedupe key makes a repeat a silent no-op, so ticking
+	 * often costs a bounded read and buys a tighter reminder window.
+	 */
+	private const HOOK_SESSION_REMINDERS = \GatherGrove\Booking\Services\SessionReminders::HOOK_SWEEP;
+
 	private const HOOK_AUTO_ENROLL_SWEEP = 'gather_grove_booking_auto_enroll_sweep';
 
 	// -------------------------------------------------------------------------
@@ -155,6 +173,7 @@ final class CronManager {
 		add_action( self::HOOK_EXTEND,   [ new SessionGenerator(), 'extend_horizon' ] );
 		add_action( self::HOOK_COMPLETE, [ new SessionCompletionJob(), 'run' ] );
 		add_action( self::HOOK_EXPIRE_INVOICES, [ new InvoiceExpirationJob(), 'run' ] );
+		add_action( self::HOOK_ESCALATE_SUBS, [ new SubRequestEscalationJob(), 'run' ] );
 		add_action( self::HOOK_CLEANUP_PENDING, [ new BookingCleanupJob(), 'run' ] );
 		add_action( self::HOOK_EXPIRE_WAITLIST, [ new WaitlistExpiryJob(), 'run' ] );
 		
@@ -190,6 +209,11 @@ final class CronManager {
 		// worker fires with nothing attached and a family who has paid quietly
 		// ends up with no classes.
 		
+
+		
+		// their class starts soon is basic hospitality, not a plan feature —
+		// and the app tier it feeds is free by decision (PWA spec §10 Q4).
+		add_action( self::HOOK_SESSION_REMINDERS, [ \GatherGrove\Booking\Services\SessionReminders::class, 'sweep' ] );
 
 		// Schedule the events on wp_loaded (cron_schedules filter must fire
 		// before wp_schedule_event so the custom interval is available).
@@ -265,8 +289,19 @@ final class CronManager {
 			wp_schedule_event( time(), 'daily', self::HOOK_EXPIRE_INVOICES );
 		}
 
+		// Hourly, not five-minutely: the tightest rung is four hours out, so
+		// an hourly walk is more than fine and keeps a quiet studio from doing
+		// pointless work every five minutes.
+		if ( ! wp_next_scheduled( self::HOOK_ESCALATE_SUBS ) ) {
+			wp_schedule_event( time(), 'hourly', self::HOOK_ESCALATE_SUBS );
+		}
+
 		if ( ! wp_next_scheduled( self::HOOK_CLEANUP_PENDING ) ) {
 			wp_schedule_event( time(), self::SCHEDULE_FIVE_MINUTES, self::HOOK_CLEANUP_PENDING );
+		}
+
+		if ( ! wp_next_scheduled( self::HOOK_SESSION_REMINDERS ) ) {
+			wp_schedule_event( time(), self::SCHEDULE_FIVE_MINUTES, self::HOOK_SESSION_REMINDERS );
 		}
 
 		if ( ! wp_next_scheduled( self::HOOK_EXPIRE_WAITLIST ) ) {
@@ -282,12 +317,46 @@ final class CronManager {
 			wp_schedule_event( time(), self::SCHEDULE_FIVE_MINUTES, self::HOOK_DISPATCH_AUTOMATIONS );
 		}
 
-		if ( ! wp_next_scheduled( self::HOOK_AUTOMATION_DAILY ) ) {
-			wp_schedule_event( time(), 'daily', self::HOOK_AUTOMATION_DAILY );
-		}
+		// The date-window sweep (birthdays, anniversaries) is anchored at a
+		// site-local morning, like the instructor digest — activation-time
+		// anchoring put it at whatever hour the plugin happened to be switched
+		// on, and a 23:00 run greets tomorrow's birthdays today.
+		$this->anchor_daily_at_local_hour( self::HOOK_AUTOMATION_DAILY, self::AUTOMATION_DAILY_LOCAL_HOUR );
 
 		if ( ! wp_next_scheduled( self::HOOK_DEMO_RESET ) ) {
 			wp_schedule_event( time(), 'daily', self::HOOK_DEMO_RESET );
+		}
+	}
+
+	/**
+	 * Schedules a daily hook at the next $hour:00 in the site timezone, and
+	 * re-anchors an existing event that has drifted off that hour (a
+	 * pre-anchoring install, or the 24h interval crossing a DST change).
+	 * Idempotent: once the next run is at the target hour it is left alone.
+	 */
+	private function anchor_daily_at_local_hour( string $hook, int $hour ): void {
+		try {
+			$tz   = new \DateTimeZone( \GatherGrove\Booking\Utilities\DateTimeHelper::get_site_timezone() );
+			$next = wp_next_scheduled( $hook );
+
+			if ( false !== $next && (int) $next > 0 ) {
+				$local_hour = (int) ( new \DateTimeImmutable( '@' . (int) $next ) )->setTimezone( $tz )->format( 'G' );
+				if ( $local_hour === $hour ) {
+					return;
+				}
+				wp_clear_scheduled_hook( $hook );
+			}
+
+			$anchor = new \DateTimeImmutable( sprintf( 'today %02d:00:00', $hour ), $tz );
+			if ( $anchor <= new \DateTimeImmutable( 'now', $tz ) ) {
+				$anchor = $anchor->modify( '+1 day' );
+			}
+			wp_schedule_event( $anchor->getTimestamp(), 'daily', $hook );
+		} catch ( \Throwable $e ) {
+			// Never leave the sweep unscheduled over a timezone parse failure.
+			if ( ! wp_next_scheduled( $hook ) ) {
+				wp_schedule_event( time(), 'daily', $hook );
+			}
 		}
 	}
 
@@ -302,6 +371,7 @@ final class CronManager {
 		wp_clear_scheduled_hook( self::HOOK_GENERATE );
 		wp_clear_scheduled_hook( self::HOOK_EXTEND );
 		wp_clear_scheduled_hook( self::HOOK_COMPLETE );
+		wp_clear_scheduled_hook( self::HOOK_ESCALATE_SUBS );
 		wp_clear_scheduled_hook( self::HOOK_EXPIRE_INVOICES );
 		wp_clear_scheduled_hook( self::HOOK_CLEANUP_PENDING );
 		wp_clear_scheduled_hook( self::HOOK_EXPIRE_WAITLIST );
@@ -309,6 +379,8 @@ final class CronManager {
 		wp_clear_scheduled_hook( self::HOOK_DISPATCH_AUTOMATIONS );
 		wp_clear_scheduled_hook( self::HOOK_AUTOMATION_DAILY );
 		wp_clear_scheduled_hook( self::HOOK_DEMO_RESET );
+		wp_clear_scheduled_hook( self::HOOK_SESSION_REMINDERS );
+		wp_clear_scheduled_hook( self::HOOK_AUTO_ENROLL_SWEEP );
 		ReminderDispatcher::deactivate();
 		InstructorDigestDispatcher::deactivate();
 	}

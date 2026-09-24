@@ -16,6 +16,15 @@
  *   "until": null
  * }
  *
+ * MONTHLY_BYDAY ("3rd Tuesday of every month", "last Friday of every month")
+ * adds one field, named after its RFC 5545 counterpart:
+ * {
+ *   "freq": "MONTHLY_BYDAY",
+ *   "byday": ["TU"],
+ *   "bysetpos": 3,          // 1–5, or -1 for "last"
+ *   ...
+ * }
+ *
  * Notes:
  *  - byhour / byminute are stored as single-element arrays in JSON but exposed
  *    as scalar ints here — only one time-of-day per rule is supported.
@@ -33,7 +42,24 @@ defined( 'ABSPATH' ) || exit;
 final class RecurrenceRule {
 
 	/** Allowed frequency values. */
-	private const VALID_FREQS = [ 'DAILY', 'WEEKLY', 'BIWEEKLY', 'MONTHLY', 'ONCE' ];
+	private const VALID_FREQS = [ 'DAILY', 'WEEKLY', 'BIWEEKLY', 'MONTHLY', 'MONTHLY_BYDAY', 'ONCE' ];
+
+	/**
+	 * Allowed bysetpos values for MONTHLY_BYDAY: the 1st–5th such weekday of
+	 * the month, or -1 for the last one. A 5th weekday exists only in some
+	 * months; those without it are skipped rather than rolled forward.
+	 */
+	public const VALID_SETPOS = [ 1, 2, 3, 4, 5, -1 ];
+
+	/** Maps bysetpos to the relative-format word PHP's date parser understands. */
+	private const SETPOS_WORDS = [
+		1  => 'first',
+		2  => 'second',
+		3  => 'third',
+		4  => 'fourth',
+		5  => 'fifth',
+		-1 => 'last',
+	];
 
 	/** Allowed day abbreviations (RFC 5545 / iCalendar conventions). */
 	private const VALID_DAYS = [ 'MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU' ];
@@ -56,11 +82,14 @@ final class RecurrenceRule {
 	// Properties
 	// -------------------------------------------------------------------------
 
-	/** @var string DAILY | WEEKLY | BIWEEKLY | MONTHLY */
+	/** @var string DAILY | WEEKLY | BIWEEKLY | MONTHLY | MONTHLY_BYDAY | ONCE */
 	private string $freq;
 
-	/** @var string[] e.g. ['MO', 'WE', 'FR'] — only used for WEEKLY/BIWEEKLY */
+	/** @var string[] e.g. ['MO', 'WE', 'FR'] — used for WEEKLY/BIWEEKLY/MONTHLY_BYDAY */
 	private array $byday;
+
+	/** @var int|null Ordinal weekday-of-month for MONTHLY_BYDAY (1–5, -1 = last); null otherwise */
+	private ?int $bysetpos;
 
 	/** @var int Hour of day (0–23) in the class's location timezone (stored UTC) */
 	private int $byhour;
@@ -84,7 +113,8 @@ final class RecurrenceRule {
 		int $byhour,
 		int $byminute,
 		int $duration_minutes,
-		?string $until
+		?string $until,
+		?int $bysetpos = null
 	) {
 		$this->freq             = $freq;
 		$this->byday            = $byday;
@@ -92,6 +122,7 @@ final class RecurrenceRule {
 		$this->byminute         = $byminute;
 		$this->duration_minutes = $duration_minutes;
 		$this->until            = $until;
+		$this->bysetpos         = $bysetpos;
 	}
 
 	// -------------------------------------------------------------------------
@@ -129,7 +160,7 @@ final class RecurrenceRule {
 		}
 
 		// --- byday ----------------------------------------------------------
-		// Required for WEEKLY/BIWEEKLY; for DAILY/MONTHLY it may be empty.
+		// Required for WEEKLY/BIWEEKLY/MONTHLY_BYDAY; for DAILY/MONTHLY it may be empty.
 		$byday = $data['byday'] ?? [];
 		if ( ! is_array( $byday ) ) {
 			throw new \InvalidArgumentException( 'RecurrenceRule: byday must be an array.' );
@@ -145,13 +176,35 @@ final class RecurrenceRule {
 				);
 			}
 		}
-		if ( in_array( $freq, [ 'WEEKLY', 'BIWEEKLY' ], true ) && empty( $byday ) ) {
+		if ( in_array( $freq, [ 'WEEKLY', 'BIWEEKLY', 'MONTHLY_BYDAY' ], true ) && empty( $byday ) ) {
 			throw new \InvalidArgumentException(
-				'RecurrenceRule: byday must not be empty for WEEKLY or BIWEEKLY frequency.'
+				'RecurrenceRule: byday must not be empty for WEEKLY, BIWEEKLY or MONTHLY_BYDAY frequency.'
 			);
 		}
 		// Deduplicate and re-index.
 		$byday = array_values( array_unique( $byday ) );
+
+		// --- bysetpos -------------------------------------------------------
+		// Only meaningful for MONTHLY_BYDAY, where it is required. Ignored
+		// (and not retained) for every other frequency so a stray key cannot
+		// change what an existing MONTHLY/WEEKLY rule generates.
+		$bysetpos = null;
+		if ( 'MONTHLY_BYDAY' === $freq ) {
+			$setpos_raw = $data['bysetpos'] ?? null;
+			if ( is_string( $setpos_raw ) && is_numeric( $setpos_raw ) ) {
+				$setpos_raw = (int) $setpos_raw;
+			}
+			if ( ! is_int( $setpos_raw ) || ! in_array( $setpos_raw, self::VALID_SETPOS, true ) ) {
+				throw new \InvalidArgumentException(
+					esc_html( sprintf(
+						'RecurrenceRule: bysetpos "%s" is invalid for MONTHLY_BYDAY. Must be one of: %s.',
+						is_scalar( $setpos_raw ) ? (string) $setpos_raw : gettype( $setpos_raw ),
+						implode( ', ', self::VALID_SETPOS )
+					) )
+				);
+			}
+			$bysetpos = $setpos_raw;
+		}
 
 		// --- byhour ---------------------------------------------------------
 		// Canonical format is a single-element array, but legacy data may
@@ -211,7 +264,7 @@ final class RecurrenceRule {
 			}
 		}
 
-		return new self( $freq, $byday, $byhour, $byminute, $duration, $until );
+		return new self( $freq, $byday, $byhour, $byminute, $duration, $until, $bysetpos );
 	}
 
 	// -------------------------------------------------------------------------
@@ -240,6 +293,12 @@ final class RecurrenceRule {
 	 *              (interpreted in the local timezone), at byhour:byminute
 	 *              (local). Falls back to $from's local day when no
 	 *              $start_date is provided.
+	 *  - MONTHLY_BYDAY: One occurrence per month per listed byday, on the
+	 *              bysetpos-th such weekday of the month (local calendar;
+	 *              -1 = last). Months lacking a 5th such weekday are
+	 *              skipped. $start_date is not consulted — the weekday and
+	 *              ordinal are carried by the rule itself, so a later
+	 *              horizon-extension pass cannot drift the anchor.
 	 *
 	 * @param \DateTimeImmutable $from            Start of the generation window (inclusive).
 	 * @param \DateTimeImmutable $until           End of the generation window (inclusive).
@@ -302,6 +361,10 @@ final class RecurrenceRule {
 
 			case 'MONTHLY':
 				$occurrences = $this->generate_monthly( $from, $until, $tz, $start_date );
+				break;
+
+			case 'MONTHLY_BYDAY':
+				$occurrences = $this->generate_monthly_byday( $from, $until, $tz );
 				break;
 
 			case 'ONCE':
@@ -522,37 +585,93 @@ final class RecurrenceRule {
 		return $occurrences;
 	}
 
+	/**
+	 * Generates "Nth weekday of the month" occurrences, e.g. the 3rd Tuesday
+	 * or the last Friday, one per listed byday per month.
+	 *
+	 * The month walk and the weekday lookup are both done in the local
+	 * timezone, exactly as generate_monthly() does, so a class at 6 PM local
+	 * stays at 6 PM local across DST and never slips a calendar day for
+	 * studios west of UTC (the $from handed in by SessionGenerator is UTC
+	 * midnight of the block's start_date, which is still the previous
+	 * evening locally).
+	 *
+	 * PHP's "fifth tuesday of 2026-06" rolls into the following month when
+	 * the month has only four Tuesdays; such results are detected by
+	 * comparing the resolved month to the cursor month and dropped, so the
+	 * month is skipped rather than producing a stray occurrence.
+	 *
+	 * @param \DateTimeImmutable $from  Window start (UTC).
+	 * @param \DateTimeImmutable $until Window end (UTC).
+	 * @param \DateTimeZone      $tz    Timezone for the calendar walk and byhour/byminute.
+	 *
+	 * @return \DateTimeImmutable[] UTC datetimes, sorted ascending.
+	 */
+	private function generate_monthly_byday(
+		\DateTimeImmutable $from,
+		\DateTimeImmutable $until,
+		\DateTimeZone $tz
+	): array {
+		$occurrences = [];
+		$utc         = new \DateTimeZone( 'UTC' );
+
+		if ( null === $this->bysetpos || ! isset( self::SETPOS_WORDS[ $this->bysetpos ] ) ) {
+			return [];
+		}
+		$ordinal_word = self::SETPOS_WORDS[ $this->bysetpos ];
+
+		$from_local   = $from->setTimezone( $tz );
+		$cursor_month = new \DateTimeImmutable( $from_local->format( 'Y-m-01' ), $tz );
+
+		while ( $cursor_month <= $until ) {
+			$month_key = $cursor_month->format( 'Y-m' );
+
+			foreach ( $this->byday as $day_abbr ) {
+				$day_name = self::DAY_MAP[ $day_abbr ];
+
+				// "third tuesday of 2026-09" — resolved in $tz at 00:00 local.
+				$occurrence = new \DateTimeImmutable(
+					sprintf( '%s %s of %s', $ordinal_word, $day_name, $month_key ),
+					$tz
+				);
+
+				// A 5th weekday that does not exist rolls into next month;
+				// skip this month rather than emitting on the wrong one.
+				if ( $occurrence->format( 'Y-m' ) !== $month_key ) {
+					continue;
+				}
+
+				$occurrence = $occurrence->setTime( $this->byhour, $this->byminute );
+
+				if ( $occurrence >= $from && $occurrence <= $until ) {
+					$occurrences[] = $occurrence->setTimezone( $utc );
+				}
+			}
+
+			$cursor_month = $cursor_month->modify( '+1 month' );
+		}
+
+		usort( $occurrences, static fn( $a, $b ) => $a <=> $b );
+
+		return $occurrences;
+	}
+
 	// -------------------------------------------------------------------------
 	// Getters
 	// -------------------------------------------------------------------------
 
-	/** @return string DAILY | WEEKLY | BIWEEKLY | MONTHLY */
+	/** @return string DAILY | WEEKLY | BIWEEKLY | MONTHLY | MONTHLY_BYDAY | ONCE */
 	public function get_freq(): string {
 		return $this->freq;
 	}
 
-	/** @return string[] e.g. ['MO', 'WE', 'FR'] */
-	public function get_byday(): array {
-		return $this->byday;
-	}
-
-	/** @return int Hour of day (0–23) */
-	public function get_byhour(): int {
-		return $this->byhour;
-	}
-
-	/** @return int Minute (0, 15, 30, or 45) */
-	public function get_byminute(): int {
-		return $this->byminute;
+	/** @return int|null Ordinal weekday-of-month (1–5, -1 = last) for MONTHLY_BYDAY; null otherwise */
+	public function get_bysetpos(): ?int {
+		return $this->bysetpos;
 	}
 
 	/** @return int Session length in minutes (15–480) */
 	public function get_duration_minutes(): int {
 		return $this->duration_minutes;
-	}
-
-	/** @return string|null ISO 8601 date string or null */
-	public function get_until(): ?string {
-		return $this->until;
 	}
 }

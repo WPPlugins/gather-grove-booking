@@ -146,8 +146,8 @@ final class Menu {
 		foreach ( $folded as $module ) {
 			$add_submenu(
 				self::PARENT_SLUG,
-				(string) ( $module['label'] ?? '' ),
-				(string) ( $module['label'] ?? '' ),
+				Contract::resolve( $module['label'] ?? '' ),
+				Contract::resolve( $module['label'] ?? '' ),
 				(string) ( $module['capability'] ?? 'manage_options' ),
 				self::menu_slug_for( (string) $module['id'] ),
 				$module['menu_callback']
@@ -180,23 +180,80 @@ final class Menu {
 			return;
 		}
 
+		// The canonical token sheet + shared admin chrome (0.22.0). Until now
+		// the shell pages carried only the self-contained shell CSS, whose
+		// var(--gg-color-primary*) references resolved solely when a studio
+		// had set a brand — on a fresh install the shell ignored the Grove
+		// defaults every sibling screen showed, and it never tracked accent /
+		// background / text tokens at all. Loading tokens.css gives every
+		// var() a real value; admin-chrome.css re-themes the WP-blue chrome
+		// the same way sibling plugins do (scoped to body.gg-admin, which
+		// add_body_class() now sets on shell-owned screens).
 		wp_enqueue_style(
-			'gg-admin-shell',
-			Core::asset_url( 'assets/admin/css/gather-grove-admin-shell.css' ),
+			'gg-tokens',
+			Core::asset_url( 'tokens/tokens.css' ),
 			[],
 			Core::VERSION
 		);
+		wp_enqueue_style(
+			'gg-admin-chrome',
+			Core::asset_url( 'assets/css/components/admin-chrome.css' ),
+			[ 'gg-tokens' ],
+			Core::VERSION
+		);
 
-		// Studio brand cascade: emit the `:root { --gg-color-* }` overrides the
-		// studio set (Booking → Brand) so the unified shell pages track the chosen
-		// palette like every other GG surface. The shell CSS reads these via
-		// var(--gg-color-*, <forest fallback>); when nothing is set this returns
-		// '' and the hardcoded fallbacks stand. (ADR 0001 payload 3a — StyleBridge
-		// is now core, so the shell host can finally consume it.)
-		$brand = ( new \GatherGrove\Core\Brand\StyleBridge() )->inline_css();
-		if ( '' !== $brand ) {
-			wp_add_inline_style( 'gg-admin-shell', $brand );
+		wp_enqueue_style(
+			'gg-admin-shell',
+			Core::asset_url( 'assets/admin/css/gather-grove-admin-shell.css' ),
+			[ 'gg-tokens' ],
+			Core::VERSION
+		);
+
+		// Studio brand cascade, ADMIN-SAFE variant.
+		//
+		// 🚨 This used to call `inline_css()` — the studio's FRONT-END palette —
+		// which put `--gg-color-text` / `--gg-color-surface` at `:root` inside
+		// wp-admin. On a light brand that was invisible; on the suite's first
+		// DARK brand it painted cream text on WP's #f0f0f1 chrome (1.01:1) and
+		// every secondary button dark-on-dark (2.30:1). wp-admin chrome is
+		// permanently light and is not the studio's to re-theme, so the substrate
+		// tokens must not cross this boundary at all.
+		//
+		// `admin_css()` drops them and contrast-clamps the identity hues that DO
+		// cross, so the shell is legible for any brand a studio can pick. It is
+		// unconditional — an unbranded studio still needs the guarded accent
+		// layer, which is what makes the admin correct out of the box.
+		wp_add_inline_style(
+			'gg-admin-shell',
+			( new \GatherGrove\Core\Brand\StyleBridge() )->admin_css()
+		);
+	}
+
+	/**
+	 * Adds the `gg-admin` body class on shell-owned screens (0.22.0).
+	 *
+	 * Covers the shell's own three pages (`toplevel_page_gather-grove`,
+	 * `gather-grove_page_gather-grove-integrations`, `…-settings`) AND every
+	 * folded module page (`gather-grove_page_gg-<module>`, e.g. Companion's
+	 * app panel) — the folded pages previously had no body class because the
+	 * owning plugin's own filter matched its standalone slugs, not the
+	 * shell-hosted hook. Scoped by prefix, not substring, so sibling
+	 * top-levels like `gather-grove-courses` (which add the class
+	 * themselves) are not double-handled. Convention:
+	 * ecosystem-conventions.md §7; wired from Bootstrap::boot().
+	 */
+	public static function add_body_class( string $classes ): string {
+		$screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
+		$id     = $screen ? (string) $screen->id : '';
+
+		$owns = 'toplevel_page_' . self::PARENT_SLUG === $id
+			|| 0 === strncmp( $id, self::PARENT_SLUG . '_page_', strlen( self::PARENT_SLUG . '_page_' ) );
+
+		if ( $owns && false === strpos( ' ' . $classes . ' ', ' gg-admin ' ) ) {
+			$classes .= ' gg-admin';
 		}
+
+		return $classes;
 	}
 
 	/**

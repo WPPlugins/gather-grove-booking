@@ -74,10 +74,20 @@ final class DashboardWidget {
 			return;
 		}
 
+		// Tokens first (0.22.0) so the widget's var(--gg-color-*) references
+		// resolve to the Grove defaults even before a studio sets a brand —
+		// matching what every sibling admin screen already shows.
+		wp_enqueue_style(
+			'gg-tokens',
+			Core::asset_url( 'tokens/tokens.css' ),
+			[],
+			Core::VERSION
+		);
+
 		wp_enqueue_style(
 			self::ASSET_HANDLE,
 			Core::asset_url( 'assets/admin/css/gather-grove-admin-shell.css' ),
-			[],
+			[ 'gg-tokens' ],
 			Core::VERSION
 		);
 

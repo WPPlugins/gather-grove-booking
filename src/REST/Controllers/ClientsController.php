@@ -12,6 +12,7 @@ namespace GatherGrove\Booking\REST\Controllers;
 defined( 'ABSPATH' ) || exit;
 
 use GatherGrove\Booking\Models\DbTables;
+use GatherGrove\Booking\Services\BirthdayMonth;
 use GatherGrove\Booking\Services\PackageService;
 use GatherGrove\Booking\Utilities\Logger;
 
@@ -205,6 +206,8 @@ final class ClientsController {
 			'email'                   => $user->user_email,
 			'phone'                   => $client->phone ?? '',
 			'birthday'                => $client->birthday ?? '',
+			'birth_month'             => BirthdayMonth::sanitize( $client->birth_month ?? null )
+				?? BirthdayMonth::from_date( (string) ( $client->birthday ?? '' ) ),
 			'bio'                     => $client->bio ?? '',
 			'photo_url'               => $photo_url,
 			'photo_id'                => (int) ( $client->photo_id ?? 0 ),
@@ -221,26 +224,19 @@ final class ClientsController {
 
 	/**
 	 * POST /profile — updates the current user's profile data.
+	 *
+	 * Writes ONLY the fields present in the request (1.178.0). The previous
+	 * version wrote every column on every save, so a field the form did not
+	 * send was blanked: the My Account form has no address inputs, and each
+	 * profile save wiped address_1/2, city, state and zip and reset country
+	 * to US. The birthday is now a date OR a month depending on the studio's
+	 * setting, which would have wiped the other one the same way.
 	 */
 	public function update_profile( \WP_REST_Request $request ): \WP_REST_Response {
 		$user_id = get_current_user_id();
 
-		$first_name      = sanitize_text_field( (string) ( $request['first_name'] ?? '' ) );
-		$last_name       = sanitize_text_field( (string) ( $request['last_name'] ?? '' ) );
-		$phone           = sanitize_text_field( (string) ( $request['phone'] ?? '' ) );
-		$birthday        = sanitize_text_field( (string) ( $request['birthday'] ?? '' ) );
-		if ( $birthday && ! preg_match( '/^\d{4}-\d{2}-\d{2}$/', $birthday ) ) {
-			$birthday = '';
-		}
-		$bio             = sanitize_textarea_field( (string) ( $request['bio'] ?? '' ) );
-		$address_1       = sanitize_text_field( (string) ( $request['address_1'] ?? '' ) );
-		$address_2       = sanitize_text_field( (string) ( $request['address_2'] ?? '' ) );
-		$city            = sanitize_text_field( (string) ( $request['city'] ?? '' ) );
-		$state           = sanitize_text_field( (string) ( $request['state'] ?? '' ) );
-		$zip             = sanitize_text_field( (string) ( $request['zip'] ?? '' ) );
-		$country         = sanitize_text_field( (string) ( $request['country'] ?? 'US' ) );
-		$emergency_name  = sanitize_text_field( (string) ( $request['emergency_contact_name'] ?? '' ) );
-		$emergency_phone = sanitize_text_field( (string) ( $request['emergency_contact_phone'] ?? '' ) );
+		$first_name = sanitize_text_field( (string) ( $request['first_name'] ?? '' ) );
+		$last_name  = sanitize_text_field( (string) ( $request['last_name'] ?? '' ) );
 
 		$current = wp_get_current_user();
 		wp_update_user( [
@@ -249,6 +245,33 @@ final class ClientsController {
 			'last_name'    => $last_name,
 			'display_name' => trim( $first_name . ' ' . $last_name ) ?: $current->display_name,
 		] );
+
+		$data = [];
+
+		$text_fields = [ 'phone', 'address_1', 'address_2', 'city', 'state', 'zip', 'country', 'emergency_contact_name', 'emergency_contact_phone' ];
+		foreach ( $text_fields as $key ) {
+			if ( $request->has_param( $key ) ) {
+				$data[ $key ] = sanitize_text_field( (string) $request[ $key ] );
+			}
+		}
+		if ( $request->has_param( 'bio' ) ) {
+			$data['bio'] = sanitize_textarea_field( (string) $request['bio'] );
+		}
+
+		// A full date also sets its month, so birth_month never disagrees with
+		// the date beside it (BirthdayMonth write invariant).
+		if ( $request->has_param( 'birthday' ) ) {
+			$birthday = sanitize_text_field( (string) $request['birthday'] );
+			if ( $birthday && ! preg_match( '/^\d{4}-\d{2}-\d{2}$/', $birthday ) ) {
+				$birthday = '';
+			}
+			$data['birthday']    = $birthday ?: null;
+			$data['birth_month'] = BirthdayMonth::from_date( $birthday );
+		} elseif ( $request->has_param( 'birth_month' ) ) {
+			// Month only: the date column is left alone. The effective month
+			// reads birth_month first, so an older date cannot contradict it.
+			$data['birth_month'] = BirthdayMonth::sanitize( $request['birth_month'] );
+		}
 
 		global $wpdb;
 		$table = DbTables::clients();
@@ -261,34 +284,13 @@ final class ClientsController {
 			)
 		);
 
-		$data = [
-			'phone'                   => $phone,
-			'birthday'                => $birthday ?: null,
-			'bio'                     => $bio,
-			'address_1'               => $address_1,
-			'address_2'               => $address_2,
-			'city'                    => $city,
-			'state'                   => $state,
-			'zip'                     => $zip,
-			'country'                 => $country,
-			'emergency_contact_name'  => $emergency_name,
-			'emergency_contact_phone' => $emergency_phone,
-		];
-
-		$formats = [ '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s' ];
-
 		if ( $existing ) {
-			$wpdb->update(
-				$table,
-				$data,
-				[ 'user_id' => $user_id ],
-				$formats,
-				[ '%d' ]
-			);
+			if ( ! empty( $data ) ) {
+				$wpdb->update( $table, $data, [ 'user_id' => $user_id ], null, [ '%d' ] );
+			}
 		} else {
 			$data['user_id'] = $user_id;
-			$formats[]       = '%d';
-			$wpdb->insert( $table, $data, $formats );
+			$wpdb->insert( $table, $data );
 		}
 
 		Logger::info( 'Client profile updated', [ 'user_id' => $user_id ] );

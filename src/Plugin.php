@@ -33,6 +33,12 @@ use GatherGrove\Booking\Frontend\Frontend;
 use GatherGrove\Booking\Frontend\HouseholdInviteLanding;
 use GatherGrove\Booking\Frontend\InstructorClassesTab;
 use GatherGrove\Booking\Frontend\NotificationInboxTab;
+use GatherGrove\Booking\Frontend\AccountSection;
+use GatherGrove\Booking\Frontend\PortalTabsBridge;
+use GatherGrove\Booking\Frontend\ScheduleSection;
+use GatherGrove\Booking\Frontend\ShellStrip;
+use GatherGrove\Booking\Frontend\ViewerRole;
+use GatherGrove\Booking\Integrations\Communities\ScheduleStrip;
 use GatherGrove\Booking\Integrations\Migration\BookingTarget;
 use GatherGrove\Booking\Integrations\Migration\Registrar as MigrationRegistrar;
 use GatherGrove\Booking\Integrations\Migration\Support\MigrationStateGate;
@@ -58,6 +64,8 @@ use GatherGrove\Booking\PostTypes\WaiverPostType;
 use GatherGrove\Booking\REST\RestApi;
 use GatherGrove\Booking\Services\ApplicationApprovalListener;
 use GatherGrove\Booking\Services\ApplicationFormsBridge;
+use GatherGrove\Booking\Services\ChildFormLinkBridge;
+use GatherGrove\Booking\Services\FormWaiverBridge;
 use GatherGrove\Booking\Services\ApplicationGateService;
 use GatherGrove\Booking\Services\ClientService;
 use GatherGrove\Booking\Services\DemoModeBanner;
@@ -65,10 +73,13 @@ use GatherGrove\Booking\Services\DemoSeeder;
 use GatherGrove\Booking\Services\InvoiceService;
 use GatherGrove\Booking\Services\LoginUrlFilters;
 use GatherGrove\Booking\Services\MilestoneInAppNotifier;
+use GatherGrove\Booking\Services\SubRequestNotifier;
+use GatherGrove\Booking\Services\MembershipGraceInAppNotifier;
 use GatherGrove\Booking\Services\NotificationService;
 use GatherGrove\Booking\Services\RoleSwitcher;
 use GatherGrove\Booking\Services\SessionService;
 use GatherGrove\Booking\Services\UserSyncService;
+use GatherGrove\Booking\Services\Zoom\ZoomHostStartLink;
 use GatherGrove\Booking\Services\Zoom\ZoomMeetingService;
 use GatherGrove\Booking\Taxonomies\ClassCategoryColorMeta;
 use GatherGrove\Booking\Taxonomies\ClassCategoryTaxonomy;
@@ -233,6 +244,7 @@ final class Plugin {
 		$this->set( AutomationManager::class,   static fn(): AutomationManager   => new AutomationManager() );
 		$this->set( SessionService::class,      static fn(): SessionService      => new SessionService() );
 		$this->set( ZoomMeetingService::class,  static fn(): ZoomMeetingService  => new ZoomMeetingService() );
+		$this->set( ZoomHostStartLink::class,   static fn(): ZoomHostStartLink   => new ZoomHostStartLink() );
 		$this->set( Admin::class,               static fn(): Admin               => new Admin() );
 		$this->set( Frontend::class,            static fn(): Frontend            => new Frontend() );
 		$this->set( ElementorManager::class,    static fn(): ElementorManager    => new ElementorManager() );
@@ -242,7 +254,22 @@ final class Plugin {
 		$this->set( UserSyncService::class,     static fn(): UserSyncService     => new UserSyncService() );
 		$this->set( InstructorClassesTab::class, static fn(): InstructorClassesTab => new InstructorClassesTab() );
 		$this->set( NotificationInboxTab::class, static fn(): NotificationInboxTab => new NotificationInboxTab() );
+		$this->set( ScheduleSection::class,     static fn(): ScheduleSection     => new ScheduleSection() );
+		$this->set( AccountSection::class,      static fn(): AccountSection      => new AccountSection() );
+		$this->set( ShellStrip::class,          static fn(): ShellStrip          => new ShellStrip() );
+		$this->set( PortalTabsBridge::class,    static fn(): PortalTabsBridge    => new PortalTabsBridge() );
+		$this->set( ViewerRole::class,          static fn(): ViewerRole          => new ViewerRole() );
 		$this->set( MilestoneInAppNotifier::class, static fn(): MilestoneInAppNotifier => new MilestoneInAppNotifier() );
+		$this->set( SubRequestNotifier::class, static fn(): SubRequestNotifier => new SubRequestNotifier() );
+		$this->set( MembershipGraceInAppNotifier::class, static fn(): MembershipGraceInAppNotifier => new MembershipGraceInAppNotifier() );
+		// Form-as-Waiver. FREE, because waivers are free in both builds and a
+		// studio that cannot record who signed cannot act on the one thing a
+		
+		// no ChildFormLinkBridge registered no submission ever carries a
+		// child_client_id, so the bridge falls back to the logged-in submitter
+		
+		// per-member links.
+		$this->set( FormWaiverBridge::class,    static fn(): FormWaiverBridge    => new FormWaiverBridge() );
 		
 		// closures are lazy so registering here is harmless, but the whole
 		// block strips along with its register_hooks() sites below).
@@ -282,6 +309,10 @@ final class Plugin {
 		$this->set(
 			MigrationRegistrar::class,
 			static fn( Plugin $c ): MigrationRegistrar => new MigrationRegistrar( $c )
+		);
+		$this->set(
+			ScheduleStrip::class,
+			static fn( Plugin $c ): ScheduleStrip => new ScheduleStrip()
 		);
 	}
 
@@ -333,6 +364,9 @@ final class Plugin {
 		// Every guard is settings-gated, so this is a no-op until a studio
 		// configures Settings → Integrations → Zoom.
 		$this->get( ZoomMeetingService::class )->init();
+		// Host "Start meeting" redirect (admin-post) — resolves Zoom's short-lived
+		// start_url at click time for the instructor dashboard + admin Sessions.
+		$this->get( ZoomHostStartLink::class )->init();
 		PaymentManager::init();
 
 		// Demo Mode email suppression is scoped to Gather Grove's own send paths
@@ -375,11 +409,47 @@ final class Plugin {
 		// instructor_dashboard_tabs seam (order 5, ahead of the sibling bands).
 		$this->get( InstructorClassesTab::class )->register_hooks();
 
+		// The member-facing shell (slice P2). ScheduleSection registers the
+		// Schedule tab through core's public section filter — a string, so no
+		// core dependency and inert on a site with no shell. ShellStrip is the
+		// other half: it RENDERS that strip on Booking's own member pages,
+		// which is the return trip Communities alone could never provide.
+		$this->get( ScheduleSection::class )->register_hooks();
+		// Account @20, so the bar reads Community · Classroom · Schedule ·
+		// Account. It also carries the instructor's "My Classes", which is the
+		// first section anywhere to read core's `role` stamp — the reason P1
+		// had to land before this one.
+		$this->get( AccountSection::class )->register_hooks();
+		$this->get( ShellStrip::class )->register_hooks();
+
+		// P4: Booking's two dashboard-tab filters ALIAS core's re-homed
+		// `gather_grove/portal/tabs`. The old names stay live — this adds to
+		// them, so nothing registered on them stops working, and the widget
+		// still validates and sorts afterwards.
+		$this->get( PortalTabsBridge::class )->register_hooks();
+
+		// Answers core's gather_grove/portal/viewer_role. Only Booking can:
+		// "instructor" means a linked ggrove_instructor post, not a WP role.
+		// Without this, an instructor placing "My Classes" in the studio's own
+		// nav menu gets an item that resolves to nothing on every request.
+		$this->get( ViewerRole::class )->register_hooks();
+
 		// Portal Inbox (in-app notifications) — one tab on BOTH dashboard
 		// seams, plus the attendance-milestone emitter. The birthday emitter
 		// rides AutomationDailySweepJob's daily tick.
 		$this->get( NotificationInboxTab::class )->register_hooks();
 		$this->get( MilestoneInAppNotifier::class )->register_hooks();
+		$this->get( SubRequestNotifier::class )->register_hooks();
+		// Dunning grace + rate-change inbox rows (pwyw spec §7a). The hooks
+		
+		// free — registered unconditionally like the email listeners.
+		$this->get( MembershipGraceInAppNotifier::class )->register_hooks();
+
+		// Form-as-Waiver: a completed submission of a form a waiver delegates
+		// to becomes an ordinary signature row. Inert without Gather Grove
+		// Forms (the action never fires) and inert on a site whose waivers
+		// name no form (the reverse lookup returns nothing).
+		$this->get( FormWaiverBridge::class )->register_hooks();
 
 		// Shared vocabulary (core 0.20.0): Booking's class/instructor/service
 		// terms become readable ecosystem-wide, bridged to the existing
@@ -412,6 +482,25 @@ final class Plugin {
 		// plugins_loaded priority 25 (after Booking's own boot at 10) and
 		// gates on Migrate being installed. Inert when Migrate is absent.
 		$this->get( MigrationRegistrar::class )->register_hooks();
+
+		// The A.2 schedule strip Booking contributes to the Communities home
+		// — two add_filter calls that cost nothing until Communities fires
+		// them, so no Communities-installed check is needed or wanted.
+		$this->get( ScheduleStrip::class )->register_hooks();
+
+		// The silencer's crash net, wired unconditionally — the Registrar above
+		// only reaches it when Migrate is installed, but the founding-cohort
+		// import silences notifications on any site at all. A run that dies
+		// outright (PHP fatal, worker killed) leaves the detach snapshot in a
+		// transient with nothing to undo it, and a studio that can no longer
+		// email anybody has no way to discover why. Re-registering the same
+		// [instance, method] at the same priority is a no-op when the Registrar
+		// has already done it.
+		add_action(
+			'admin_init',
+			[ $this->get( NotificationSilencer::class ), 'maybe_force_restore_after_crash' ],
+			10
+		);
 
 		// ClientService static-callback wiring — guest conversion on login +
 		// passive email verification on password reset (rule 86 / v0.7.64).
@@ -498,6 +587,10 @@ final class Plugin {
 
 		( new ClassPostType() )->init();
 		( new InstructorPostType() )->init();
+		// Announces facilitator status changes to siblings (member-departure
+		// spec §4.1). Registered beside the CPT because it is that CPT's
+		// lifecycle it watches, and it is inert on a site with no consumer.
+		( new \GatherGrove\Booking\Services\FacilitatorStatus() )->init();
 		( new LocationPostType() )->init();
 		( new RoomPostType() )->init();
 		( new ServicePostType() )->init();

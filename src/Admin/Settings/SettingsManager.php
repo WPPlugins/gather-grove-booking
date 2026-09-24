@@ -53,6 +53,7 @@ final class SettingsManager {
 		'general.date_format'                  => 'F j, Y',
 		'general.time_format'                  => 'g:i a',
 		'general.demo_nightly_cleanup'         => 'off',
+		'general.magic_login'                  => 'members',
 		'booking.cancellation_window_hours'    => 24,
 		'booking.registration_close_value'     => 0,
 		'booking.registration_close_unit'      => 'hours',
@@ -63,6 +64,13 @@ final class SettingsManager {
 		'booking.instructor_walk_in_mode'      => 'auto',
 		'booking.application_fallback'         => 'block',
 		'notifications.reminder_hours_before'  => 24,
+		// ⚠ A different thing from the line above, and worth the two seconds it
+		// takes to see why: `reminder_hours_before` is the EMAIL reminder,
+		// dispatched twice daily. This is the BELL — five-minutely, and from
+		// there a member's phone. Same event, two channels, two lead times a
+		// studio may reasonably want set differently: an email the night
+		// before, a nudge an hour ahead. 0 turns the bell one off.
+		'booking.reminder_lead_minutes'        => 60,
 		'payments.currency'                    => 'USD',
 		'general.invoice_expiry_days'          => 30,
 		'invoice.number_sequence'              => '0',

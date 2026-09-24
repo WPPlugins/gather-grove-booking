@@ -61,18 +61,22 @@ final class DemoDataService {
 	public static function summary(): array {
 		global $wpdb;
 
-		// phpcs:disable WordPress.DB.DirectDatabaseQuery
+		$count = static function ( string $table ): int {
+			global $wpdb;
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
+			return (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i WHERE is_demo = %d', $table, 1 ) ); // %i-parity: dynamic ($table is the closure's DbTables argument)
+		};
+
 		return array(
-			'bookings'        => (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i WHERE is_demo = %d', DbTables::bookings(), 1 ) ),
-			'clients'         => (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i WHERE is_demo = %d', DbTables::clients(), 1 ) ),
-			'sessions'        => (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i WHERE is_demo = %d', DbTables::sessions(), 1 ) ),
-			'transactions'    => (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i WHERE is_demo = %d', DbTables::transactions(), 1 ) ),
+			'bookings'        => $count( DbTables::bookings() ),
+			'clients'         => $count( DbTables::clients() ),
+			'sessions'        => $count( DbTables::sessions() ),
+			'transactions'    => $count( DbTables::transactions() ),
 			'classes'         => self::count_demo_posts( 'ggrove_class' ),
 			'instructors'     => self::count_demo_posts( 'ggrove_instructor' ),
 			'services'        => self::count_demo_posts( 'ggrove_service' ),
 			'suppressed_mail' => DemoMode::get_suppressed_mail()['count'],
 		);
-		// phpcs:enable WordPress.DB.DirectDatabaseQuery
 	}
 
 	/** True when there is any demo data (rows or CPTs) to purge. */
@@ -120,7 +124,7 @@ final class DemoDataService {
 
 		// --- Demo bookings: give the (real) sessions their seats back, then
 		// remove dependent rows, then the bookings themselves. -----------------
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
 		$demo_bookings = $wpdb->get_results(
 			$wpdb->prepare( 'SELECT id, session_id, group_size FROM %i WHERE is_demo = %d', DbTables::bookings(), 1 )
 		);

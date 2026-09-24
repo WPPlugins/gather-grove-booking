@@ -177,7 +177,7 @@ final class ClassSchema {
 	 */
 	private function build_event( int $class_id, object $session ): array {
 		$location_id = (int) ( $session->location_id ?? 0 );
-		$virtual_url = (string) ( $session->virtual_url ?? '' );
+		$is_virtual  = $this->is_virtual( $session, $location_id );
 
 		$event = [
 			'@context'            => 'https://schema.org',
@@ -186,7 +186,7 @@ final class ClassSchema {
 			'url'                 => get_permalink( $class_id ),
 			'startDate'           => $this->iso_date( (string) $session->start_datetime, $location_id ),
 			'eventStatus'         => 'https://schema.org/EventScheduled',
-			'eventAttendanceMode' => '' !== $virtual_url
+			'eventAttendanceMode' => $is_virtual
 				? 'https://schema.org/OnlineEventAttendanceMode'
 				: 'https://schema.org/OfflineEventAttendanceMode',
 			'organizer'           => $this->organizer(),
@@ -207,7 +207,7 @@ final class ClassSchema {
 			$event['image'] = $image;
 		}
 
-		$location = $this->location( $location_id, $virtual_url );
+		$location = $this->location( $location_id, $is_virtual, $class_id );
 		if ( [] !== $location ) {
 			$event['location'] = $location;
 		}
@@ -240,6 +240,7 @@ final class ClassSchema {
 		$first       = $sessions[0];
 		$last        = $sessions[ count( $sessions ) - 1 ];
 		$location_id = (int) ( $first->location_id ?? 0 );
+		$is_virtual  = $this->is_virtual( $first, $location_id );
 
 		$course = [
 			'@context'  => 'https://schema.org',
@@ -261,7 +262,7 @@ final class ClassSchema {
 
 		$instance = [
 			'@type'              => 'CourseInstance',
-			'courseMode'         => '' !== (string) ( $first->virtual_url ?? '' ) ? 'online' : 'onsite',
+			'courseMode'         => $is_virtual ? 'online' : 'onsite',
 			'startDate'          => $this->iso_date( (string) $first->start_datetime, $location_id ),
 			'courseWorkload'     => $this->workload( $class_id, count( $sessions ) ),
 		];
@@ -271,7 +272,7 @@ final class ClassSchema {
 			$instance['endDate'] = $end;
 		}
 
-		$location = $this->location( $location_id, (string) ( $first->virtual_url ?? '' ) );
+		$location = $this->location( $location_id, $is_virtual, $class_id );
 		if ( [] !== $location ) {
 			$instance['location'] = $location;
 		}
@@ -337,13 +338,40 @@ final class ClassSchema {
 	}
 
 	/**
+	 * Is this session taught online?
+	 *
+	 * 🚨 A studio can express "online" in EITHER of two places, and reading only
+	 * one publishes structured data that contradicts itself. The session row's
+	 * `virtual_url` is the per-session meeting link — but a studio that keeps
+	 * one standing room sets `gg_location_is_virtual` on the LOCATION instead
+	 * and leaves the column empty. Keying off the column alone advertised every
+	 * such session as `OfflineEventAttendanceMode` at a physical `Place` named
+	 * "Online — Live via Zoom": a venue Google is invited to put on a map, with
+	 * no address, for a class nobody can travel to. Google flags the pair.
+	 *
+	 * @param object $session Session row.
+	 */
+	private function is_virtual( object $session, int $location_id ): bool {
+		if ( '' !== trim( (string) ( $session->virtual_url ?? '' ) ) ) {
+			return true;
+		}
+
+		return $location_id > 0
+			&& (bool) get_post_meta( $location_id, 'gg_location_is_virtual', true );
+	}
+
+	/**
 	 * @return array<string, mixed>
 	 */
-	private function location( int $location_id, string $virtual_url ): array {
-		if ( '' !== $virtual_url ) {
+	private function location( int $location_id, bool $is_virtual, int $class_id ): array {
+		if ( $is_virtual ) {
+			// ⚠️ The class page, NEVER the meeting link. Sessions carry a real
+			// join URL and JSON-LD is world-readable, so publishing it here
+			// hands every scraper a door into a paid class. Google asks only
+			// for the page that explains how to attend, which is this one.
 			return [
 				'@type' => 'VirtualLocation',
-				'url'   => $virtual_url,
+				'url'   => get_permalink( $class_id ),
 			];
 		}
 

@@ -32,9 +32,8 @@ defined( 'ABSPATH' ) || exit;
  *   waivers?
  *
  * Behaviour notes:
- *   - Avatars are NOT downloaded during migration writes — the URL is
- *     persisted to user_meta `gg_migrate_deferred_avatar_url` for a later
- *     image-import job.
+ *   - Avatars are NOT carried over during migration writes (a later
+ *     image-import job may add them).
  *   - Waivers in the source are persisted to user_meta `gg_migrate_extra_*`
  *     for Forms / waiver migration when those land in a future session.
  *   - The WP user is created with a random password and the password-set
@@ -251,20 +250,12 @@ final class ClientWriter {
 
 	/**
 	 * Persists data that the current normalized schema carries but Booking's
-	 * gg_clients schema doesn't accept directly (avatar URL, waivers,
+	 * gg_clients schema doesn't accept directly (waivers,
 	 * custom_fields, address fields, etc.). Stored as user_meta keyed by
 	 * platform so a future import job can read them.
 	 */
 	private function stash_deferred_data( int $user_id, MigrationRecord $record ): void {
 		$platform = $record->source_platform;
-
-		if ( ! empty( $record->data['avatar_url'] ) ) {
-			update_user_meta(
-				$user_id,
-				'gg_migrate_deferred_avatar_url',
-				esc_url_raw( (string) $record->data['avatar_url'] )
-			);
-		}
 
 		if ( ! empty( $record->data['waivers'] ) ) {
 			update_user_meta(

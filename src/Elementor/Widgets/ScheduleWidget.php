@@ -20,8 +20,10 @@ use GatherGrove\Booking\Services\CapacityService;
 use GatherGrove\Booking\Utilities\ClassColorHelper;
 use GatherGrove\Booking\Utilities\ClassMedia;
 use GatherGrove\Booking\Utilities\ClassPrice;
+use GatherGrove\Booking\Utilities\ClassTerms;
 use GatherGrove\Booking\Utilities\DateTimeHelper;
 use GatherGrove\Booking\Utilities\LabelHelper;
+use GatherGrove\Booking\Utilities\RowCachePrimer;
 use GatherGrove\Booking\Utilities\SessionQuery;
 
 final class ScheduleWidget extends \Elementor\Widget_Base {
@@ -59,6 +61,22 @@ final class ScheduleWidget extends \Elementor\Widget_Base {
 	}
 
 	public function get_categories(): array {
+		return [ 'gather-grove-booking' ];
+	}
+
+	/**
+	 * Rule 4 — the shared stylesheet / core script load only when a Booking
+	 * widget is actually on the page: declared here, enqueued by Elementor at
+	 * render, the way Stripe.js already rides on get_script_depends().
+	 *
+	 * @return string[]
+	 */
+	public function get_script_depends(): array {
+		return [ 'gather-grove-booking-core' ];
+	}
+
+	/** @return string[] */
+	public function get_style_depends(): array {
 		return [ 'gather-grove-booking' ];
 	}
 
@@ -984,10 +1002,21 @@ final class ScheduleWidget extends \Elementor\Widget_Base {
 						'condition' => [ 'view_mode!' => 'calendar', 'show_capacity' => 'yes' ],
 					],
 					[
-						'key'       => 'date_alignment',
-						'label'     => esc_html__( 'Date Block (List)', 'gather-grove-booking' ),
-						'selector'  => '{{WRAPPER}} .gg-booking-sessions-list__date-block',
-						'mode'      => 'text',
+						'key'        => 'date_alignment',
+						'label'      => esc_html__( 'Date Block (List)', 'gather-grove-booking' ),
+						'selector'   => '{{WRAPPER}} .gg-booking-sessions-list__date-block',
+						'mode'       => 'var',
+						// `.gg-booking-sessions-list__date-block` is a COLUMN flex
+						// with `align-items: center`, so its spans shrink to their
+						// text and stay centred no matter what `text-align` says —
+						// this chooser did nothing. Drive both axes at once, the
+						// same compound-dictionary fix ClientDashboard already uses
+						// for its flex-row cards.
+						'dictionary' => [
+							'left'   => 'align-items: flex-start; text-align: left;',
+							'center' => 'align-items: center; text-align: center;',
+							'right'  => 'align-items: flex-end; text-align: right;',
+						],
 						'condition' => [ 'view_mode' => 'list' ],
 					],
 					[
@@ -3664,6 +3693,13 @@ final class ScheduleWidget extends \Elementor\Widget_Base {
 			return;
 		}
 
+		// One prime for the whole page of rows — every get_permalink() /
+		// attachment / badge-term read below is then a cache hit instead of
+		// its own query (was ~3 term + 4 post queries PER ROW).
+		if ( 'calendar' !== $view_mode ) {
+			RowCachePrimer::prime_session_rows( $results['rows'] );
+		}
+
 		switch ( $view_mode ) {
 			case 'list':
 				echo '<div class="gg-booking-sessions-list">';
@@ -3764,7 +3800,22 @@ final class ScheduleWidget extends \Elementor\Widget_Base {
 			)
 		), \GatherGrove\Booking\Utilities\WidgetKses::allowed() );
 		echo '<div class="gg-booking-schedule gg-booking-schedule--' . esc_attr( $view_mode ) . '">';
+
+		// Real-data preview went straight to the results and never drew the
+		// filter bar — so in this mode Show Filter Bar, and the eight filter
+		// toggles conditioned on it, did nothing at all on the canvas. The live
+		// render draws it for card/list and the calendar editor path draws it
+		// too; only this branch skipped it. Uses the inert editor mock rather
+		// than the live filter bar: it honours each sub-toggle, carries the same
+		// classes so the Filter Bar style controls apply, and cannot submit a
+		// query from inside the editor.
+		if ( 'yes' === ( $settings['show_filter_bar'] ?? 'yes' ) ) {
+			$this->render_editor_filter_placeholder( $settings );
+		}
+
 		echo '<div class="gg-booking-schedule-results">';
+
+		RowCachePrimer::prime_session_rows( $results['rows'] );
 
 		if ( 'list' === $view_mode ) {
 			echo '<div class="gg-booking-sessions-list">';
@@ -4089,7 +4140,8 @@ final class ScheduleWidget extends \Elementor\Widget_Base {
 		$dummy = [
 			[
 				'class_name'      => __( 'Sunrise Vinyasa', 'gather-grove-booking' ),
-				'instructor'      => __( 'Maya R.', 'gather-grove-booking' ),
+
+				'description'     => __( 'A flowing morning practice to start the day with breath and intention.', 'gather-grove-booking' ),				'instructor'      => __( 'Maya R.', 'gather-grove-booking' ),
 				'location'        => __( 'Studio A', 'gather-grove-booking' ),
 				'room'            => __( 'Mat Room', 'gather-grove-booking' ),
 				'time'            => __( 'Mon · 7:00 AM', 'gather-grove-booking' ),
@@ -4107,7 +4159,8 @@ final class ScheduleWidget extends \Elementor\Widget_Base {
 			],
 			[
 				'class_name'      => __( 'Restorative Flow', 'gather-grove-booking' ),
-				'instructor'      => __( 'Jamie K.', 'gather-grove-booking' ),
+
+				'description'     => __( 'Slow, supported postures held long enough to actually let go.', 'gather-grove-booking' ),				'instructor'      => __( 'Jamie K.', 'gather-grove-booking' ),
 				'location'        => __( 'Studio B', 'gather-grove-booking' ),
 				'room'            => __( 'Reformer Room', 'gather-grove-booking' ),
 				'time'            => __( 'Tue · 6:30 PM', 'gather-grove-booking' ),
@@ -4125,7 +4178,10 @@ final class ScheduleWidget extends \Elementor\Widget_Base {
 			],
 			[
 				'class_name'      => __( 'Power Yoga', 'gather-grove-booking' ),
-				'instructor'      => __( 'Alex P.', 'gather-grove-booking' ),
+
+				'description'     => __( 'A strong, heat-building sequence for a practice that already feels steady.', 'gather-grove-booking' ),
+				'is_course'       => true,
+				'course_total'    => 6,				'instructor'      => __( 'Alex P.', 'gather-grove-booking' ),
 				'location'        => __( 'Online', 'gather-grove-booking' ),
 				'room'            => '', // Online — no room assigned (mirrors the live gated-empty case).
 				'time'            => __( 'Wed · 12:00 PM', 'gather-grove-booking' ),
@@ -4143,6 +4199,35 @@ final class ScheduleWidget extends \Elementor\Widget_Base {
 				'status'          => 'scheduled',
 			],
 		];
+
+		// Show Past Sessions is a query filter — it decides whether sessions
+		// that already happened appear at all — so a static mock has nothing to
+		// filter and the switch did nothing on the card and list surfaces. Give
+		// it one to show, dimmed the way the live list marks a past session, so
+		// the state can actually be seen and styled. Same treatment as the
+		// cancelled sample on the instructor dashboard.
+		if ( 'yes' === ( $settings['show_past_sessions'] ?? '' ) ) {
+			$dummy[] = [
+				'class_name'      => __( 'Candlelight Yin', 'gather-grove-booking' ),
+				'instructor'      => __( 'Dev P.', 'gather-grove-booking' ),
+				'location'        => __( 'Studio B', 'gather-grove-booking' ),
+				'room'            => __( 'Quiet Room', 'gather-grove-booking' ),
+				'time'            => __( 'Fri · 6:00 PM', 'gather-grove-booking' ),
+				'day'             => __( 'Friday', 'gather-grove-booking' ),
+				'date'            => __( 'April 11', 'gather-grove-booking' ),
+				'time_short'      => __( '6:00 PM', 'gather-grove-booking' ),
+				'duration'        => '75 min',
+				'price'           => '$20',
+				'seats_remaining' => 0,
+				'spots'           => __( 'Finished', 'gather-grove-booking' ),
+				'color'           => '#7a6a5c',
+				'is_full'         => false,
+				'is_past'         => true,
+				'description'     => __( 'A quiet close to the week — long holds, low light.', 'gather-grove-booking' ),
+				'type'            => __( 'Class', 'gather-grove-booking' ),
+				'level'           => __( 'All Levels', 'gather-grove-booking' ),
+			];
+		}
 
 		if ( $show_cancelled ) {
 			$dummy[] = [
@@ -4239,10 +4324,35 @@ final class ScheduleWidget extends \Elementor\Widget_Base {
 					}
 					echo '</div>';
 				}
+				if ( ! empty( $s['is_course'] ) ) {
+					$list_course_bits = [];
+					if ( 'yes' === ( $settings['show_course_badge'] ?? 'yes' ) ) {
+						$list_course_bits[] = '<span class="gg-badge gg-badge--course">' . esc_html__( 'Course', 'gather-grove-booking' ) . '</span>';
+					}
+					if ( 'yes' === ( $settings['show_session_count'] ?? 'yes' ) && ! empty( $s['course_total'] ) ) {
+						$list_course_bits[] = '<span class="gg-booking-sessions-list__session-count">' . esc_html( sprintf(
+							/* translators: %d: number of sessions in the course. */
+							_n( '%d session', '%d sessions', (int) $s['course_total'], 'gather-grove-booking' ),
+							(int) $s['course_total']
+						) ) . '</span>';
+					}
+					if ( $list_course_bits ) {
+						echo wp_kses( '<div class="gg-booking-sessions-list__course">' . implode( ' ', $list_course_bits ) . '</div>', \GatherGrove\Booking\Utilities\WidgetKses::allowed() );
+					}
+				}
 				echo '<div class="gg-booking-sessions-list__class-name">' . esc_html( $s['class_name'] ) . '</div>';
 				if ( $show_instructor ) {
 					echo '<div class="gg-booking-sessions-list__instructor">' . esc_html( $s['instructor'] ) . '</div>';
 				}
+				// NO description here. 1.143.6 added one so `Show Description`
+				// would visibly do something on the card and list surfaces — but
+				// the LIVE card and list never render a description (only the
+				// calendar popover does, which is what the control's own help
+				// text says and what its single style control targets:
+				// `.gg-booking-cal-popover__desc`). So the canvas was promising
+				// a line the published page would not print. A preview that
+				// shows MORE than the live render is the same defect as one
+				// that shows less.
 				if ( $show_location ) {
 					echo '<div class="gg-booking-sessions-list__location">' . esc_html( $s['location'] ) . '</div>';
 				}
@@ -4260,6 +4370,8 @@ final class ScheduleWidget extends \Elementor\Widget_Base {
 				}
 				if ( $is_cancelled ) {
 					echo '<span class="gg-badge gg-badge--cancelled">' . esc_html__( 'Cancelled', 'gather-grove-booking' ) . '</span>';
+				} elseif ( ! empty( $s['is_past'] ) ) {
+					echo '<span class="gg-badge gg-badge--neutral">' . esc_html__( 'Finished', 'gather-grove-booking' ) . '</span>';
 				} elseif ( $s['is_full'] ) {
 					echo '<button type="button" class="gg-booking-btn gg-booking-btn--secondary">' . esc_html( $full_label ) . '</button>';
 				} else {
@@ -4414,6 +4526,26 @@ final class ScheduleWidget extends \Elementor\Widget_Base {
 					echo '<span class="gg-badge gg-badge--level">' . esc_html( $card['level'] ) . '</span>';
 					echo '</div>';
 				}
+				// Course badge + session count — the live render_session_card()
+				// shows both for an enrollment course, and the calendar preview
+				// already did. The card surface (the DEFAULT preview) drew
+				// neither, so both switches did nothing where studios work.
+				if ( ! empty( $card['is_course'] ) ) {
+					$card_course_bits = [];
+					if ( 'yes' === ( $settings['show_course_badge'] ?? 'yes' ) ) {
+						$card_course_bits[] = '<span class="gg-badge gg-badge--course">' . esc_html__( 'Course', 'gather-grove-booking' ) . '</span>';
+					}
+					if ( 'yes' === ( $settings['show_session_count'] ?? 'yes' ) && ! empty( $card['course_total'] ) ) {
+						$card_course_bits[] = '<span class="gg-booking-schedule-card__session-count">' . esc_html( sprintf(
+							/* translators: %d: number of sessions in the course. */
+							_n( '%d session', '%d sessions', (int) $card['course_total'], 'gather-grove-booking' ),
+							(int) $card['course_total']
+						) ) . '</span>';
+					}
+					if ( $card_course_bits ) {
+						echo wp_kses( '<div class="gg-booking-schedule-card__course">' . implode( ' ', $card_course_bits ) . '</div>', \GatherGrove\Booking\Utilities\WidgetKses::allowed() );
+					}
+				}
 				echo '<h3 class="gg-booking-schedule-card__title">' . esc_html( $card['class_name'] ) . '</h3>';
 				echo '<div class="gg-booking-schedule-card__meta">';
 				// Date / Time / Duration gate independently — mirrors the live
@@ -4431,12 +4563,17 @@ final class ScheduleWidget extends \Elementor\Widget_Base {
 				if ( $card_when_parts ) {
 					echo '<div class="gg-booking-schedule-card__when">' . esc_html( implode( ' · ', $card_when_parts ) ) . '</div>';
 				}
-				if ( $show_instructor && $show_location ) {
-					echo '<span>' . esc_html( $card['instructor'] ) . ' · ' . esc_html( $card['location'] ) . '</span>';
-				} elseif ( $show_instructor ) {
-					echo '<span>' . esc_html( $card['instructor'] ) . '</span>';
-				} elseif ( $show_location ) {
-					echo '<span>' . esc_html( $card['location'] ) . '</span>';
+				// Class names must match the LIVE card (render_session_card), which
+				// wraps these in __instructor / __location divs. The mock used bare
+				// <span>s, so the Instructor and Location style controls — colour,
+				// typography, link hover — targeted classes the canvas never drew
+				// and appeared to do nothing. The live page styled correctly all
+				// along; only the preview was wrong.
+				if ( $show_instructor ) {
+					echo '<div class="gg-booking-schedule-card__instructor">' . esc_html( $card['instructor'] ) . '</div>';
+				}
+				if ( $show_location ) {
+					echo '<div class="gg-booking-schedule-card__location">' . esc_html( $card['location'] ) . '</div>';
 				}
 				// Room — mirrors the live render_session_card() room div (inside
 				// .meta, below location). Gated on show_room + a non-empty room.
@@ -4444,6 +4581,15 @@ final class ScheduleWidget extends \Elementor\Widget_Base {
 					echo '<div class="gg-booking-schedule-card__room">' . esc_html( (string) $card['room'] ) . '</div>';
 				}
 				echo '</div>';
+				// NO description here. 1.143.6 added one so `Show Description`
+				// would visibly do something on the card and list surfaces — but
+				// the LIVE card and list never render a description (only the
+				// calendar popover does, which is what the control's own help
+				// text says and what its single style control targets:
+				// `.gg-booking-cal-popover__desc`). So the canvas was promising
+				// a line the published page would not print. A preview that
+				// shows MORE than the live render is the same defect as one
+				// that shows less.
 				if ( $show_price && ! $is_cancelled ) {
 					echo '<div class="gg-booking-schedule-card__price">' . esc_html( $card['price'] ) . '</div>';
 				}
@@ -4462,6 +4608,13 @@ final class ScheduleWidget extends \Elementor\Widget_Base {
 				}
 				if ( $is_cancelled ) {
 					echo '<div class="gg-booking-schedule-card__actions"><span class="gg-badge gg-badge--cancelled">' . esc_html__( 'Cancelled', 'gather-grove-booking' ) . '</span></div>';
+				} elseif ( ! empty( $card['is_past'] ) ) {
+					// Mirrors the live render: a session that already happened
+					// offers no Book button. There is deliberately no
+					// `--past` modifier class — none exists in the stylesheet,
+					// and inventing one here would put a hook in the markup
+					// that styles nothing.
+					echo '<div class="gg-booking-schedule-card__actions"><span class="gg-badge gg-badge--neutral">' . esc_html__( 'Finished', 'gather-grove-booking' ) . '</span></div>';
 				} elseif ( $card['is_full'] ) {
 					echo '<div class="gg-booking-schedule-card__actions"><button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--full">' . esc_html( $full_label ) . '</button></div>';
 				} else {
@@ -4540,6 +4693,23 @@ final class ScheduleWidget extends \Elementor\Widget_Base {
 			'filter_by_room'        => [ __( 'Room', 'gather-grove-booking' ),       __( 'All rooms', 'gather-grove-booking' ) ],
 		];
 
+		// Search is a text input, not a select, so it is not in $mock_fields —
+		// and it was simply missing from the preview altogether. The Filter Bar
+		// style controls already target `.gg-booking-schedule-filters__search`,
+		// so a studio could style a search box the canvas never drew. Mirrors
+		// the live markup in render_date_filter(), honouring the same custom
+		// placeholder control.
+		if ( 'yes' === ( $settings['show_search_filter'] ?? '' ) ) {
+			$search_placeholder = '' !== trim( (string) ( $settings['search_placeholder'] ?? '' ) )
+				? (string) $settings['search_placeholder']
+				: __( 'Search classes…', 'gather-grove-booking' );
+			echo '<label class="gg-booking-schedule-filters__field gg-booking-schedule-filters__field--search"><span>'
+				. esc_html__( 'Search', 'gather-grove-booking' ) . '</span>';
+			echo '<input type="search" class="gg-booking-schedule-filters__search" placeholder="'
+				. esc_attr( $search_placeholder ) . '" autocomplete="off" disabled>';
+			echo '</label>';
+		}
+
 		foreach ( $mock_fields as $toggle_key => $labels ) {
 			if ( 'yes' !== ( $settings[ $toggle_key ] ?? '' ) ) {
 				continue;
@@ -4553,26 +4723,53 @@ final class ScheduleWidget extends \Elementor\Widget_Base {
 		echo '</form>';
 
 		// Date filter mock (when enabled). Mirrors the live render_date_filter()
-		// buttons EXACTLY (rule 117): the all/today/week/month range set, the
-		// same <a data-gg-booking-date-btn> element type (not a <button>), and
-		// the studio's configured default range as the active pill. href="#" +
-		// onclick keeps the editor preview inert. Buttons-style only — the
-		// picker variant is stylistically identical to a normal form input.
+		// EXACTLY (rule 117), INCLUDING which of its two halves the studio's
+		// `date_filter_style` actually shows: the all/today/week/month buttons,
+		// the same <a data-gg-booking-date-btn> element type (not a <button>),
+		// the configured default range as the active pill, and the From/To
+		// picker form. href="#" and `disabled` keep the editor preview inert.
+		//
+		// The picker used to be skipped as "stylistically identical to a normal
+		// form input" — but it carries four style controls of its own (text,
+		// background, border, placeholder), all conditioned on
+		// `date_filter_style` being datepicker/both and all targeting
+		// `.gg-booking-schedule-date-filter__picker input[type="date"]`. So a
+		// studio that switched to the picker got four colour controls acting on
+		// an element the canvas never drew — the same defect as the search box
+		// in 1.143.5. Worse, the mock drew BUTTONS even in `datepicker` mode,
+		// where the live page draws none.
 		if ( 'yes' === ( $settings['show_date_filter'] ?? '' ) ) {
+			$date_style = (string) ( $settings['date_filter_style'] ?? 'buttons' );
 			echo '<div class="gg-booking-schedule-date-filter">';
-			echo '<div class="gg-booking-schedule-date-filter__buttons">';
-			$ranges = [
-				'all'   => __( 'All', 'gather-grove-booking' ),
-				'today' => __( 'Today', 'gather-grove-booking' ),
-				'week'  => __( 'This Week', 'gather-grove-booking' ),
-				'month' => __( 'This Month', 'gather-grove-booking' ),
-			];
-			$active_range = (string) ( $settings['default_date_range'] ?? 'all' );
-			foreach ( $ranges as $key => $label ) {
-				$active_class = $key === $active_range ? ' gg-booking-date-btn--active' : '';
-				echo '<a href="#" class="gg-booking-date-btn' . esc_attr( $active_class ) . '" data-gg-booking-date-btn="true">' . esc_html( $label ) . '</a>';
+			if ( in_array( $date_style, [ 'buttons', 'both' ], true ) ) {
+				echo '<div class="gg-booking-schedule-date-filter__buttons">';
+				$ranges = [
+					'all'   => __( 'All', 'gather-grove-booking' ),
+					'today' => __( 'Today', 'gather-grove-booking' ),
+					'week'  => __( 'This Week', 'gather-grove-booking' ),
+					'month' => __( 'This Month', 'gather-grove-booking' ),
+				];
+				$active_range = (string) ( $settings['default_date_range'] ?? 'all' );
+				foreach ( $ranges as $key => $label ) {
+					$active_class = $key === $active_range ? ' gg-booking-date-btn--active' : '';
+					echo '<a href="#" class="gg-booking-date-btn' . esc_attr( $active_class ) . '" data-gg-booking-date-btn="true">' . esc_html( $label ) . '</a>';
+				}
+				echo '</div>';
 			}
-			echo '</div>';
+			if ( in_array( $date_style, [ 'datepicker', 'both' ], true ) ) {
+				// Same element order as the live picker form: From, To, Filter.
+				echo '<form class="gg-booking-schedule-date-filter__picker" onsubmit="return false;">';
+				printf(
+					'<label>%1$s <input type="date" name="date_from" disabled></label>',
+					esc_html__( 'From', 'gather-grove-booking' )
+				);
+				printf(
+					'<label>%1$s <input type="date" name="date_to" disabled></label>',
+					esc_html__( 'To', 'gather-grove-booking' )
+				);
+				echo '<button type="button" class="gg-booking-btn gg-booking-btn--secondary" disabled>' . esc_html__( 'Filter', 'gather-grove-booking' ) . '</button>';
+				echo '</form>';
+			}
 			echo '</div>';
 		}
 	}
@@ -4615,8 +4812,8 @@ final class ScheduleWidget extends \Elementor\Widget_Base {
 		// (FIND_IN_SET against '' is 0).
 		$show_cancelled = ! empty( $args['show_cancelled'] );
 		$status_csv     = $show_cancelled ? 'scheduled,cancelled' : 'scheduled';
-		$start_utc      = (string) ( $args['start_utc'] ?? '' );
-		$end_utc        = (string) ( $args['end_utc'] ?? '' );
+		$start_utc      = DateTimeHelper::db_lower_bound( (string) ( $args['start_utc'] ?? '' ) );
+		$end_utc        = DateTimeHelper::db_upper_bound( (string) ( $args['end_utc'] ?? '' ) );
 		$q_instructor   = max( 0, (int) ( $args['instructor_id'] ?? 0 ) );
 		$q_location     = max( 0, (int) ( $args['location_id'] ?? 0 ) );
 		$q_room         = max( 0, (int) ( $args['room_id'] ?? 0 ) );
@@ -4646,8 +4843,8 @@ final class ScheduleWidget extends \Elementor\Widget_Base {
 				 LEFT JOIN {$wpdb->postmeta} pm_private ON p.ID = pm_private.post_id AND pm_private.meta_key = 'gg_class_is_private'
 				 LEFT JOIN {$wpdb->postmeta} pm_mode ON p.ID = pm_mode.post_id AND pm_mode.meta_key = 'gg_class_mode'
 				 WHERE FIND_IN_SET( s.status, %s )
-				   AND ( %s = '' OR s.start_datetime >= %s )
-				   AND ( %s = '' OR s.start_datetime <= %s )
+				   AND s.start_datetime >= %s
+				   AND s.start_datetime <= %s
 				   AND ( %d = 0 OR s.instructor_id = %d )
 				   AND ( %d = 0 OR s.location_id = %d )
 				   AND ( %d = 0 OR s.room_id = %d )
@@ -4660,14 +4857,12 @@ final class ScheduleWidget extends \Elementor\Widget_Base {
 				         WHERE s2.class_id = s.class_id
 				           AND FIND_IN_SET( s2.status, %s )
 				           AND s2.start_datetime < s.start_datetime
-				           AND ( %s = '' OR s2.start_datetime >= %s )
-				           AND ( %s = '' OR s2.start_datetime <= %s )
+				           AND s2.start_datetime >= %s
+				           AND s2.start_datetime <= %s
 				   ) )",
 				DbTables::sessions(),
 				$status_csv,
 				$start_utc,
-				$start_utc,
-				$end_utc,
 				$end_utc,
 				$q_instructor,
 				$q_instructor,
@@ -4685,8 +4880,6 @@ final class ScheduleWidget extends \Elementor\Widget_Base {
 				DbTables::sessions(),
 				$status_csv,
 				$start_utc,
-				$start_utc,
-				$end_utc,
 				$end_utc
 			)
 		);
@@ -4732,8 +4925,8 @@ final class ScheduleWidget extends \Elementor\Widget_Base {
 				 LEFT JOIN {$wpdb->postmeta} im
 					ON s.instructor_id = im.post_id AND im.meta_key = 'gg_instructor_photo_id'
 				 WHERE FIND_IN_SET( s.status, %s )
-				   AND ( %s = '' OR s.start_datetime >= %s )
-				   AND ( %s = '' OR s.start_datetime <= %s )
+				   AND s.start_datetime >= %s
+				   AND s.start_datetime <= %s
 				   AND ( %d = 0 OR s.instructor_id = %d )
 				   AND ( %d = 0 OR s.location_id = %d )
 				   AND ( %d = 0 OR s.room_id = %d )
@@ -4746,8 +4939,8 @@ final class ScheduleWidget extends \Elementor\Widget_Base {
 				         WHERE s2.class_id = s.class_id
 				           AND FIND_IN_SET( s2.status, %s )
 				           AND s2.start_datetime < s.start_datetime
-				           AND ( %s = '' OR s2.start_datetime >= %s )
-				           AND ( %s = '' OR s2.start_datetime <= %s )
+				           AND s2.start_datetime >= %s
+				           AND s2.start_datetime <= %s
 				   ) )
 				 ORDER BY s.start_datetime ASC
 				 LIMIT %d OFFSET %d",
@@ -4755,8 +4948,6 @@ final class ScheduleWidget extends \Elementor\Widget_Base {
 				DbTables::sessions(),
 				$status_csv,
 				$start_utc,
-				$start_utc,
-				$end_utc,
 				$end_utc,
 				$q_instructor,
 				$q_instructor,
@@ -4774,8 +4965,6 @@ final class ScheduleWidget extends \Elementor\Widget_Base {
 				DbTables::sessions(),
 				$status_csv,
 				$start_utc,
-				$start_utc,
-				$end_utc,
 				$end_utc,
 				(int) $args['per_page'],
 				(int) $args['offset']
@@ -5226,9 +5415,9 @@ final class ScheduleWidget extends \Elementor\Widget_Base {
 		$age_terms         = [];
 		if ( 'yes' === ( $settings['show_badges'] ?? 'yes' ) ) {
 			$class_id_for_badges = (int) $row->class_id;
-			$type_terms          = wp_get_post_terms( $class_id_for_badges, 'ggrove_class_type' );
-			$level_terms         = wp_get_post_terms( $class_id_for_badges, 'ggrove_class_level' );
-			$age_terms           = wp_get_post_terms( $class_id_for_badges, 'ggrove_class_age' );
+			$type_terms          = ClassTerms::get( $class_id_for_badges, 'ggrove_class_type' );
+			$level_terms         = ClassTerms::get( $class_id_for_badges, 'ggrove_class_level' );
+			$age_terms           = ClassTerms::get( $class_id_for_badges, 'ggrove_class_age' );
 		}
 		$has_type  = ! empty( $type_terms ) && ! is_wp_error( $type_terms );
 		$has_level = ! empty( $level_terms ) && ! is_wp_error( $level_terms );
@@ -5282,7 +5471,11 @@ final class ScheduleWidget extends \Elementor\Widget_Base {
 			if ( $show_time ) {
 				$when_parts[] = $start_local->format( $time_format );
 			}
-			$duration = (int) ( $row->class_duration ?? 0 );
+			$duration = DateTimeHelper::session_duration_minutes(
+				(string) $row->start_datetime,
+				isset( $row->end_datetime ) ? (string) $row->end_datetime : null,
+				(int) ( $row->class_duration ?? 0 )
+			);
 			if ( $show_duration && $duration > 0 ) {
 				$when_parts[] = sprintf(
 					/* translators: %d: minutes */
@@ -5484,7 +5677,11 @@ final class ScheduleWidget extends \Elementor\Widget_Base {
 			$local = null;
 		}
 
-		$duration     = (int) ( $row->class_duration ?? 0 );
+		$duration     = DateTimeHelper::session_duration_minutes(
+			(string) $row->start_datetime,
+			isset( $row->end_datetime ) ? (string) $row->end_datetime : null,
+			(int) ( $row->class_duration ?? 0 )
+		);
 		$is_cancelled = 'cancelled' === ( $row->status ?? '' );
 		$item_class   = 'gg-booking-sessions-list__item' . ( $is_cancelled ? ' gg-booking-session--cancelled' : '' );
 
@@ -5555,9 +5752,9 @@ final class ScheduleWidget extends \Elementor\Widget_Base {
 		$show_badges_live  = 'yes' === ( $settings['show_badges'] ?? 'yes' );
 		$show_course_badge = $is_course && 'yes' === ( $settings['show_course_badge'] ?? 'yes' );
 		$class_id          = (int) $row->class_id;
-		$types             = $show_badges_live ? wp_get_post_terms( $class_id, 'ggrove_class_type' ) : [];
-		$levels            = $show_badges_live ? wp_get_post_terms( $class_id, 'ggrove_class_level' ) : [];
-		$ages              = $show_badges_live ? wp_get_post_terms( $class_id, 'ggrove_class_age' ) : [];
+		$types             = $show_badges_live ? ClassTerms::get( $class_id, 'ggrove_class_type' ) : [];
+		$levels            = $show_badges_live ? ClassTerms::get( $class_id, 'ggrove_class_level' ) : [];
+		$ages              = $show_badges_live ? ClassTerms::get( $class_id, 'ggrove_class_age' ) : [];
 		$has_types         = ! empty( $types ) && ! is_wp_error( $types );
 		$has_levels        = ! empty( $levels ) && ! is_wp_error( $levels );
 		$has_ages          = ! empty( $ages ) && ! is_wp_error( $ages );

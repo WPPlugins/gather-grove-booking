@@ -65,6 +65,13 @@
 	/* stylelint-disable-next-line color-no-hex */
 	--gg-color-surface:        #ffffff;
 
+	/* Derived + raised surface — canonical definitions live in tokens/tokens.css
+	   (enqueued as gg-booking-tokens since 1.147.2). Restated here so a page
+	   that somehow loads this sheet without the tokens can never collapse a
+	   hover state or a popover background to transparent (issue #177). */
+	--gg-color-primary-strong: color-mix(in srgb, var(--gg-color-primary) 82%, #000);
+	--gg-color-surface-raised: var(--gg-brand-surface-raised, var(--gg-color-surface, #ffffff));
+
 	/* Semantic soft tints + info/muted — fixed functional colours (no brand
 	   cascade), mirrored from the canonical tokens.css. Previously undefined in
 	   this inline :root, so .gg-badge--success/error/warning/neutral/membership
@@ -146,7 +153,7 @@
 	--gg-fluid-h4:   clamp(1.125rem, 1rem   + 0.625vw, 1.375rem);
 	--gg-fluid-body: clamp(1rem,    0.95rem + 0.25vw, 1.0625rem);
 
-	/* Section padding — responsive padding-block for `.gg-page-section`
+	/* Section padding — responsive padding-block for page-section wrappers
 	   wrappers and any container that needs to breathe with the
 	   viewport. Min (mobile) is generous-but-tight, max (desktop) opens
 	   up for the modern airy feel. */
@@ -262,15 +269,29 @@
    here so the beautiful-by-default hover/focus previews too — not just
    studio-set control overrides. Inert on the live page (the class is never
    emitted there). Kit control overrides out-specify these (~0,4,0). */
+/* 🚨 A hover must follow its OWN button's colour.
+   Reported 2026-06-15 on a live site: the Appointment CTA hovered the same
+   dark green on Grove, Stone, River AND Hearth. The cause was design, not a
+   cascade bug — a primary button was specified to hover primary → SECONDARY,
+   and on a studio whose Elementor kit supplies the secondary global, every
+   palette resolves to the same colour. The Schedule button looked right only
+   because it hovers with `filter: brightness()`, which is background-agnostic.
+
+   ⚠ This changes the intended two-tone hover to "primary, darker", knowingly.
+   `--gg-color-primary-strong` is `color-mix(primary 82%, #000)` since core
+   0.20.0, so it is derived from whatever the studio's primary actually is —
+   which is the property the two-tone version could never guarantee. A hover
+   that is a different hue from its button was the bug; keeping the hue and
+   darkening it is what every one of these buttons wanted. */
 .gg-booking-btn.gg-booking-btn--primary:hover,
 .gg-booking-btn.gg-booking-btn--primary:focus,
 .gg-force-hover .gg-booking-btn.gg-booking-btn--primary {
-	background-color: var(--gg-color-secondary);
+	background-color: var(--gg-color-primary-strong, color-mix(in srgb, var(--gg-color-primary) 82%, #000));
 	color: var(--gg-color-surface);
 }
 
 .gg-booking-btn.gg-booking-btn--secondary {
-	background-color: transparent;
+	background-color: var(--gg-color-surface, #ffffff);
 	color: var(--gg-color-primary);
 	border-color: var(--gg-color-primary);
 }
@@ -666,8 +687,7 @@
 	color: var(--gg-color-text);
 }
 
-.gg-booking-booking-form__input:focus,
-.gg-force-focus .gg-booking-booking-form__input {
+.gg-booking-booking-form__input:focus {
 	outline: none;
 	border-color: var(--gg-color-primary);
 	/* Default focus ring tracks the Brand primary (rule 46 token cascade). The
@@ -705,9 +725,10 @@
 	cursor: pointer;
 }
 
+/* Third instance of the hover-leaves-its-own-hue defect — see the base rule. */
 .gg-booking-booking-form__submit:hover,
 .gg-force-hover .gg-booking-booking-form__submit {
-	background-color: var(--gg-color-secondary);
+	background-color: var(--gg-color-primary-strong, color-mix(in srgb, var(--gg-color-primary) 82%, #000));
 }
 
 .gg-booking-booking-form__feedback {
@@ -892,7 +913,6 @@
 /* Editor placeholder                                                      */
 /* ----------------------------------------------------------------------- */
 
-.gg-booking-editor-placeholder,
 .gg-booking-editor-placeholder__header {
 	display: flex;
 	align-items: center;
@@ -1608,36 +1628,6 @@ img.gg-booking-sessions-card__img,
 	border-radius: 4px 4px 0 0;
 }
 
-/* Class Sessions widget */
-.gg-booking-class-sessions {
-	display: flex;
-	flex-direction: column;
-	gap: 12px;
-}
-
-.gg-booking-class-sessions__item {
-	display: flex;
-	align-items: center;
-	gap: 16px;
-	padding: 12px;
-	border: 1px solid var(--gg-color-border, var(--gg-color-border));
-	border-radius: 6px;
-	flex-wrap: wrap;
-}
-
-.gg-booking-class-sessions__date {
-	font-weight: 600;
-	min-width: 180px;
-}
-
-.gg-booking-class-sessions__meta {
-	color: var(--gg-color-text-muted, var(--gg-color-text-muted));
-}
-
-.gg-booking-class-sessions__capacity {
-	margin-left: auto;
-}
-
 /* ----------------------------------------------------------------------- */
 /* Sessions List widget                                                    */
 /* ----------------------------------------------------------------------- */
@@ -2120,9 +2110,20 @@ img.gg-booking-sessions-card__img,
 /* Package Shop                                                            */
 /* ----------------------------------------------------------------------- */
 
+/* auto-FIT, not auto-fill, and a capped track.
+ *
+ * auto-fill creates as many 260px tracks as the container can hold INCLUDING EMPTY ONES,
+ * so a studio with fewer packages than fit a row got its cards jammed against the left
+ * edge with invisible empty tracks holding the rest of the space. Nothing in Elementor
+ * could correct it — the stray tracks belong to this grid, not to the section around it.
+ *
+ * auto-fit collapses the empties. The 360px ceiling then stops two cards from stretching
+ * to half the container each, and justify-content centres whatever is left over — so one
+ * card, two, or seven all sit centred and read as deliberate. */
 .gg-booking-package-shop {
 	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+	grid-template-columns: repeat(auto-fit, minmax(260px, 360px));
+	justify-content: center;
 	gap: 24px;
 }
 
@@ -2333,6 +2334,23 @@ img.gg-booking-package-card__img {
 	padding: 0;
 }
 
+/* Explanatory copy under the buttons — the bank-transfer nudge, and what
+   "awaiting verification" means. Same muted treatment as the empty state so
+   it reads as guidance rather than as another payment method. */
+.gg-booking-payment-methods__note {
+	margin: 6px 0 10px;
+	font-size: 13px;
+	line-height: 1.5;
+	color: var(--gg-color-text-muted);
+}
+
+/* A bank account still waiting on micro-deposits cannot be charged, so it is
+   shown at reduced emphasis — present and accounted for, but plainly not yet
+   doing anything. */
+.gg-booking-payment-methods__item.is-pending {
+	opacity: 0.75;
+}
+
 .gg-booking-payment-methods__item {
 	display: flex;
 	align-items: center;
@@ -2521,6 +2539,63 @@ img.gg-booking-package-card__img {
 	margin-top: 4px;
 }
 
+/* Variable-quantity service packs (1.150.0): "$111 per session", a −/+
+   stepper and a live total. The stepper is reused inside the purchase modal. */
+.gg-booking-package-card__per-unit {
+	font-size: 14px;
+	font-weight: 400;
+	color: var(--gg-color-text-muted);
+}
+
+.gg-booking-package-card__qty {
+	margin: 10px 0 4px;
+}
+
+.gg-booking-package-card__qty-label {
+	display: block;
+	font-size: 13px;
+	font-weight: 600;
+	margin-bottom: 6px;
+}
+
+.gg-booking-package-card__qty-stepper {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.gg-booking-package-card__qty-btn {
+	width: 34px;
+	height: 34px;
+	border: 1px solid var(--gg-color-border, #d1d5db);
+	border-radius: 6px;
+	background: var(--gg-color-surface, #fff);
+	color: inherit;
+	font-size: 18px;
+	line-height: 1;
+	cursor: pointer;
+}
+
+.gg-booking-package-card__qty-btn:disabled {
+	opacity: 0.4;
+	cursor: not-allowed;
+}
+
+.gg-booking-package-card__qty-input {
+	width: 4em;
+	text-align: center;
+	font-size: 16px;
+	padding: 6px 4px;
+	border: 1px solid var(--gg-color-border, #d1d5db);
+	border-radius: 6px;
+}
+
+.gg-booking-package-card__total {
+	margin-top: 8px;
+	font-size: 15px;
+	font-weight: 600;
+}
+
 /* The studio's explanation of what the range means. Deliberately readable
    body copy rather than fine print — it is the part that decides whether a
    family uses the scale honestly or avoids it. */
@@ -2643,66 +2718,13 @@ img.gg-booking-package-card__img {
 	color: var(--gg-color-text);
 }
 
-.gg-booking-payment-option {
-	display: flex;
-	align-items: flex-start;
-	gap: 12px;
-	padding: 12px;
-	border: 1px solid var(--gg-color-border);
-	border-radius: 6px;
-	margin-bottom: 8px;
-	cursor: pointer;
-	transition: border-color 0.15s ease, background 0.15s ease;
-}
-
-.gg-booking-payment-option:has(input:checked) {
-	border-color: var(--gg-color-primary);
-	background: var(--gg-surface, var(--gg-color-background));
-}
-
-.gg-booking-payment-option--disabled {
-	opacity: 0.5;
-	cursor: not-allowed;
-}
-
-.gg-booking-payment-option input[type="radio"] {
-	margin-top: 3px;
-	flex-shrink: 0;
-	accent-color: var(--gg-color-primary);
-}
-
-.gg-booking-payment-option__info {
-	flex: 1;
-}
-
-.gg-booking-payment-option__name {
-	font-weight: 600;
-	font-size: 14px;
-	display: block;
-	color: var(--gg-color-text);
-}
-
-.gg-booking-payment-option__meta {
-	font-size: 13px;
-	color: var(--gg-color-text-muted);
-	display: block;
-	margin-top: 2px;
-}
-
-.gg-booking-payment-option__invalid {
-	font-size: 12px;
-	color: var(--gg-color-error);
-	display: block;
-	margin-top: 2px;
-}
-
 /* ----------------------------------------------------------------------- */
 /* Modal overlay                                                           */
 /* ----------------------------------------------------------------------- */
 
 /* -------------------------------------------------------------------------
  * GGModal — generic modal host (Modal Arc, Phase 3a). Distinct namespace from
- * the legacy .gg-booking-modal (the package purchase modal) below. 720px
+ * the .gg-booking-modal__* body/footer/price pieces the purchase form reuses below. 720px
  * centered on desktop; slide-up bottom-sheet at <=768px (Decision 4.B).
  * ------------------------------------------------------------------------- */
 html.gg-modal-lock,
@@ -2928,57 +2950,14 @@ body.gg-modal-lock {
 	}
 }
 
-.gg-booking-modal-overlay {
-	position: fixed;
-	inset: 0;
-	z-index: 100000;
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	background: rgba(0, 0, 0, 0.5);
-}
-
-.gg-booking-modal {
-	background: var(--gg-color-background);
-	border-radius: 12px;
-	padding: 28px;
-	max-width: 420px;
-	width: 90%;
-	box-shadow: 0 8px 32px rgba(0, 0, 0, 0.15);
-}
-
-.gg-booking-modal h3 {
-	margin: 0 0 8px;
-	font-size: 20px;
-	color: var(--gg-color-text);
-}
-
-.gg-booking-modal p {
-	margin: 0 0 16px;
-	font-size: 16px;
-	color: var(--gg-color-text-muted);
-}
-
-.gg-booking-modal__actions {
-	display: flex;
-	gap: 8px;
-	margin-top: 20px;
-}
-
-.gg-booking-modal__actions .gg-booking-btn {
-	flex: 1;
-}
-
+/* Holds the Stripe Payment Element (1.116.0). The bordered, padded box this
+   used to be was right for the single-line card Element it replaced; the
+   Payment Element draws its own labelled fields — and its own method tabs
+   once a studio enables a second rail — so keeping that chrome framed a
+   box inside a box. Stripe owns the inside of this container now. */
 #gg-booking-package-card-element {
-	padding: 12px;
-	border: 1px solid var(--gg-color-border);
-	border-radius: 4px;
-	background: var(--gg-color-background);
+	min-height: 44px;
 }
-
-/* ----------------------------------------------------------------------- */
-/* Calendar placeholder                                                    */
-/* ----------------------------------------------------------------------- */
 
 /* ----------------------------------------------------------------------- */
 /* Membership cards                                                        */
@@ -3024,19 +3003,6 @@ body.gg-modal-lock {
 }
 
 /* ----------------------------------------------------------------------- */
-/* Calendar placeholder                                                    */
-/* ----------------------------------------------------------------------- */
-
-.gg-booking-calendar-placeholder {
-	padding: 40px 20px;
-	text-align: center;
-	background: var(--gg-surface, var(--gg-color-background));
-	border: 2px dashed var(--gg-color-border);
-	border-radius: 6px;
-	color: var(--gg-color-text-muted);
-}
-
-/* ----------------------------------------------------------------------- */
 /* Payment select dropdown                                                 */
 /* ----------------------------------------------------------------------- */
 
@@ -3075,20 +3041,6 @@ body.gg-modal-lock {
 /* ----------------------------------------------------------------------- */
 /* Package Shop — ownership states                                         */
 /* ----------------------------------------------------------------------- */
-
-.gg-booking-package-owned-msg {
-	display: flex;
-	flex-direction: column;
-	align-items: center;
-	gap: 8px;
-	text-align: center;
-}
-
-.gg-booking-package-owned-msg > span {
-	font-size: 13px;
-	color: var(--gg-color-text-muted);
-	font-weight: 500;
-}
 
 .gg-booking-btn--disabled {
 	background: var(--gg-color-border);
@@ -3157,67 +3109,19 @@ body.gg-modal-lock {
 	font-weight: 600;
 }
 
-.gg-booking-modal__input {
-	width: 100%;
-	padding: 10px 12px;
-	border: 1px solid var(--gg-color-border);
-	border-radius: 6px;
-	font-size: 14px;
-	color: var(--gg-color-text);
-	background: var(--gg-color-background);
-	box-sizing: border-box;
-}
-
-.gg-booking-modal__input:focus {
-	outline: none;
-	border-color: var(--gg-color-primary);
-	/* Brand-tracking focus ring (rule 46): rgba fallback, color-mix where supported. */
-	box-shadow: 0 0 0 3px rgba(92, 122, 92, 0.15);
-	box-shadow: 0 0 0 3px color-mix(in srgb, var(--gg-color-primary) 20%, transparent);
-}
-
 /* ----------------------------------------------------------------------- */
-/* Purchase / T&C modals                                                   */
+/* Purchase modal pieces                                                   */
 /* The purchase form mounts inside the shared GGModal primitive (GGModal    */
 /* owns the overlay + header + close X). The .gg-booking-modal__* rules     */
-/* below still dress the T&C modal (BookingForm), which keeps its bespoke   */
-/* overlay for now — and the body/footer/section/price pieces that the      */
-/* purchase form reuses inside GGModal.                                     */
+/* below dress the body/footer/section/price pieces the purchase form       */
+/* reuses inside GGModal.                                                   */
 /* ----------------------------------------------------------------------- */
-
-.gg-booking-modal__header {
-	position: relative;
-	margin-bottom: 16px;
-}
 
 .gg-booking-modal__price {
 	font-size: 22px;
 	font-weight: 700;
 	color: var(--gg-color-primary);
 	margin-bottom: 16px;
-}
-
-/* Container-scoped (0,2,0) vs Elementor's Kit `button` rule (0,1,1) —
-   [[elementor-kit-button-bodymounted-gotcha]]. */
-.gg-booking-modal .gg-booking-modal__close {
-	position: absolute;
-	top: 0;
-	right: 0;
-	-webkit-appearance: none;
-	appearance: none;
-	background: none;
-	border: none;
-	border-radius: 0;
-	box-shadow: none;
-	font-size: 24px;
-	color: var(--gg-color-text-muted);
-	cursor: pointer;
-	padding: 0;
-	line-height: 1;
-}
-
-.gg-booking-modal .gg-booking-modal__close:hover {
-	color: var(--gg-color-text);
 }
 
 .gg-booking-modal__body {
@@ -3430,6 +3334,17 @@ body.gg-modal-lock {
 
 .gg-booking-member-selector--empty .gg-booking-member-add {
 	margin-top: 0;
+}
+
+/* "…they choose whether you can book for them" — shown when a payer links an
+   adult from the booking form and no bookable option appears (1.168.0). Must
+   stay visible in the collapsed `--empty` state, which is why it is a sibling
+   of __options rather than a child. */
+.gg-booking-member-selector__linked-note {
+	margin: 10px 0 0;
+	font-size: 0.9em;
+	line-height: 1.5;
+	opacity: 0.85;
 }
 
 .gg-booking-member-add {
@@ -4031,6 +3946,71 @@ body.gg-modal-lock {
 	display: none;
 }
 
+/* ----------------------------------------------------------------------- */
+/* Dashboard tabs on a phone — the strip scrolls, it never wraps            */
+/* ----------------------------------------------------------------------- */
+
+/*
+ * Both dashboards render one panel at a time behind a tab bar, and that bar
+ * was `flex-wrap: wrap` with no mobile rule at all. Eight tabs — My Bookings,
+ * My Profile, Waivers, Gift Card, Documents, plus whatever Courses and other
+ * siblings register through the portal tab contract — wrap into three or four
+ * rows of underlined text at 390px, so the top third of the screen is spent on
+ * navigation before a member sees anything of their own.
+ *
+ * 🔑 The section tier already made this call and this is the same one: past
+ * the available width a strip SCROLLS horizontally. Never a "More" menu —
+ * that hides panels a studio deliberately placed, which is the defect the tab
+ * contract exists to prevent. See core `Portal\Shell\Bar::tabs_html()`, whose
+ * reasoning transfers whole; the 48em breakpoint is the one it already uses,
+ * so the two tiers agree about where a phone starts.
+ *
+ * Deliberately STRUCTURAL only. The underline treatment, the colours and every
+ * Elementor `tabs_*` / `tab_*` style control keep working exactly as they do on
+ * desktop — none of the properties below is one those controls write. Repainting
+ * these as pills is the promotion's question, not this fix's, and a fix that
+ * also restyled would be two changes wearing one commit.
+ */
+@media ( max-width: 48em ) {
+
+	.gg-booking-dashboard__tabs,
+	.gg-booking-instructor-dashboard__tabs {
+		flex-wrap: nowrap;
+		overflow-x: auto;
+		scrollbar-width: none;
+		-webkit-overflow-scrolling: touch;
+
+		/*
+		 * ⚠ A centred or right-aligned strip that ALSO scrolls puts its first
+		 * tab off the left edge with no way to reach it — the overflow has
+		 * nowhere to scroll back to. Alignment is a desktop control; on a phone
+		 * the strip starts where reading starts. (The Elementor control still
+		 * sets `--gg-tabs-justify`; it is simply not consulted here.)
+		 */
+		justify-content: flex-start;
+	}
+
+	.gg-booking-dashboard__tabs::-webkit-scrollbar,
+	.gg-booking-instructor-dashboard__tabs::-webkit-scrollbar {
+		display: none;
+	}
+
+	.gg-booking-dashboard__tab,
+	.gg-booking-instructor-dashboard__tab {
+		/* Without this the nowrap strip squashes every tab instead of
+		   overflowing, and the labels truncate rather than scroll. */
+		flex: none;
+		white-space: nowrap;
+
+		/* 44px — web-styles.md §8 applies to in-product surfaces too. */
+		min-height: 2.75rem;
+		box-sizing: border-box;
+
+		/* Keyboard focus scrolls the tab clear of the edge it arrived at. */
+		scroll-margin-inline: 16px;
+	}
+}
+
 .gg-booking-instructor-profile-form {
 	max-width: 560px;
 }
@@ -4297,6 +4277,14 @@ body.gg-modal-lock {
 	text-decoration-thickness: 1px;
 }
 
+/* Virtual-session row: host start + attendee join links. */
+.gg-booking-instructor-dashboard__virtual-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-top: 12px;
+}
+
 /* Instructor self-cancel action row. */
 .gg-booking-instructor-dashboard__session-actions {
 	display: flex;
@@ -4504,6 +4492,82 @@ body.gg-modal-lock {
 	text-decoration: underline;
 }
 
+/* Find a Sub — sits under the session actions. Deliberately quiet: it is a
+   rare action, and it should not compete with Cancel Class for attention. */
+.gg-booking-find-a-sub {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	margin-top: 8px;
+}
+
+.gg-booking-find-a-sub__pending {
+	font-size: 12px;
+	font-weight: 600;
+	padding: 3px 10px;
+	border-radius: 999px;
+	background: color-mix( in srgb, var( --gg-color-warning ) 20%, transparent );
+	color: var( --gg-color-warning );
+}
+
+.gg-booking-find-a-sub__feedback {
+	display: none;
+	font-size: 12px;
+	flex-basis: 100%;
+}
+
+/* Funding chip — "how is this person covered for today?". Rides in the name
+   stack (not its own grid column) so the roster's responsive rules are
+   untouched. Colours reuse the same semantic tokens as the admin payment
+   badges so the two surfaces read alike. */
+.gg-booking-roster-row__funding {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	min-width: 0;
+}
+
+.gg-booking-roster-row__funding-badge {
+	display: inline-block;
+	padding: 1px 8px;
+	border-radius: 999px;
+	font-size: 11px;
+	font-weight: 600;
+	line-height: 1.5;
+	white-space: nowrap;
+	background: color-mix( in srgb, var( --gg-color-text-muted ) 15%, transparent );
+	color: var( --gg-color-text-muted );
+}
+
+.gg-booking-roster-row__funding-badge--pack,
+.gg-booking-roster-row__funding-badge--membership {
+	background: color-mix( in srgb, var( --gg-color-info ) 18%, transparent );
+	color: var( --gg-color-info );
+}
+
+.gg-booking-roster-row__funding-badge--credit {
+	background: color-mix( in srgb, var( --gg-color-accent ) 20%, transparent );
+	color: var( --gg-color-accent );
+}
+
+.gg-booking-roster-row__funding-badge--paid {
+	background: color-mix( in srgb, var( --gg-color-success ) 18%, transparent );
+	color: var( --gg-color-success );
+}
+
+/* Unpaid is the one an instructor may need to act on, so it is the one that
+   is allowed to be loud. */
+.gg-booking-roster-row__funding-badge--pending {
+	background: color-mix( in srgb, var( --gg-color-warning ) 22%, transparent );
+	color: var( --gg-color-warning );
+}
+
+.gg-booking-roster-row__funding-badge--refunded {
+	background: color-mix( in srgb, var( --gg-color-error ) 18%, transparent );
+	color: var( --gg-color-error );
+}
+
 .gg-booking-roster-row__status {
 	/* Mobile: the status pill sits UNDER the name (left column, row 2) so the
 	   action buttons get the whole right column. justify-self:start keeps it
@@ -4657,21 +4721,34 @@ body.gg-modal-lock {
 	border-left: 3px solid var( --gg-color-primary );
 }
 
+/* The whole row is the target, so this fills the space the dismiss button
+   leaves rather than shrink-wrapping the title. */
 .gg-booking-inbox__main {
 	display: flex;
+	flex: 1;
 	flex-direction: column;
 	gap: 2px;
 	min-width: 0;
+	color: inherit;
+	text-decoration: none;
+}
+
+a.gg-booking-inbox__main:hover .gg-booking-inbox__title,
+a.gg-booking-inbox__main:focus-visible .gg-booking-inbox__title {
+	text-decoration: underline;
+}
+
+/* An unread row is clickable whether or not it links anywhere — clicking is
+   how it is marked read. A pointer on a row that only marks itself read is
+   honest: something does happen. */
+.gg-booking-inbox__item--unread {
+	cursor: pointer;
 }
 
 .gg-booking-inbox__title {
 	font-weight: 600;
 	color: var( --gg-color-text );
 	text-decoration: none;
-}
-
-a.gg-booking-inbox__title:hover {
-	text-decoration: underline;
 }
 
 .gg-booking-inbox__body {
@@ -5764,6 +5841,36 @@ a.gg-booking-inbox__title:hover {
     font-weight: 500;
 }
 
+/* "Who is this access for?" — shown only when the viewer may request on
+   someone else's behalf (a payer with household members). One candidate
+   renders a hidden input and this line instead of a control. */
+.gg-booking-membership-gate__request-subject {
+    margin: 0 0 0.85rem;
+    text-align: center;
+}
+
+.gg-booking-membership-gate__request-for {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin: 0 0 0.85rem;
+}
+
+.gg-booking-membership-gate__request-for-option {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.4rem 0.75rem;
+    border: 1px solid var(--gg-color-border, #d8d2c7);
+    border-radius: 999px;
+    cursor: pointer;
+}
+
+.gg-booking-membership-gate__request-for-option:has( input:checked ) {
+    border-color: var(--gg-color-primary, #4a7c59);
+    background: var(--gg-color-primary-soft, #eef3ef);
+}
+
 .gg-booking-membership-gate__request-note,
 .gg-booking-membership-gate__request-phone {
     width: 100%;
@@ -5815,10 +5922,11 @@ a.gg-booking-inbox__title:hover {
     color: var(--gg-color-surface);
 }
 
+/* The second instance of the same defect — see the note at the base rule. */
 .gg-booking-membership-gate__actions .gg-booking-btn--primary:hover,
 .gg-booking-membership-gate__actions .gg-booking-btn--primary:focus {
-    background-color: var(--gg-color-secondary);
-    border-color: var(--gg-color-secondary);
+    background-color: var(--gg-color-primary-strong, color-mix(in srgb, var(--gg-color-primary) 82%, #000));
+    border-color: var(--gg-color-primary-strong, color-mix(in srgb, var(--gg-color-primary) 82%, #000));
     color: var(--gg-color-surface);
 }
 
@@ -5959,9 +6067,11 @@ a.gg-booking-inbox__title:hover {
 	width: auto;
 }
 
+/* Fourth instance of the hover-leaves-its-own-hue defect — see the base rule.
+   This is the one Rob actually reported: the Appointment CTA. */
 .gg-booking-book-now-button:hover,
 .gg-booking-book-now-button:focus {
-	background-color: var(--gg-color-secondary);
+	background-color: var(--gg-color-primary-strong, color-mix(in srgb, var(--gg-color-primary) 82%, #000));
 	color: var(--gg-color-surface);
 	text-decoration: none;
 }
@@ -6032,6 +6142,21 @@ a.gg-booking-inbox__title:hover {
 	margin-right: 6px;
 }
 .gg-booking-promo-summary .gg-booking-promo-final { font-weight: 600; }
+
+/* Appointment rail promo row (#181) — reuses the promo classes above; the
+   live Total line is its own block. */
+.gg-booking-appointment-promo-label { display: block; margin-bottom: 4px; font-weight: 600; }
+.gg-booking-appointment-total { margin-top: 8px; font-size: 14px; }
+.gg-booking-appointment-total-label { font-weight: 600; }
+.gg-booking-appointment-total-original {
+	text-decoration: line-through;
+	color: var(--gg-color-text-muted);
+	margin-right: 6px;
+}
+.gg-booking-appointment-total.is-discounted .gg-booking-appointment-total-final {
+	font-weight: 600;
+	color: var(--gg-color-success);
+}
 
 .gg-booking-redirect-hint {
 	display: block;
@@ -6162,6 +6287,31 @@ a.gg-booking-inbox__title:hover {
 	color: var( --gg-color-text-muted, var(--gg-color-text-muted) );
 }
 
+/* Alongside drop-in (rule 155). Deliberately a quiet text link rather than a
+   second button — enrollment has to stay the visually primary CTA, or the
+   cheaper single session becomes the default read and undercuts the course
+   pricing model rule 112 protects. */
+.gg-booking-enrollment-panel__dropin {
+	margin: 14px 0 0;
+	text-align: center;
+	font-size: 0.9em;
+}
+
+.gg-booking-enrollment-panel__dropin--return {
+	margin: 0 0 16px;
+	text-align: left;
+}
+
+.gg-booking-enrollment-panel__dropin-link {
+	color: var( --gg-color-text-muted, var(--gg-color-text-muted) );
+	text-decoration: underline;
+}
+
+.gg-booking-enrollment-panel__dropin-link:hover,
+.gg-booking-enrollment-panel__dropin-link:focus {
+	color: var(--gg-color-primary);
+}
+
 .gg-booking-enrollment-form .gg-booking-form-row {
 	margin-bottom: 14px;
 }
@@ -6212,7 +6362,7 @@ a.gg-booking-inbox__title:hover {
 }
 
 .gg-booking-enrollment-form__actions .gg-booking-button:hover:not(:disabled) {
-	background: var( --gg-color-secondary, var(--gg-color-primary-strong) );
+	background: var( --gg-color-secondary, var(--gg-color-primary-strong, color-mix(in srgb, var(--gg-color-primary) 82%, #000)) );
 }
 
 .gg-booking-enrollment-form__actions .gg-booking-button:disabled,
@@ -6249,10 +6399,6 @@ a.gg-booking-inbox__title:hover {
    ----------------------------------------------------------------------- */
 .gg-booking-dashboard__enrollment-card {
 	position: relative;
-}
-
-.gg-booking-dashboard__enrollment-actions {
-	margin-top: 8px;
 }
 
 .gg-booking-cancel-my-enrollment-btn {
@@ -6349,8 +6495,7 @@ a.gg-booking-inbox__title:hover {
 	font-family: inherit;
 }
 
-.gg-booking-login-form__input:focus,
-.gg-force-focus .gg-booking-login-form__input {
+.gg-booking-login-form__input:focus {
 	outline: none;
 	border-color: var( --gg-color-primary );
 	/* Default focus ring tracks the Brand primary (rule 46). rgba fallback first,
@@ -6818,7 +6963,7 @@ svg.gg-booking-login-button__icon {
 	padding: 8px;
 	border: 1px solid var( --gg-color-border );
 	border-radius: var( --gg-login-account-panel-radius, 14px );
-	background-color: var( --gg-color-surface-raised );
+	background-color: var(--gg-color-surface-raised, var(--gg-color-surface, #ffffff));
 	box-shadow: 0 14px 34px rgba( 0, 0, 0, 0.13 );
 }
 
@@ -6847,7 +6992,7 @@ svg.gg-booking-login-button__icon {
 .gg-booking-login-account__panel a:hover,
 .gg-booking-login-account__panel a:focus-visible {
 	background-color: color-mix( in srgb, var( --gg-color-primary ) 12%, #fff );
-	color: var( --gg-color-primary-strong );
+	color: var(--gg-color-primary-strong, color-mix(in srgb, var(--gg-color-primary) 82%, #000));
 }
 
 .gg-booking-login-account__sep {
@@ -6911,7 +7056,7 @@ svg.gg-booking-login-button__icon {
 
 .gg-booking-login-button--link:hover,
 .gg-booking-login-button--link:focus-visible {
-	color: var( --gg-color-primary-strong );
+	color: var(--gg-color-primary-strong, color-mix(in srgb, var(--gg-color-primary) 82%, #000));
 	text-decoration: underline;
 }
 
@@ -7511,6 +7656,33 @@ svg.gg-booking-login-button__icon {
 	background: var(--gg-color-surface);
 }
 
+/* Buy-a-bundle (1.151.0): quantity block under the payment select. */
+.gg-booking-appointment-bundle {
+	margin: 8px 0 12px;
+	padding: 10px 12px;
+	border: 1px solid var(--gg-color-border, #d1d5db);
+	border-radius: 6px;
+	background: var(--gg-color-surface, #fff);
+}
+
+.gg-booking-appointment-bundle-label {
+	font-size: 13px;
+	font-weight: 600;
+	margin-right: 6px;
+}
+
+.gg-booking-appointment-bundle-summary {
+	margin: 8px 0 0;
+	font-size: 14px;
+	font-weight: 600;
+	color: var(--gg-color-text, inherit);
+}
+
+.gg-booking-appointment-success-bundle {
+	margin-top: 6px;
+	font-weight: 600;
+}
+
 .gg-booking-appointment-card-errors {
 	margin-top: 6px;
 	color: var( --gg-color-error, var(--gg-color-error) );
@@ -8041,6 +8213,28 @@ svg.gg-booking-login-button__icon {
 	line-height: 1.5;
 }
 
+/* Names the person a run of waiver cards is about. Rendered only when a
+   household has more than one person with paperwork — a solo client has
+   nothing to tell apart, so the heading would be a label on a list of one.
+   Deliberately quieter than the card titles beneath it: it is a divider, and
+   a heading that outshouts the agreements it introduces reads as the more
+   important thing on the screen, which it is not. */
+.gg-booking-dashboard__waiver-group-title {
+	margin: 24px 0 8px;
+	font-family: var(--gg-font-base);
+	font-size: 14px;
+	font-weight: 600;
+	line-height: 1.4;
+	letter-spacing: 0.02em;
+	color: var(--gg-color-text-muted);
+}
+
+/* The first group sits directly under the intro, which already carries its
+   own bottom margin. */
+.gg-booking-dashboard__waivers-intro + .gg-booking-dashboard__waiver-group-title {
+	margin-top: 0;
+}
+
 /* Editor-only secondary-button hover fix. In the Elementor editor canvas the
    e_atomic_elements <a>/<button> baseline keeps its (dark) text colour through
    :hover, beating the base `.gg-booking-btn--secondary:hover` colour (0,3,0) —
@@ -8067,52 +8261,13 @@ svg.gg-booking-login-button__icon {
    not invent a new convention).
 
    Layered top to bottom:
-     1. Utility classes (.gg-page-section, .gg-prose, .gg-card-lift)
-     2. Universal hover-lift sweep over the 5 frontend card classes
-     3. Focus-visible accessibility outlines on interactive elements
-     4. Touch-target floor on .gg-booking-btn
+     1. Universal hover-lift sweep over the 5 frontend card classes
+     2. Focus-visible accessibility outlines on interactive elements
+     3. Touch-target floor on .gg-booking-btn
+     4. Starter page card
    ===================================================================== */
 
-/* --- 1. Utilities -------------------------------------------------- */
-
-/* Page-section wrapper for starter pages and any standalone widget
-   container that needs to breathe with the viewport. Use as
-   `<section class="gg-page-section">…</section>` around content blocks.
-   The clamp() values scale smoothly from mobile (3rem block) to desktop
-   (6rem block) with no breakpoint jumps. Inline padding lets content
-   touch the edge on narrow screens and pull comfortably away on wide. */
-.gg-page-section {
-	padding-block:  var(--gg-section-padding-block);
-	padding-inline: var(--gg-section-padding-inline);
-	max-width:      72rem;       /* ~1152px content cap on wide displays */
-	margin-inline:  auto;
-	box-sizing:     border-box;
-}
-
-/* Variant: full-width section that still breathes vertically but lets
-   inner content fill horizontally (for hero rows, dark bands, etc.). */
-.gg-page-section--full {
-	max-width: none;
-	margin-inline: 0;
-}
-
-/* Prose container — caps text width at the comfortable reading measure.
-   Drop inside .gg-page-section or any container for long-form copy. */
-.gg-prose {
-	max-width: var(--gg-color-text-measure);
-	margin-inline: auto;
-	font-size:   var(--gg-fluid-body);
-	line-height: var(--gg-type-leading-normal, 1.55);
-}
-
-.gg-prose h1 { font-size: var(--gg-fluid-h1); line-height: var(--gg-type-leading-tight, 1.2);  margin-block-end: 0.4em; }
-.gg-prose h2 { font-size: var(--gg-fluid-h2); line-height: var(--gg-type-leading-tight, 1.2);  margin-block-end: 0.45em; }
-.gg-prose h3 { font-size: var(--gg-fluid-h3); line-height: var(--gg-type-leading-snug, 1.4);   margin-block-end: 0.5em; }
-.gg-prose h4 { font-size: var(--gg-fluid-h4); line-height: var(--gg-type-leading-snug, 1.4);   margin-block-end: 0.6em; }
-.gg-prose p  { margin-block: 0 1em; }
-.gg-prose p:last-child { margin-block-end: 0; }
-
-/* --- 2. Card hover-lift sweep ------------------------------------- */
+/* --- 1. Card hover-lift sweep ------------------------------------- */
 
 /* Subtle elevation on hover for the 5 frontend content cards. Tokens
    keep direction (`--gg-hover-lift`) and timing (`--gg-duration-fast`,
@@ -8148,7 +8303,7 @@ svg.gg-booking-login-button__icon {
 	transform: none;
 }
 
-/* --- 3. Focus-visible accessibility outlines ---------------------- */
+/* --- 2. Focus-visible accessibility outlines ---------------------- */
 
 /* Every interactive element inside a GG widget wrapper gets a
    consistent focus ring on keyboard focus. Mouse-click focus stays
@@ -8170,7 +8325,7 @@ svg.gg-booking-login-button__icon {
 	box-shadow:     var(--gg-shadow-focus, 0 0 0 3px var(--gg-color-focus-ring));
 }
 
-/* --- 4. Touch-target floor ---------------------------------------- */
+/* --- 3. Touch-target floor ---------------------------------------- */
 
 /* WCAG 2.5.5 — primary interactive elements should be at least 44×44.
    Applied to the canonical button class. Padding stays unchanged
@@ -8180,7 +8335,7 @@ svg.gg-booking-login-button__icon {
 	min-height: var(--gg-touch-target);
 }
 
-/* --- 5. Starter page card --------------------------------------- */
+/* --- 4. Starter page card --------------------------------------- */
 
 /* Styled card wrapper applied to the 7 one-click `StarterPageImporter`
    pages (Schedule, Book a Class, My Account, Instructor Dashboard,
@@ -8255,6 +8410,30 @@ body.gg-starter-page [data-elementor-type="wp-page"] .e-parent > .e-con-inner {
 	   header/footer containers too (they're Elementor containers as
 	   well), distorting them on every starter page. */
 	align-items: center !important;
+}
+
+/* …but centring a COLUMN flex container makes its children shrink-to-fit on
+   the cross axis, and a widget whose own layout is intrinsically sized then
+   collapses. The Package Shop is the case that surfaced this: its grid is
+   `repeat(auto-fit, minmax(260px, 360px))`, and auto-fit resolved against a
+   shrink-to-fit parent has only one track's max-content to measure, so a
+   studio's four packages rendered as a single 320px column down the middle of
+   the starter Memberships page — GG's own starter page breaking GG's own
+   widget.
+
+   Stretch the self-contained content widgets back to the container width.
+   These are exactly the ones the card-chrome rule below already exempts
+   (Schedule, My Account, Instructor Dashboard, Memberships, Discovery): they
+   own their internal max-widths via the Frame and render on the page
+   background rather than inside the narrow card. The form/auth widgets keep
+   their own cap and stay centred, which is what the centring is there for. */
+body.gg-starter-page [data-elementor-type="wp-page"] .elementor-widget-gg_package_shop,
+body.gg-starter-page [data-elementor-type="wp-page"] .elementor-widget-gg_client_dashboard,
+body.gg-starter-page [data-elementor-type="wp-page"] .elementor-widget-gg_instructor_dashboard,
+body.gg-starter-page [data-elementor-type="wp-page"] .elementor-widget-gg_discovery,
+body.gg-starter-page [data-elementor-type="wp-page"] .elementor-widget-gg_schedule {
+	align-self: stretch;
+	width: 100%;
 }
 
 /* (Retired in the Widget Frame standard.) This rule used to force-centre
@@ -9052,4 +9231,43 @@ body.gg-starter-page .gg-starter-cta__sub {
 	font-weight: 700;
 	letter-spacing: 2px;
 	color: var(--gg-color-primary, #254032);
+}
+
+
+/* ==========================================================================
+   Embedded intake form (Forms' conversational renderer inside a booking step)
+   ==========================================================================
+   Forms renders standalone by default: `.gg-forms--conversational` paints
+   `--gg-forms-bg` (falling back to `--gg-color-background`) and reserves
+   `--gg-forms-screen-min-height: 60vh` so a full-page conversational form
+   fills the viewport. Both are wrong when the form is a step INSIDE a booking
+   panel — the opaque fill reads as a hard-cornered slab sitting on the panel,
+   and 60vh of reserved height leaves a large empty gap around one question.
+
+   Forms exposes both as override hooks it never assigns itself, so this is
+   token-setting, not an override war: custom properties inherit, and one
+   declaration on the container reaches both the `.gg-forms` wrapper and the
+   inner `.gg-forms__form` (each carries `--conversational`).
+
+   All three embed surfaces are listed: classes render the shortcode inside
+   `.gg-booking-intake`, services/appointments inside
+   `.gg-booking-appointment-intake`, and the package shop wraps its own
+   `.gg-booking-package-intake` around a nested `.gg-booking-intake`. Miss one
+   and that flow keeps the slab. */
+.gg-booking-intake,
+.gg-booking-appointment-intake,
+.gg-booking-package-intake {
+	/* Let the booking panel show through instead of painting our own page. */
+	--gg-forms-bg: transparent;
+
+	/* Height follows the question rather than the viewport. The floor keeps
+	   short and long screens from resizing the panel as the user advances. */
+	--gg-forms-screen-min-height: 14rem;
+}
+
+/* A note under an amount on the instructor roster — who covered the seat. */
+.gg-booking-amount-note {
+	display: block;
+	font-size: 0.8em;
+	color: var( --gg-color-text-muted, #6b7280 );
 }

@@ -49,7 +49,7 @@
 
 a.gg-admin-shell-dashboard__value:hover,
 a.gg-admin-shell-dashboard__value:focus {
-	color: var( --gg-color-primary, #254032 );
+	color: var( --gg-admin-accent, #254032 );
 }
 
 .gg-admin-shell-dashboard__label {
@@ -63,7 +63,7 @@ a.gg-admin-shell-dashboard__value:focus {
 	margin-top: 12px;
 	font-size: 13px;
 	font-weight: 600;
-	color: var( --gg-color-primary, #254032 );
+	color: var( --gg-admin-accent, #254032 );
 	text-decoration: none;
 }
 
@@ -153,7 +153,7 @@ a.gg-admin-shell-dashboard__value:focus {
 
 a.gg-shell-card__value:hover,
 a.gg-shell-card__value:focus {
-	color: var( --gg-color-primary, #254032 );
+	color: var( --gg-admin-accent, #254032 );
 }
 
 .gg-shell-card__label {
@@ -242,8 +242,8 @@ a.gg-shell-card__value:focus {
 
 .gg-shell-page .button.gg-shell-card__cta,
 .gg-shell-page .button.gg-shell-tile__action {
-	background: var( --gg-color-primary, #254032 );
-	border-color: var( --gg-color-primary, #254032 );
+	background: var( --gg-admin-accent, #254032 );
+	border-color: var( --gg-admin-accent, #254032 );
 	color: #fff;
 	text-shadow: none;
 	box-shadow: none;
@@ -253,12 +253,12 @@ a.gg-shell-card__value:focus {
 .gg-shell-page .button.gg-shell-card__cta:focus,
 .gg-shell-page .button.gg-shell-tile__action:hover,
 .gg-shell-page .button.gg-shell-tile__action:focus {
-	background: var( --gg-color-primary-strong, #1b2e24 );
-	border-color: var( --gg-color-primary-strong, #1b2e24 );
+	background: var( --gg-admin-accent-strong, #1b2e24 );
+	border-color: var( --gg-admin-accent-strong, #1b2e24 );
 	color: #fff;
 }
 
 .gg-shell-page .button.gg-shell-card__cta:focus,
 .gg-shell-page .button.gg-shell-tile__action:focus {
-	box-shadow: 0 0 0 1px #fff, 0 0 0 3px var( --gg-color-primary, #254032 );
+	box-shadow: 0 0 0 1px #fff, 0 0 0 3px var( --gg-admin-accent, #254032 );
 }

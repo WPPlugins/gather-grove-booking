@@ -30,10 +30,10 @@ defined( 'ABSPATH' ) || exit;
 use GatherGrove\Core\REST\Nonce;
 use GatherGrove\Booking\Admin\Settings\SettingsManager;
 use GatherGrove\Booking\Models\GiftCard;
-use GatherGrove\Booking\Services\BalanceService;
 use GatherGrove\Booking\Services\ClientService;
 use GatherGrove\Booking\Services\GiftCardService;
 use GatherGrove\Booking\Utilities\CurrencyHelper;
+use GatherGrove\Booking\Utilities\Uuid;
 use WP_REST_Request;
 use WP_REST_Response;
 use WP_REST_Server;
@@ -56,7 +56,14 @@ final class GiftCardRedeemController {
 				'permission_callback' => static fn (): bool => is_user_logged_in(),
 				'args'                => [
 					'code' => [
-						'required'          => true,
+						'required'          => false,
+						'sanitize_callback' => 'sanitize_text_field',
+					],
+					// The landing page's confirm button posts the card's uuid
+					// instead of its code, so the bearer code never has to be
+					// rendered into HTML (B1). Either handle is accepted.
+					'card' => [
+						'required'          => false,
 						'sanitize_callback' => 'sanitize_text_field',
 					],
 				],
@@ -93,12 +100,29 @@ final class GiftCardRedeemController {
 	public function redeem( WP_REST_Request $request ) {
 		$code = trim( (string) $request->get_param( 'code' ) );
 		if ( '' === $code ) {
+			$code = self::code_for_uuid( (string) $request->get_param( 'card' ) );
+		}
+		if ( '' === $code ) {
 			return new WP_Error(
 				'gg_gift_card_code_required',
 				__( 'Please enter a gift card code.', 'gather-grove-booking' ),
 				[ 'status' => 400 ]
 			);
 		}
+
+		// Ten attempts a minute per account. The code space (~2^60) makes a
+		// brute force impractical; this is defence in depth, the same shape
+		// as /promo/validate.
+		$rl_key   = 'gather_grove_gc_redeem_rl_' . get_current_user_id();
+		$attempts = (int) get_transient( $rl_key );
+		if ( $attempts >= 10 ) {
+			return new WP_Error(
+				'gg_gift_card_rate_limited',
+				__( 'Too many attempts. Please wait a moment and try again.', 'gather-grove-booking' ),
+				[ 'status' => 429 ]
+			);
+		}
+		set_transient( $rl_key, $attempts + 1, MINUTE_IN_SECONDS );
 
 		$client_id = ClientService::get_or_create( get_current_user_id() );
 
@@ -134,24 +158,64 @@ final class GiftCardRedeemController {
 	 *                             to POST /gift-cards/redeem via inline fetch.
 	 */
 	public function redeem_landing( WP_REST_Request $request ): void {
-		$handle = (string) $request->get_param( 'card' );
-		$card   = null;
-		$id     = GiftCard::resolve_handle( $handle );
+		$this->emit_redeem_landing( (string) $request->get_param( 'card' ) );
+		exit; // Renderer wrote the HTML + Content-Type header directly.
+	}
+
+	/**
+	 * Resolves the handle and writes the landing HTML. Split from the route
+	 * callback (which must exit) so the resolution + status can be asserted.
+	 *
+	 * Only a v4 uuid is a valid handle. The route is public and the page
+	 * reveals the card's value, so a numeric id would make every card on the
+	 * install enumerable by walking ?card=1..N (B1). A non-uuid handle is a
+	 * 404 before any lookup — it never reaches the database.
+	 *
+	 * @return int The HTTP status the page was rendered with.
+	 */
+	public function emit_redeem_landing( string $handle ): int {
+		if ( ! Uuid::looks_like( $handle ) ) {
+			return $this->render_redeem_landing( null, 404 );
+		}
+
+		$card = null;
+		$id   = GiftCard::resolve_handle( $handle );
 		if ( $id > 0 ) {
 			$card = GiftCard::find_by_id( $id );
 		}
 
-		$this->render_redeem_landing( $card );
-		exit; // Renderer wrote the HTML + Content-Type header directly.
+		return $this->render_redeem_landing( $card );
+	}
+
+	/**
+	 * Resolves a landing-page uuid to the card's code (server-side only —
+	 * the code is the bearer secret and must never round-trip through HTML).
+	 * Returns '' for anything that is not a uuid or does not match a row.
+	 */
+	private static function code_for_uuid( string $uuid ): string {
+		$uuid = trim( $uuid );
+		if ( ! Uuid::looks_like( $uuid ) ) {
+			return '';
+		}
+		$id = GiftCard::resolve_handle( $uuid );
+		if ( $id <= 0 ) {
+			return '';
+		}
+		$card = GiftCard::find_by_id( $id );
+
+		return null !== $card ? (string) $card->code : '';
 	}
 
 	/**
 	 * Renders the self-contained redeem landing page.
 	 *
-	 * @param object|null $card The resolved gg_gift_cards row, or null when the
-	 *                          uuid didn't match.
+	 * @param object|null $card         The resolved gg_gift_cards row, or null
+	 *                                  when the uuid didn't match.
+	 * @param int|null    $force_status Status to send instead of the derived
+	 *                                  200/410 (the 404 for a malformed handle).
+	 * @return int The HTTP status sent.
 	 */
-	private function render_redeem_landing( ?object $card ): void {
+	private function render_redeem_landing( ?object $card, ?int $force_status = null ): int {
 		$studio_name = (string) SettingsManager::get( 'branding.studio_name', get_bloginfo( 'name' ) );
 		$home_url    = home_url( '/' );
 		$account_url = (string) SettingsManager::get( 'general.my_account_page_url', '' );
@@ -225,7 +289,8 @@ final class GiftCardRedeemController {
 			? add_query_arg( 'redirect_to', rawurlencode( $self_url ), $login_page )
 			: wp_login_url( $self_url );
 
-		status_header( $is_ok ? 200 : 410 );
+		$status = $force_status ?? ( $is_ok ? 200 : 410 );
+		status_header( $status );
 		wp_enqueue_style( 'gather-grove-confirmation', GATHER_GROVE_PLUGIN_URL . 'assets/css/gather-grove-confirmation.css', [], GATHER_GROVE_VERSION );
 		if ( 'redeemable' === $state ) {
 			wp_register_script(
@@ -249,7 +314,9 @@ final class GiftCardRedeemController {
 				]
 			);
 		}
-		header( 'Content-Type: text/html; charset=utf-8' );
+		if ( ! headers_sent() ) {
+			header( 'Content-Type: text/html; charset=utf-8' );
+		}
 		?>
 <!DOCTYPE html>
 <html lang="<?php echo esc_attr( get_bloginfo( 'language' ) ); ?>">
@@ -269,7 +336,7 @@ final class GiftCardRedeemController {
 		<?php if ( 'redeemable' === $state ) : ?>
 			<p id="gg-redeem-actions">
 				<button type="button" class="gg-booking-btn" id="gg-redeem-confirm"
-					data-code="<?php echo esc_attr( (string) $card->code ); ?>">
+					data-card="<?php echo esc_attr( (string) $card->uuid ); ?>">
 					<?php
 					printf(
 						/* translators: %s: formatted gift card value, e.g. $50.00 */
@@ -301,5 +368,6 @@ final class GiftCardRedeemController {
 </body>
 </html>
 		<?php
+		return $status;
 	}
 }

@@ -9,6 +9,8 @@ declare( strict_types=1 );
 
 namespace GatherGrove\Core;
 
+defined( 'ABSPATH' ) || exit;
+
 /**
  * The gather-grove-core package: its version and one-time boot announcement.
  *
@@ -87,8 +89,531 @@ final class Core {
 	 * now part of what `bin/vendor-core.sh` copies (it was not before, which
 	 * also means the Admin Shell's own CSS/JS had been 404ing from every
 	 * vendored copy; re-vendoring repairs that too).
+	 * 0.21.1: `Nonce::print_inline_boot()` — the resilience script for surfaces
+	 * that never run `wp_footer()`. Communities renders member rooms and profiles
+	 * as standalone documents, so `wp_enqueue_script()` there queues something
+	 * nothing prints; those views emit their own boot object inline and now emit
+	 * the interceptor the same way. Idempotent and inert when the handle already
+	 * went out normally. Additive — consumers on 0.21.0 are unaffected, and
+	 * newest-copy-wins means one sibling vendoring this is enough for the site.
+	 * 0.22.0: Shell chrome convergence. `tokens/` joins what vendor-core.sh
+	 * copies (hand-mirrored token sheets are how Companion and Notion Sync
+	 * drifted onto a stale hardcoded primary-strong); the shell's own pages
+	 * and the folded module pages now enqueue tokens.css + admin-chrome.css
+	 * and set body.gg-admin (Menu::add_body_class, wired from Bootstrap) —
+	 * previously the unified pages tracked only --gg-color-primary via
+	 * hardcoded fallbacks and folded module pages had no chrome at all.
+	 * 0.22.1: `defined( 'ABSPATH' ) || exit;` added to the four files that
+	 * lacked it — the loader, bootstrap, Core, and Support\Logger. Every other
+	 * core file already carried the guard; these four are the ones a wp.org
+	 * reviewer sees first, since the loader is what each plugin requires by
+	 * path. Direct-access hardening only, no behaviour change.
+	 * 0.23.0: `Auth\MagicLink` — the passwordless sign-in token engine (ADR
+	 * 0013, `docs/magic-link-login-spec.md`), promoted from the gathergrove.io
+	 * entry point after proving out in production. Pure payload: mint/verify/
+	 * consume/throttle only (wp_hash + hash_equals, context-partitioned,
+	 * signed-timestamp TTL, consumed-marker transient), no boot wiring — the
+	 * consumer owns routes, mail, provisioning, and UI. First consumers:
+	 * Booking's LoginWidget "Sign-in method" surface and the .io glue swap.
+	 * ⚠️ Not to be confused with `REST\Auth` (permission callbacks).
+	 * 0.24.0: `Portal\Shell` — the MEMBER-facing shell contract
+	 * (`docs/portal-shell-contract.md`), the counterpart the admin shell has
+	 * had since 0.2.0 and the member side never got; that asymmetry is what
+	 * "the suite doesn't feel cohesive" actually is. Promoted from
+	 * `Communities\Frontend\ShellSections`, which was built movable on
+	 * purpose — the filter name (`gather_grove/portal/sections`) is unchanged,
+	 * so no caller moved with it. Pure payload: the section shape, its
+	 * validator, and the chrome-mode resolver; the host still owns rendering
+	 * and resolves its own sections. 🔑 No plugin's own types cross the
+	 * boundary, and chrome defaults to `theme` so the shell never seizes a
+	 * page a consumer forgot to speak up about. Layouts deliberately do NOT
+	 * promote — shell shared, layouts local.
+	 * 0.25.0: `Portal\Shell` surfaces — the §2.7 two-tier split. Adds the
+	 * `SURFACE_ROOMS_SWITCHER` / `SURFACE_BAR` constants and
+	 * `Sections::for_surface()`, which stamps `surface` into the context so
+	 * the key is always present and always spelled the way the constants
+	 * spell it. 🔑 Sections and rooms are different NAVIGATION TIERS: when
+	 * Courses joined the shell (1.11.0) its Classroom section landed inside
+	 * the rooms dropdown, because the switcher was the only navigational
+	 * surface the shell had. Additive and data-only — rendering stays with
+	 * the host, per the contract. Consumers on 0.24.0 are unaffected.
+	 * 0.26.0: `Brand\Icons` — the MEMBER-facing icon set
+	 * (`docs/member-icon-system.md`), the counterpart the admin family has had
+	 * since 2026-06-11 while the member shell shipped emoji. Ten stroked
+	 * glyphs on `currentColor`, paths lifted from the approved mobile mockup
+	 * so the shell matches the picture rather than approximating it. 🔑 The
+	 * rules are the INVERSE of the admin set's on purpose: those are filled
+	 * `#000` because WordPress masks and recolours them at 16px, these are
+	 * stroked and inherit because they render at 18–24px inside a page already
+	 * carrying the studio's palette. What carries over verbatim is the
+	 * rejected direction — no leaf in every glyph; the leaf appears once, as
+	 * the mark. `messages` is drawn but must not be rendered until DM M3.
+	 * 0.27.0: `Portal\Shell` roles — `$context['role']`, stamped by
+	 * `for_surface()` beside `surface`, carrying the client-vs-instructor
+	 * split Booking's tab contract has had since 1.64.0. Slice P1 of
+	 * `docs/member-portal-and-community.md`, and a PREREQUISITE of Booking
+	 * registering its Schedule and Account sections — in the other order the
+	 * first thing that happens is a member seeing an instructor's surface.
+	 * 🔑 `member` is the default, so an unstamped or misspelled role fails
+	 * CLOSED: a teacher missing a tab is visible and gets reported, while
+	 * nobody reports seeing more than they should.
+	 * 0.28.0: `Portal\Shell\Bar` — **the renderer promotion** the contract
+	 * deferred at 0.24.0 ("one renderer with one consumer is not yet a shared
+	 * thing"). Booking rendering the strip on its own pages is the second
+	 * consumer, so the trigger condition is met and the markup moves here
+	 * (shell spec §2.7.6, slice P2). 🔑 **Only the STRIP moved.** Communities
+	 * keeps its rooms rail, rooms switcher and bell — rooms are a CONTROL, not
+	 * a section, and promoting the whole bar would have handed core a bell it
+	 * cannot populate. The strip carries NO chrome of its own, which is the
+	 * single property that lets one renderer serve both `CHROME_BAR` (a
+	 * document Communities owns) and `CHROME_THEME` (a page the theme owns).
+	 * CSS class base is `gg-portal-shell`, neutral: a class naming the
+	 * prototype host is a promise the second consumer cannot keep. Additive —
+	 * consumers on 0.27.0 are unaffected. Also FIXES a latent fatal in
+	 * `bootstrap.php`: the autoloader used plain `require`, so a consumer
+	 * referencing a core class through a leading-backslash callable string
+	 * (`'\GatherGrove\Core\…::method'`) autoloaded it twice and died on
+	 * redeclare, on whatever member-facing page it was rendering. Now
+	 * `require_once`.
+	 * 0.29.0: `Portal\Shell\Tabs` — the member-facing TAB contract, re-homed
+	 * off Booking's namespace (spec §2.5.1, slice P4). Communities had
+	 * hard-coded `gather_grove/booking/client_dashboard_tabs` since its first
+	 * release, which sits badly against "Communities works Booking-absent".
+	 * Booking now ALIASES its two filters into `gather_grove/portal/tabs`, so
+	 * nothing registered on the old names stops working. 🔑 **A tab is not a
+	 * section**: a section is a LINK (`url`), a tab is an EMBED (a `render`
+	 * callable). Collapsing them would delete the dashboard panels a studio
+	 * placed and contradict the frame the shell is built on, so they are
+	 * siblings rather than stages of one migration. One filter with `role` in
+	 * the context, not two filters — *two values, not a surface each*, the same
+	 * call `Contract` already made. Additive.
+	 * 0.30.0: `Portal\Shell\NavMenu` — sections as **nav-menu items**, so a
+	 * studio can place Community / Classroom / Schedule in their OWN menu from
+	 * Appearance → Menus (`seamless-integration.md` tier 1, slice S2).
+	 * 🔑 A registered item TYPE, not `wp_nav_menu_items` injection — the spec
+	 * preferred it as *"the more respectful of the two: the studio places them,
+	 * names them, orders them"*. The studio owns whether it exists, its label
+	 * and its position; core owns where it points and whether it still means
+	 * anything. **Renaming is free** by construction. A typed item resolves at
+	 * render time so it cannot go stale when a page setting moves, and marks
+	 * itself `_invalid` when its section stops existing — a menu that quietly
+	 * heals beats one that quietly rots. Viewer-scoped like every other
+	 * section, so logged-out visitors get nothing behind a sign-in wall. NEW
+	 * `gather_grove/portal/viewer_role` filter, because "is this person an
+	 * instructor?" means a linked `ggrove_instructor` post and that is
+	 * Booking's to know. Additive.
+	 * 0.30.1: security hardening in two vendored-everywhere seams (no API
+	 * change). `Support\Logger` now masks secret-looking context values
+	 * (key/secret/token/nonce/password/authorization/credential/bearer) and
+	 * caps the encoded-context tail, so a caller that slips a Stripe key into
+	 * `$context` no longer writes it to a world-readable `debug.log` or a
+	 * registered sink. `assets/js/gg-rest-nonce.js` now requires SAME-ORIGIN
+	 * before attaching or replaying a nonce, closing a cross-origin nonce
+	 * disclosure (a foreign URL merely containing `/gather-grove/` could
+	 * otherwise harvest the session nonce). Security-review M1 + M2.
+	 * 0.30.2: more security hardening (no API change). `Auth\MagicLink` one-time
+	 * use is now DURABLE + ATOMIC — the consumed marker moved from an
+	 * object-cache-evictable transient to an `add_option()` row (INSERT guarded
+	 * by the option_name UNIQUE index), closing a replay window under an LRU
+	 * object cache and the read-then-write TOCTOU race; `purge_expired()` sweeps
+	 * spent markers on each consume. NEW `Support\ClientIp` — a proxy-aware
+	 * client-IP resolver (REMOTE_ADDR by default; a forwarded header only when
+	 * the operator opts in via `gather_grove/trusted_proxy_header`), the shared
+	 * fix for the ecosystem "rate limiter keys REMOTE_ADDR only" gap; consumers
+	 * adopt `ClientIp::bucket()` in their limiters. Security-review M3 + L1.
+	 * 0.31.0: a dark studio can finally have dark CARDS. `tokens.css` grew the
+	 * `--gg-brand-*` seam every other colour already had — surface,
+	 * surface-raised, overlay, border, border-strong, text-muted — and
+	 * `Brand\StyleBridge` now DERIVES those from the studio's background when
+	 * that background is dark. The seam alone would have fixed nothing for the
+	 * people who hit this: Booking's Brand tab has no `surface` field, so a
+	 * studio picking a near-black page and cream text got `#ffffff` cards under
+	 * it and unreadable account menus, checkout inputs and agreement boxes.
+	 * Same move as the existing `primary-strong` derivation — derive the token
+	 * the studio needs and has no field to say. ⚠ Gated on a dark background
+	 * and skipped for any field the studio set explicitly, so every light-brand
+	 * site is byte-identical. Additive.
+	 * 0.31.1: scrubs tier/paid-plan vocabulary from the tokens.css accent
+	 * comment. This sheet is vendored into Booking and ships inside its
+	 * WordPress.org artifact; Booking scrubbed its own mirror in its PR #100 and
+	 * the vendored copy underneath was missed. Comment-only.
+	 * 0.31.2: the 0.31.1 note named the very words it was removing, and this
+	 * file ships in that same artifact — so the scrub put them back. Restated
+	 * without them. A scanner matches strings, not intent. Comment-only.
+	 * 0.32.0: NEW `Activity\LastActivity` — the materialized "when did this
+	 * Member last do anything, anywhere in the suite" stamp that
+	 * `data-model.md` §2.1 reserved as `wp_gg_members.last_activity_at` and the
+	 * Pulse lifecycle layer needs before a lapsing-member query is possible.
+	 * 🚨 That table does not exist and is deferred post-2.0, so the value lives
+	 * in user meta behind the reader, already in the column's UTC DATETIME
+	 * shape. 🔑 Core-owned rather than Booking-owned, amending the spec: only
+	 * the shared `gather_grove/activity` bus sees the whole person, so a member
+	 * who stopped booking but completes lessons daily is not scored as lapsed.
+	 * Advances monotonically, so a backfill cannot rewind recency. Additive.
+	 * 0.33.0: NEW `Portal\Shell\MemberSurface` — the boundary between the
+	 * studio's website and Gather Grove's part of it, slice R1 of
+	 * `two-renderings-one-declaration.md`. 🔑 *The studio's website owns the
+	 * DOORS; Gather Grove owns the ROOMS* — marketing pages never transform on
+	 * any device, the registered portal sections do, and the same widget can
+	 * sit on either because what decides is the SURFACE, never the widget.
+	 * **The manifest already existed and nothing could ask it**: a section
+	 * resolving `active === true` is a plugin saying "the viewer is here", and
+	 * three plugins had each answered for themselves with no way to ask all of
+	 * them short of rendering a bar. So this is an accessor over resolution
+	 * that already happens — a manifest, not a heuristic; nothing sniffs a URL
+	 * or a template. ⚠ Fails closed: no active section, no transform, today's
+	 * behaviour — because nobody reports a page that merely looks wrong on a
+	 * phone, they report "your plugin broke my website". ⚠ Refuses to answer
+	 * before `wp`, since every registrant decides `active` from the parsed
+	 * request. NEW `Sections::for_current_viewer()` + `Sections::flush()`, the
+	 * viewer/role/memo steps `NavMenu` already had and now shares (its own
+	 * `flush()` forwards); `Contract::FILTER_VIEWER_ROLE` promotes the 0.30.0
+	 * literal to a constant, same string. Additive.
+	 * 0.34.0: NEW `Portal\Shell\Switcher` — the shell's ONE contextual control,
+	 * *which container am I inside?*, slice R3. 🔑 **One surface keyed on the
+	 * section, not a surface per switcher**: `Contract::SURFACE_SWITCHER` with
+	 * `CONTEXT_SECTION` naming where the viewer is, so rooms answer for
+	 * `community` and courses for `classroom` while the question never moves —
+	 * which is what makes the slot learnable. A surface each would double every
+	 * registration and rebuild the tier conflation the shell exists to remove,
+	 * the same call §7.1 made for roles and §9.3 for tabs.
+	 * 🔑 **This is what 0.33.0 was for** — "which container am I inside?" is
+	 * unanswerable without "which section am I on?", and nothing in the suite
+	 * could answer that across plugins before `MemberSurface`.
+	 * 🚨 The spec's third answerer, *Locations on Schedule*, is **withdrawn**:
+	 * `general.schedule_page_url` is a single setting, so a studio has exactly
+	 * one Schedule page and there is nothing to switch between — location there
+	 * is a filter control on the widget, and the slot is a switcher, never a
+	 * filter. Naming it would have reserved a container nothing creates (§16.3).
+	 * `SURFACE_ROOMS_SWITCHER` is untouched and NOT deprecated; it is
+	 * Communities' own rooms dropdown, a different thing from the shared slot.
+	 * `Sections::for_current_viewer()` takes extra context, memoized for the
+	 * plain call only — a caller cannot hand itself a better viewer or role
+	 * through it, since core stamps both after the merge. Additive.
+	 * 0.35.0: the §7.3 opt-in — a studio can mark THEIR OWN page as part of the
+	 * members' area. NEW `Portal\Shell\MemberSurfaceMeta` (a checkbox on the
+	 * page editor), `Contract::META_MEMBER_SURFACE` and
+	 * `Contract::FILTER_IS_MEMBER_SURFACE`. 🔑 The boundary is a manifest, and
+	 * registered sections only cover the pages GG plugins know about; a page a
+	 * studio assembled out of a widget, a members-only shortcode and their own
+	 * layout is a member surface BY INTENT and registers nothing.
+	 * ⚠ An explicit mark, never a heuristic: sniffing content for GG blocks
+	 * would guess wrong in both directions — claiming a marketing page that
+	 * happens to show a class list, and missing a members page whose GG content
+	 * sits in a template part — and guessing wrong toward "claim" means a
+	 * studio's own page gets our chrome.
+	 * 🔑 `is_current()` and `current()` split here: a declared page is a member
+	 * surface that belongs to NO container, so the dock appears and the
+	 * contextual slot correctly finds nothing to switch within. That falls out
+	 * of the shapes rather than needing a rule.
+	 * ⚠ **A member surface requires a member** — the declaration is
+	 * viewer-scoped exactly as every registered section already is, and the
+	 * filter can only ADD a surface, never remove one. Additive.
+	 * 0.36.0: the PWA tier, slice P1 (`pwa-tier-spec.md`) — a studio's app on a
+	 * member's home screen with no app store, no review queue and no developer
+	 * account. NEW `Pwa\Manifest` (served from a query arg on the home URL) and
+	 * `Pwa\Install` (the head tags, and the prompt that teaches the one gesture
+	 * iOS requires).
+	 * 🔑 Core's rather than any plugin's: a Booking-only studio deserves the
+	 * app, and there must be exactly ONE manifest per site — which is the
+	 * problem loader arbitration already solves.
+	 * 🚨 The icon is WordPress's own Site Icon, and there is NO fallback to the
+	 * Gather Grove leaf: an app icon is the most visible branding in the
+	 * product, and ours on somebody else's home screen contradicts what the
+	 * shell does everywhere else. No site icon, no icons array, no install.
+	 * 🚨 A query arg, not a rewrite: a rewrite lives in an option and only
+	 * reaches a site when something flushes, and core owns no flush. (P2's
+	 * service worker DOES need a root path for its scope and will have to.)
+	 * ⚠ `Install::head_html()` is a STRING as well as a `wp_head` hook, because
+	 * the suite's most-used member surfaces are standalone documents that never
+	 * run `wp_head()`.
+	 * the payload, pinned by a test. Additive.
+	 * 0.37.0: the PWA tier, slice P2 — `Pwa\ServiceWorker` and `Pwa\Offline`.
+	 * 🚨 The worker NEVER caches an HTML document. A service worker cache is
+	 * shared by every profile on the device and survives logout, so a cached
+	 * room or DM thread is one member's private messages served to the next
+	 * person who opens the app — a data breach with a loading-spinner benefit.
+	 * Cache-first for static assets only; network-only for every document, every
+	 * `/wp-json/` call and admin-ajax; one plugin-owned offline page as the
+	 * answer when the network is gone, never a cached copy of something real.
+	 * ⚠ So offline means "the app opens and tells you the truth", NOT "read your
+	 * rooms on the subway" — genuine offline reading needs a per-member
+	 * encrypted store and a sync model, and must not be started here by
+	 * accident.
+	 * 🚨 This is the ONE thing in core that writes a rewrite rule: a worker's
+	 * SCOPE derives from its URL, so unlike the manifest it cannot live on a
+	 * query arg. It carries the smallest flush there is — an option stamped
+	 * with the core version.
+	 * 🔑 The cache name carries this version and `activate` deletes every other,
+	 * so an upgrade cannot leave a member running last month's shell. Additive.
+	 * 0.38.0: the PWA tier, slice P3a — web push, engine half. NEW
+	 * `Pwa\Push\{Keys, Payload, Subscriptions, Sender, Capability, Rest}` plus
+	 * `push`/`notificationclick` in the service worker.
+	 * 🔑 There is NO Gather Grove server in the path: the studio's site signs
+	 * its own notifications with its own VAPID key and posts them straight to
+	 * the browser vendor. No relay, no per-message cost, nobody else holding a
+	 * copy of a studio's notifications.
+	 * ✅ The spec's feared blocker does not exist: `gmp`/`bcmath` are NOT
+	 * needed. `openssl` + `hash_hkdf()` do RFC 8291 and RFC 8292 whole, so no
+	 * push library is vendored — ~150 lines against the RFCs, round-tripped by
+	 * a test that plays the browser.
+	 * 🚨 `openssl_sign()` returns ASN.1 DER and JWS ES256 wants raw R‖S; the
+	 * conversion is the single easiest way to spend a day on a 401 that says
+	 * nothing. 🚨 The payload carries a name and a link, NEVER a message body —
+	 * a notification renders on a lock screen. 🚨 An endpoint is a CAPABILITY,
+	 * so it is never in a REST response and there is no `user_id` parameter
+	 * anywhere in the routes. 🔑 404/410 is the only way a dead subscription is
+	 * ever discovered, so the sender prunes on it. Additive.
+	 * 0.39.0: P3b — the member-facing half. NEW `Pwa\Push\Subscribe` (the one
+	 * ask, beside the envelope) and `Pwa\Push\Notifier` (what is worth waking
+	 * a phone for).
+	 * ⚠ Asked late, once, from a GESTURE — a permission prompt without one is
+	 * refused outright by Safari, and asking on page load is punished by every
+	 * browser's heuristics. A refusal is permanent: `denied` renders nothing,
+	 * ever again.
+	 * 🚨 A push carries a NAME and a LINK, never a message body, and the only
+	 * `body` the notifier can produce is the empty string — pinned by a test.
+	 * 🚨 Marketing never pushes: there is no filter that can introduce a new
+	 * category, so adding one is a product decision rather than a code change.
+	 * 🔑 Push is a delivery arm of the ENVELOPE, not a fourth unread model —
+	 * M2a's "one category, one surface" is not reopened. Additive.
+	 * 0.39.1: the install prompt, fixed from real-device feedback.
+	 * 🚨 **"Not now" meant NEVER.** One tap — or a mis-tap on a small × —
+	 * closed the only invitation a member would ever get, with no way back.
+	 * It now snoozes for 30 days, and the localStorage KEY NAME CHANGED so
+	 * anybody already locked out gets the offer back on this release rather
+	 * than staying stuck.
+	 * ⚠ iOS gets no button ever (Apple provides no way to trigger an install),
+	 * so the gesture is written as a STEP rather than a trailing aside — the
+	 * first version read on a phone as a wall of words with nothing to press.
+	 * Stacked layout, and a labelled "Not now" instead of a bare ×.
+	 * 0.40.0: P4 — the bell can push, on a CLOSED allowlist of one.
+	 * 🔑 It rides `gather_grove/booking/notified`, which fires only after a
+	 * successful insert, so the bell's dedupe is inherited rather than
+	 * reimplemented: a retried job that recorded no new row buzzes nobody.
+	 * 🚨 `session.reminder` — the spec's headline for this slice — is NOT in
+	 * the list, because Booking sends no such notification. Building it is a
+	 * Booking feature (a scheduled job with a per-studio lead time), and
+	 * pushing a kind nobody sends would have been a feature that quietly did
+	 * nothing. The list is `space.mentioned` alone: the one existing kind that
+	 * is a person talking to you.
+	 * ⚠ Billing kinds are deliberately OUT — actionable, yes, but billing on a
+	 * lock screen is somebody's finances in front of whoever is holding the
+	 * phone. Birthdays and milestones are out too: a celebration that
+	 * interrupts is not a celebration. Additive.
+	 * 0.41.0: `session.reminder` joins the push allowlist, now that Booking
+	 * 1.126.0 actually sends one. It was left out of P4 rather than pretended
+	 * at — a kind nobody sends is a feature that quietly does nothing — and it
+	 * is the reason this tier exists: the thing a member installs a studio's
+	 * app for is being told their class is about to start.
+	 * 🔑 Exactly-once comes free: Booking's sweep is stateless, leaning on the
+	 * bell's dedupe key, and the bell announces only after a successful insert.
+	 * Additive.
+	 * 0.43.0: NEW `Consent\Consent`, `Consent\UnsubscribeLink` and
+	 * `Email\MarketingFooter` — the two Pulse Part 1 blockers from
+	 * `pulse-spec-draft.md` §14, landed in core before the first send exists
+	 * rather than after, which is the whole reason §16.7 called consent *"the
+	 * cheapest decision in the spec to make now and one of the most expensive
+	 * to retrofit"*.
+	 * 🔑 Consent is **channel × purpose**, one implementation for email and
+	 * SMS because `messaging-channels.md` §4 requires the two models to agree.
+	 * 🚨 The invariant, enforced structurally and pinned by test: a marketing
+	 * opt-out may NEVER gate a transactional send — the member who declines a
+	 * win-back still gets their class reminder. `may_send()` derives its meta
+	 * key from the purpose it was asked about, so a transactional check cannot
+	 * read a marketing value even by mistake, and the global STOP branch is
+	 * unreachable when the purpose is transactional.
+	 * ⚠ Defaults differ by channel on legal grounds, not preference: email
+	 * marketing defaults ALLOWED (CAN-SPAM is opt-out, and the footer injects
+	 * a working unsubscribe), SMS marketing defaults DENIED (TCPA wants prior
+	 * express written consent). A GDPR-posture studio flips email to opt-in
+	 * via `gather_grove/consent/default`; a recorded decision always beats the
+	 * default, so flipping it can never resurrect an unsubscriber.
+	 * 🚨 `wp_gg_members` still does not exist — third component to hit this
+	 * after `LastActivity`, so storage is user meta behind the facade again.
+	 * ⚠ The unsubscribe link never expires (an expired one is a compliance
+	 * failure dressed as a security feature) and core owns only the mint /
+	 * verify / apply primitives: the two-choice landing page needs sequence
+	 * enrolments, so Pulse owns the route. Additive.
+	 * 0.44.0: `Async\JobRunner::ensure_recurring()` converges a hook on
+	 * exactly one pending recurring instance and re-lays the chain when the
+	 * interval changed — the naive `is_scheduled()` guard leaked duplicate
+	 * chains during every run. Additive.
+	 * 0.45.0: NEW `Portal\Shell\BottomEdge` — one owner for the bottom
+	 * corner, so the dock, a sticky CTA and GiGi never stack. Additive.
+	 * 0.45.1: the marketing footer meets WCAG AA, unsubscribe link included.
+	 * 0.45.2: the marketing address could actually be saved on a Booking
+	 * site (a settings group another plugin owns is write-only through its
+	 * allowlist sanitiser); a caller can silence the layout's own footer
+	 * note; the platform PHP is pinned so `composer test` runs.
+	 * 0.46.0: the 2026-08-25 audit batch — thirteen findings, no API
+	 * change. 🚨 `Support\ClientIp` reads a trusted proxy's X-Forwarded-For
+	 * from the RIGHT (the leftmost entry is client-written, so every rate
+	 * limiter keyed on `bucket()` was spoofable). 🚨 A push endpoint may only
+	 * point at a browser vendor's push service (`Pwa\Push\Subscriptions`
+	 * allowlist, filterable) and is posted via `wp_safe_remote_post()` — it
+	 * was an authenticated blind SSRF. `JobRunner::cancel()`/`is_scheduled()`
+	 * match the envelope `enqueue()` wrote and treat no args as ANY; the retry
+	 * wrapper forwards every arg. `DeadLetterLog` is bounded at `MAX_ROWS`.
+	 * The push send-now fallback is reachable. An `offer()` after
+	 * `plugins_loaded` boots at once. A consumed magic-link marker holds its
+	 * mint time and survives `purge_horizon()`. The `is_member_surface`
+	 * filter can add, never un-tick. A placed nav-menu section resolves
+	 * against everything placeable in wp-admin. The marketing footer's
+	 * strings are on core's text domain. Palette/kit values cannot escape
+	 * the `:root{}` block; feed hrefs are `esc_url_raw()`'d. And
+	 * `gather_grove/portal_shell_ready` is finally FIRED (see boot()).
+	 * 0.46.1: docs-only — the wp.org compliance standard learned Rounds 10–12
+	 * (change the shape, don't re-argue it; Plugin Check on the built zip is a
+	 * hard step); `_worktrees/` ignored. No code change.
+	 * 0.47.0: 🚨 wp-admin no longer inherits the studio's FRONT-END palette.
+	 * The shell emitted `StyleBridge::inline_css()` at `:root` inside admin, so
+	 * on the suite's first dark-brand studio the admin `<h1>` rendered at
+	 * **1.01:1** and every secondary button at **2.30:1** — `admin-chrome.css`
+	 * was reading `--gg-color-text` / `-surface` for a ground that is WP's and
+	 * permanently light. NEW `StyleBridge::admin_css()`/`admin_vars()` drop the
+	 * substrate tokens outright and clamp the identity hues that do cross with
+	 * NEW `ensure_contrast()` (backed by real WCAG `contrast_ratio()` +
+	 * `relative_luminance()` — the first contrast ASSERTION in core; everything
+	 * else here is a shade heuristic, which is why this shipped fine on light
+	 * brands and inverted on the first dark one). `admin-chrome.css` + the shell
+	 * sheet consume a new `--gg-admin-*` layer whose substrate is a constant, so
+	 * no plugin can push a front-end ground into admin chrome again. Also fixes
+	 * the shell card CTAs silently losing a specificity fight to the generic
+	 * secondary-button rule. Emission is unconditional — an unbranded studio
+	 * gets the guarded default, which is what makes admin correct out of the
+	 * box. ⚠ Front-end emission is deliberately UNCHANGED. Additive.
+	 * 0.47.1: the 0.47.0 accent defaults were order-dependent. They sat in a
+	 * `:root` rule in admin-chrome.css, which only lands before StyleBridge's
+	 * inline block when a consumer attaches that block to `gg-admin-shell`;
+	 * Communities attaches it to its own earlier handle, so the defaults won
+	 * the cascade and pinned that studio to forest green on the very screens
+	 * 0.47.0 set out to fix. The accents now carry their fallback inline at
+	 * each use site (`var(--gg-admin-accent, #254032)`), which cannot lose a
+	 * source-order race. The substrate stays a `body.gg-admin` rule — it must
+	 * WIN that race rather than sit out of it. CSS-only.
+	 * 0.47.2: `admin_vars()` now RESETS the substrate tokens to WP's own admin
+	 * chrome instead of merely withholding them. Withholding stops core
+	 * leaking but cannot undo a leak a sibling already caused, and one does:
+	 * Companion's `TokensEnqueue` inlines the whole front-end palette on EVERY
+	 * wp-admin screen (unscoped `admin_enqueue_scripts`), so `--gg-color-text`
+	 * is already cream at `:root` before a GG screen renders. Re-pointing the
+	 * same names at `#1d2327`/`#f0f0f1`/`#fff`/… makes the emission corrective
+	 * rather than merely polite, for any sibling CSS still reading the
+	 * front-end token names on an admin screen. Additive.
+	 * 0.47.3: `admin_css()` emits at `body.wp-admin`, not `:root`. At `:root`
+	 * the reset only won by source order and on a real site it LOST: Companion
+	 * emits the front-end palette at `:root` from its own handle, printed
+	 * later, so `--gg-admin-accent` applied (Companion sets no such token)
+	 * while `--gg-color-text` stayed cream — a half-applied fix, worse than an
+	 * obvious one, and it still measured 1.01:1 on Booking's dashboard. (0,1,1)
+	 * beats every `:root` regardless of order; custom properties inherit, so
+	 * everything inside <body> still resolves them. CSS-only.
+	 * 0.47.4: the contrast guard clamped against pure white, but the suite lays
+	 * `--gg-color-text-inverse` (#fefaf7, a warm off-white) on an accent FILL —
+	 * so Booking's "Create studio pages" button shipped at **4.47:1** while the
+	 * guard believed it had bought 4.64. Clamping against #fefaf7 instead
+	 * covers both roles the accent plays, since clearing 4.5 on the darker
+	 * ground clears it on white too. Tribal Vision's accent moves
+	 * #5f797f → #576f75.
+	 * 0.55.0: Email\Layout accepts `preview_text` — the inbox snippet, when it
+	 * should differ from the subject. Until now the hidden preview div was
+	 * filled with the subject itself, so every email spent its second line in a
+	 * mail list repeating its first. Pulse had collected a preheader per email
+	 * since 0.25.0, stored it and carried it the length of the send pipeline;
+	 * with no key here to hand it to, it was dropped at the final wrap. A studio
+	 * typed a preheader, watched it save, and it reached nobody. Blank falls
+	 * back to the subject rather than rendering nothing — an empty snippet is
+	 * filled by the client from the first body text, which is the studio's own
+	 * header markup.
+	 * 0.57.0: the email media query gains `.gg-hide-mobile` — a block a studio
+	 * marked "hide on phones" is not drawn below 600px. Only a media query can
+	 * say this and the one <style> block is core's, so the class lives here;
+	 * Pulse's builder puts it on a block's row. Clients that drop <style> show
+	 * the block, which is the honest failure.
+	 * 0.56.0: the email layout learns five words. Email\Styles gains
+	 * `content_width` (480–800, clamped), `logo_height`, `header_layout`
+	 * (logo / name / stacked / row, either way round), `header_align` and
+	 * `web_font_family`; the default `font_family` becomes Georgia. Layout
+	 * honours all five and gains `body_flush`, which drops the body cell's
+	 * horizontal padding so a consumer's own rows can carry the gutter as
+	 * `.gg-gutter` — or leave it off and reach the card's edge, which nothing
+	 * below the header could do before. Brand\ElementorGlobals::typography()
+	 * reads the kit's families as VALUES, the counterpart of colors(): the
+	 * `--e-global-typography-*` bridge was CSS-only, which is why "the
+	 * Elementor global fonts do not work in the emails". Brand\Swatches plus
+	 * `components/swatches.css` / `.js` — Booking's earth-tone list, the four
+	 * palettes and the site's Elementor colours as one swatch row any colour
+	 * field can wear. Every default is the literal it replaces.
+	 * 0.54.0: the admin sweep actually paints a checked checkbox. It set
+	 * `accent-color`, which WP's `-webkit-appearance: none` makes inert, and
+	 * `:checked::before { color }`, which stopped applying in WP 5.7 when the
+	 * checkmark became a white SVG `content: url()` rather than a font glyph.
+	 * So every GG screen has drawn checked boxes and radios in WordPress blue
+	 * since the sweep landed — a purely visual failure, which is the one kind
+	 * nothing in the build catches. Overrides forms.css's `background` /
+	 * `border-color` directly rather than re-pointing `--wp-admin-theme-color`,
+	 * which also drives the admin menu and the user's own colour scheme. The
+	 * white tick stays legible because `admin_vars()` already clamps the accent
+	 * to ratio( accent, #fff ) >= 4.5 and contrast is symmetric — measured 8.7:1
+	 * on a terracotta studio.
+	 * 0.53.0: `Brand\StyleBridge::admin_vars()` gains tier 2 — the site's own
+	 * palette, read server-side from the Elementor kit (filter
+	 * `gather_grove/brand/site_palette`) for the identity hues the Brand tab
+	 * left unset. Elementor prints `--e-global-*` on the front end only, so
+	 * in wp-admin the admin accent fell straight from the Brand tab to the
+	 * Grove default: HVIA's shell and Pulse screens were green beside
+	 * Booking's coral. Substrate stays WP's; a set Brand value still wins.
+	 * 0.52.0: Email\Layout gains `before_card_html` — a slot ABOVE the card,
+	 * outside every studio-controlled surface. A test send's note was rendered
+	 * as body content, so it landed under the studio's header inside their card
+	 * and read as the first paragraph of the newsletter, which defeats showing
+	 * somebody a test at all.
+	 * 0.51.0: Email\Styles gains `card_surface_color`. The card's paint was a
+	 * literal in the layout template, so a dark-mode render inverted every
+	 * block and left the card white behind them. Defaults to the literal it
+	 * replaces, so nothing already sent changes.
+	 * 0.50.0: Brand\StudioLogo — the studio logo is readable by every plugin,
+	 * not just the one that wrote it. Booking resolved it privately, so
+	 * Layout drew a logo in a booking confirmation and nothing in a Pulse
+	 * broadcast. ⚠ Worse than missing: `studio_logo_url` was not in
+	 * Styles::DEFAULTS, and resolve() emits only the keys named there — so a
+	 * caller passing it through watched it vanish. It is a first-class key now.
+	 * 0.49.0: Email\Layout gains a header SLOT — `banner_html` renders
+	 * full-bleed in place of the default band, `hide_header` removes it
+	 * outright. The header row spans the card edge to edge while the body cell
+	 * carries 40px of padding, so a block can never be full-bleed from where it
+	 * sits; a studio who wanted her own header art got it inset by 40px under a
+	 * green band she could not switch off. Supplying a banner is now what
+	 * removes the default one, so the two cannot collide.
+	 * 0.48.2: the email media query gains `.gg-stack` / `.gg-card-pad` hooks a
+	 * plugin's own content template can opt into. The shell's padding was only
+	 * the first layer: a Booking roster nests a detail card, the widths
+	 * compound, and a `width:36%` label column left the VALUE ~134px on a
+	 * phone — which no amount of shrinking padding fixes. Below 600px a
+	 * `.gg-stack` row puts label above value, full width.
+	 * 0.48.1: Email\SafeImage picks PNG for a transparent source — 0.48.0
+	 * always wrote JPEG, which has no alpha channel, so a studio's transparent
+	 * logo went out on a black rectangle. Layout gains a colour-scheme
+	 * declaration and one media query (40px of padding left ~278px of text on a
+	 * phone). Brand\ElementorGlobals::colors() exposes the kit palette as
+	 * VALUES, so email can finally honour the middle tier of the documented
+	 * cascade — no email client resolves var(), so a CSS-only bridge meant
+	 * every studio without an explicit Brand setting sent Grove-green mail.
+	 * 0.48.0: Email\SafeImage — every image in a Gather Grove email is now
+	 * guaranteed drawable by classic Outlook, and the header logo finally
+	 * states pixel dimensions Outlook honours. Both were live bugs: an
+	 * optimiser had made a studio's whole library WebP-canonical (a newsletter
+	 * went out with fourteen undrawable images), and Layout's logo carried only
+	 * `max-height`/`max-width`, which the Word engine ignores — a 300x300 logo
+	 * drew 80px tall in browsers and 300px tall in Outlook. Resolved inside
+	 * Layout::render() so a consumer cannot forget to.
+	 * 0.47.5: Async\DeadLetterLog binds its table name as a `%i` identifier
+	 * placeholder in every query (wp.org Round 12 — the vendored copy was the
+	 * last six PreparedSQL findings on Booking's shipped tree). No behaviour
+	 * change.
 	 */
-	public const VERSION = '0.21.0';
+	public const VERSION = '0.57.0';
 
 	/**
 	 * Whether boot() has already announced readiness.
@@ -160,6 +685,17 @@ final class Core {
 			 * @param string $version The active core version (Core::VERSION).
 			 */
 			do_action( 'gather_grove/core/loaded', self::VERSION );
+
+			/**
+			 * Fires once, right after `gather_grove/core/loaded`, for Portal
+			 * Shell consumers that would rather register imperatively than
+			 * filter (`Portal\Shell\Contract::HOOK_SHELL_READY`). No payload —
+			 * it is a "you may now add_filter" signal.
+			 *
+			 * ⚠ Declared in the contract since 0.24.0 but never fired until
+			 * 0.46.0; a consumer that hung off it never ran.
+			 */
+			do_action( 'gather_grove/portal_shell_ready' );
 		}
 	}
 

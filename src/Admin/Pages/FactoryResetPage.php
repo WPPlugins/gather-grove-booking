@@ -19,6 +19,7 @@ namespace GatherGrove\Booking\Admin\Pages;
 
 defined( 'ABSPATH' ) || exit;
 
+use GatherGrove\Booking\Admin\Ui;
 use GatherGrove\Booking\Services\FactoryResetService;
 
 final class FactoryResetPage {
@@ -48,33 +49,27 @@ final class FactoryResetPage {
 		$bookings_url  = admin_url( 'admin.php?page=gg-booking-bookings' );
 		$settings_url  = admin_url( 'admin.php?page=gg-booking-settings' );
 		?>
-		<div class="wrap">
+		<div class="wrap gg-booking-screen gg-booking-factory-reset">
 			<h1 class="wp-heading-inline gg-booking-page-h1--danger">
 				<span class="dashicons dashicons-warning" aria-hidden="true"></span>
 				<?php esc_html_e( 'Factory Reset', 'gather-grove-booking' ); ?>
 			</h1>
 			<hr class="wp-header-end">
 
-			<div class="gg-booking-danger-callout">
-				<p class="gg-booking-danger-callout__lead">
-					<strong><?php esc_html_e( 'This permanently deletes every Gather Grove record. There is no undo.', 'gather-grove-booking' ); ?></strong>
-				</p>
-				<p class="gg-booking-danger-callout__body">
-					<?php esc_html_e( 'Use this to start over from a clean slate without uninstalling the plugin. After the reset completes, the plugin is reinitialized — empty tables, default roles, no data.', 'gather-grove-booking' ); ?>
-				</p>
-			</div>
+			<?php
+			Ui::banner(
+				__( 'Use this to start over from a clean slate without uninstalling the plugin. After the reset completes, the plugin is reinitialized — empty tables, default roles, no data.', 'gather-grove-booking' ),
+				'error',
+				__( 'This permanently deletes every Gather Grove record. There is no undo.', 'gather-grove-booking' ),
+				'',
+				'⚠'
+			);
 
-			<h2><?php esc_html_e( 'What will be deleted', 'gather-grove-booking' ); ?></h2>
-
-			<table class="wp-list-table widefat fixed striped gg-booking-data-table gg-booking-data-table--two-col">
-				<thead>
-					<tr>
-						<th><?php esc_html_e( 'Records', 'gather-grove-booking' ); ?></th>
-						<th class="gg-booking-data-table__num"><?php esc_html_e( 'Count', 'gather-grove-booking' ); ?></th>
-					</tr>
-				</thead>
-				<tbody>
-					<?php
+			Ui::card_open( __( 'What will be deleted', 'gather-grove-booking' ), '', '', 'gg-booking-card--table' );
+			Ui::table_open( [
+				__( 'Records', 'gather-grove-booking' ),
+				[ 'label' => __( 'Count', 'gather-grove-booking' ), 'class' => 'gg-booking-table__num' ],
+			] );
 					$rows = [
 						[ esc_html__( 'Clients', 'gather-grove-booking' ),                (int) ( $inventory['gg_clients'] ?? 0 ) ],
 						[ esc_html__( 'Bookings (lifetime)', 'gather-grove-booking' ),    (int) ( $inventory['gg_bookings'] ?? 0 ) ],
@@ -99,25 +94,28 @@ final class FactoryResetPage {
 						?>
 						<tr>
 							<td><?php echo esc_html( $row[0] ); ?></td>
-							<td class="gg-booking-data-table__num"><?php echo esc_html( number_format_i18n( $row[1] ) ); ?></td>
+							<td class="gg-booking-table__num"><?php echo esc_html( number_format_i18n( $row[1] ) ); ?></td>
 						</tr>
 					<?php endforeach; ?>
-					<tr class="gg-booking-data-table__total">
+					<tr class="gg-booking-table__total">
 						<td><strong><?php esc_html_e( 'Total revenue logged in transactions', 'gather-grove-booking' ); ?></strong></td>
-						<td class="gg-booking-data-table__num">
+						<td class="gg-booking-table__num">
 							<strong>$<?php echo esc_html( (string) ( $inventory['transactions_total'] ?? '0.00' ) ); ?></strong>
 						</td>
 					</tr>
-				</tbody>
-			</table>
-
-			<p class="gg-booking-factory-reset-hint">
+			<?php
+			Ui::table_close();
+			?>
+			<p class="gg-card__help gg-booking-factory-reset-hint">
 				<?php esc_html_e( 'Plugin settings, scheduled cron events, custom roles (gg_admin/manager/instructor/client), the private uploads directory, and all plugin-related transients are also removed.', 'gather-grove-booking' ); ?>
 				<br>
 				<?php esc_html_e( 'By default WordPress user accounts are kept intact — only the plugin\'s gg_clients records, role assignments, and gift-welcome metadata are removed. Use the checkbox in Step 2 if you also want to delete the WP accounts the plugin created.', 'gather-grove-booking' ); ?>
 			</p>
+			<?php
+			Ui::card_close();
 
-			<h2 class="gg-booking-factory-reset-step"><?php esc_html_e( 'Step 1 — Export anything you want to keep', 'gather-grove-booking' ); ?></h2>
+			Ui::card_open( __( 'Step 1 — Export anything you want to keep', 'gather-grove-booking' ) );
+			?>
 
 			<p class="gg-booking-factory-reset-section"><?php esc_html_e( 'Once you proceed, the data above is gone. Export it now if you want a record:', 'gather-grove-booking' ); ?></p>
 			<ul class="gg-booking-factory-reset-section gg-booking-factory-reset-export-list">
@@ -142,8 +140,11 @@ final class FactoryResetPage {
 					</a>
 				</li>
 			</ul>
+			<?php
+			Ui::card_close();
 
-			<h2 class="gg-booking-factory-reset-step"><?php esc_html_e( 'Step 2 — Confirm', 'gather-grove-booking' ); ?></h2>
+			Ui::card_open( __( 'Step 2 — Confirm', 'gather-grove-booking' ), '', '', 'gg-booking-card--danger' );
+			?>
 
 			<p class="gg-booking-factory-reset-section">
 				<?php
@@ -219,6 +220,7 @@ final class FactoryResetPage {
 
 				<div id="gg-booking-factory-reset-feedback" class="gg-booking-factory-reset-feedback" hidden></div>
 			</form>
+			<?php Ui::card_close(); ?>
 		</div>
 
 		<?php

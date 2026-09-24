@@ -23,6 +23,7 @@ use GatherGrove\Core\Async\JobRunner;
 use GatherGrove\Booking\Admin\Settings\SettingsManager;
 use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\Payments\Gateways\StripeGateway;
+use GatherGrove\Booking\Services\ActivityEmitter;
 use GatherGrove\Booking\Services\InvoiceService;
 use GatherGrove\Booking\Services\PackageService;
 use GatherGrove\Booking\Services\PaymentPlanService;
@@ -92,10 +93,13 @@ final class WebhookController {
 			wp_unslash( $_SERVER['HTTP_STRIPE_SIGNATURE'] ?? '' )
 		);
 
+		// A rejected delivery must be a 4xx (audit B18): Stripe retries a
+		// non-2xx for days and shows the endpoint as failing, whereas a 200
+		// here told Stripe every event landed — a mode-mismatched whsec_
+		// silently dropped all of them while the dashboard read healthy.
 		if ( '' === $payload || '' === $signature ) {
 			Logger::error( 'WebhookController: missing payload or signature' );
-			// Return 200 — logging the error is sufficient.
-			return new \WP_REST_Response( [ 'received' => true ], 200 );
+			return new \WP_REST_Response( [ 'received' => false, 'error' => 'missing_signature' ], 400 );
 		}
 
 		$gateway = new StripeGateway();
@@ -105,32 +109,23 @@ final class WebhookController {
 			Logger::error( 'WebhookController: webhook verification failed', [
 				'error' => $result['error'],
 			] );
-			return new \WP_REST_Response( [ 'received' => true ], 200 );
+			return new \WP_REST_Response( [ 'received' => false, 'error' => 'signature_verification_failed' ], 400 );
 		}
 
 		$event_id   = (string) ( $result['event_id'] ?? '' );
 		$event_type = $result['event_type'];
 		$event_data = $result['data'];
 
-		// Idempotency by Stripe event ID (rule 144, bundle-handshakes §2.1).
-		// INSERT IGNORE writes 1 row if new, 0 rows if a prior delivery of
-		// the same event already landed. Zero affected rows means we have
-		// already processed this event — return 200 without dispatching.
-		// Empty event_id (older SDKs, malformed payloads) is allowed through
-		// for back-compat; the per-handler idempotency guards still catch
-		// duplicates inside the dispatched event.
-		if ( '' !== $event_id && ! $this->record_event_or_skip( $event_id, $event_type ) ) {
-			Logger::info( 'WebhookController: duplicate event ignored', [
-				'event_id'   => $event_id,
-				'event_type' => $event_type,
-			] );
-			return new \WP_REST_Response( [ 'received' => true, 'duplicate' => true ], 200 );
-		}
-
+		// Idempotency by Stripe event ID (rule 144, bundle-handshakes §2.1) is
+		// recorded by process_webhook_event() — at the moment the event is
+		// actually handled, not here at enqueue time (audit B18). Recording
+		// it before the async job ran meant a lost Action Scheduler job made
+		// Stripe's retry a "duplicate" and the event unrecoverable.
+		//
 		// Dispatch event — offload heavy processing to the shared async backend
 		// (core's bundled Action Scheduler, via GatherGrove\Core\Async\JobRunner)
 		// when present; otherwise process inline so a webhook is never dropped.
-		$payload = [ 'event_type' => $event_type, 'data' => $event_data ];
+		$payload = [ 'event_type' => $event_type, 'data' => $event_data, 'event_id' => $event_id ];
 
 		if ( function_exists( 'as_enqueue_async_action' ) ) {
 			// The callback for self::ASYNC_HOOK is registered centrally in
@@ -169,6 +164,20 @@ final class WebhookController {
 	public function process_webhook_event( array $event ): void {
 		$event_type = $event['event_type'] ?? '';
 		$data       = $event['data'] ?? [];
+		$event_id   = (string) ( $event['event_id'] ?? '' );
+
+		// Idempotency by Stripe event ID (rule 144). INSERT IGNORE writes 1
+		// row if new, 0 if a prior delivery already landed — in which case
+		// the event has been handled and is not dispatched again. Empty
+		// event_id (older payloads, direct callers) is allowed through; the
+		// per-handler idempotency guards still catch duplicates.
+		if ( '' !== $event_id && ! $this->record_event_or_skip( $event_id, (string) $event_type ) ) {
+			Logger::info( 'WebhookController: duplicate event ignored', [
+				'event_id'   => $event_id,
+				'event_type' => $event_type,
+			] );
+			return;
+		}
 
 		switch ( $event_type ) {
 			case 'payment_intent.succeeded':
@@ -276,6 +285,29 @@ final class WebhookController {
 			return;
 		}
 
+		// The seat is gone. A booking the cleanup sweep (or the client)
+		// cancelled while the card was still authenticating must not be
+		// flipped to completed and "confirmed" by a late succeeded event —
+		// the money comes back instead (audit B8). The refund's own
+		// charge.refunded webhook writes the ledger row + refunded status.
+		if ( in_array( (string) $booking->status, [ 'cancelled', 'late_cancel' ], true ) ) {
+			$refund = ( new StripeGateway() )->refund( $payment_intent_id, null, 'requested_by_customer' );
+			if ( $refund['success'] ) {
+				Logger::warning( 'WebhookController: payment succeeded for a cancelled booking — refunded', [
+					'booking_id'        => $booking->id,
+					'payment_intent_id' => $payment_intent_id,
+					'refund_id'         => $refund['refund_id'],
+				] );
+			} else {
+				Logger::error( 'WebhookController: payment succeeded for a cancelled booking and the refund FAILED — needs manual handling', [
+					'booking_id'        => $booking->id,
+					'payment_intent_id' => $payment_intent_id,
+					'error'             => $refund['error'],
+				] );
+			}
+			return;
+		}
+
 		$amount_received = isset( $data['amount_received'] )
 			? round( (float) $data['amount_received'] / 100, 2 )
 			: 0.00;
@@ -364,6 +396,19 @@ final class WebhookController {
 			return;
 		}
 
+		// A declined attempt followed by a successful retry on the same
+		// intent delivers payment_failed AFTER succeeded often enough — and
+		// Stripe makes no ordering promise. Money that has settled (or been
+		// refunded) is never un-settled by a late failure event (audit B10).
+		if ( in_array( (string) $booking->payment_status, [ 'completed', 'refunded' ], true ) ) {
+			Logger::info( 'WebhookController: late payment_failed ignored — booking already settled', [
+				'booking_id'        => $booking->id,
+				'payment_status'    => $booking->payment_status,
+				'payment_intent_id' => $payment_intent_id,
+			] );
+			return;
+		}
+
 		$this->update_booking_payment_status( (int) $booking->id, 'failed', 0.00, $payment_intent_id );
 
 		Logger::info( 'WebhookController: booking payment marked failed', [
@@ -403,21 +448,81 @@ final class WebhookController {
 			return;
 		}
 
-		// Idempotency — plugin-initiated refunds have already set this.
+		// Idempotency — plugin-initiated refunds have already set this, and a
+		// FULLY refunded booking has nothing left to sync.
 		if ( 'refunded' === $booking->payment_status ) {
 			return;
 		}
 
 		global $wpdb;
 
-		$refund_amount = isset( $data['amount_refunded'] )
-			? round( (float) $data['amount_refunded'] / 100, 2 )
-			: 0.00;
+		// amount_refunded is CUMULATIVE across every refund on the charge
+		// (audit B13). A $5 partial used to read as "refunded" and the next
+		// partial was then dropped by the guard above. The status now follows
+		// the comparison with what was paid, and each refund is its own ledger
+		// row keyed on its Stripe refund id (re.…), so a redelivered event —
+		// or the second partial — never double-writes or vanishes.
+		$cumulative  = isset( $data['amount_refunded'] ) ? round( (float) $data['amount_refunded'] / 100, 2 ) : 0.00;
+		$amount_paid = round( (float) ( $booking->amount_paid ?? 0 ), 2 );
+		$is_full     = $amount_paid > 0 ? $cumulative >= $amount_paid : true;
+		$charge_id   = sanitize_text_field( $data['id'] ?? '' );
+
+		// Per-refund rows. Stripe embeds the refund list on the charge; when
+		// it is absent (trimmed payload), fall back to the cumulative delta
+		// against what this booking has already logged.
+		$refunds = [];
+		foreach ( (array) ( $data['refunds']['data'] ?? [] ) as $refund ) {
+			$refund = (array) $refund;
+			$rid    = sanitize_text_field( (string) ( $refund['id'] ?? '' ) );
+			$ramt   = round( (float) ( $refund['amount'] ?? 0 ) / 100, 2 );
+			if ( '' !== $rid && $ramt > 0 ) {
+				$refunds[ $rid ] = $ramt;
+			}
+		}
+		if ( empty( $refunds ) ) {
+			$already = round( abs( (float) $wpdb->get_var( $wpdb->prepare(
+				"SELECT COALESCE( SUM( amount ), 0 ) FROM %i
+				 WHERE booking_id = %d AND type = 'refund'",
+				DbTables::transactions(),
+				(int) $booking->id
+			) ) ), 2 );
+			$delta   = round( $cumulative - $already, 2 );
+			if ( $delta > 0 ) {
+				$refunds[ $charge_id . ':' . (string) (int) round( $cumulative * 100 ) ] = $delta;
+			}
+		}
+
+		$written = 0.00;
+		foreach ( $refunds as $rid => $ramt ) {
+			$exists = (int) $wpdb->get_var( $wpdb->prepare(
+				"SELECT id FROM %i WHERE stripe_id = %s AND type = 'refund' LIMIT 1",
+				DbTables::transactions(),
+				$rid
+			) );
+			if ( $exists > 0 ) {
+				continue;
+			}
+			TransactionService::log(
+				'refund',
+				(int) ( $booking->client_id ?? 0 ),
+				-$ramt,
+				[
+					'booking_id'     => (int) $booking->id,
+					'stripe_id'      => $rid,
+					'payment_method' => 'stripe',
+					'status'         => 'completed',
+					'description'    => $is_full
+						? __( 'Refund (issued from Stripe Dashboard)', 'gather-grove-booking' )
+						: __( 'Partial refund (issued from Stripe Dashboard)', 'gather-grove-booking' ),
+				]
+			);
+			$written += $ramt;
+		}
 
 		$wpdb->update(
 			DbTables::bookings(),
 			[
-				'payment_status' => 'refunded',
+				'payment_status' => $is_full ? 'refunded' : 'partially_refunded',
 				'updated_at'     => current_time( 'mysql', true ),
 			],
 			[ 'id' => (int) $booking->id ],
@@ -426,46 +531,39 @@ final class WebhookController {
 		);
 
 		// Flip the original booking_payment transaction to 'refunded' so
-		// reports reconcile — mirrors ajax_process_refund's behaviour.
-		$original_tx = $wpdb->get_row(
-			$wpdb->prepare(
-				"SELECT id FROM %i
-				 WHERE booking_id = %d AND status = 'completed'
-				 ORDER BY created_at DESC LIMIT 1",
-				DbTables::transactions(),
-				(int) $booking->id
-			)
-		);
-
-		if ( $original_tx ) {
-			$wpdb->update(
-				DbTables::transactions(),
-				[ 'status' => 'refunded' ],
-				[ 'id' => (int) $original_tx->id ],
-				[ '%s' ],
-				[ '%d' ]
+		// reports reconcile — mirrors ajax_process_refund's behaviour. Only
+		// once the charge is FULLY refunded: a partial leaves revenue partly
+		// earned.
+		if ( $is_full ) {
+			$original_tx = $wpdb->get_row(
+				$wpdb->prepare(
+					"SELECT id FROM %i
+					 WHERE booking_id = %d AND status = 'completed' AND type <> 'refund'
+					 ORDER BY created_at DESC LIMIT 1",
+					DbTables::transactions(),
+					(int) $booking->id
+				)
 			);
+
+			if ( $original_tx ) {
+				$wpdb->update(
+					DbTables::transactions(),
+					[ 'status' => 'refunded' ],
+					[ 'id' => (int) $original_tx->id ],
+					[ '%s' ],
+					[ '%d' ]
+				);
+			}
 		}
 
-		TransactionService::log(
-			'refund',
-			(int) ( $booking->client_id ?? 0 ),
-			-$refund_amount,
-			[
-				'booking_id'     => (int) $booking->id,
-				'stripe_id'      => sanitize_text_field( $data['id'] ?? '' ),
-				'payment_method' => 'stripe',
-				'status'         => 'completed',
-				'description'    => __( 'Refund (issued from Stripe Dashboard)', 'gather-grove-booking' ),
-			]
-		);
-
-		do_action( 'gather_grove_booking_refunded_via_webhook', (int) $booking->id, $refund_amount );
+		do_action( 'gather_grove_booking_refunded_via_webhook', (int) $booking->id, $written, $is_full, $cumulative );
 
 		Logger::info( 'WebhookController: dashboard-initiated refund synced', [
 			'booking_id' => $booking->id,
-			'charge_id'  => $data['id'] ?? '',
-			'amount'     => $refund_amount,
+			'charge_id'  => $charge_id,
+			'amount'     => $written,
+			'cumulative' => $cumulative,
+			'full'       => $is_full,
 		] );
 	}
 

@@ -66,14 +66,58 @@ final class ClassPrice {
 	}
 
 	/**
+	 * Whether this class accepts a genuine $0 — a free / donation-based
+	 * offering (rule 135).
+	 *
+	 * 🔑 **An explicit opt-in, deliberately NOT `pwyw_min <= 0`.** ClassMetaBox
+	 * writes `gg_class_pwyw_min` through `number_format()` on every save, so a
+	 * studio that simply left the minimum blank already stores `"0.00"` —
+	 * inferring consent from that value would turn free bookings on for every
+	 * PWYW class on every site that ever saved one.
+	 *
+	 * Only meaningful alongside {@see self::is_pwyw()}; a fixed-price class
+	 * needs no permission to be free, it just costs nothing.
+	 *
+	 * @param int $class_id The ggrove_class post id.
+	 */
+	public static function allows_free( int $class_id ): bool {
+		return self::is_pwyw( $class_id )
+			&& '1' === (string) get_post_meta( $class_id, 'gg_class_pwyw_allow_free', true );
+	}
+
+	/**
 	 * The "From" value shown for a PWYW class: the configured minimum when
 	 * set, otherwise the suggested (base) price. Only meaningful when
 	 * is_pwyw() is true.
+	 *
+	 * ⚠ **`0.0` is a real answer once the class allows free**, so the
+	 * "unset falls back to the base price" shortcut cannot be applied there —
+	 * it would advertise a floor of the suggested price on the one kind of
+	 * class whose whole point is that it has none.
 	 */
 	public static function pwyw_floor( int $class_id ): float {
+		if ( self::allows_free( $class_id ) ) {
+			return 0.0;
+		}
+
 		$min = (float) get_post_meta( $class_id, 'gg_class_pwyw_min', true );
 
 		return $min > 0 ? $min : self::amount( $class_id );
+	}
+
+	/**
+	 * Whether an enrollment course also sells single sessions (rule 155).
+	 *
+	 * False for every non-enrollment class: the meta is only meaningful
+	 * alongside `gg_class_mode='enrollment'`, and a stale '1' left on a class
+	 * that was switched back to drop-in mode must not change its pricing.
+	 */
+	public static function allows_dropin_alongside( int $class_id ): bool {
+		if ( 'enrollment' !== (string) get_post_meta( $class_id, 'gg_class_mode', true ) ) {
+			return false;
+		}
+
+		return (bool) get_post_meta( $class_id, 'gg_class_allow_dropin_alongside_enrollment', true );
 	}
 
 	/**
@@ -137,6 +181,23 @@ final class ClassPrice {
 				__( 'From %s', 'gather-grove-booking' ),
 				CurrencyHelper::format( self::pwyw_floor( $class_id ), $currency )
 			);
+		}
+
+		// Enrollment course that also sells single sessions (rule 155): show
+		// both numbers. Every surface calling this renders one row PER SESSION,
+		// so the series price on its own reads as the cost of that one night —
+		// the exact misread this feature exists to fix. PWYW returns above, so
+		// there is no "From X / Y drop-in" ambiguity to resolve here.
+		if ( self::allows_dropin_alongside( $class_id ) ) {
+			$dropin = (float) get_post_meta( $class_id, 'gg_class_price_dropin', true );
+			if ( $dropin > 0 ) {
+				return sprintf(
+					/* translators: 1: formatted full-course price  2: formatted single-session price */
+					__( '%1$s series · %2$s drop-in', 'gather-grove-booking' ),
+					CurrencyHelper::format( self::amount( $class_id ), $currency ),
+					CurrencyHelper::format( $dropin, $currency )
+				);
+			}
 		}
 
 		return CurrencyHelper::format( self::amount( $class_id ), $currency );

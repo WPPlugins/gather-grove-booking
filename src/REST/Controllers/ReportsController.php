@@ -473,15 +473,11 @@ final class ReportsController {
 		}
 	}
 
+
 	/**
 	 * Buckets one metric across [start,end]. Returns array<int,{date,value}>.
 	 * Revenue/bookings bucket on created_at; new_clients buckets each client's
 	 * first-ever booking; fill_rate buckets sessions on start_datetime.
-	 *
-	 * The bucket expression is one bound CASE over the bucket name — monthly
-	 * → DATE_FORMAT( col, '%Y-%m-01' ), weekly → the Monday of the row's week,
-	 * anything else → DATE( col ) — so each statement is a single literal
-	 * string for $wpdb->prepare() (the `%%` survives prepare as a literal %).
 	 */
 	private function fetch_metric_series( string $metric, string $start, string $end, string $bucket ): array {
 		global $wpdb;
@@ -492,11 +488,7 @@ final class ReportsController {
 			case 'bookings':
 				$rows = $wpdb->get_results(
 					$wpdb->prepare(
-						"SELECT CASE %s
-						          WHEN 'monthly' THEN DATE_FORMAT( created_at, '%%Y-%%m-01' )
-						          WHEN 'weekly' THEN DATE( DATE_SUB( created_at, INTERVAL ( WEEKDAY( created_at ) ) DAY ) )
-						          ELSE DATE( created_at ) END AS bucket_date,
-						        COUNT(*) AS value
+						"SELECT CASE %s WHEN 'monthly' THEN DATE_FORMAT( created_at, '%%Y-%%m-01' ) WHEN 'weekly' THEN DATE( DATE_SUB( created_at, INTERVAL ( WEEKDAY( created_at ) ) DAY ) ) ELSE DATE( created_at ) END AS bucket_date, COUNT(*) AS value
 						 FROM %i
 						 WHERE status IN ( 'confirmed', 'attended', 'no_show', 'late_cancel' )
 						   AND created_at BETWEEN %s AND %s AND ( %d = 1 OR is_demo = 0 )
@@ -514,11 +506,7 @@ final class ReportsController {
 			case 'new_clients':
 				$rows = $wpdb->get_results(
 					$wpdb->prepare(
-						"SELECT CASE %s
-						          WHEN 'monthly' THEN DATE_FORMAT( firsts.first_at, '%%Y-%%m-01' )
-						          WHEN 'weekly' THEN DATE( DATE_SUB( firsts.first_at, INTERVAL ( WEEKDAY( firsts.first_at ) ) DAY ) )
-						          ELSE DATE( firsts.first_at ) END AS bucket_date,
-						        COUNT(*) AS value
+						"SELECT CASE %s WHEN 'monthly' THEN DATE_FORMAT( firsts.first_at, '%%Y-%%m-01' ) WHEN 'weekly' THEN DATE( DATE_SUB( firsts.first_at, INTERVAL ( WEEKDAY( firsts.first_at ) ) DAY ) ) ELSE DATE( firsts.first_at ) END AS bucket_date, COUNT(*) AS value
 						 FROM (
 						   SELECT client_id, MIN( created_at ) AS first_at
 						   FROM %i
@@ -541,10 +529,7 @@ final class ReportsController {
 			case 'fill_rate':
 				$rows = $wpdb->get_results(
 					$wpdb->prepare(
-						"SELECT CASE %s
-						          WHEN 'monthly' THEN DATE_FORMAT( start_datetime, '%%Y-%%m-01' )
-						          WHEN 'weekly' THEN DATE( DATE_SUB( start_datetime, INTERVAL ( WEEKDAY( start_datetime ) ) DAY ) )
-						          ELSE DATE( start_datetime ) END AS bucket_date,
+						"SELECT CASE %s WHEN 'monthly' THEN DATE_FORMAT( start_datetime, '%%Y-%%m-01' ) WHEN 'weekly' THEN DATE( DATE_SUB( start_datetime, INTERVAL ( WEEKDAY( start_datetime ) ) DAY ) ) ELSE DATE( start_datetime ) END AS bucket_date,
 						   CASE WHEN SUM( capacity ) = 0 THEN 0
 						        ELSE ( SUM( seats_taken ) / SUM( capacity ) ) * 100 END AS value
 						 FROM %i
@@ -567,11 +552,7 @@ final class ReportsController {
 				// comma-separated %s via FIND_IN_SET, not a placeholder list.
 				$rows = $wpdb->get_results(
 					$wpdb->prepare(
-						"SELECT CASE %s
-						          WHEN 'monthly' THEN DATE_FORMAT( t.created_at, '%%Y-%%m-01' )
-						          WHEN 'weekly' THEN DATE( DATE_SUB( t.created_at, INTERVAL ( WEEKDAY( t.created_at ) ) DAY ) )
-						          ELSE DATE( t.created_at ) END AS bucket_date,
-						        COALESCE( SUM( t.amount ), 0 ) AS value
+						"SELECT CASE %s WHEN 'monthly' THEN DATE_FORMAT( t.created_at, '%%Y-%%m-01' ) WHEN 'weekly' THEN DATE( DATE_SUB( t.created_at, INTERVAL ( WEEKDAY( t.created_at ) ) DAY ) ) ELSE DATE( t.created_at ) END AS bucket_date, COALESCE( SUM( t.amount ), 0 ) AS value
 						 FROM %i t
 						 WHERE FIND_IN_SET( t.type, %s ) AND t.status = 'completed' AND t.amount > 0
 						   AND t.created_at BETWEEN %s AND %s AND ( %d = 1 OR t.is_demo = 0 )
@@ -759,18 +740,14 @@ final class ReportsController {
 	private function fetch_series( string $start, string $end, string $bucket ): array {
 		global $wpdb;
 
-		// The bucket expression is one bound CASE over the bucket name. Weekly
-		// is the ISO week start (Monday): DATE_SUB to the Monday of the row's
-		// week so bucket_date is a real, sortable date — not a YYYYWW string
-		// that's harder to consume in JS. Anything but monthly/weekly is daily.
+		// The bucket expression is a bound CASE so the statement is one literal.
+		// weekly = ISO week start (Monday): DATE_SUB to the Monday of the row's
+		// week so bucket_date is a real, sortable date, not a YYYYWW string.
 		// Revenue types ride on one comma-separated %s via FIND_IN_SET.
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
 				"SELECT
-				   CASE %s
-				     WHEN 'monthly' THEN DATE_FORMAT( t.created_at, '%%Y-%%m-01' )
-				     WHEN 'weekly' THEN DATE( DATE_SUB( t.created_at, INTERVAL ( WEEKDAY( t.created_at ) ) DAY ) )
-				     ELSE DATE( t.created_at ) END AS bucket_date,
+				   CASE %s WHEN 'monthly' THEN DATE_FORMAT( t.created_at, '%%Y-%%m-01' ) WHEN 'weekly' THEN DATE( DATE_SUB( t.created_at, INTERVAL ( WEEKDAY( t.created_at ) ) DAY ) ) ELSE DATE( t.created_at ) END AS bucket_date,
 				   COALESCE( SUM( t.amount ), 0 ) AS amount
 				 FROM %i t
 				 WHERE FIND_IN_SET( t.type, %s )

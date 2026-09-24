@@ -104,13 +104,23 @@ final class NotificationInboxTab {
 			$url       = (string) ( $row->url ?? '' );
 
 			$html .= '<li class="gg-booking-inbox__item' . ( $is_unread ? ' gg-booking-inbox__item--unread' : '' ) . '" data-gg-notif data-id="' . esc_attr( (string) $row->id ) . '">';
-			$html .= '<span class="gg-booking-inbox__main">';
 
+			// THE WHOLE ROW is the link, not just the title text. A notification
+			// is one thing to open, and a two-word title inside a full-width row
+			// is a target you have to aim at — a studio owner reported simply not
+			// being able to click a message, which is what that reads as.
+			//
+			// Where there is no url the row still becomes a control, because
+			// marking something read is worth doing on its own: without it the
+			// only per-row verb was Dismiss, i.e. "I have read this" and "destroy
+			// this" were the same button.
 			if ( '' !== $url ) {
-				$html .= '<a class="gg-booking-inbox__title" href="' . esc_url( $url ) . '">' . esc_html( (string) $row->title ) . '</a>';
+				$html .= '<a class="gg-booking-inbox__main" href="' . esc_url( $url ) . '">';
 			} else {
-				$html .= '<span class="gg-booking-inbox__title">' . esc_html( (string) $row->title ) . '</span>';
+				$html .= '<span class="gg-booking-inbox__main">';
 			}
+
+			$html .= '<span class="gg-booking-inbox__title">' . esc_html( (string) $row->title ) . '</span>';
 
 			$body = (string) ( $row->body ?? '' );
 			if ( '' !== $body ) {
@@ -125,7 +135,7 @@ final class NotificationInboxTab {
 				unset( $e );
 			}
 
-			$html .= '</span>';
+			$html .= '' !== $url ? '</a>' : '</span>';
 			$html .= '<button type="button" class="gg-booking-inbox__dismiss" data-gg-notif-dismiss data-id="' . esc_attr( (string) $row->id ) . '" aria-label="' . esc_attr__( 'Dismiss notification', 'gather-grove-booking' ) . '">&times;</button>';
 			$html .= '</li>';
 		}

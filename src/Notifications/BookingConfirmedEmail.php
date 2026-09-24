@@ -16,7 +16,9 @@ defined( 'ABSPATH' ) || exit;
 use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\Services\Calendar\BookingInvite;
 use GatherGrove\Booking\Admin\Settings\SettingsManager;
+use GatherGrove\Booking\Utilities\CancellationPolicy;
 use GatherGrove\Booking\Utilities\DateTimeHelper;
+use GatherGrove\Booking\Utilities\LocationAddress;
 use GatherGrove\Booking\Utilities\Logger;
 
 final class BookingConfirmedEmail extends EmailNotification {
@@ -31,7 +33,9 @@ final class BookingConfirmedEmail extends EmailNotification {
 	private int    $class_id            = 0;
 	private string $session_date        = '';
 	private string $session_time        = '';
+	private int    $location_id         = 0;
 	private string $location_name       = '';
+	private string $location_address    = '';
 	private string $location_timezone   = '';
 	private string $instructor_name     = '';
 	private int    $instructor_id       = 0;
@@ -54,6 +58,12 @@ final class BookingConfirmedEmail extends EmailNotification {
 
 	// Demo bookings never attach calendar invites (sandbox isolation).
 	private bool   $is_demo             = false;
+
+	/**
+	 * gg_clients.id of the person the seat is for. Kept so the Co-Parent Flow
+	 * can ask who else in the household should be copied (1.121.0).
+	 */
+	private int    $subject_client_id   = 0;
 
 	// Gift / "booked for someone else" purchaser-receipt mode: when set, this
 	// email is the BUYER's copy (the recipient already got their own
@@ -80,6 +90,30 @@ final class BookingConfirmedEmail extends EmailNotification {
 
 	public function get_recipient(): string {
 		return $this->recipient_email;
+	}
+
+	/**
+	 * Copies the household's other responsible adults (Co-Parent Flow,
+	 * 1.121.0) — the payer and any designated manager. On a solo client, or
+	 * any site not using Family Accounts, this is [] and the email is
+	 * byte-identical to before.
+	 *
+	 * ⚠️ Skipped for the purchaser-receipt copy: that message is already a
+	 * second email about the same booking, re-pointed at the buyer, and
+	 * copying the household on it would put a third and fourth address on a
+	 * receipt that is nobody else's business.
+	 *
+	 * @return string[]
+	 */
+	protected function get_cc_recipients(): array {
+		if ( $this->is_purchaser_copy || $this->subject_client_id <= 0 ) {
+			return [];
+		}
+
+		return \GatherGrove\Booking\Services\ClientService::household_copy_recipients(
+			$this->subject_client_id,
+			$this->recipient_email
+		);
 	}
 
 	protected function get_subject(): string {
@@ -153,7 +187,7 @@ final class BookingConfirmedEmail extends EmailNotification {
 				__( 'Booking #%d', 'gather-grove-booking' ),
 				$this->booking_id
 			),
-			$this->location_name
+			LocationAddress::for_calendar( $this->location_id, $this->location_name, $this->virtual_url )
 		);
 
 		$tokens = array_merge(
@@ -207,6 +241,7 @@ final class BookingConfirmedEmail extends EmailNotification {
 				'session_date'        => $this->session_date,
 				'session_time'        => $this->session_time,
 				'location_name'       => $this->location_name,
+				'location_address'    => $this->location_address,
 				'instructor_name'     => $this->instructor_name,
 				'instructor_co'       => $this->instructor_co_clause,
 				'booking_id'          => $this->booking_id,
@@ -301,6 +336,8 @@ final class BookingConfirmedEmail extends EmailNotification {
 		}
 
 		// ── Recipient ─────────────────────────────────────────────────────────
+		$this->subject_client_id = (int) ( $row->client_id ?? 0 );
+
 		// gg_bookings.client_id is gg_clients.id — resolve to WP user via gg_clients.
 		if ( ! empty( $row->client_id ) ) {
 			global $wpdb;
@@ -378,8 +415,10 @@ final class BookingConfirmedEmail extends EmailNotification {
 		}
 
 		// ── Location ─────────────────────────────────────────────────────────
-		$location_post          = get_post( (int) $row->location_id );
-		$this->location_name    = $location_post ? $location_post->post_title : '';
+		$this->location_id       = (int) $row->location_id;
+		$location_post           = get_post( $this->location_id );
+		$this->location_name     = $location_post ? $location_post->post_title : '';
+		$this->location_address  = LocationAddress::single_line( $this->location_id );
 		$this->location_timezone = (string) get_post_meta( (int) $row->location_id, 'gg_location_timezone', true );
 
 		if ( empty( $this->location_timezone ) ) {
@@ -428,11 +467,8 @@ final class BookingConfirmedEmail extends EmailNotification {
 		$this->is_demo     = 1 === (int) ( $row->is_demo ?? 0 );
 
 		// ── Cancellation policy ───────────────────────────────────────────────
-		$window = (int) SettingsManager::get( 'booking.cancellation_window_hours', 24 );
-		$this->cancellation_policy = sprintf(
-			/* translators: %d: number of hours */
-			__( 'You may cancel up to %d hours before your class for a full refund.', 'gather-grove-booking' ),
-			$window
-		);
+		// Studio's own words when they have written any; otherwise a notice
+		// that promises no refund, because none is issued. See CancellationPolicy.
+		$this->cancellation_policy = CancellationPolicy::notice();
 	}
 }

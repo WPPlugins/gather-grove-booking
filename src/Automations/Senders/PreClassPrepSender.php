@@ -12,7 +12,7 @@
  *
  * Skipped at dispatch when:
  *   - the underlying booking has been cancelled
- *   - the session has been deleted
+ *   - the session has been deleted, cancelled, or is no longer scheduled
  */
 
 declare( strict_types=1 );
@@ -23,6 +23,7 @@ defined( 'ABSPATH' ) || exit;
 
 use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\Admin\Settings\SettingsManager;
+use GatherGrove\Booking\Utilities\LocationAddress;
 use GatherGrove\Booking\Utilities\DateTimeHelper;
 
 final class PreClassPrepSender extends AutomationSender {
@@ -51,7 +52,8 @@ final class PreClassPrepSender extends AutomationSender {
 		$booking = $wpdb->get_row(
 			$wpdb->prepare(
 				"SELECT b.client_id, b.guest_name, b.guest_email, b.status,
-				        s.id AS session_id, s.start_datetime, s.location_id, s.class_id, s.virtual_url
+				        s.id AS session_id, s.start_datetime, s.location_id, s.class_id, s.virtual_url,
+				        s.status AS session_status
 				 FROM %i b
 				 LEFT JOIN %i s ON s.id = b.session_id
 				 WHERE b.id = %d",
@@ -62,6 +64,11 @@ final class PreClassPrepSender extends AutomationSender {
 		);
 
 		if ( ! $booking || 'confirmed' !== ( $booking->status ?? '' ) ) {
+			return false;
+		}
+		// The session itself may have been cancelled (or completed) after this
+		// row was queued — "see you soon" for a class that is not happening.
+		if ( 'scheduled' !== ( $booking->session_status ?? '' ) ) {
 			return false;
 		}
 
@@ -91,13 +98,9 @@ final class PreClassPrepSender extends AutomationSender {
 		}
 		$location_id = (int) ( $booking->location_id ?? 0 );
 		if ( $location_id > 0 ) {
-			$location_post       = get_post( $location_id );
-			$this->location_name = $location_post ? (string) $location_post->post_title : '';
-			$addr1               = (string) get_post_meta( $location_id, 'gg_location_address_1', true );
-			$city                = (string) get_post_meta( $location_id, 'gg_location_city', true );
-			$state               = (string) get_post_meta( $location_id, 'gg_location_state', true );
-			$parts               = array_filter( [ $addr1, trim( $city . ', ' . $state, ', ' ) ] );
-			$this->location_address = implode( ' · ', $parts );
+			$location_post          = get_post( $location_id );
+			$this->location_name    = $location_post ? (string) $location_post->post_title : '';
+			$this->location_address = LocationAddress::single_line( $location_id );
 		}
 		$this->virtual_url = (string) ( $booking->virtual_url ?? '' );
 

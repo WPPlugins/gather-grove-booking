@@ -16,6 +16,7 @@ defined( 'ABSPATH' ) || exit;
 use GatherGrove\Booking\Automations\AutomationConfig;
 use GatherGrove\Booking\Automations\AutomationType;
 use GatherGrove\Booking\Models\DbTables;
+use GatherGrove\Booking\PublicApi\Sessions;
 use GatherGrove\Booking\Services\RoomConflictChecker;
 use GatherGrove\Booking\Utilities\ClassColorHelper;
 use GatherGrove\Booking\Utilities\DateTimeHelper;
@@ -301,11 +302,20 @@ final class ClassMetaBox {
 		];
 
 		$freq_options = [
-			'WEEKLY'   => __( 'Weekly', 'gather-grove-booking' ),
-			'DAILY'    => __( 'Daily', 'gather-grove-booking' ),
-			'BIWEEKLY' => __( 'Every Two Weeks', 'gather-grove-booking' ),
-			'MONTHLY'  => __( 'Monthly', 'gather-grove-booking' ),
-			'ONCE'     => __( 'One-Time Event', 'gather-grove-booking' ),
+			'WEEKLY'        => __( 'Weekly', 'gather-grove-booking' ),
+			'DAILY'         => __( 'Daily', 'gather-grove-booking' ),
+			'BIWEEKLY'      => __( 'Every Two Weeks', 'gather-grove-booking' ),
+			'MONTHLY'       => __( 'Monthly (same date each month)', 'gather-grove-booking' ),
+			'MONTHLY_BYDAY' => __( 'Monthly on a day of the week (e.g. 3rd Tuesday)', 'gather-grove-booking' ),
+			'ONCE'          => __( 'One-Time Event', 'gather-grove-booking' ),
+		];
+
+		$ordinal_options = [
+			1  => __( '1st', 'gather-grove-booking' ),
+			2  => __( '2nd', 'gather-grove-booking' ),
+			3  => __( '3rd', 'gather-grove-booking' ),
+			4  => __( '4th', 'gather-grove-booking' ),
+			-1 => __( 'Last', 'gather-grove-booking' ),
 		];
 
 		$is_once = ( 'ONCE' === $freq );
@@ -437,6 +447,25 @@ final class ClassMetaBox {
 					</select>
 				</td>
 			</tr>
+			<?php if ( \GatherGrove\Booking\Services\DemoMode::is_active() ) : ?>
+			<tr>
+				<th scope="row"><?php esc_html_e( 'Real Bookings', 'gather-grove-booking' ); ?></th>
+				<td>
+					<?php
+					// Presence marker, same reasoning as ServiceMetaBox: the row renders
+					// only while Demo Mode is on, and without this the save handler would
+					// read the absent checkbox as "unticked" and silently clear the flag
+					// on the next unrelated save once Demo Mode was switched off.
+					?>
+					<input type="hidden" name="gg_class_is_live_present" value="1">
+					<label for="gg_class_is_live">
+						<input type="checkbox" name="gg_class_is_live" id="gg_class_is_live" value="1" <?php checked( \GatherGrove\Booking\Services\DemoMode::is_live_offering( $post->ID ) ); ?>>
+						<?php esc_html_e( 'Take real bookings for this class, even though Demo Mode is on.', 'gather-grove-booking' ); ?>
+					</label>
+					<p class="description"><?php esc_html_e( 'Demo Mode normally makes every booking a throwaway: comped, silent, and deleted overnight. Tick this for a class that must work for real — an open call or a live workshop — on a site that is otherwise a sandbox. Its bookings are charged normally, send their confirmations, and survive the nightly cleanup.', 'gather-grove-booking' ); ?></p>
+				</td>
+			</tr>
+			<?php endif; ?>
 			<tr>
 				<th scope="row"><label for="gg_class_type_id"><?php esc_html_e( 'Class Type', 'gather-grove-booking' ); ?></label></th>
 				<td>
@@ -769,14 +798,16 @@ final class ClassMetaBox {
 		$requires_approval        = (bool) get_post_meta( $post->ID, 'gg_class_requires_approval', true );
 		$allow_balance_overdraft  = (bool) get_post_meta( $post->ID, 'gg_class_allow_balance_overdraft', true );
 		$is_private               = (bool) get_post_meta( $post->ID, 'gg_class_is_private', true );
+		$pre_class_lobby          = '1' === (string) get_post_meta( $post->ID, Sessions::META_LOBBY_OPT_IN, true );
 		$allow_group_booking      = (bool) get_post_meta( $post->ID, 'gg_class_allow_group_booking', true );
 		$max_group_size           = (int) get_post_meta( $post->ID, 'gg_class_max_group_size', true );
 		if ( $max_group_size < 1 ) {
 			$max_group_size = 1;
 		}
-		$pwyw_enabled = (bool) get_post_meta( $post->ID, 'gg_class_pwyw_enabled', true );
-		$pwyw_min     = (float) get_post_meta( $post->ID, 'gg_class_pwyw_min', true );
-		$pwyw_max     = (float) get_post_meta( $post->ID, 'gg_class_pwyw_max', true );
+		$pwyw_enabled    = (bool) get_post_meta( $post->ID, 'gg_class_pwyw_enabled', true );
+		$pwyw_min        = (float) get_post_meta( $post->ID, 'gg_class_pwyw_min', true );
+		$pwyw_max        = (float) get_post_meta( $post->ID, 'gg_class_pwyw_max', true );
+		$pwyw_allow_free = (bool) get_post_meta( $post->ID, 'gg_class_pwyw_allow_free', true );
 		?>
 		<table class="form-table" role="presentation">
 			<tr>
@@ -862,6 +893,24 @@ final class ClassMetaBox {
 			</tr>
 			<tr>
 				<th scope="row">
+					<?php esc_html_e( 'Pre-class Lobby', 'gather-grove-booking' ); ?>
+				</th>
+				<td>
+					<label for="gg_class_pre_class_lobby">
+						<input type="checkbox"
+							name="gg_class_pre_class_lobby"
+							id="gg_class_pre_class_lobby"
+							value="1"
+							<?php checked( $pre_class_lobby ); ?>>
+						<?php esc_html_e( 'Open a private room for everyone booked, half an hour before each session', 'gather-grove-booking' ); ?>
+					</label>
+					<p class="description">
+						<?php esc_html_e( 'Needs Gather Grove Communities. Thirty minutes before a session starts, everyone with a confirmed booking — plus the instructor — lands in a private room where they can say hello before class. It closes half an hour after the session ends and is deleted a week later, so nothing accumulates. Off by default: a lobby is worth it for a course cohort or a workshop where people arrive as strangers, and is usually noise for a regular drop-in class. Leaving this off changes nothing for anyone booking.', 'gather-grove-booking' ); ?>
+					</p>
+				</td>
+			</tr>
+			<tr>
+				<th scope="row">
 					<?php esc_html_e( 'Pay What You Want', 'gather-grove-booking' ); ?>
 				</th>
 				<td>
@@ -898,7 +947,20 @@ final class ClassMetaBox {
 						</label>
 					</p>
 					<p class="description">
-						<?php esc_html_e( 'Leave maximum at 0 for "no cap." Minimum below $0.50 will be clamped server-side to the Stripe floor. Both values stored server-side regardless of the toggle state so flipping the toggle off and back on preserves your prior bounds.', 'gather-grove-booking' ); ?>
+						<?php esc_html_e( 'Leave maximum at 0 for "no cap." Minimum below $0.50 will be clamped server-side to the Stripe floor, unless you tick "Allow $0" below. Both values stored server-side regardless of the toggle state so flipping the toggle off and back on preserves your prior bounds.', 'gather-grove-booking' ); ?>
+					</p>
+					<p style="margin-top:10px;">
+						<label for="gg_class_pwyw_allow_free">
+							<input type="checkbox"
+								name="gg_class_pwyw_allow_free"
+								id="gg_class_pwyw_allow_free"
+								value="1"
+								<?php checked( $pwyw_allow_free ); ?>>
+							<?php esc_html_e( 'Allow $0 — this is a free or donation-based offering', 'gather-grove-booking' ); ?>
+						</label>
+					</p>
+					<p class="description">
+						<?php esc_html_e( 'Bookers can pay nothing at all. A $0 booking takes no card and is recorded as free. Anything they DO choose to pay must still clear Stripe\'s $0.50 floor, so the real range is "$0, or $0.50 and up" — a booker cannot give 25 cents. Leave this off and the minimum behaves as it always has.', 'gather-grove-booking' ); ?>
 					</p>
 				</td>
 			</tr>
@@ -951,7 +1013,8 @@ final class ClassMetaBox {
 				$instructors,
 				$locations,
 				$rooms,
-				$capacity
+				$capacity,
+				$ordinal_options
 			);
 			?>
 		</div>
@@ -1124,6 +1187,18 @@ final class ClassMetaBox {
 		$status           = in_array( $status, $status_whitelist, true ) ? $status : 'active';
 		update_post_meta( $post_id, 'gg_class_status', $status );
 
+		// Only written when the control was actually on screen (it renders only while
+		// Demo Mode is on). Saving unconditionally would clear a class's live flag on the
+		// next unrelated save once demo mode was switched off — silently re-arming the
+		// sandbox behaviour if it were ever switched back.
+		if ( ! empty( $_POST['gg_class_is_live_present'] ) ) {
+			if ( ! empty( $_POST['gg_class_is_live'] ) ) {
+				update_post_meta( $post_id, \GatherGrove\Booking\Services\DemoMode::LIVE_OFFERING_META, 1 );
+			} else {
+				delete_post_meta( $post_id, \GatherGrove\Booking\Services\DemoMode::LIVE_OFFERING_META );
+			}
+		}
+
 		// --- Taxonomy assignments ---
 		$type_id = absint( $_POST['gg_class_type_id'] ?? 0 );
 		if ( $type_id ) {
@@ -1255,7 +1330,7 @@ final class ClassMetaBox {
 			// stripped there too, so the field never posts).
 			
 
-			update_post_meta( $post_id, 'gg_class_co_instructor_ids', wp_json_encode( $valid_co ) );
+			update_post_meta( $post_id, 'gg_class_co_instructor_ids', wp_json_encode( $valid_co, JSON_UNESCAPED_UNICODE ) );
 		}
 
 		update_post_meta( $post_id, 'gg_class_location_id',   absint( $_POST['gg_class_location_id'] ?? 0 ) );
@@ -1334,6 +1409,17 @@ final class ClassMetaBox {
 		$is_private = ! empty( $_POST['gg_class_is_private'] ) ? 1 : 0;
 		update_post_meta( $post_id, 'gg_class_is_private', $is_private );
 
+		// Pre-class lobby opt-in (1.109.0). Communities' spawn sweep reads this
+		// through PublicApi\Sessions and starts a lobby only where the studio
+		// asked for one; Booking itself does nothing with it. Stored as '1'/''
+		// rather than 1/0 so an unopted offering has no truthy row for the
+		// facade's INNER JOIN to match — absent and off are the same answer.
+		update_post_meta(
+			$post_id,
+			Sessions::META_LOBBY_OPT_IN,
+			! empty( $_POST['gg_class_pre_class_lobby'] ) ? '1' : ''
+		);
+
 		// Group booking toggle (v0.7.65). When on, the booking form shows a
 		// Seats stepper so one person can book multiple seats. Max is hard-
 		// capped at 20 server-side regardless of what the studio types in.
@@ -1367,6 +1453,13 @@ final class ClassMetaBox {
 			: 0.0;
 		$pwyw_max = max( 0.0, $pwyw_max );
 		update_post_meta( $post_id, 'gg_class_pwyw_max', number_format( $pwyw_max, 2, '.', '' ) );
+
+		// "Allow $0" is its own stored flag and NOT inferred from a zero
+		// minimum — the line above writes "0.00" for every class that left
+		// the minimum blank, so treating that as consent would turn free
+		// bookings on across every studio already using PWYW (rule 135).
+		$pwyw_allow_free = ! empty( $_POST['gg_class_pwyw_allow_free'] ) ? 1 : 0;
+		update_post_meta( $post_id, 'gg_class_pwyw_allow_free', $pwyw_allow_free );
 
 		// --- Class Mode ---
 		// Determines whether the schedule-blocks save path or the course-design
@@ -1441,7 +1534,7 @@ final class ClassMetaBox {
 			update_post_meta(
 				$post_id,
 				'gg_class_schedule_blocks',
-				wp_json_encode( $sanitized_blocks )
+				wp_json_encode( $sanitized_blocks, JSON_UNESCAPED_UNICODE )
 			);
 
 			// Orphan cleanup: any old block id missing from the new set has its
@@ -1477,7 +1570,7 @@ final class ClassMetaBox {
 			// pre-blocks code paths (Upgrader fallbacks, ClassPostType meta
 			// registration defaults) continue to operate.
 			if ( null !== $first_rrule ) {
-				update_post_meta( $post_id, 'gg_class_recurrence_rule', wp_json_encode( $first_rrule ) );
+				update_post_meta( $post_id, 'gg_class_recurrence_rule', wp_json_encode( $first_rrule, JSON_UNESCAPED_UNICODE ) );
 			} else {
 				delete_post_meta( $post_id, 'gg_class_recurrence_rule' );
 			}
@@ -1496,7 +1589,10 @@ final class ClassMetaBox {
 					$rule_is_valid = true;
 					break;
 				}
-				if ( in_array( $bfreq, [ 'WEEKLY', 'BIWEEKLY' ], true ) && ! empty( $bday ) ) {
+				// MONTHLY_BYDAY always carries a weekday (the sanitizer derives
+				// one from start_date when the picker is blank), so it sits
+				// with the byday-bearing frequencies.
+				if ( in_array( $bfreq, [ 'WEEKLY', 'BIWEEKLY', 'MONTHLY_BYDAY' ], true ) && ! empty( $bday ) ) {
 					$rule_is_valid = true;
 					break;
 				}
@@ -1566,7 +1662,7 @@ final class ClassMetaBox {
 				'until'            => null,
 			];
 
-			update_post_meta( $post_id, 'gg_class_course_recurrence', wp_json_encode( $course_rrule ) );
+			update_post_meta( $post_id, 'gg_class_course_recurrence', wp_json_encode( $course_rrule, JSON_UNESCAPED_UNICODE ) );
 			update_post_meta( $post_id, 'gg_class_course_start_date', $cstart );
 			update_post_meta( $post_id, 'gg_class_total_sessions', $total_sessions );
 			update_post_meta( $post_id, 'gg_class_course_price', $course_price_raw );
@@ -1593,7 +1689,7 @@ final class ClassMetaBox {
 				if ( empty( $sanitized_rows ) ) {
 					// No usable rows — clear the meta and zero total_sessions
 					// so the studio sees the empty state cleanly on next render.
-					update_post_meta( $post_id, 'gg_class_course_custom_dates', wp_json_encode( [] ) );
+					update_post_meta( $post_id, 'gg_class_course_custom_dates', wp_json_encode( [], JSON_UNESCAPED_UNICODE ) );
 					update_post_meta( $post_id, 'gg_class_total_sessions', 0 );
 
 					// Synthetic block stays from the recurring branch but with
@@ -1632,7 +1728,7 @@ final class ClassMetaBox {
 						);
 						$rule_is_valid = false;
 					} else {
-						update_post_meta( $post_id, 'gg_class_course_custom_dates', wp_json_encode( $sanitized_rows ) );
+						update_post_meta( $post_id, 'gg_class_course_custom_dates', wp_json_encode( $sanitized_rows, JSON_UNESCAPED_UNICODE ) );
 						update_post_meta( $post_id, 'gg_class_total_sessions', count( $sanitized_rows ) );
 
 						if ( ! empty( $conflicts ) && $override_flag ) {
@@ -2149,6 +2245,7 @@ final class ClassMetaBox {
 	 * @param \WP_Post[]                           $instructors     Published ggrove_instructor posts.
 	 * @param \WP_Post[]                           $locations       Published ggrove_location posts.
 	 * @param int                                  $class_capacity  Class-level capacity (default for unset overrides).
+	 * @param array<int,string>                    $ordinal_options Map of MONTHLY_BYDAY bysetpos → display label.
 	 */
 	private function render_schedule_blocks_section(
 		WP_Post $post,
@@ -2160,7 +2257,8 @@ final class ClassMetaBox {
 		array $instructors,
 		array $locations,
 		array $rooms,
-		int $class_capacity
+		int $class_capacity,
+		array $ordinal_options = []
 	): void {
 		// Load existing blocks. Order: persisted JSON > legacy rule > empty seed.
 		$blocks_json = (string) get_post_meta( $post->ID, 'gg_class_schedule_blocks', true );
@@ -2220,7 +2318,7 @@ final class ClassMetaBox {
 			data-default-capacity="<?php echo esc_attr( (string) $class_capacity ); ?>"
 		>
 			<?php foreach ( $blocks as $i => $block ) : ?>
-				<?php $this->render_schedule_block_row( (int) $i, $block, $freq_options, $day_options, $instructors, $locations, $rooms, $class_capacity, false ); ?>
+				<?php $this->render_schedule_block_row( (int) $i, $block, $freq_options, $day_options, $instructors, $locations, $rooms, $class_capacity, false, $ordinal_options ); ?>
 			<?php endforeach; ?>
 		</div>
 
@@ -2274,7 +2372,8 @@ final class ClassMetaBox {
 				$locations,
 				$rooms,
 				$class_capacity,
-				true // is_template
+				true, // is_template
+				$ordinal_options
 			);
 			?>
 		</template>
@@ -2307,6 +2406,7 @@ final class ClassMetaBox {
 	 * @param \WP_Post[]           $locations    Published location posts.
 	 * @param int                  $class_capacity Class-level capacity (placeholder for the override field).
 	 * @param bool                 $is_template  When true, emits __INDEX__ placeholders for client-side cloning.
+	 * @param array<int,string>    $ordinal_options MONTHLY_BYDAY bysetpos labels (1st–4th, Last).
 	 */
 	private function render_schedule_block_row(
 		int $index,
@@ -2317,7 +2417,8 @@ final class ClassMetaBox {
 		array $locations,
 		array $rooms,
 		int $class_capacity,
-		bool $is_template
+		bool $is_template,
+		array $ordinal_options = []
 	): void {
 		$idx_token = $is_template ? '__INDEX__' : (string) $index;
 
@@ -2344,6 +2445,17 @@ final class ClassMetaBox {
 		$shows_byday   = in_array( $freq, [ 'WEEKLY', 'BIWEEKLY' ], true );
 		$name_prefix   = sprintf( 'gg_class_schedule_blocks[%s]', $idx_token );
 		$tz_label      = DateTimeHelper::get_site_timezone();
+
+		// MONTHLY_BYDAY picker state. A saved block shows its own weekday +
+		// ordinal; anything else (template, other freqs) is left "auto" so
+		// the JS derives both from Start Date the moment the studio switches
+		// to this frequency — the same derivation the sanitizer runs on save.
+		$is_monthly_byday = ( 'MONTHLY_BYDAY' === $freq );
+		$byday_weekday    = $is_monthly_byday && isset( $byday[0] ) && is_string( $byday[0] ) ? $byday[0] : '';
+		$bysetpos         = $is_monthly_byday && isset( $rrule['bysetpos'] ) && is_numeric( $rrule['bysetpos'] )
+			? (int) $rrule['bysetpos']
+			: 0;
+		$byday_is_auto    = ( '' === $byday_weekday || 0 === $bysetpos );
 		?>
 		<details class="gg-booking-sched-block" open<?php echo $is_template ? ' data-gg-booking-template="1"' : ''; ?>>
 			<summary class="gg-booking-sched-block-header">
@@ -2402,6 +2514,27 @@ final class ClassMetaBox {
 							name="<?php echo esc_attr( $name_prefix . '[start_date]' ); ?>"
 							value="<?php echo esc_attr( $start_date ); ?>">
 						<p class="description"><?php esc_html_e( 'First date this schedule should run. Leave empty to start generating from today.', 'gather-grove-booking' ); ?></p>
+					</td>
+				</tr>
+				<tr class="gg-booking-sched-block-monthly-byday-row" <?php echo $is_monthly_byday ? '' : 'style="display:none;"'; ?> data-gg-auto="<?php echo $byday_is_auto ? '1' : '0'; ?>">
+					<th scope="row"><?php esc_html_e( 'Day of the Month', 'gather-grove-booking' ); ?></th>
+					<td>
+						<select name="<?php echo esc_attr( $name_prefix . '[bysetpos]' ); ?>" class="gg-booking-sched-block-bysetpos">
+							<?php foreach ( $ordinal_options as $value => $label_opt ) : ?>
+								<option value="<?php echo esc_attr( (string) $value ); ?>" <?php selected( $bysetpos, $value ); ?>>
+									<?php echo esc_html( $label_opt ); ?>
+								</option>
+							<?php endforeach; ?>
+						</select>
+						<select name="<?php echo esc_attr( $name_prefix . '[byweekday]' ); ?>" class="gg-booking-sched-block-byweekday">
+							<?php foreach ( $day_options as $value => $label_opt ) : ?>
+								<option value="<?php echo esc_attr( $value ); ?>" <?php selected( $byday_weekday, $value ); ?>>
+									<?php echo esc_html( $label_opt ); ?>
+								</option>
+							<?php endforeach; ?>
+						</select>
+						<span class="description"><?php esc_html_e( 'of every month', 'gather-grove-booking' ); ?></span>
+						<p class="description"><?php esc_html_e( 'Pre-filled from the Start Date (a Tuesday the 15th becomes "3rd Tuesday"). Pick "Last" for months where the 4th and 5th vary. Months without that weekday are skipped rather than moved.', 'gather-grove-booking' ); ?></p>
 					</td>
 				</tr>
 				<tr class="gg-booking-sched-block-byday-row" <?php echo $shows_byday ? '' : 'style="display:none;"'; ?>>
@@ -2646,6 +2779,12 @@ final class ClassMetaBox {
 	 *  - label: trimmed; max 200 chars.
 	 *  - freq / byday / byhour / byminute / until: re-uses the same
 	 *        whitelists the legacy single-recurrence handler used.
+	 *  - MONTHLY_BYDAY only: `byweekday` (single MO–SU select) becomes the
+	 *        one-element byday, and `bysetpos` (1–4 or -1 = last) is kept
+	 *        on the rrule. Either missing/invalid → derived from start_date
+	 *        ("3rd Tuesday" for a Tuesday the 17th); no start_date → today.
+	 *        Every other frequency stores exactly the rrule shape it always
+	 *        has — no bysetpos key is ever added to a MONTHLY/WEEKLY block.
 	 *  - duration_minutes: comes from the class-level duration field — every
 	 *        block currently shares the same duration (per PR 2 scope).
 	 *  - start_date: validated as Y-m-d; '' or invalid → null.
@@ -2663,10 +2802,11 @@ final class ClassMetaBox {
 	 * @return array<int,array<string,mixed>> Indexed array of sanitized blocks.
 	 */
 	private function sanitize_schedule_blocks( array $raw, int $duration ): array {
-		$freq_whitelist   = [ 'WEEKLY', 'DAILY', 'BIWEEKLY', 'MONTHLY', 'ONCE' ];
+		$freq_whitelist   = [ 'WEEKLY', 'DAILY', 'BIWEEKLY', 'MONTHLY', 'MONTHLY_BYDAY', 'ONCE' ];
 		$day_whitelist    = [ 'MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU' ];
 		$hour_whitelist   = range( 6, 21 );
 		$minute_whitelist = [ 0, 15, 30, 45 ];
+		$setpos_whitelist = [ 1, 2, 3, 4, -1 ];
 
 		$out      = [];
 		$seen_ids = [];
@@ -2728,17 +2868,32 @@ final class ClassMetaBox {
 			$capacity_raw  = isset( $entry['capacity'] ) ? absint( $entry['capacity'] ) : 0;
 			$capacity      = $capacity_raw > 0 ? min( 500, max( 1, $capacity_raw ) ) : 0;
 
+			$rrule = [
+				'freq'             => $freq,
+				'byday'            => $byday,
+				'byhour'           => [ $byhour ],
+				'byminute'         => [ $byminute ],
+				'duration_minutes' => $duration,
+				'until'            => $until,
+			];
+
+			if ( 'MONTHLY_BYDAY' === $freq ) {
+				$defaults = self::monthly_byday_defaults_for_date( (string) $start_date );
+
+				$weekday_raw = isset( $entry['byweekday'] ) ? sanitize_text_field( (string) $entry['byweekday'] ) : '';
+				$weekday     = in_array( $weekday_raw, $day_whitelist, true ) ? $weekday_raw : $defaults['byday'];
+
+				$setpos_raw = isset( $entry['bysetpos'] ) && is_numeric( $entry['bysetpos'] ) ? (int) $entry['bysetpos'] : 0;
+				$setpos     = in_array( $setpos_raw, $setpos_whitelist, true ) ? $setpos_raw : $defaults['bysetpos'];
+
+				$rrule['byday']    = [ $weekday ];
+				$rrule['bysetpos'] = $setpos;
+			}
+
 			$out[] = [
 				'id'            => $id,
 				'label'         => $label,
-				'rrule'         => [
-					'freq'             => $freq,
-					'byday'            => $byday,
-					'byhour'           => [ $byhour ],
-					'byminute'         => [ $byminute ],
-					'duration_minutes' => $duration,
-					'until'            => $until,
-				],
+				'rrule'         => $rrule,
 				'instructor_id' => $instructor_id > 0 ? $instructor_id : null,
 				'location_id'   => $location_id > 0 ? $location_id : null,
 				'room_id'       => $room_id > 0 ? $room_id : null,
@@ -2748,6 +2903,41 @@ final class ClassMetaBox {
 		}
 
 		return $out;
+	}
+
+	/**
+	 * Derives the "Nth weekday" a MONTHLY_BYDAY block should default to from
+	 * a Y-m-d date: 2026-09-15 (a Tuesday, the 15th) → 3rd Tuesday.
+	 *
+	 * A date that is the 5th of its weekday in the month is reported as
+	 * "last" (-1) — the picker offers 1st–4th and Last, and a 5th-Tuesday
+	 * rule would skip most months, which is never what a studio picking
+	 * that date meant. An empty or unparseable date falls back to today in
+	 * the site timezone, matching the "leave blank to start from today"
+	 * contract of the start_date field.
+	 *
+	 * Mirrored in gather-grove-admin.js (ggMonthlyBydayDefaults) so the
+	 * picker pre-fills identically before the save round-trip.
+	 *
+	 * @param string $ymd Y-m-d local date, or ''.
+	 * @return array{byday:string, bysetpos:int}
+	 */
+	public static function monthly_byday_defaults_for_date( string $ymd ): array {
+		$tz = new \DateTimeZone( DateTimeHelper::get_site_timezone() );
+
+		$date = '' !== $ymd ? \DateTimeImmutable::createFromFormat( '!Y-m-d', $ymd, $tz ) : false;
+		if ( ! $date instanceof \DateTimeImmutable || $date->format( 'Y-m-d' ) !== $ymd ) {
+			$date = new \DateTimeImmutable( 'today', $tz );
+		}
+
+		$day_codes = [ 'MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU' ];
+		$byday     = $day_codes[ (int) $date->format( 'N' ) - 1 ];
+		$ordinal   = (int) ceil( (int) $date->format( 'j' ) / 7 );
+
+		return [
+			'byday'    => $byday,
+			'bysetpos' => $ordinal >= 5 ? -1 : $ordinal,
+		];
 	}
 
 	/**
@@ -2922,6 +3112,9 @@ final class ClassMetaBox {
 			// DAILY/MONTHLY don't carry meaningful byday selections — skip.
 			// (DAILY would collide with everything; MONTHLY uses day-of-month,
 			// not weekday. The simple weekday-based detector doesn't apply.)
+			// MONTHLY_BYDAY is skipped too: "1st Tuesday" and "3rd Tuesday"
+			// share a weekday but never a date, so the (day, h, m) tuple
+			// would over-report.
 			if ( ! in_array( $freq, [ 'WEEKLY', 'BIWEEKLY' ], true ) || empty( $bydays ) ) {
 				continue;
 			}

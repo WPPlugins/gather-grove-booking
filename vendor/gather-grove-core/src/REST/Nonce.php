@@ -163,27 +163,63 @@ final class Nonce {
 			true
 		);
 
-		wp_localize_script(
-			self::HANDLE,
-			'ggRestNonce',
-			array(
-				'url'     => esc_url_raw( rest_url( trim( self::NAMESPACE, '/' ) . self::ROUTE ) ),
-				// Substring match against the request URL. Covers both pretty
-				// (`/wp-json/gather-grove/…`) and plain (`?rest_route=/gather-grove/…`)
-				// permalink forms, and keeps the interceptor off every route
-				// that isn't ours.
-				'prefix'  => '/gather-grove/',
-				/**
-				 * JS globals carrying a `nonce` / `restNonce` the refresh should
-				 * write back into, so one refresh repairs every later call on
-				 * the page instead of one request at a time.
-				 *
-				 * Each plugin appends the globals it localises.
-				 *
-				 * @param string[] $globals JS global variable names.
-				 */
-				'globals' => array_values( array_unique( array_filter( (array) apply_filters( 'gather_grove/core/rest_nonce_globals', array() ), 'is_string' ) ) ),
-			)
+		wp_localize_script( self::HANDLE, 'ggRestNonce', self::script_config() );
+	}
+
+	/**
+	 * Config the client script reads.
+	 *
+	 * @return array<string, mixed>
+	 */
+	private static function script_config(): array {
+		return array(
+			'url'     => esc_url_raw( rest_url( trim( self::NAMESPACE, '/' ) . self::ROUTE ) ),
+			// Substring match against the request URL. Covers both pretty
+			// (`/wp-json/gather-grove/…`) and plain (`?rest_route=/gather-grove/…`)
+			// permalink forms, and keeps the interceptor off every route
+			// that isn't ours.
+			'prefix'  => '/gather-grove/',
+			/**
+			 * JS globals carrying a `nonce` / `restNonce` the refresh should
+			 * write back into, so one refresh repairs every later call on
+			 * the page instead of one request at a time.
+			 *
+			 * Each plugin appends the globals it localises.
+			 *
+			 * @param string[] $globals JS global variable names.
+			 */
+			'globals' => array_values( array_unique( array_filter( (array) apply_filters( 'gather_grove/core/rest_nonce_globals', array() ), 'is_string' ) ) ),
+		);
+	}
+
+	/**
+	 * Print the script inline, for surfaces that never run `wp_footer()`.
+	 *
+	 * Communities renders member rooms and profiles as standalone documents
+	 * rather than through the theme, so `wp_enqueue_script()` on those pages
+	 * queues a script nothing ever prints — the same reason those views emit
+	 * their own boot object inline. Call this immediately before that boot
+	 * object so the interceptor is installed before any of it can fetch.
+	 *
+	 * Idempotent, and a no-op when the handle already went out the normal way,
+	 * so a page that has both a queued script and an inline surface gets one
+	 * copy rather than two competing wrappers.
+	 *
+	 * @return void
+	 */
+	public static function print_inline_boot(): void {
+		static $printed = false;
+
+		if ( $printed || wp_script_is( self::HANDLE, 'done' ) ) {
+			return;
+		}
+
+		$printed = true;
+
+		printf(
+			'<script id="gg-rest-nonce-config">window.ggRestNonce=%s;</script><script src="%s" id="gg-rest-nonce-js"></script>',
+			wp_json_encode( self::script_config() ), // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- wp_json_encode output is JS, not HTML.
+			esc_url( Core::asset_url( 'assets/js/gg-rest-nonce.js' ) )
 		);
 	}
 }

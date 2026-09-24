@@ -24,6 +24,7 @@ defined( 'ABSPATH' ) || exit;
 
 use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\Services\BookingService;
+use GatherGrove\Booking\Services\StalePendingReleaser;
 use GatherGrove\Booking\Utilities\Logger;
 
 final class BookingCleanupJob {
@@ -56,9 +57,12 @@ final class BookingCleanupJob {
 
 		$bookings_t = DbTables::bookings();
 
-		// Confirmed bookings with payment_status='pending' older than the
-		// grace window. status='confirmed' filter avoids touching anything
-		// already cancelled or waitlisted.
+		// Seat-holding bookings with payment_status='pending' older than the
+		// grace window. 'pending_approval' holds a seat exactly as
+		// 'confirmed' does (rule 125) — a failed card on a requires-approval
+		// class used to sit outside this sweep and hold the seat until a
+		// human rejected it. The status filter still avoids anything already
+		// cancelled or waitlisted.
 		// Invoice-backed bookings are excluded: payment_method='invoice'
 		// means the client received an invoice (potentially with a Stripe
 		// Payment Link) and may take days to pay. Sweeping those would
@@ -67,9 +71,9 @@ final class BookingCleanupJob {
 		// separately.
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
-				"SELECT id
+				"SELECT id, stripe_payment_intent_id
 				 FROM %i
-				 WHERE status          = 'confirmed'
+				 WHERE status          IN ( 'confirmed', 'pending_approval' )
 				   AND payment_status  = 'pending'
 				   AND ( payment_method IS NULL OR payment_method <> 'invoice' )
 				   AND created_at      < DATE_SUB( UTC_TIMESTAMP(), INTERVAL %d MINUTE )
@@ -87,6 +91,8 @@ final class BookingCleanupJob {
 
 		$service   = new BookingService();
 		$cancelled = 0;
+		$settled   = 0;
+		$deferred  = 0;
 
 		foreach ( $rows as $row ) {
 			$booking_id = absint( $row->id );
@@ -94,18 +100,18 @@ final class BookingCleanupJob {
 				continue;
 			}
 
-			// Suppress the cancellation email — the buyer already saw the
-			// payment decline inline in the booking form. NotificationService
-			// reads this transient in on_booking_cancelled().
-			set_transient( 'gather_grove_suppress_cancel_' . $booking_id, 1, 30 );
-
-			$ok = $service->cancel_booking(
+			// Settle / defer / cancel is shared with the booking-time retry
+			// release (BookingService Step 2a) — see StalePendingReleaser.
+			$outcome = StalePendingReleaser::release(
 				$booking_id,
-				__( 'Payment did not complete within the grace window.', 'gather-grove-booking' ),
-				0
+				(string) ( $row->stripe_payment_intent_id ?? '' ),
+				__( 'Payment did not complete within the grace window.', 'gather-grove-booking' )
 			);
-
-			if ( $ok ) {
+			if ( StalePendingReleaser::SETTLED === $outcome ) {
+				++$settled;
+			} elseif ( StalePendingReleaser::DEFERRED === $outcome ) {
+				++$deferred;
+			} elseif ( StalePendingReleaser::CANCELLED === $outcome ) {
 				++$cancelled;
 			}
 		}
@@ -114,6 +120,8 @@ final class BookingCleanupJob {
 			'BookingCleanupJob: released stuck pending bookings.',
 			[
 				'examined'  => count( $rows ),
+				'settled'   => $settled,
+				'deferred'  => $deferred,
 				'cancelled' => $cancelled,
 			]
 		);

@@ -36,6 +36,7 @@ use GatherGrove\Booking\Admin\Settings\SettingsManager;
 use GatherGrove\Booking\REST\RestApi;
 use GatherGrove\Booking\Services\DashboardStatsService;
 use GatherGrove\Booking\Utilities\CurrencyHelper;
+use GatherGrove\Booking\Utilities\LabelHelper;
 use GatherGrove\Core\Admin\Shell\Contract;
 
 defined( 'ABSPATH' ) || exit;
@@ -117,7 +118,11 @@ final class BookingModule {
 			'title'   => __( 'Bookings', 'gather-grove-booking' ),
 			'metrics' => [
 				[
-					'label' => __( "Today's classes", 'gather-grove-booking' ),
+					'label' => sprintf(
+						/* translators: %s: lowercase plural class label e.g. "classes" or "events" */
+						__( "Today's %s", 'gather-grove-booking' ),
+						mb_strtolower( LabelHelper::class_plural() )
+					),
 					'value' => $stats['todays_sessions'],
 					'href'  => admin_url( 'admin.php?page=gg-booking-sessions' ),
 				],

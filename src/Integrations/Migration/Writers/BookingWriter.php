@@ -20,6 +20,7 @@ declare( strict_types=1 );
 namespace GatherGrove\Booking\Integrations\Migration\Writers;
 
 use GatherGrove\Booking\Models\DbTables;
+use GatherGrove\Booking\Utilities\Logger;
 use GatherGrove\Booking\Services\TransactionService;
 use GatherGrove\Booking\Utilities\Uuid;
 use GatherGrove\Core\Migration\MigrationContext;
@@ -179,17 +180,27 @@ final class BookingWriter {
 		if ( 'attended' === $source_status ) {
 			$attended_at = (string) ( $record->data['attended_at'] ?? $record->data['booked_at'] ?? current_time( 'mysql', true ) );
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-			$wpdb->insert(
+			// gg_attendance records the check-in as `checked_in_at` — there is
+			// no attended_at column, so this insert silently failed and every
+			// migrated "attended" booking lost its attendance row (audit B19).
+			$attendance_inserted = $wpdb->insert(
 				DbTables::attendance(),
 				array(
-					'booking_id'  => $booking_id,
-					'session_id'  => $session_id,
-					'client_id'   => $client_id,
-					'status'      => 'attended',
-					'attended_at' => sanitize_text_field( $attended_at ),
+					'booking_id'    => $booking_id,
+					'session_id'    => $session_id,
+					'client_id'     => $client_id,
+					'status'        => 'attended',
+					'checked_in_at' => sanitize_text_field( $attended_at ),
 				),
 				array( '%d', '%d', '%d', '%s', '%s' )
 			);
+			if ( false === $attendance_inserted ) {
+				Logger::error( 'BookingWriter: attendance row insert failed', array(
+					'booking_id' => $booking_id,
+					'session_id' => $session_id,
+					'error'      => $wpdb->last_error,
+				) );
+			}
 		}
 
 		// Audit-trail transaction (zero-amount, type='migration'). Does not

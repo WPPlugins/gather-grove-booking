@@ -4,8 +4,21 @@
  * Re-queries the classes-fragment REST endpoint as the visitor changes facets
  * (dropdowns or tag pills) or types in search, and swaps the results grid in
  * place. Mirrors the Schedule widget's D1 live-filter pattern: debounced search,
- * change-on-select, an AbortController stale-response guard, and deep-linkable
- * URL params so a filtered view is shareable + survives back/forward.
+ * change-on-select, and deep-linkable URL params so a filtered view is
+ * shareable + survives back/forward.
+ *
+ * One request in flight per widget, and it is NOT aborted by a newer filter.
+ * It used to be (an AbortController "newest query wins" guard), and that is
+ * the defect that took a studio's site down from the Pulse composer on
+ * 2026-09-17: aborting a fetch frees the browser only. PHP notices a closed
+ * connection when it writes, a REST route writes once at the end, so every
+ * superseded query still ran a full WordPress boot + the classes query to
+ * completion. This widget is PUBLIC — any visitor typing in the search box, or
+ * clicking through pills, could stack workers on a slow host. Now a newer
+ * filter waits for the answer in flight, then asks once, with the filters as
+ * they are at that moment; and the search debounce is never shorter than the
+ * last answer took. The only abort left is a 20s timeout, so one hung request
+ * cannot freeze the widget.
  *
  * The filter bar is a GET <form>, so with JS off it still works via page
  * reload; this script intercepts it for live updates. The opt-in card Book
@@ -14,7 +27,12 @@
 ( function () {
 	'use strict';
 
+	var SEARCH_DELAY     = 300;
+	var SEARCH_DELAY_MAX = 5000;
+	var FETCH_TIMEOUT    = 20000;
+
 	var searchTimer;
+	var searchWait = SEARCH_DELAY;
 
 	function init() {
 		// Facet dropdowns — refetch immediately on change.
@@ -40,7 +58,7 @@
 			window.clearTimeout( searchTimer );
 			searchTimer = window.setTimeout( function () {
 				submitFilters( form, {} );
-			}, 300 );
+			}, searchWait );
 		} );
 
 		// No-JS submit button — intercept when JS is present.
@@ -180,6 +198,14 @@
 			return;
 		}
 
+		// Single-flight: remember the newest ask and send it when the answer
+		// in flight lands. State is read at SEND time, so the follow-up always
+		// carries the filters as they are then. See the file header.
+		if ( widget._ggBusy ) {
+			widget._ggQueued = { form: form, extra: extra };
+			return;
+		}
+
 		var state   = readState( form );
 		var results = widget.querySelector( '.gg-booking-discovery-results' );
 		if ( ! results ) {
@@ -224,17 +250,21 @@
 		results.style.transition    = 'opacity 0.15s';
 		results.style.pointerEvents = 'none';
 
-		// Stale-response guard — newest query wins.
-		if ( widget._ggController ) {
-			widget._ggController.abort();
-		}
-		var controller = new AbortController();
-		widget._ggController = controller;
+		widget._ggBusy   = true;
+		widget._ggQueued = null;
+
+		var controller = window.AbortController ? new AbortController() : null;
+		var started    = Date.now();
+		var timeout    = window.setTimeout( function () {
+			if ( controller ) {
+				controller.abort();
+			}
+		}, FETCH_TIMEOUT );
 
 		fetch( url.toString(), {
 			headers: { 'X-WP-Nonce': config.nonce },
 			credentials: 'same-origin',
-			signal: controller.signal
+			signal: controller ? controller.signal : undefined
 		} )
 			.then( function ( r ) {
 				if ( ! r.ok ) {
@@ -243,12 +273,19 @@
 				return r.json();
 			} )
 			.then( function ( data ) {
+				// The debounce follows the server: never shorter than the last
+				// answer took (300ms floor, 5s cap).
+				searchWait = Math.max( SEARCH_DELAY, Math.min( SEARCH_DELAY_MAX, Date.now() - started ) );
+
 				if ( data.html ) {
 					results.outerHTML = data.html;
 				}
 				updatePageUrl( state, extra.gg_page );
 			} )
 			.catch( function ( err ) {
+				// A failure or the timeout: slow down rather than ask harder.
+				searchWait = Math.min( SEARCH_DELAY_MAX, searchWait * 2 );
+
 				if ( err && err.name === 'AbortError' ) {
 					return;
 				}
@@ -256,9 +293,16 @@
 				console.error( 'GG discovery error:', err );
 			} )
 			.finally( function () {
-				if ( widget._ggController !== controller ) {
+				window.clearTimeout( timeout );
+				widget._ggBusy = false;
+
+				var next = widget._ggQueued;
+				if ( next ) {
+					widget._ggQueued = null;
+					submitFilters( next.form, next.extra );
 					return;
 				}
+
 				var cur = widget.querySelector( '.gg-booking-discovery-results' );
 				if ( cur ) {
 					cur.style.opacity       = '';

@@ -133,7 +133,7 @@ final class JobRunner {
 	 */
 	public static function cancel( string $hook, array $args = array(), string $group = '' ): void {
 		if ( function_exists( 'as_unschedule_all_actions' ) ) {
-			as_unschedule_all_actions( $hook, $args, $group );
+			as_unschedule_all_actions( $hook, self::match_args( $hook, $args ), $group );
 		}
 	}
 
@@ -149,7 +149,166 @@ final class JobRunner {
 		if ( ! function_exists( 'as_next_scheduled_action' ) ) {
 			return false;
 		}
-		return false !== as_next_scheduled_action( $hook, $args, $group );
+		return false !== as_next_scheduled_action( $hook, self::match_args( $hook, $args ), $group );
+	}
+
+	/**
+	 * Converge `$hook` on EXACTLY ONE pending recurring instance.
+	 *
+	 * The obvious idiom — `if ( ! is_scheduled() ) { recurring(); }` — leaks
+	 * duplicate schedules, and the leak is not a rare race. Action Scheduler
+	 * enqueues a recurring action's successor only AFTER the current run
+	 * finishes, so for the whole duration of every run the hook has zero
+	 * PENDING rows. Any request that evaluates the guard inside that window
+	 * (callers hook this on `init`, so that is every request on the site)
+	 * sees "not scheduled" and starts a second chain. Both chains then
+	 * self-perpetuate forever, and the hook runs at 2x — 3x, 4x on the next
+	 * unlucky deploy. Observed in the wild: two Communities hooks silently
+	 * doubled weeks apart, costing ~640 wasted actions/day.
+	 *
+	 * So this does two things the naive guard cannot:
+	 *
+	 *  1. Counts IN-PROGRESS alongside PENDING, closing the window above.
+	 *  2. CONVERGES rather than locking — if extras exist (from an older
+	 *     build, a restore, a concurrent insert that beat us), it cancels
+	 *     all but the oldest. Callers run this on `init`, so a duplicate
+	 *     born from any cause is reaped on the very next request. That is
+	 *     cheaper and far more robust than trying to hold a cross-process
+	 *     lock around a check-then-act.
+	 *
+	 * The common case — exactly one pending, nothing running — costs a
+	 * single indexed query and returns immediately.
+	 *
+	 * @param int                      $interval Seconds between runs.
+	 * @param string                   $hook     The action hook to fire.
+	 * @param array<int|string, mixed> $args     Handler arguments.
+	 * @param string                   $group    Optional Action Scheduler group.
+	 * @param int|null                 $first    First-run timestamp (default now + interval).
+	 * @return int Number of duplicate instances cancelled (0 in the happy path).
+	 */
+	public static function ensure_recurring( int $interval, string $hook, array $args = array(), string $group = '', ?int $first = null ): int {
+		if ( ! function_exists( 'as_get_scheduled_actions' ) || ! class_exists( '\ActionScheduler_Store' ) ) {
+			return 0;
+		}
+
+		$pending = self::scheduled_ids( $hook, $args, $group, \ActionScheduler_Store::STATUS_PENDING );
+
+		// Nothing pending AND nothing mid-run — the schedule is genuinely
+		// lost (first boot, or an admin cancelled it). Lay a fresh chain.
+		if ( ! $pending ) {
+			if ( ! self::scheduled_ids( $hook, $args, $group, \ActionScheduler_Store::STATUS_RUNNING ) ) {
+				self::recurring( $interval, $hook, $args, $group, $first );
+			}
+			return 0;
+		}
+
+		$store = \ActionScheduler::store();
+
+		// One chain, but is it running at the interval the caller is asking
+		// for? A recurring action carries the interval it was CREATED with, so
+		// a release that changes a cadence would otherwise never take effect on
+		// an existing site — the schedule already exists, the guard returns
+		// here, and the old interval outlives the code that set it. Re-lay it.
+		if ( 1 === count( $pending ) ) {
+			$current = self::recurrence_of( $store, (int) $pending[0] );
+
+			// Unreadable (null) means leave it alone — re-laying a schedule we
+			// could not measure would churn it on every single request.
+			if ( null === $current || $interval === $current ) {
+				return 0;
+			}
+
+			try {
+				$store->cancel_action( (int) $pending[0] );
+			} catch ( \Exception $e ) {
+				return 0; // Someone else is mid-change; next request settles it.
+			}
+
+			self::recurring( $interval, $hook, $args, $group, $first );
+			return 0;
+		}
+
+		// Keep the oldest chain (lowest id) — it is the one whose cadence the
+		// site has actually been running on — and cancel the newcomers. The
+		// interval check above corrects the survivor on the next call.
+		array_shift( $pending );
+
+		$cancelled = 0;
+		foreach ( $pending as $id ) {
+			try {
+				$store->cancel_action( (int) $id );
+				++$cancelled;
+			} catch ( \Exception $e ) {
+				// A concurrent request may have cancelled or claimed it first;
+				// convergence is the goal, so a lost race is not an error.
+				continue;
+			}
+		}
+
+		return $cancelled;
+	}
+
+	/**
+	 * The recurrence interval, in seconds, of a scheduled action.
+	 *
+	 * Returns null when it cannot be read as a plain interval — the action is
+	 * gone, the store cannot fetch it, or the schedule is cron-based (whose
+	 * recurrence is an expression string, not seconds). A null result means
+	 * "do not touch it": re-laying a schedule we could not measure would churn
+	 * it on every request.
+	 *
+	 * @param object $store     An ActionScheduler store.
+	 * @param int    $action_id The action to inspect.
+	 * @return int|null Seconds, or null when not a readable interval.
+	 */
+	private static function recurrence_of( object $store, int $action_id ): ?int {
+		try {
+			$action = $store->fetch_action( $action_id );
+		} catch ( \Exception $e ) {
+			return null;
+		}
+
+		if ( ! is_object( $action ) || ! method_exists( $action, 'get_schedule' ) ) {
+			return null;
+		}
+
+		$schedule = $action->get_schedule();
+		if ( ! is_object( $schedule ) || ! method_exists( $schedule, 'get_recurrence' ) ) {
+			return null;
+		}
+
+		$recurrence = $schedule->get_recurrence();
+
+		// Cron schedules answer with an expression; only interval schedules
+		// give back something numeric.
+		return is_numeric( $recurrence ) ? (int) $recurrence : null;
+	}
+
+	/**
+	 * Scheduled action ids for `$hook` in one status, oldest first.
+	 *
+	 * @param string                   $hook   The action hook.
+	 * @param array<int|string, mixed> $args   Handler arguments to match.
+	 * @param string                   $group  Optional Action Scheduler group.
+	 * @param string                   $status An `ActionScheduler_Store::STATUS_*` value.
+	 * @return int[]
+	 */
+	private static function scheduled_ids( string $hook, array $args, string $group, string $status ): array {
+		$query = array(
+			'hook'     => $hook,
+			'args'     => $args,
+			'status'   => $status,
+			'per_page' => -1,
+			'orderby'  => 'action_id',
+			'order'    => 'ASC',
+		);
+		if ( '' !== $group ) {
+			$query['group'] = $group;
+		}
+
+		$ids = as_get_scheduled_actions( $query, 'ids' );
+
+		return is_array( $ids ) ? array_map( 'intval', $ids ) : array();
 	}
 
 	// ---------------------------------------------------------------------
@@ -181,13 +340,24 @@ final class JobRunner {
 		);
 
 		if ( function_exists( 'add_action' ) ) {
+			// Every arg, not just the first: enqueue()/schedule() send ONE
+			// envelope, but recurring()/ensure_recurring() pass the caller's
+			// args raw, and a two-arg recurring handler must still get both.
 			add_action(
 				$hook,
-				static function ( $envelope = array() ) use ( $hook ) {
-					self::dispatch( $hook, is_array( $envelope ) ? $envelope : array( $envelope ) );
+				static function () use ( $hook ) {
+					$received = func_get_args();
+					$first    = $received[0] ?? null;
+
+					if ( is_array( $first ) && ! empty( $first[ self::ENVELOPE_FLAG ] ) ) {
+						self::dispatch( $hook, $first );
+						return;
+					}
+
+					self::dispatch( $hook, $received );
 				},
 				10,
-				1
+				PHP_INT_MAX
 			);
 		}
 	}
@@ -197,7 +367,9 @@ final class JobRunner {
 	 * the wrapper {@see register()} attaches to the hook.
 	 *
 	 * @param string               $hook     The action hook.
-	 * @param array<string, mixed> $envelope The retry envelope (or a raw arg).
+	 * @param array<string, mixed> $envelope The retry envelope, or — when it
+	 *                                       carries no ENVELOPE_FLAG — the raw
+	 *                                       list of args the action fired with.
 	 * @return void
 	 */
 	private static function dispatch( string $hook, array $envelope ): void {
@@ -207,7 +379,7 @@ final class JobRunner {
 		}
 
 		$is_envelope = ! empty( $envelope[ self::ENVELOPE_FLAG ] );
-		$args        = $is_envelope ? (array) ( $envelope['args'] ?? array() ) : array( $envelope );
+		$args        = $is_envelope ? (array) ( $envelope['args'] ?? array() ) : $envelope;
 		$attempt     = $is_envelope ? (int) ( $envelope['attempt'] ?? 0 ) : 0;
 
 		try {
@@ -295,6 +467,30 @@ final class JobRunner {
 			return array( self::envelope( $args, 0 ) );
 		}
 		return $args;
+	}
+
+	/**
+	 * The AS args to MATCH on for cancel()/is_scheduled().
+	 *
+	 * Two things the raw pass-through got wrong: a registered hook's rows hold
+	 * the retry envelope, not the caller's args, so a raw-args match never
+	 * found anything; and `array()` was passed literally, which Action
+	 * Scheduler reads as "rows whose args are exactly `[]`" rather than "any
+	 * args". Null is AS's spelling of "any".
+	 *
+	 * ⚠ A registered hook's envelope carries `attempt`, so an args-scoped
+	 * match finds the first attempt (the row enqueue()/schedule() wrote); a
+	 * retry mid-flight carries a higher attempt and is not matched.
+	 *
+	 * @param string                   $hook The action hook.
+	 * @param array<int|string, mixed> $args Caller args (empty = any).
+	 * @return array<int, mixed>|null
+	 */
+	private static function match_args( string $hook, array $args ): ?array {
+		if ( array() === $args ) {
+			return null;
+		}
+		return self::dispatch_args( $hook, $args );
 	}
 
 	/**

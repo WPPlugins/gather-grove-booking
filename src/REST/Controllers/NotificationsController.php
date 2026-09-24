@@ -54,6 +54,24 @@ final class NotificationsController {
 			]
 		);
 
+		// The per-row counterpart to read-all. `mark_read( $user, $id )` has
+		// existed on the service since 1.105.0 with no route in front of it, so
+		// the only thing a person could do to one notification was throw it
+		// away: "I have read this" and "I never want to see this again" were
+		// the same button. Ownership is in the WHERE exactly as dismiss, and a
+		// row belonging to someone else stamps nothing.
+		register_rest_route(
+			'gather-grove/v1',
+			'/notifications/(?P<id>\d+)/read',
+			[
+				'methods'             => \WP_REST_Server::CREATABLE,
+				'callback'            => [ $this, 'read' ],
+				'permission_callback' => static function (): bool {
+					return is_user_logged_in();
+				},
+			]
+		);
+
 		register_rest_route(
 			'gather-grove/v1',
 			'/notifications/read-all',
@@ -108,6 +126,33 @@ final class NotificationsController {
 		}
 
 		return new \WP_REST_Response( [ 'dismissed' => true ], 200 );
+	}
+
+	/**
+	 * Stamp one row read.
+	 *
+	 * Deliberately NOT a 404 when nothing was stamped. A row that is already
+	 * read, a row that was just dismissed, and a row belonging to somebody else
+	 * all stamp zero rows, and the caller wants the same answer for all three:
+	 * the notification is read now. Erroring on the already-read case would also
+	 * make this unusable from a click handler that fires alongside following a
+	 * link, where a double-fire is ordinary.
+	 *
+	 * @param \WP_REST_Request $request Carries the row id in the route.
+	 */
+	public function read( \WP_REST_Request $request ): \WP_REST_Response {
+		$service = new NotificationInboxService();
+		$user_id = get_current_user_id();
+
+		$service->mark_read( $user_id, (int) $request['id'] );
+
+		return new \WP_REST_Response(
+			[
+				'read'         => true,
+				'unread_count' => $service->unread_count( $user_id ),
+			],
+			200
+		);
 	}
 
 	public function read_all(): \WP_REST_Response {

@@ -43,6 +43,7 @@ use GatherGrove\Booking\Notifications\EmailVerificationEmail;
 use GatherGrove\Booking\Notifications\GuestAccountWelcomeEmail;
 use GatherGrove\Booking\Notifications\GuestSeatEmail;
 use GatherGrove\Booking\Notifications\InstructorBookingEmail;
+use GatherGrove\Booking\Services\EnrollmentNotifier;
 use GatherGrove\Booking\Notifications\MailThrottle;
 use GatherGrove\Booking\Notifications\SessionCancelledEmail;
 use GatherGrove\Booking\Notifications\SubstituteAssignedEmail;
@@ -79,6 +80,13 @@ final class NotificationService {
 		add_action( 'gather_grove_booking_payment_confirmed',  [ $this, 'handle_instructor_notification' ], 20, 3 );
 		add_action( 'gather_grove_membership_cancelled',      [ $this, 'send_membership_cancelled' ], 10, 2 );
 		add_action( 'gather_grove_membership_payment_failed', [ $this, 'send_membership_payment_failed' ], 10, 2 );
+		// Grace window + sliding scale (pwyw spec §7a): cure restores access
+		// and everyone hears about it; a family changing their own rate
+		// confirms to them and surfaces to staff so nobody is surprised at
+		
+		// PWYW ride on packages), so these registrations are inert in free.
+		add_action( 'gather_grove_membership_payment_cured',       [ $this, 'send_membership_payment_cured' ], 10, 2 );
+		add_action( 'gather_grove_membership_rate_change_scheduled', [ $this, 'send_membership_rate_changed' ], 10, 3 );
 		// Payment-plan installment receipt ("Payment k of N"). The action only
 		
 		// so this registration is inert in the free build.
@@ -362,6 +370,78 @@ final class NotificationService {
 	}
 
 	/**
+	 * The buyer's receipt when the buyer is not the one in the request — a
+	 * webhook or cron settle (no one logged in) or staff acting in wp-admin.
+	 *
+	 * Resolved entirely from records:
+	 *   - only something that was actually BOUGHT by card: a membership with a
+	 *     real Stripe subscription, or a pack whose purchase txn is a `stripe`
+	 *     `purchase` — not a comp grant, a free pack, an invoice (receipted by
+	 *     InvoiceReceiptEmail) or a payment-plan grant (its own lifecycle);
+	 *   - gifts were already excluded by the caller;
+	 *   - the payer is the account that owns the member's billing
+	 *     (PackageService::resolve_billing_user_id()): the member, or the
+	 *     household parent of a login-less dependent, in which case the
+	 *     receipt is framed "for {member}" like the synchronous household path.
+	 *
+	 * Before 1.175.0 no case reached a receipt with nobody logged in; 1.175.0
+	 * covered webhook-activated memberships; 1.176.0 adds packs fulfilled by
+	 * the payment_intent.succeeded webhook (3DS / SCA checkouts) and every
+	 * activation made while staff were the current user.
+	 *
+	 * @param array{package_id:int,client_id:int,item_name:string,item_type:string,amount:float,currency:string} $details
+	 */
+	private function send_settled_receipt( int $client_package_id, array $details, ?object $purchase_txn ): void {
+		global $wpdb;
+		$row = $wpdb->get_row(
+			$wpdb->prepare(
+				'SELECT payment_status, stripe_subscription_id FROM %i WHERE id = %d',
+				DbTables::client_packages(),
+				$client_package_id
+			)
+		);
+		if ( ! $row || 'comp' === (string) $row->payment_status ) {
+			return;
+		}
+
+		if ( 'membership' === $details['item_type'] ) {
+			if ( '' === (string) $row->stripe_subscription_id ) {
+				return;
+			}
+		} elseif (
+			'paid' !== (string) $row->payment_status
+			|| null === $purchase_txn
+			|| 'purchase' !== (string) $purchase_txn->type
+			|| 'stripe' !== (string) $purchase_txn->payment_method
+			|| ! empty( $purchase_txn->meta['payment_plan'] )
+		) {
+			return;
+		}
+
+		$payer_user_id = PackageService::resolve_billing_user_id( $details['client_id'] );
+		$payer         = $payer_user_id > 0 ? get_userdata( $payer_user_id ) : false;
+		if ( ! $payer || ! is_email( (string) $payer->user_email ) ) {
+			return;
+		}
+
+		$recipient_name = '';
+		if ( $this->user_id_from_client_id( $details['client_id'] ) !== $payer_user_id ) {
+			$recipient_name = $this->client_contact( $details['client_id'] )['name'];
+		}
+
+		( new PurchaseReceiptEmail(
+			(string) $payer->user_email,
+			(string) $payer->display_name,
+			$details['item_name'],
+			$details['item_type'],
+			$details['amount'],
+			$details['currency'],
+			$recipient_name,
+			$payer_user_id
+		) )->send();
+	}
+
+	/**
 	 * Resolves a client_package row into the fields PurchaseReceiptEmail needs.
 	 * Returns [] when the row is missing.
 	 *
@@ -379,11 +459,26 @@ final class NotificationService {
 		if ( ! $row ) {
 			return [];
 		}
-		$pkg_type = (string) get_post_meta( (int) $row->package_id, 'gg_package_type', true );
+		$pkg_type  = (string) get_post_meta( (int) $row->package_id, 'gg_package_type', true );
+		$item_name = (string) get_the_title( (int) $row->package_id );
+
+		// Variable quantity (1.150.0): the receipt names the unit count and
+		// unit price — "3 × Coaching Reset Session ($111.00 each)".
+		$qty_details = PackageService::purchase_quantity_details( $client_package_id );
+		if ( null !== $qty_details ) {
+			$item_name = sprintf(
+				/* translators: 1: quantity, 2: package title, 3: formatted unit price */
+				__( '%1$d × %2$s (%3$s each)', 'gather-grove-booking' ),
+				$qty_details['quantity'],
+				$item_name,
+				\GatherGrove\Booking\Utilities\CurrencyHelper::format( $qty_details['unit_price'], (string) ( $row->currency ?: 'USD' ) )
+			);
+		}
+
 		return [
 			'package_id' => (int) $row->package_id,
 			'client_id'  => (int) $row->client_id,
-			'item_name'  => (string) get_the_title( (int) $row->package_id ),
+			'item_name'  => $item_name,
 			'item_type'  => 'membership' === $pkg_type ? 'membership' : 'package',
 			'amount'     => (float) $row->purchase_price,
 			'currency'   => (string) ( $row->currency ?: 'USD' ),
@@ -832,7 +927,7 @@ final class NotificationService {
 			}
 		}
 
-		foreach ( $this->resolve_staff_recipients() as $email => $r ) {
+		foreach ( self::resolve_staff_recipients() as $email => $r ) {
 			if ( ! isset( $recipients[ $email ] ) ) {
 				$recipients[ $email ] = $r;
 			}
@@ -866,9 +961,13 @@ final class NotificationService {
 	 * callers can merge in other parties (e.g. the class instructor) without
 	 * double-sending.
 	 *
+	 * Public static since the grace-window work (pwyw spec §7a): the in-app
+	 * notifier and the grace automation senders address the same staff group,
+	 * and two resolvers would eventually disagree.
+	 *
 	 * @return array<string, array{email:string,name:string}> Keyed by lowercased email.
 	 */
-	private function resolve_staff_recipients(): array {
+	public static function resolve_staff_recipients(): array {
 		$recipients = [];
 
 		$configured = (string) SettingsManager::get( 'notifications.staff_notification_emails', '' );
@@ -962,6 +1061,19 @@ final class NotificationService {
 	 * @param int $client_id  gg_clients.id, or 0 for guests.
 	 */
 	public function handle_instructor_notification( int $booking_id, int $session_id, ?int $client_id ): void {
+		// Rule 157: a course enrollment's child bookings are silenced here and
+		// answered by ONE InstructorEnrollmentEmail covering the whole run,
+		// sent by EnrollmentNotifier after the fan-out. Without this the
+		// instructor of an eight-week course was pinged eight times, seconds
+		// apart, for a single student joining. Separate key from the client-
+		// facing suppressor (rule 53) — a silent comp still tells the
+		// instructor a seat was filled.
+		$suppress_key = EnrollmentNotifier::SUPPRESS_INSTRUCTOR_PREFIX . $booking_id;
+		if ( get_transient( $suppress_key ) ) {
+			delete_transient( $suppress_key );
+			return;
+		}
+
 		// Team Teaching: notify everyone actively teaching the session — the
 		// active lead (the substitute when subbed out, rule 51) plus every
 		// co-instructor — each honoring their OWN cadence. SessionInstructors::
@@ -1003,10 +1115,23 @@ final class NotificationService {
 	// -------------------------------------------------------------------------
 
 	/**
+	 * Lower / upper bounds (hours ahead) of the reminder window.
+	 *
+	 * The cron is twice-daily (12 h apart), so the band MUST be at least 12 h
+	 * wide or a slice of sessions falls between two runs: 20–28 h left a
+	 * 4-hour hole every cycle and a third of classes were never reminded.
+	 * 14 h = the cron period plus a 2 h drift cushion; the NOT EXISTS dedupe
+	 * below keeps the overlap from producing a second email.
+	 */
+	public const REMINDER_WINDOW_START_HOURS = 20;
+	public const REMINDER_WINDOW_END_HOURS   = 34;
+
+	/**
 	 * Queries for bookings that need a 24-hour reminder and sends each one.
 	 *
-	 * The window is NOW + 20 h to NOW + 28 h, giving an 8-hour catch-up band
-	 * that handles cron drift (the schedule is twice-daily / ~12 h).
+	 * The window is NOW + REMINDER_WINDOW_START_HOURS to
+	 * NOW + REMINDER_WINDOW_END_HOURS — wide enough to cover the whole
+	 * twice-daily cron period (see the constants).
 	 *
 	 * A NOT EXISTS sub-query against gg_notifications_log prevents double-sends:
 	 * once a 'reminder' row with status = 'sent' exists for a booking_id,
@@ -1024,8 +1149,8 @@ final class NotificationService {
 			 JOIN %i  s  ON s.id = b.session_id
 			 WHERE b.status    = 'confirmed'
 			   AND s.status    = 'scheduled'
-			   AND s.start_datetime > DATE_ADD( UTC_TIMESTAMP(), INTERVAL 20 HOUR )
-			   AND s.start_datetime < DATE_ADD( UTC_TIMESTAMP(), INTERVAL 28 HOUR )
+			   AND s.start_datetime > DATE_ADD( UTC_TIMESTAMP(), INTERVAL %d HOUR )
+			   AND s.start_datetime < DATE_ADD( UTC_TIMESTAMP(), INTERVAL %d HOUR )
 			   AND NOT EXISTS (
 			       SELECT 1
 			       FROM %i nl
@@ -1033,7 +1158,7 @@ final class NotificationService {
 			         AND nl.related_type        = 'booking'
 			         AND nl.notification_type   = 'reminder'
 			         AND nl.status              = 'sent'
-			   )", DbTables::bookings(), DbTables::sessions(), DbTables::notifications_log() ));
+			   )", DbTables::bookings(), DbTables::sessions(), self::REMINDER_WINDOW_START_HOURS, self::REMINDER_WINDOW_END_HOURS, DbTables::notifications_log() ));
 
 		if ( empty( $bookings ) ) {
 			return;
@@ -1214,12 +1339,26 @@ final class NotificationService {
 		// machinery, plan-accurate wording. Detected off the row itself so
 		
 		global $wpdb;
-		$plan_status = (string) $wpdb->get_var( $wpdb->prepare(
-			'SELECT plan_status FROM %i WHERE id = %d',
+		$cp = $wpdb->get_row( $wpdb->prepare(
+			'SELECT plan_status, grace_until, package_id FROM %i WHERE id = %d',
 			DbTables::client_packages(),
 			$client_package_id
 		) );
-		$is_plan = '' !== $plan_status && 'none' !== $plan_status;
+		$plan_status = (string) ( $cp->plan_status ?? '' );
+		$is_plan     = '' !== $plan_status && 'none' !== $plan_status;
+
+		// Grace window (pwyw spec §7a). Copy discipline: a failed card is
+		// nearly always a BANK problem, not a person problem — name the date
+		// access runs to, never read as a debt notice.
+		$grace_line  = '';
+		$grace_human = self::format_grace_until( $cp->grace_until ?? null );
+		if ( '' !== $grace_human ) {
+			$grace_line = "\n\n" . sprintf(
+				/* translators: %s: date the grace window ends */
+				__( 'No rush and no interruption yet: your booking access continues as normal until %s while this gets sorted out. Card hiccups are almost always a bank-side thing.', 'gather-grove-booking' ),
+				$grace_human
+			);
+		}
 
 		if ( $is_plan ) {
 			$subject = __( 'Action required: payment plan installment failed', 'gather-grove-booking' );
@@ -1228,7 +1367,7 @@ final class NotificationService {
 				/* translators: %s: user name */
 				__( "Hi %s,\n\nWe were unable to process your latest payment plan installment. Please update your payment method so your plan (and your access) isn't interrupted.\n\nIf you have any questions, please contact us.\n\nThank you.", 'gather-grove-booking' ),
 				$user->display_name
-			);
+			) . $grace_line;
 		} else {
 			$subject = __( 'Action required: membership payment failed', 'gather-grove-booking' );
 
@@ -1236,32 +1375,241 @@ final class NotificationService {
 				/* translators: %s: user name */
 				__( "Hi %s,\n\nWe were unable to process your membership payment. Please update your payment method to avoid interruption in your membership.\n\nIf you have any questions, please contact us.\n\nThank you.", 'gather-grove-booking' ),
 				$user->display_name
-			);
+			) . $grace_line;
 		}
 
-		if ( DemoMode::should_block_gg_mail( [ 'to' => $user->user_email, 'subject' => $subject ] ) ) {
+		if ( ! DemoMode::should_block_gg_mail( [ 'to' => $user->user_email, 'subject' => $subject ] ) ) {
+			MailThrottle::dispatch(
+				[
+					'to'      => $user->user_email,
+					'subject' => $subject,
+					'message' => nl2br( esc_html( $body ) ),
+					'headers' => [ 'Content-Type: text/html; charset=UTF-8' ],
+				],
+				[
+					'notification_type' => 'membership_payment_failed',
+					'related_id'        => $client_package_id,
+					'related_type'      => 'client_package',
+					'recipient_user_id' => $user_id,
+				]
+			);
+
+			Logger::info( 'Membership payment failed email sent', [
+				'user_id'            => $user_id,
+				'client_package_id'  => $client_package_id,
+			] );
+		}
+
+		// Both sides (spec §7a): staff hear about every dunning transition
+		// too — a family should never be the one to tell the studio their
+		// payment bounced.
+		$package_name = $cp ? get_the_title( (int) $cp->package_id ) : '';
+		$staff_body   = sprintf(
+			/* translators: 1: member name, 2: membership/package name */
+			__( "A membership payment failed for %1\$s (%2\$s).", 'gather-grove-booking' ),
+			$user->display_name,
+			$package_name
+		);
+		if ( '' !== $grace_human ) {
+			$staff_body .= ' ' . sprintf(
+				/* translators: %s: date the grace window ends */
+				__( 'Their booking access continues until %s under the package\'s grace period; Stripe will retry the charge automatically.', 'gather-grove-booking' ),
+				$grace_human
+			);
+		} else {
+			$staff_body .= ' ' . __( 'Their booking access is paused until the payment is cured; Stripe will retry the charge automatically.', 'gather-grove-booking' );
+		}
+		$this->send_staff_membership_notice(
+			__( 'Membership payment failed', 'gather-grove-booking' ),
+			$staff_body,
+			'membership_payment_failed_staff',
+			$client_package_id
+		);
+	}
+
+	/**
+	 * Fires on gather_grove_membership_payment_cured (webhook, both cure
+	 * sites) — the warm counterpart to the failure email. Both sides again:
+	 * the family hears "all set", staff hear the dunning entry is closed.
+	 *
+	 * @param int $client_package_id Row ID in gg_client_packages.
+	 * @param int $user_id           WP user ID.
+	 */
+	public function send_membership_payment_cured( int $client_package_id, int $user_id ): void {
+		global $wpdb;
+
+		$package_name = (string) $wpdb->get_var( $wpdb->prepare(
+			'SELECT p.post_title FROM %i cp
+			 INNER JOIN ' . $wpdb->posts . ' p ON p.ID = cp.package_id
+			 WHERE cp.id = %d',
+			DbTables::client_packages(),
+			$client_package_id
+		) );
+
+		$user = get_user_by( 'id', $user_id );
+		if ( $user ) {
+			$subject = __( 'All sorted — your membership payment went through', 'gather-grove-booking' );
+			$body    = sprintf(
+				/* translators: 1: user name, 2: membership/package name */
+				__( "Hi %1\$s,\n\nGood news — your %2\$s payment has gone through and everything is back to normal. Your booking access continues uninterrupted.\n\nThanks for getting it sorted, and reach out any time if something looks off.", 'gather-grove-booking' ),
+				$user->display_name,
+				$package_name
+			);
+
+			if ( ! DemoMode::should_block_gg_mail( [ 'to' => $user->user_email, 'subject' => $subject ] ) ) {
+				MailThrottle::dispatch(
+					[
+						'to'      => $user->user_email,
+						'subject' => $subject,
+						'message' => nl2br( esc_html( $body ) ),
+						'headers' => [ 'Content-Type: text/html; charset=UTF-8' ],
+					],
+					[
+						'notification_type' => 'membership_payment_cured',
+						'related_id'        => $client_package_id,
+						'related_type'      => 'client_package',
+						'recipient_user_id' => $user_id,
+					]
+				);
+			}
+		}
+
+		$this->send_staff_membership_notice(
+			__( 'Membership payment cured', 'gather-grove-booking' ),
+			sprintf(
+				/* translators: 1: member name, 2: membership/package name */
+				__( 'The failed payment for %1$s (%2$s) has been cured — access is fully restored and no follow-up is needed.', 'gather-grove-booking' ),
+				$user ? $user->display_name : ( '#' . $client_package_id ),
+				$package_name
+			),
+			'membership_payment_cured_staff',
+			$client_package_id
+		);
+	}
+
+	/**
+	 * Fires on gather_grove_membership_rate_change_scheduled (pwyw spec §7a
+	 * table, last row) — confirms to the family that their change SAVED and
+	 * names when it lands, and tells staff so nobody is surprised at the
+	 * roster. The hook fired unheard from 1.98.0 until this listener.
+	 *
+	 * @param int    $client_package_id Row ID in gg_client_packages.
+	 * @param float  $new_amount        The per-period rate that will apply.
+	 * @param string $effective         UTC datetime the change takes effect.
+	 */
+	public function send_membership_rate_changed( int $client_package_id, float $new_amount, string $effective ): void {
+		global $wpdb;
+
+		$cp = $wpdb->get_row( $wpdb->prepare(
+			'SELECT cp.client_id, cp.package_id, p.post_title AS package_name, c.name AS member_name
+			 FROM %i cp
+			 INNER JOIN ' . $wpdb->posts . ' p ON p.ID = cp.package_id
+			 LEFT JOIN %i c ON c.id = cp.client_id
+			 WHERE cp.id = %d',
+			DbTables::client_packages(),
+			DbTables::clients(),
+			$client_package_id
+		) );
+		if ( ! $cp ) {
 			return;
 		}
 
-		MailThrottle::dispatch(
-			[
-				'to'      => $user->user_email,
-				'subject' => $subject,
-				'message' => nl2br( esc_html( $body ) ),
-				'headers' => [ 'Content-Type: text/html; charset=UTF-8' ],
-			],
-			[
-				'notification_type' => 'membership_payment_failed',
-				'related_id'        => $client_package_id,
-				'related_type'      => 'client_package',
-				'recipient_user_id' => $user_id,
-			]
+		$amount_human    = \GatherGrove\Booking\Utilities\CurrencyHelper::format(
+			$new_amount,
+			(string) SettingsManager::get( 'general.currency', 'USD' )
 		);
+		$effective_human = self::format_grace_until( $effective );
+		$member_name     = (string) ( $cp->member_name ?? '' );
 
-		Logger::info( 'Membership payment failed email sent', [
-			'user_id'            => $user_id,
-			'client_package_id'  => $client_package_id,
-		] );
+		$user_id = ActivityEmitter::resolve_user_id_from_client_id( (int) $cp->client_id );
+		$user    = $user_id > 0 ? get_user_by( 'id', $user_id ) : false;
+		if ( $user ) {
+			$subject = __( 'Your rate change is saved', 'gather-grove-booking' );
+			$body    = sprintf(
+				/* translators: 1: user name, 2: membership/package name, 3: formatted new rate, 4: date the change takes effect */
+				__( "Hi %1\$s,\n\nYour %2\$s rate change is saved: from %4\$s you'll pay %3\$s. Your current period is unchanged — the new rate simply applies from your next renewal.\n\nWe'll never ask you to explain your number. Thanks for being here.", 'gather-grove-booking' ),
+				$user->display_name,
+				(string) $cp->package_name,
+				$amount_human,
+				'' !== $effective_human ? $effective_human : __( 'your next renewal', 'gather-grove-booking' )
+			);
+
+			if ( ! DemoMode::should_block_gg_mail( [ 'to' => $user->user_email, 'subject' => $subject ] ) ) {
+				MailThrottle::dispatch(
+					[
+						'to'      => $user->user_email,
+						'subject' => $subject,
+						'message' => nl2br( esc_html( $body ) ),
+						'headers' => [ 'Content-Type: text/html; charset=UTF-8' ],
+					],
+					[
+						'notification_type' => 'membership_rate_changed',
+						'related_id'        => $client_package_id,
+						'related_type'      => 'client_package',
+						'recipient_user_id' => $user_id,
+					]
+				);
+			}
+		}
+
+		$this->send_staff_membership_notice(
+			__( 'Sliding-scale rate changed', 'gather-grove-booking' ),
+			sprintf(
+				/* translators: 1: member name, 2: membership/package name, 3: formatted new rate, 4: date the change takes effect */
+				__( '%1$s changed their %2$s rate to %3$s, effective %4$s. In-band changes need no approval — this is visibility, not a request.', 'gather-grove-booking' ),
+				'' !== $member_name ? $member_name : ( 'Client #' . (int) $cp->client_id ),
+				(string) $cp->package_name,
+				$amount_human,
+				'' !== $effective_human ? $effective_human : __( 'next renewal', 'gather-grove-booking' )
+			),
+			'membership_rate_changed_staff',
+			$client_package_id
+		);
+	}
+
+	/**
+	 * One staff email per dunning/rate event — resolve_staff_recipients()'s
+	 * fan-out (configured CSV, else every gg_manage_bookings holder), deduped,
+	 * demo-gated, one MailThrottle audit row per recipient.
+	 */
+	private function send_staff_membership_notice( string $subject, string $body, string $type, int $client_package_id ): void {
+		foreach ( self::resolve_staff_recipients() as $r ) {
+			if ( DemoMode::should_block_gg_mail( [ 'to' => $r['email'], 'subject' => $subject ] ) ) {
+				continue;
+			}
+			MailThrottle::dispatch(
+				[
+					'to'      => $r['email'],
+					'subject' => $subject,
+					'message' => nl2br( esc_html( $body ) ),
+					'headers' => [ 'Content-Type: text/html; charset=UTF-8' ],
+				],
+				[
+					'notification_type' => $type,
+					'related_id'        => $client_package_id,
+					'related_type'      => 'client_package',
+				]
+			);
+		}
+	}
+
+	/**
+	 * A UTC DB datetime as a member-facing local date ('' when unset/past).
+	 */
+	private static function format_grace_until( ?string $utc ): string {
+		if ( null === $utc || '' === trim( (string) $utc ) ) {
+			return '';
+		}
+		try {
+			$dt = DateTimeHelper::from_db( (string) $utc );
+			if ( $dt->getTimestamp() <= time() ) {
+				return '';
+			}
+			return DateTimeHelper::to_local( $dt, DateTimeHelper::get_site_timezone() )
+				->format( (string) SettingsManager::get( 'general.date_format', 'F j, Y' ) );
+		} catch ( \Throwable ) {
+			return '';
+		}
 	}
 
 	/**

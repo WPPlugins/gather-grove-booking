@@ -20,7 +20,6 @@ declare( strict_types=1 );
 namespace GatherGrove\Booking\Services;
 
 use GatherGrove\Booking\Models\DbTables;
-use GatherGrove\Booking\Utilities\DateTimeHelper;
 use GatherGrove\Booking\Utilities\Logger;
 
 defined( 'ABSPATH' ) || exit;

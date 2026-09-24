@@ -10,7 +10,7 @@
     "require-dev": {
         "phpunit/phpunit": "^9.6",
         "wp-coding-standards/wpcs": "^3.1",
-        "wp-phpunit/wp-phpunit": "^6.4",
+        "wp-phpunit/wp-phpunit": ">=6.5",
         "yoast/phpunit-polyfills": "^2.0"
     },
     "autoload": {
@@ -20,7 +20,10 @@
     },
     "autoload-dev": {
         "psr-4": {
-            "GatherGrove\\Booking\\Tests\\": "tests/"
+            "GatherGrove\\Booking\\Tests\\": "tests/",
+            "GatherGrove\\Booking\\Tests\\Unit\\": "tests/unit/",
+            "GatherGrove\\Booking\\Tests\\Integration\\": "tests/integration/",
+            "GatherGrove\\Booking\\Tests\\WpIntegration\\": "tests/wp-integration/"
         }
     },
     "scripts": {
@@ -30,10 +33,10 @@
         ],
         "test:unit": "phpunit -c phpunit.xml.dist",
         "test:integration": "phpunit -c phpunit-integration.xml.dist",
-        "lint": "phpcs --standard=WordPress src/",
-        "lint:fix": "phpcbf --standard=WordPress src/",
-        "lint:conventions": "bash bin/check-conventions.sh",
-        "lint:wporg": "bash bin/check-wporg-sniffs.sh"
+        "lint": "phpcs --standard=phpcs.xml.dist",
+        "lint:fix": "phpcbf --standard=phpcs.xml.dist",
+        "lint:conventions": "bash bin/shared/check-conventions.sh",
+        "lint:wporg": "bash bin/shared/check-wporg-sniffs.sh"
     },
     "config": {
         "optimize-autoloader": false,

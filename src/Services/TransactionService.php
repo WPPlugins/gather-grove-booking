@@ -65,7 +65,7 @@ final class TransactionService {
 			// switch.
 			'is_demo'           => isset( $args['is_demo'] )
 				? (int) (bool) $args['is_demo']
-				: self::infer_is_demo( (int) ( $args['booking_id'] ?? 0 ) ),
+				: self::infer_is_demo( $args ),
 			'client_package_id' => $args['client_package_id'] ?? null,
 			'booking_id'        => $args['booking_id'] ?? null,
 			'package_id'        => $args['package_id'] ?? null,
@@ -105,16 +105,55 @@ final class TransactionService {
 	/**
 	 * Infer the is_demo flag for a transaction that didn't state one.
 	 *
-	 * Defers to the named booking when there is one — that row is the record of
-	 * whether this money was real. Falls back to the site-wide switch only for
-	 * transactions with no booking behind them (package purchases, gift cards,
-	 * manual adjustments), where nothing more specific is knowable.
+	 * Asks the most specific thing available, in order: the booking, then the offering,
+	 * then the site-wide switch.
+	 *
+	 * 🚨 **The offering step is why real revenue used to vanish.** The old version looked
+	 * only at `booking_id` and fell back to `is_active()` for everything else — but
+	 * memberships, packages and gift cards have no booking, so on a site running Demo Mode
+	 * every one of them was stamped demo regardless of `gg_is_live`. A genuine $30 Grove
+	 * Hosting subscription was charged by Stripe and then filed as fake: money received,
+	 * Reports showing $0.00, and the nightly purge free to reclaim the only record of it.
+	 *
+	 * That is the exact mirror of the comp-gate bug — a global `is_active()` standing in
+	 * for a per-record question. The comp gate let the charge through because the package
+	 * was live; the ledger then disagreed with it.
+	 *
+	 * `should_comp_package()` is the right predicate rather than a coincidence: "would this
+	 * have been comped?" and "is this demo money?" are the same question, so the ledger and
+	 * the money rail cannot drift apart by construction.
+	 *
+	 * @param array<string, mixed> $args The log() args; may carry booking_id, package_id
+	 *                                   and/or client_package_id.
 	 */
-	private static function infer_is_demo( int $booking_id ): int {
+	private static function infer_is_demo( array $args ): int {
+		$booking_id = (int) ( $args['booking_id'] ?? 0 );
 		if ( $booking_id > 0 ) {
 			return DemoMode::is_demo_booking( $booking_id ) ? 1 : 0;
 		}
 
+		$package_id = (int) ( $args['package_id'] ?? 0 );
+
+		// A promo/refund row often names only the client_package it adjusts; resolve that
+		// back to its offering rather than falling through to the site-wide switch.
+		if ( $package_id <= 0 ) {
+			$client_package_id = (int) ( $args['client_package_id'] ?? 0 );
+			if ( $client_package_id > 0 ) {
+				global $wpdb;
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- single id read; table via DbTables.
+				$package_id = (int) $wpdb->get_var(
+					$wpdb->prepare( 'SELECT package_id FROM %i WHERE id = %d', DbTables::client_packages(), $client_package_id )
+				);
+			}
+		}
+
+		if ( $package_id > 0 ) {
+			return DemoMode::should_comp_package( $package_id ) ? 1 : 0;
+		}
+
+		// Nothing named an offering — a gift card or a manual adjustment. The site-wide
+		// switch is genuinely all there is here, and demo is the safe answer: a demo row
+		// wrongly counted as real inflates a studio's revenue, which is the worse error.
 		return DemoMode::is_active() ? 1 : 0;
 	}
 
@@ -234,6 +273,10 @@ final class TransactionService {
 		'enrollment_purchase',
 		'gift_card_purchase',
 		'plan_installment',
+		// A deposit balance settled at the desk (BookingsPage::ajax_settle_balance)
+		// is money received — it was absent here, so settled deposits never
+		// reached a revenue report (audit B26).
+		'offline_payment',
 	];
 
 	/**
@@ -274,6 +317,12 @@ final class TransactionService {
 	/**
 	 * Fetches a paginated list of transactions with client and package info.
 	 *
+	 * Household dependents (children) have no WP user of their own, so the
+	 * display name and email fall back through the gg_clients row and then
+	 * the household payer. Resolving names only via {$wpdb->users} left every
+	 * dependent's transaction rendering with a blank Client column even though
+	 * the row itself was present and counted in revenue.
+	 *
 	 * @param string $start    UTC start datetime.
 	 * @param string $end      UTC end datetime.
 	 * @param int    $page     Current page number.
@@ -301,15 +350,31 @@ final class TransactionService {
 			$wpdb->prepare(
 				"SELECT
 				  t.*,
-				  c.user_id      AS wp_user_id,
-				  u.display_name AS client_name,
-				  u.user_email   AS client_email,
-				  p.post_title   AS package_name
+				  c.user_id AS wp_user_id,
+				  COALESCE(
+				    NULLIF( u.display_name, '' ),
+				    NULLIF( c.name, '' ),
+				    NULLIF( hpu.display_name, '' ),
+				    NULLIF( hp.name, '' )
+				  ) AS client_name,
+				  COALESCE(
+				    NULLIF( u.user_email, '' ),
+				    NULLIF( c.email, '' ),
+				    NULLIF( hpu.user_email, '' ),
+				    NULLIF( hp.email, '' )
+				  ) AS client_email,
+				  NULLIF( hp.name, '' )    AS payer_name,
+				  c.household_parent_id    AS household_parent_id,
+				  p.post_title             AS package_name
 				 FROM %i t
 				 LEFT JOIN %i c
 				   ON c.id = t.client_id
 				 LEFT JOIN {$wpdb->prefix}users u
 				   ON u.ID = c.user_id
+				 LEFT JOIN %i hp
+				   ON hp.id = c.household_parent_id
+				 LEFT JOIN {$wpdb->prefix}users hpu
+				   ON hpu.ID = hp.user_id
 				 LEFT JOIN {$wpdb->prefix}posts p
 				   ON t.package_id = p.ID
 				 WHERE t.created_at BETWEEN %s AND %s
@@ -317,6 +382,7 @@ final class TransactionService {
 				 ORDER BY t.created_at DESC
 				 LIMIT %d OFFSET %d",
 				DbTables::transactions(),
+				DbTables::clients(),
 				DbTables::clients(),
 				$start,
 				$end,

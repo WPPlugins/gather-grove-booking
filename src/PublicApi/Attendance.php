@@ -82,4 +82,74 @@ final class Attendance {
 
 		return null !== $found;
 	}
+
+	/**
+	 * Have these two people been in the same class?
+	 *
+	 * Added for Communities DM slice M5: a studio wanted members able to
+	 * message "people who are in their classes", and Communities cannot answer
+	 * that — a class roster is Booking's fact, and a Booking session is not a
+	 * Communities Space. This is the smallest question that settles it.
+	 *
+	 * **Both ids are WP user ids**, unlike {@see self::has_attended()} whose
+	 * second argument is a `ggrove_instructor` post id. The asymmetry there is
+	 * inherent (an instructor of record IS a post); here both sides are simply
+	 * people, so both are users.
+	 *
+	 * ⚠ **Attendance, not booking.** The join is `status = 'attended'` on both
+	 * sides, matching `has_attended()`. Two people who each booked a class that
+	 * one of them never turned up to were not in a room together, and this must
+	 * not say they were — it is about to widen who may send a private message.
+	 *
+	 * ⚠ Symmetric by construction, and callers rely on it: Communities Gate 2
+	 * is direction-agnostic, so `share_a_session( $a, $b )` and
+	 * `share_a_session( $b, $a )` must never disagree.
+	 *
+	 * Query shape: resolve both users to client ids first (UNIQUE KEY user_id),
+	 * then self-join attendance on `session_id` — the `session_booking` unique
+	 * has `session_id` as its prefix, so both sides of the join are indexed.
+	 */
+	public static function share_a_session( int $member_a, int $member_b ): bool {
+		global $wpdb;
+
+		if ( $member_a <= 0 || $member_b <= 0 || $member_a === $member_b ) {
+			return false;
+		}
+
+		$clients_t = DbTables::clients();
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Facade read; table via DbTables; values parameterized.
+		$client_a = $wpdb->get_var( $wpdb->prepare( "SELECT id FROM %i WHERE user_id = %d", $clients_t, $member_a ) );
+		if ( null === $client_a ) {
+			return false;
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Facade read; table via DbTables; values parameterized.
+		$client_b = $wpdb->get_var( $wpdb->prepare( "SELECT id FROM %i WHERE user_id = %d", $clients_t, $member_b ) );
+		if ( null === $client_b ) {
+			return false;
+		}
+
+		$attendance_t = DbTables::attendance();
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Facade read; table via DbTables; values parameterized.
+		$found = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT 1
+				 FROM %i a
+				 INNER JOIN %i b ON b.session_id = a.session_id
+				 WHERE a.client_id = %d
+				   AND b.client_id = %d
+				   AND a.status = 'attended'
+				   AND b.status = 'attended'
+				 LIMIT 1",
+				$attendance_t,
+				$attendance_t,
+				(int) $client_a,
+				(int) $client_b
+			)
+		);
+
+		return null !== $found;
+	}
 }

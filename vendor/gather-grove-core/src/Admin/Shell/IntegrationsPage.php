@@ -52,8 +52,8 @@ final class IntegrationsPage {
 	 */
 	private static function render_tile( array $module ): void {
 		$id          = (string) ( $module['id'] ?? '' );
-		$label       = (string) ( $module['label'] ?? $id );
-		$description = (string) ( $module['description'] ?? '' );
+		$label       = Contract::resolve( $module['label'] ?? $id );
+		$description = Contract::resolve( $module['description'] ?? '' );
 		$version     = (string) ( $module['version'] ?? '' );
 
 		echo '<div class="gg-shell-card gg-shell-tile">';

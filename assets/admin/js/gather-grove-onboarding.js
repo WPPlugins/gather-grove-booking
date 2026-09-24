@@ -15,7 +15,7 @@
  * admin pages doesn't touch the server (we just append ?gg_tour_step=N
  * to outbound links).
  *
- * Targets reference stable wp-admin selectors (#toplevel_page_gg-dashboard,
+ * Targets reference stable wp-admin selectors (#toplevel_page_gg-booking-dashboard,
  * etc.). When a step's target isn't on the current page, the tooltip
  * centers itself and the step copy explains "click below to go there."
  * ============================================================================= */
@@ -35,13 +35,13 @@
 		{
 			title:  '🌿 Welcome to Gather Grove',
 			body:   'This 60-second tour shows you where the key controls live in your admin. You can dismiss anytime — your setup progress is tracked separately by the Getting Started checklist.',
-			target: '#toplevel_page_gg-dashboard',
+			target: '#toplevel_page_gg-booking-dashboard',
 			link:   null,
 		},
 		{
 			title:  'Studio identity',
 			body:   'Studio name, timezone, currency, and the URLs of your main pages live in Settings → General. Set these first so confirmation emails and the booking widget know how to identify your studio.',
-			target: '#toplevel_page_gg-dashboard',
+			target: '#toplevel_page_gg-booking-dashboard',
 			link:   'admin.php?page=gg-booking-settings&tab=general',
 			linkLabel: 'Open General Settings',
 		},

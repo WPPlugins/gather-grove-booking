@@ -14,6 +14,7 @@ namespace GatherGrove\Booking\REST\Controllers;
 defined( 'ABSPATH' ) || exit;
 
 use GatherGrove\Booking\Models\DbTables;
+use GatherGrove\Booking\Services\ClientService;
 use GatherGrove\Booking\Services\PromoCodeService;
 use GatherGrove\Booking\Services\PromoGrantService;
 
@@ -45,8 +46,16 @@ final class PromoController {
 						'required'          => true,
 						'sanitize_callback' => 'sanitize_key',
 						'validate_callback' => function ( $value ): bool {
-							return in_array( $value, [ 'dropin', 'packages', 'memberships' ], true );
+							return in_array( $value, [ 'dropin', 'packages', 'memberships', 'appointments' ], true );
 						},
+					],
+					// Appointments (#181): the ggrove_service being booked. Carried
+					// for parity with class_id / future per-service targeting;
+					// validate() ignores it today (no per-service restriction).
+					'service_id' => [
+						'required'          => false,
+						'sanitize_callback' => 'absint',
+						'default'           => 0,
 					],
 					'amount' => [
 						'required'          => true,
@@ -58,6 +67,15 @@ final class PromoController {
 						},
 					],
 					'class_id' => [
+						'required'          => false,
+						'sanitize_callback' => 'absint',
+						'default'           => 0,
+					],
+					// Packages / memberships / enrollment (1.164.0): the
+					// ggrove_package being bought. Carries the package-restriction
+					// gate, so a code locked to one product answers honestly here
+					// instead of previewing a discount the purchase then refuses.
+					'package_id' => [
 						'required'          => false,
 						'sanitize_callback' => 'absint',
 						'default'           => 0,
@@ -142,6 +160,7 @@ final class PromoController {
 		$class_id = absint( $request->get_param( 'class_id' ) );
 		$email    = (string) $request->get_param( 'email' );
 		$quantity = max( 1, absint( $request->get_param( 'quantity' ) ) );
+		$package_id = absint( $request->get_param( 'package_id' ) );
 
 		// Resolve email + client_id for logged-in users when not supplied.
 		$client_id = 0;
@@ -160,10 +179,22 @@ final class PromoController {
 			);
 		}
 
-		$result = PromoCodeService::validate( $code, $context, $amount, $class_id, $email, $client_id, $quantity );
+		$result = PromoCodeService::validate( $code, $context, $amount, $class_id, $email, $client_id, $quantity, $package_id );
 
 		if ( $result['valid'] ) {
 			return new \WP_REST_Response( $result, 200 );
+		}
+
+		// An anonymous caller supplied the email, so a per-client answer would
+		// tell them whether THAT address is an existing customer — or, for a
+		// birthday code (1.178.0), which month that person was born in. One
+		// message for every client-keyed gate; the booking re-validates anyway
+		// (rule 68). A birthday code points them at signing in instead.
+		if ( ! is_user_logged_in() && in_array( $result['reason'] ?? '', [ 'per_client_limit', 'new_clients_only' ], true ) ) {
+			$result['message'] = __( 'This promo code cannot be applied to this order.', 'gather-grove-booking' );
+		}
+		if ( ! is_user_logged_in() && 'birthday_month' === ( $result['reason'] ?? '' ) ) {
+			$result['message'] = __( 'This is a birthday code — sign in to your account to use it.', 'gather-grove-booking' );
 		}
 
 		return new \WP_Error(
@@ -230,6 +261,13 @@ final class PromoController {
 				$current->ID
 			)
 		);
+
+		// 🚨 member_count is the caller's claim; the household is the fact.
+		// Unclamped, a single-person household asked for 20 and got the
+		// large-family tier on twenty separate bookings from one redemption.
+		// manageable_client_ids() includes the actor, so its size IS the
+		// largest order this payer can place.
+		$member_count = min( $member_count, max( 1, count( ClientService::manageable_client_ids( $client_id ) ) ) );
 
 		// Validate ONCE for the whole order — full gates (rule 68). The per-member
 		// bookings then skip the gates and just re-derive the discount. member_count

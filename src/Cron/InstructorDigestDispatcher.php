@@ -144,12 +144,8 @@ final class InstructorDigestDispatcher {
 	private function send_digest_for_instructor( object $instructor, string $since_dt, string $cadence ): void {
 		global $wpdb;
 
-		// Team Teaching: include co-taught sessions (active lead / sub / co).
-		// The WHERE below is the literal form of the shared "assigned"
-		// predicate — lead-when-not-subbed OR active substitute OR junction
-		// co-instructor — written identically in InstructorDashboardWidget,
-		// InstructorClassesTab and InstructorCalendarFeed; the id is bound
-		// once per branch.
+		// Team Teaching: include co-taught sessions (active lead / sub / co) —
+		// SessionInstructors::assigned_clause() written out with placeholders.
 		$iid = (int) $instructor->ID;
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
@@ -173,8 +169,8 @@ final class InstructorDigestDispatcher {
 				 LEFT JOIN {$wpdb->prefix}posts lp
 					ON s.location_id = lp.ID
 				 WHERE ( ( s.is_substitute = 0 AND s.instructor_id = %d )
-				   OR ( s.is_substitute = 1 AND s.sub_instructor_id = %d )
-				   OR EXISTS ( SELECT 1 FROM %i si WHERE si.session_id = s.id AND si.instructor_id = %d ) )
+				      OR ( s.is_substitute = 1 AND s.sub_instructor_id = %d )
+				      OR EXISTS ( SELECT 1 FROM %i si WHERE si.session_id = s.id AND si.instructor_id = %d ) )
 				   AND b.status        = 'confirmed'
 				   AND b.created_at   >= %s
 				 ORDER BY s.start_datetime ASC, b.created_at ASC",

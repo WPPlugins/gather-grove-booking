@@ -67,19 +67,4 @@ final class CurrencyHelper {
 		// ambiguous (e.g. 'JPY 12.00').
 		return $sign . $currency . ' ' . $formatted;
 	}
-
-	/**
-	 * Converts a float dollar amount to the smallest currency unit (cents).
-	 *
-	 * Required by the Stripe API.
-	 *
-	 * @param float  $amount    Dollar amount.
-	 * @param string $currency  ISO 4217 currency code.
-	 *
-	 * @return int  Amount in cents (or equivalent).
-	 */
-	public static function to_stripe_amount( float $amount, string $currency = 'USD' ): int {
-		// TODO: Handle zero-decimal currencies (JPY, etc.).
-		return (int) round( $amount * 100 );
-	}
 }

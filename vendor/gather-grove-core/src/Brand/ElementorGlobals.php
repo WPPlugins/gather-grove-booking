@@ -35,6 +35,122 @@ final class ElementorGlobals {
 	 * declarations for every system + custom color and typography entry on the
 	 * active kit. '' when Elementor isn't loaded or no kit is configured.
 	 */
+	/**
+	 * The kit's colours as RESOLVED HEX, keyed by Elementor's slot id.
+	 *
+	 * 🚨 **`inline_css()` cannot serve email, and that is not a detail.** It
+	 * emits `--e-global-color-*` custom properties, which work on the front end
+	 * for exactly one reason: a browser resolves `var()`. **No email client
+	 * does** — Outlook has no concept of custom properties and Gmail strips
+	 * them — so an email that inherited the Elementor tier through CSS would
+	 * inherit nothing at all and silently fall back.
+	 *
+	 * That is precisely what happened. `ecosystem-conventions.md` documents the
+	 * cascade as *studio brand → Elementor global → Gather Grove default*, and
+	 * the front end really does honour all three. Email only ever consulted the
+	 * first and the last, because the middle tier existed solely as CSS. A
+	 * studio whose whole site was coral sent deep-forest-green newsletters and
+	 * nothing anywhere reported a problem.
+	 *
+	 * 🔑 So the middle tier has to be readable as VALUES, in PHP, by anything
+	 * that renders without a browser. That is this method.
+	 *
+	 * @return array<string, string> e.g. `[ 'primary' => '#F16B71', 'secondary' => '#E89B1F' ]`.
+	 */
+	public static function colors(): array {
+		$kit = self::active_kit();
+
+		if ( null === $kit ) {
+			return array();
+		}
+
+		$settings = method_exists( $kit, 'get_settings_for_display' )
+			? (array) $kit->get_settings_for_display()
+			: array();
+
+		$out = array();
+
+		foreach ( array( 'system_colors', 'custom_colors' ) as $bucket ) {
+			foreach ( (array) ( $settings[ $bucket ] ?? array() ) as $entry ) {
+				if ( ! is_array( $entry ) ) {
+					continue;
+				}
+
+				$id  = self::sanitize_id( (string) ( $entry['_id'] ?? '' ) );
+				$hex = self::sanitize_hex( (string) ( $entry['color'] ?? '' ) );
+
+				// ⚠ System colours are read first and not overwritten by a
+				// custom colour that happens to share an id. `primary` means
+				// the kit's primary.
+				if ( '' !== $id && '' !== $hex && ! isset( $out[ $id ] ) ) {
+					$out[ $id ] = $hex;
+				}
+			}
+		}
+
+		return $out;
+	}
+
+	/**
+	 * The kit's typography as FAMILY NAMES, keyed by Elementor's slot id.
+	 *
+	 * 🔑 The counterpart of {@see colors()}, and it exists for the same reason:
+	 * `inline_css()` emits `--e-global-typography-*` custom properties that
+	 * no inbox resolves, so "the Elementor global fonts do not work in the
+	 * emails" was a report about a bridge that was CSS-only. This returns the
+	 * family a studio chose (`Playfair Display`, `Open Sans`) so an email
+	 * consumer can import it for the inboxes that load web fonts and pair it
+	 * with a web-safe stack for the ones that do not.
+	 *
+	 * ⚠ A family name, not a stack. Elementor stores the bare name and the
+	 * caller decides the fallback; guessing serif-versus-sans from a name is
+	 * a heuristic that belongs beside the choice, not here.
+	 *
+	 * @return array<string, string> e.g. `[ 'primary' => 'Playfair Display', 'text' => 'Open Sans' ]`.
+	 */
+	public static function typography(): array {
+		$kit = self::active_kit();
+
+		if ( null === $kit ) {
+			return array();
+		}
+
+		$settings = method_exists( $kit, 'get_settings_for_display' )
+			? (array) $kit->get_settings_for_display()
+			: array();
+
+		$out = array();
+
+		foreach ( array( 'system_typography', 'custom_typography' ) as $bucket ) {
+			foreach ( (array) ( $settings[ $bucket ] ?? array() ) as $entry ) {
+				if ( ! is_array( $entry ) ) {
+					continue;
+				}
+
+				$id     = self::sanitize_id( (string) ( $entry['_id'] ?? '' ) );
+				$family = self::sanitize_family( (string) ( $entry['typography_font_family'] ?? '' ) );
+
+				// ⚠ System slots first, never overwritten by a custom entry
+				// sharing an id — the same rule `colors()` keeps.
+				if ( '' !== $id && '' !== $family && ! isset( $out[ $id ] ) ) {
+					$out[ $id ] = $family;
+				}
+			}
+		}
+
+		return $out;
+	}
+
+	/**
+	 * A family name as letters, digits and spaces — what a Google Fonts URL
+	 * and a `font-family` declaration can both carry safely.
+	 */
+	private static function sanitize_family( string $family ): string {
+		$family = (string) preg_replace( '/[^A-Za-z0-9 ]/', '', $family );
+
+		return trim( (string) preg_replace( '/\s+/', ' ', $family ) );
+	}
+
 	public static function inline_css(): string {
 		$kit = self::active_kit();
 		if ( null === $kit ) {
@@ -157,7 +273,11 @@ final class ElementorGlobals {
 	 * they merge with downstream stacks cleanly.
 	 */
 	private static function css_font_family( string $family ): string {
-		$family = preg_replace( '/\s+/u', ' ', $family ) ?? $family;
+		// A kit is admin-written, but a family name is still a raw string on
+		// its way into a `:root{}` block: nothing that could close the
+		// declaration or the block gets through.
+		$family = (string) preg_replace( '/[;{}\\\\"\'\r\n]|\/\*/', '', $family );
+		$family = trim( preg_replace( '/\s+/u', ' ', $family ) ?? $family );
 		if ( str_contains( $family, ' ' ) ) {
 			return '"' . str_replace( '"', '', $family ) . '"';
 		}

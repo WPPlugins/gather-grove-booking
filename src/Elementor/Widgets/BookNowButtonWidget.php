@@ -45,6 +45,22 @@ final class BookNowButtonWidget extends \Elementor\Widget_Base {
 		return [ 'gather-grove-booking' ];
 	}
 
+	/**
+	 * Rule 4 — the shared stylesheet / core script load only when a Booking
+	 * widget is actually on the page: declared here, enqueued by Elementor at
+	 * render, the way Stripe.js already rides on get_script_depends().
+	 *
+	 * @return string[]
+	 */
+	public function get_script_depends(): array {
+		return [ 'gather-grove-booking-core' ];
+	}
+
+	/** @return string[] */
+	public function get_style_depends(): array {
+		return [ 'gather-grove-booking' ];
+	}
+
 	public function get_keywords(): array {
 		return [ 'book', 'booking', 'class', 'button', 'cta', 'gather grove' ];
 	}

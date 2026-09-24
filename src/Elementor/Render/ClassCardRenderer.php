@@ -23,6 +23,7 @@ use GatherGrove\Booking\Services\CapacityService;
 use GatherGrove\Booking\Utilities\ClassColorHelper;
 use GatherGrove\Booking\Utilities\ClassMedia;
 use GatherGrove\Booking\Utilities\ClassPrice;
+use GatherGrove\Booking\Utilities\ClassTerms;
 use GatherGrove\Booking\Utilities\DateTimeHelper;
 
 defined( 'ABSPATH' ) || exit;
@@ -108,28 +109,28 @@ final class ClassCardRenderer {
 		$category_term = null;
 
 		if ( $show_type ) {
-			$types = wp_get_post_terms( $class_id, 'ggrove_class_type' );
+			$types = ClassTerms::get( $class_id, 'ggrove_class_type' );
 			if ( ! empty( $types ) && ! is_wp_error( $types ) ) {
 				$type_term = $types[0];
 			}
 		}
 
 		if ( $show_level ) {
-			$levels = wp_get_post_terms( $class_id, 'ggrove_class_level' );
+			$levels = ClassTerms::get( $class_id, 'ggrove_class_level' );
 			if ( ! empty( $levels ) && ! is_wp_error( $levels ) ) {
 				$level_term = $levels[0];
 			}
 		}
 
 		if ( $show_age ) {
-			$ages = wp_get_post_terms( $class_id, 'ggrove_class_age' );
+			$ages = ClassTerms::get( $class_id, 'ggrove_class_age' );
 			if ( ! empty( $ages ) && ! is_wp_error( $ages ) ) {
 				$age_term = $ages[0];
 			}
 		}
 
 		if ( $show_category ) {
-			$cats = wp_get_post_terms( $class_id, 'ggrove_class_category' );
+			$cats = ClassTerms::get( $class_id, 'ggrove_class_category' );
 			if ( ! empty( $cats ) && ! is_wp_error( $cats ) ) {
 				$category_term = $cats[0];
 			}

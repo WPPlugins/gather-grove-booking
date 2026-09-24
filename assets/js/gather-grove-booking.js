@@ -15,6 +15,31 @@
  *   - Package Shop modal: standalone package purchase via Stripe
  */
 
+// Package Shop modal state — the Stripe handles and the applied promo —
+// lives on the shared namespace. The old window.ggPackage* / window.ggShop*
+// names remain as live aliases (accessors onto the same slots), so anything
+// still reading them sees the current value.
+( function () {
+	var ns = window.gatherGroveBooking;
+	if ( ! ns ) {
+		return;
+	}
+	ns.packageShop = ns.packageShop || { stripe: null, elements: null, cardElement: null, promoId: 0, discount: 0 };
+	[
+		[ 'ggPackageStripe', 'stripe' ],
+		[ 'ggPackageElements', 'elements' ],
+		[ 'ggPackageCardElement', 'cardElement' ],
+		[ 'ggShopPromoId', 'promoId' ],
+		[ 'ggShopDiscount', 'discount' ]
+	].forEach( function ( pair ) {
+		Object.defineProperty( window, pair[ 0 ], {
+			configurable: true,
+			get: function () { return window.gatherGroveBooking.packageShop[ pair[ 1 ] ]; },
+			set: function ( value ) { window.gatherGroveBooking.packageShop[ pair[ 1 ] ] = value; }
+		} );
+	} );
+} )();
+
 ( function () {
 	'use strict';
 
@@ -305,10 +330,13 @@
 				var cardWrapper = document.getElementById( 'gg-booking-card-wrapper' );
 
 				// Show card when drop-in has a price (fixed OR PWYW), when
-				// purchasing a paid package, or for a split payment (balance
-				// covers part, the card covers the remainder — rule 85).
+				// purchasing a paid package, when starting a membership
+				// in-flow (subscribe-and-book — the same mounted card feeds
+				// the subscription's payment method), or for a split payment
+				// (balance covers part, the card covers the remainder — rule 85).
 				var needsCard = ( method === 'dropin' && ( price > 0 || isPwyw ) )
 					|| ( method === 'package' && ! isOwned && price > 0 )
+					|| ( method === 'subscribe' && price > 0 )
 					|| method === 'balance_and_card';
 
 				if ( cardWrapper ) {
@@ -453,11 +481,13 @@
 
 			// Per-member amount: chosen_amount when PWYW is active, else drop-in.
 			var amount = parseFloat( getConfig( 'dropinPrice', 0 ) ) || 0;
-			var pwywWrap = document.getElementById( 'gg-pwyw-wrapper' );
+			var pwywWrap = document.getElementById( 'gg-booking-pwyw-wrapper' );
 			if ( pwywWrap && pwywWrap.style.display !== 'none' ) {
 				var chosenEl = form.querySelector( 'input[name="chosen_amount"]' );
 				var chosen   = chosenEl ? parseFloat( chosenEl.value ) : NaN;
-				if ( ! isNaN( chosen ) && chosen > 0 ) {
+				// `>= 0` for the same reason as the submit path: a chosen 0 is
+				// the real base to price a promo against, not a missing answer.
+				if ( ! isNaN( chosen ) && chosen >= 0 ) {
 					amount = chosen;
 				}
 			}
@@ -925,6 +955,12 @@
 				.then( parseResponse )
 				.then( function ( result ) {
 					save.disabled = false;
+					if ( result.ok && result.body && result.body.invite ) {
+						// Linking an adult sends an invitation; they join on accept.
+						if ( emailEl ) { emailEl.value = ''; }
+						setFeedback( result.body.message || '', true );
+						return;
+					}
 					if ( ! result.ok || ! result.body || ! result.body.client_id ) {
 						setFeedback(
 							( result.body && result.body.message ) ||
@@ -949,6 +985,29 @@
 	}
 
 	/**
+	 * Explains why an adult who was just linked has NOT appeared as a bookable
+	 * option — the one moment a payer would otherwise think the add silently
+	 * failed. Says what happened, and what the other person has to do.
+	 *
+	 * Lives on the selector root rather than in the add-form's feedback slot,
+	 * which the caller clears immediately after a successful add. Survives the
+	 * collapsed `--empty` state too: that only hides the label and the options.
+	 */
+	function showLinkedAdultNote( selector, name ) {
+		var note = selector.querySelector( '.gg-booking-member-selector__linked-note' );
+		if ( ! note ) {
+			note = document.createElement( 'p' );
+			note.className = 'gg-booking-member-selector__linked-note';
+			note.setAttribute( 'role', 'status' );
+			selector.appendChild( note );
+		}
+		note.textContent = ( name ? name : 'That person' )
+			+ ' has been added to your household. Because they have their own account,'
+			+ ' they choose whether you can book for them — they can turn that on from'
+			+ ' the Household section of their account, or the studio can set it up.';
+	}
+
+	/**
 	 * Appends a freshly-added household member to the selector and selects it,
 	 * firing a change so the member-state handler runs. Matches the selector's
 	 * input type — checkbox on the booking form (multi-select), radio elsewhere.
@@ -958,6 +1017,26 @@
 		if ( ! options ) {
 			return;
 		}
+
+		// 🚨 A LINKED ADULT IS NOT A BOOKING TARGET (1.168.0). Only a dependent,
+		// or an adult who has agreed to be booked for, may be offered here —
+		// the same rule ClientService::bookable_members() applies server-side.
+		// Appending every added member is how the picker used to name people
+		// the server then refused with "You don't have permission to book for
+		// that person", and doing it in JS would restore that bug for exactly
+		// the person who just linked their partner and is watching the page.
+		//
+		// The member IS still in the household — they simply cannot be booked
+		// for until they say so from their own account, which is what the note
+		// below tells the payer.
+		// `--empty` is deliberately NOT stripped here: nothing bookable was
+		// added, so promoting the collapsed control would reveal a "Who is
+		// this for?" group whose only option is "Myself".
+		if ( ! member.is_dependent && ! member.is_supported ) {
+			showLinkedAdultNote( selector, member.name || '' );
+			return;
+		}
+
 		var isMulti = selector.dataset.multi === '1';
 		var label = document.createElement( 'label' );
 		label.className = 'gg-booking-member-selector__option';
@@ -1235,7 +1314,12 @@
 		var pwywWrapper = document.getElementById( 'gg-booking-pwyw-wrapper' );
 		if ( pwywInput && pwywWrapper && pwywWrapper.style.display !== 'none' ) {
 			var chosen = parseFloat( pwywInput.value );
-			if ( ! isNaN( chosen ) && chosen > 0 ) {
+			// `>= 0`, not `> 0` — on a free/donation class a typed 0 is an
+			// ANSWER ("I am paying nothing"), and dropping it here would make
+			// the server fall back to the class price instead. A blank field
+			// still parses to NaN and is still omitted, which is the real
+			// "I did not choose" case.
+			if ( ! isNaN( chosen ) && chosen >= 0 ) {
 				formData.chosen_amount = chosen.toFixed( 2 );
 			}
 		}
@@ -1321,6 +1405,30 @@
 		} else if ( paymentMethod === 'package' && isOwned ) {
 			// Flow 1: Use existing owned package credit — no card needed.
 			bookWithPackage( formData, clientPkgId, form, submitBtn, feedback );
+		} else if ( paymentMethod === 'subscribe' ) {
+			// Flow 2b: Start a membership, then book (subscribe-and-book,
+			// 1.147.0). A real Stripe subscription through the same rail as
+			// the Memberships page — never purchase-and-book's one-time
+			// intent (rule 41). Card always required: the server only offers
+			// memberships whose first payment is charged now.
+			if ( ! stripe || ! cardElement ) {
+				showInlineError( feedback, getConfig( 'i18n', {} ).cardError || 'Card details required.' );
+				setSubmitting( submitBtn, false );
+				return;
+			}
+			stripe.createPaymentMethod( { type: 'card', card: cardElement } )
+				.then( function ( result ) {
+					if ( result.error ) {
+						showInlineError( feedback, result.error.message || getConfig( 'i18n', {} ).cardError );
+						setSubmitting( submitBtn, false );
+						return;
+					}
+					subscribeAndBook( formData, packageId, result.paymentMethod.id, stripe, form, submitBtn, feedback );
+				} )
+				.catch( function () {
+					showInlineError( feedback, getConfig( 'i18n', {} ).cardError || 'Card error. Please try again.' );
+					setSubmitting( submitBtn, false );
+				} );
 		} else if ( paymentMethod === 'package' && ! isOwned ) {
 			// Flow 2: Purchase package then book.
 			var pkgPrice = parseFloat( selectedOption ? ( selectedOption.dataset.price || '0' ) : '0' );
@@ -1794,6 +1902,130 @@
 				showInlineError( feedback, getConfig( 'i18n', {} ).genericError || 'Connection error. Please try again.' );
 				setSubmitting( submitBtn, false );
 			} );
+	}
+
+	/**
+	 * Subscribe-and-book (1.147.0): POST /memberships/subscribe-and-book with
+	 * the tokenised card. The server starts the subscription through the
+	 * Memberships-page rail and books the seat once the first payment has
+	 * cleared, answering in purchase-and-book's shape so handleBookingSuccess
+	 * is shared. A `requires_action` answer carries the first invoice's client
+	 * secret plus the pending client_package_id: confirm the card, then
+	 * resubmit with that id (confirmSubscribeAndBook) — the server re-checks
+	 * the payment with Stripe before it books.
+	 */
+	function subscribeAndBook( formData, packageId, paymentMethodId, stripe, form, submitBtn, feedback ) {
+		fetch( getConfig( 'restUrl', '' ) + 'memberships/subscribe-and-book', {
+			method: 'POST',
+			credentials: 'same-origin',
+			headers: {
+				'Content-Type': 'application/json',
+				'X-WP-Nonce': getConfig( 'nonce', '' )
+			},
+			body: JSON.stringify( Object.assign( {}, formData, {
+				package_id: packageId,
+				payment_method_id: paymentMethodId
+			} ) )
+		} )
+			.then( parseResponse )
+			.then( function ( result ) {
+				// Waiver / intake gates fire BEFORE the subscription exists, so
+				// the PaymentMethod is still unconsumed: render the step, then
+				// replay with the same token.
+				if ( ! result.ok && result.status === 403 ) {
+					var errData = result.body;
+					if ( errData && errData.code === 'gg_waiver_required' && errData.data && errData.data.waivers && errData.data.waivers.length ) {
+						formData.sign_token = waiverSignToken( errData );
+						renderWaiverFlow( errData.data.waivers, formData, form, submitBtn, feedback, stripe, null, function () {
+							subscribeAndBook( formData, packageId, paymentMethodId, stripe, form, submitBtn, feedback );
+						} );
+						return;
+					}
+					if ( errData && errData.code === 'gg_intake_required' ) {
+						resetIntakeStep( form, feedback, errData );
+						setSubmitting( submitBtn, false );
+						return;
+					}
+				}
+
+				if ( ! result.ok ) {
+					showInlineError( feedback, ( result.body && result.body.message ) || getConfig( 'i18n', {} ).genericError );
+					setSubmitting( submitBtn, false );
+					return;
+				}
+
+				if ( result.body.status === 'requires_action' ) {
+					// The subscription's first invoice needs the card confirmed
+					// (3DS). confirmCardPayment covers both the
+					// requires_confirmation and requires_action states a
+					// default_incomplete subscription can hand back.
+					stripe.confirmCardPayment( result.body.client_secret, { payment_method: paymentMethodId } )
+						.then( function ( actionResult ) {
+							if ( actionResult.error ) {
+								showInlineError( feedback, actionResult.error.message || getConfig( 'i18n', {} ).genericError );
+								setSubmitting( submitBtn, false );
+								return;
+							}
+							confirmSubscribeAndBook( formData, result.body.package_id, result.body.client_package_id, form, submitBtn, feedback );
+						} )
+						.catch( function () {
+							showInlineError( feedback, getConfig( 'i18n', {} ).genericError || 'Payment confirmation was interrupted. Please try again.' );
+							setSubmitting( submitBtn, false );
+						} );
+					return;
+				}
+
+				handleSubscribeAndBookResult( result.body, formData, form, submitBtn, feedback );
+			} )
+			.catch( function () {
+				showInlineError( feedback, getConfig( 'i18n', {} ).genericError || 'Connection error. Please try again.' );
+				setSubmitting( submitBtn, false );
+			} );
+	}
+
+	function confirmSubscribeAndBook( formData, packageId, clientPackageId, form, submitBtn, feedback ) {
+		fetch( getConfig( 'restUrl', '' ) + 'memberships/subscribe-and-book', {
+			method: 'POST',
+			credentials: 'same-origin',
+			headers: {
+				'Content-Type': 'application/json',
+				'X-WP-Nonce': getConfig( 'nonce', '' )
+			},
+			body: JSON.stringify( Object.assign( {}, formData, {
+				package_id: packageId,
+				client_package_id: clientPackageId
+			} ) )
+		} )
+			.then( parseResponse )
+			.then( function ( result ) {
+				if ( ! result.ok ) {
+					showInlineError( feedback, ( result.body && result.body.message ) || getConfig( 'i18n', {} ).genericError );
+					setSubmitting( submitBtn, false );
+					return;
+				}
+				handleSubscribeAndBookResult( result.body, formData, form, submitBtn, feedback );
+			} )
+			.catch( function () {
+				showInlineError( feedback, getConfig( 'i18n', {} ).genericError || 'Connection error. Please try again.' );
+				setSubmitting( submitBtn, false );
+			} );
+	}
+
+	function handleSubscribeAndBookResult( body, formData, form, submitBtn, feedback ) {
+		if ( body.status === 'confirmed' || body.status === 'waitlisted' || body.status === 'pending_approval' ) {
+			handleBookingSuccess( body, formData, form, submitBtn, feedback );
+			return;
+		}
+		if ( body.status === 'pending' ) {
+			// The membership exists but its first payment is still in flight
+			// (ACH, or Stripe unreachable): no seat is taken on unsettled
+			// money. Not an error — say what happened.
+			showInlineError( feedback, body.message || getConfig( 'i18n', {} ).membershipPending || 'Your membership is being set up. Once the first payment settles you can book this class from the schedule.' );
+			setSubmitting( submitBtn, false );
+			return;
+		}
+		showInlineError( feedback, body.message || getConfig( 'i18n', {} ).genericError );
+		setSubmitting( submitBtn, false );
 	}
 
 	function confirmPurchaseAndBook( formData, packageId, paymentIntentId, form, submitBtn, feedback ) {
@@ -2285,10 +2517,70 @@
 			sign_token: signCtx.signToken || ''
 		};
 
-		var pending = waivers.slice();
+		// A form-backed waiver is signed by completing a Gather Grove Forms form,
+		// not by ticking a box here. Its `content` is an introduction — the
+		// clauses, initials and consent choices live in the form — so rendering
+		// the agree-and-sign control against it would record an attestation to
+		// nothing while making the person look compliant.
+		var pending    = [];
+		var formBacked = [];
+		waivers.forEach( function ( w ) {
+			if ( w && w.form_backed && w.form_url ) {
+				formBacked.push( w );
+			} else {
+				pending.push( w );
+			}
+		} );
+
+		/**
+		 * Terminal panel for waivers that can only be signed by completing a form.
+		 *
+		 * Deliberately does NOT advance or resubmit. The intercept-and-replay arc
+		 * assumes signing takes seconds; a multi-step agreement does not fit
+		 * inside a checkout, and pretending it does would strand people mid-flow
+		 * with a payment half-made. They complete the form and book again.
+		 */
+		function showFormBackedWaivers() {
+			flowEl.innerHTML = '';
+
+			var titleEl = document.createElement( 'h3' );
+			titleEl.className   = 'gg-booking-waiver-title';
+			titleEl.textContent = getConfig( 'i18n', {} ).waiverFormTitle || 'One more thing before you book';
+
+			var introEl = document.createElement( 'p' );
+			introEl.className   = 'gg-booking-waiver-form-intro';
+			introEl.textContent = getConfig( 'i18n', {} ).waiverFormIntro ||
+				'Please complete the following, then come back and finish your booking.';
+
+			flowEl.appendChild( titleEl );
+			flowEl.appendChild( introEl );
+
+			formBacked.forEach( function ( waiver ) {
+				var row = document.createElement( 'div' );
+				row.className = 'gg-booking-waiver-form-item';
+
+				var name = document.createElement( 'strong' );
+				name.textContent = waiver.title;
+
+				var link = document.createElement( 'a' );
+				link.className = 'gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-waiver-form-link';
+				link.href      = waiver.form_url;
+				link.target    = '_blank';
+				link.rel       = 'noopener';
+				link.textContent = getConfig( 'i18n', {} ).waiverFormOpen || 'Open the form';
+
+				row.appendChild( name );
+				row.appendChild( link );
+				flowEl.appendChild( row );
+			} );
+		}
 
 		function showNextWaiver() {
 			if ( pending.length === 0 ) {
+				if ( formBacked.length ) {
+					showFormBackedWaivers();
+					return;
+				}
 				onAllSigned();
 				return;
 			}
@@ -2367,7 +2659,16 @@
 
 	// Shared with the enrollment IIFE (rule 81 keeps the IIFEs self-contained;
 	// the signing UI is identical, so it's exposed the way GGHousehold is).
-	window.GGWaiverSigning = renderWaiverSigningInto;
+	//
+	// The token reader travels WITH it. Exposing the renderer alone left the
+	// enrollment IIFE calling a waiverSignToken() that does not exist in its
+	// scope, so the moment a course buyer needed to sign, evaluating the
+	// arguments threw a ReferenceError before the renderer ever ran: the form
+	// was already hidden, the signing panel came up empty, and the .catch()
+	// blamed the network. A guest signature cannot be recorded without this
+	// token, so the two are one export, not two.
+	window.GGWaiverSigning   = renderWaiverSigningInto;
+	window.GGWaiverSignToken = waiverSignToken;
 
 	/**
 	 * Renders inline waiver signing UI inside the booking form container.
@@ -2589,6 +2890,128 @@
 	 * @param {HTMLElement} btn   The buy button that was clicked.
 	 * @param {HTMLElement} modal The modal state holder.
 	 */
+	/**
+	 * Renders the sliding-scale "choose your amount" field into the package
+	 * modal and records the choice on the modal's dataset.
+	 *
+	 * Reads the band off the buy button's data-pwyw (see
+	 * PackageShopWidget::render_buy_button) — empty for a fixed-price
+	 * package, in which case the section stays hidden and any stale
+	 * chosenAmount from a previous open is cleared. The browser input is
+	 * clamped to the band as a courtesy; the server re-validates it
+	 * authoritatively on subscribe.
+	 *
+	 * @param {HTMLElement} btn   The buy button that was clicked.
+	 * @param {HTMLElement} modal The modal state holder.
+	 */
+	function renderPwywChoice( btn, modal ) {
+		var section = document.getElementById( 'gg-booking-pwyw-section' );
+		var input   = document.getElementById( 'gg-booking-package-pwyw-amount' );
+		var hint    = document.getElementById( 'gg-booking-pwyw-band-hint' );
+		var priceEl = document.getElementById( 'gg-booking-package-modal-price' );
+
+		if ( ! section || ! input ) {
+			return;
+		}
+
+		var pwyw = {};
+		try {
+			pwyw = JSON.parse( btn.dataset.pwyw || '{}' );
+		} catch ( e ) {
+			pwyw = {};
+		}
+
+		// Any package type: memberships resolve chosen_amount in subscribe()/
+		// subscribe-for(), one-off packs in purchase()/purchase-for()
+		// (PackagesController::resolve_sliding_amount on every path).
+		if ( ! pwyw.band ) {
+			section.style.display = 'none';
+			modal.dataset.chosenAmount = '';
+			modal.dataset.pwywBand = '';
+			return;
+		}
+
+		// The card-visibility checks read this: a band's effective floor is
+		// normally never below Stripe's $0.50 minimum, so a band-priced package
+		// always charges something even when its headline price is 0 — EXCEPT
+		// on a plan that accepts a true $0, where the member may well owe
+		// nothing and must not be asked for a card to pay it.
+		// The card SURFACE still mounts — the member may well type $500 — but
+		// whether a payment method is REQUIRED is decided at submit from the
+		// amount actually entered, not from the presence of a band.
+		modal.dataset.pwywBand      = '1';
+		modal.dataset.pwywAllowFree = pwyw.allowsFree ? '1' : '0';
+
+		var initial = parseFloat( pwyw.suggested ) || parseFloat( pwyw.min ) || 0;
+		var i18n    = getConfig( 'i18n', {} );
+
+		// An approval-gated membership may carry a staff-agreed rate, which
+		// deliberately never reaches the browser (it is the household's
+		// private business — the server re-reads it at subscribe). Start the
+		// field BLANK there: an untouched field sends nothing, and the server
+		// then bills the agreed rate, falling back to the suggested amount
+		// when none was recorded. Pre-filling the suggested amount here used
+		// to SEND it too, silently overriding the agreed rate.
+		//
+		// 🚨 READ `holdsAgreed`, NOT `requiresApproval`. Those two look
+		// interchangeable and are not: once staff APPROVE a request, the shop
+		// card flips `requires_approval` to "0" so the button can read
+		// "Complete Purchase". Keying off it therefore answered "no agreed
+		// rate" for exactly the families who had just been given one — the
+		// field pre-filled the suggested amount, record() sent it, and the
+		// agreed figure lost to it in SlidingScale::amount_for(). PHP now
+		// answers the real question on `data-holds-agreed`; the fallback
+		// below keeps older cached markup behaving as it did.
+		var holdsAgreed = 'membership' === btn.dataset.type
+			&& ( undefined !== btn.dataset.holdsAgreed
+				? '1' === btn.dataset.holdsAgreed
+				: '1' === btn.dataset.requiresApproval );
+
+		input.min   = pwyw.min || 0;
+		if ( parseFloat( pwyw.max ) > 0 ) {
+			input.max = pwyw.max;
+		} else {
+			input.removeAttribute( 'max' );
+		}
+
+		if ( holdsAgreed ) {
+			input.value       = '';
+			input.placeholder = initial > 0 ? initial.toFixed( 2 ) : '';
+		} else {
+			input.value = initial > 0 ? initial.toFixed( 2 ) : '';
+			input.removeAttribute( 'placeholder' );
+		}
+
+		if ( hint ) {
+			hint.textContent = ( i18n.pwywBandHint || 'Sliding scale: ' ) + pwyw.band
+				+ ( holdsAgreed
+					? ' ' + ( i18n.pwywAgreedHint || 'Leave blank to pay your agreed rate.' )
+					: '' );
+		}
+
+		function record() {
+			var chosen = parseFloat( input.value );
+			modal.dataset.chosenAmount = ( ! isNaN( chosen ) && chosen > 0 ) ? String( chosen ) : '';
+			// Mirror the choice into the header price so the modal always
+			// names the number that will actually be charged.
+			if ( priceEl && modal.dataset.chosenAmount ) {
+				priceEl.textContent = formatMoney( chosen );
+			}
+		}
+
+		input.oninput = record;
+		if ( holdsAgreed ) {
+			// Nothing recorded until the member actually types — blank means
+			// "bill the rate we settled on", and that resolution is the
+			// server's job.
+			modal.dataset.chosenAmount = '';
+		} else {
+			record();
+		}
+
+		section.style.display = 'block';
+	}
+
 	function renderBillingOptions( btn, modal ) {
 		var section    = document.getElementById( 'gg-booking-package-billing' );
 		var cadGroup   = document.getElementById( 'gg-booking-package-cadence-group' );
@@ -2700,9 +3123,47 @@
 		}
 
 		var price     = parseFloat( modal.dataset.price || '0' );
-		var needsCard = price > 0 && modal.dataset.collectionMethod !== 'send_invoice';
+		var needsCard = ( price > 0 || '1' === modal.dataset.pwywBand )
+			&& modal.dataset.collectionMethod !== 'send_invoice';
 
 		cardWrapper.style.display = needsCard ? 'block' : 'none';
+
+		// Keep the Element's amount in step with the sliding-scale figure and
+		// the chosen cadence. Which methods Stripe offers can depend on the
+		// amount, so an Element still holding the amount the modal opened with
+		// could offer a method the real charge is not eligible for.
+		if ( needsCard && window.gatherGroveBooking.packageShop.elements ) {
+			try {
+				window.gatherGroveBooking.packageShop.elements.update( { amount: ggElementsAmount( modal ) } );
+			} catch ( e ) {
+				// A closed/torn-down Elements group throws here; the next open
+				// rebuilds it with the right amount anyway.
+			}
+		}
+	}
+
+	/** The studio's ISO currency, lowercased, as Stripe Elements wants it. */
+	function ggElementsCurrency() {
+		return ( ( window.gatherGroveBooking && window.gatherGroveBooking.currency ) || 'usd' ).toLowerCase();
+	}
+
+	/**
+	 * The amount to build the Payment Element with, in minor units.
+	 *
+	 * Only ever used to decide which payment methods Stripe offers — the
+	 * charged amount is resolved server-side (SlidingScale::amount_for), and a
+	 * band-priced membership does not know its real figure until the buyer
+	 * picks one. Stripe rejects a non-positive amount, so a package that is
+	 * free at this point still gets a nominal figure rather than failing to
+	 * mount; nothing is charged from it.
+	 */
+	function ggElementsAmount( modal ) {
+		var chosen = parseFloat( modal.dataset.chosenAmount || '0' );
+		var listed = parseFloat( modal.dataset.price || '0' );
+		var amount = chosen > 0 ? chosen : listed;
+		var minor  = Math.round( amount * 100 );
+
+		return minor > 0 ? minor : 100;
 	}
 
 	/** Formats an amount using the studio's configured currency symbol. */
@@ -2717,7 +3178,175 @@
 		return i18n[ key ] || fallback;
 	}
 
+	// -------------------------------------------------------------------------
+	// Variable-quantity service packs (1.150.0)
+	// -------------------------------------------------------------------------
+
+	/** Clamp a raw quantity into [min, max]; NaN / blank falls to min. */
+	function ggClampQty( raw, min, max ) {
+		var n = parseInt( raw, 10 );
+		if ( isNaN( n ) ) {
+			n = min;
+		}
+		return Math.min( max, Math.max( min, n ) );
+	}
+
+	/** "Total: $333.00 for 3 sessions" — one wording for card and modal. */
+	function ggQtyTotalText( unitPrice, qty, sessionsPerUnit ) {
+		var sessions = qty * sessionsPerUnit;
+		var noun     = sessions === 1
+			? ggPackageI18n( 'session', 'session' )
+			: ggPackageI18n( 'sessions', 'sessions' );
+		return ggPackageI18n( 'total', 'Total' ) + ': ' + formatMoney( unitPrice * qty ) + ' ' + ggPackageI18n( 'for', 'for' ) + ' ' + sessions + ' ' + noun;
+	}
+
+	/**
+	 * Wire a −/+ stepper: clamps the input, greys the buttons at the edges,
+	 * and reports every change through onChange(qty). Used by the shop card
+	 * and again by the purchase modal.
+	 *
+	 * @param {HTMLInputElement} input
+	 * @param {HTMLElement}      minusBtn
+	 * @param {HTMLElement}      plusBtn
+	 * @param {number}           min
+	 * @param {number}           max
+	 * @param {Function}         onChange
+	 */
+	function ggBindQtyStepper( input, minusBtn, plusBtn, min, max, onChange ) {
+		function apply( raw ) {
+			var qty = ggClampQty( raw, min, max );
+			input.value = String( qty );
+			if ( minusBtn ) {
+				minusBtn.disabled = qty <= min;
+			}
+			if ( plusBtn ) {
+				plusBtn.disabled = qty >= max;
+			}
+			onChange( qty );
+		}
+		input.min = String( min );
+		input.max = String( max );
+		// Assigned, not addEventListener — the modal stepper is a page-level
+		// singleton rebound on every open, and stacked listeners would fire
+		// once per open.
+		input.onchange = function () { apply( this.value ); };
+		input.oninput  = function () { apply( this.value ); };
+		if ( minusBtn ) {
+			minusBtn.onclick = function () { apply( parseInt( input.value, 10 ) - 1 ); };
+		}
+		if ( plusBtn ) {
+			plusBtn.onclick = function () { apply( parseInt( input.value, 10 ) + 1 ); };
+		}
+		apply( input.value );
+	}
+
+	/** The card steppers: keep each card's total line live. */
+	function initPackageQtyControls() {
+		document.querySelectorAll( '.gg-booking-package-card__qty' ).forEach( function ( wrap ) {
+			var input     = wrap.querySelector( '.gg-booking-package-card__qty-input' );
+			var totalEl   = wrap.querySelector( '.gg-booking-package-card__total' );
+			var unitPrice = parseFloat( wrap.dataset.unitPrice || '0' );
+			var perUnit   = parseInt( wrap.dataset.sessionsPerUnit || '1', 10 ) || 1;
+			var min       = parseInt( wrap.dataset.min || '1', 10 ) || 1;
+			var max       = Math.max( min, parseInt( wrap.dataset.max || '1', 10 ) || 1 );
+			if ( ! input ) {
+				return;
+			}
+			ggBindQtyStepper(
+				input,
+				wrap.querySelector( '[data-step="-1"]' ),
+				wrap.querySelector( '[data-step="1"]' ),
+				min,
+				max,
+				function ( qty ) {
+					if ( totalEl ) {
+						totalEl.textContent = ggQtyTotalText( unitPrice, qty, perUnit );
+					}
+				}
+			);
+		} );
+	}
+
+	/**
+	 * Modal quantity section. Reads the button's min/max and the card's
+	 * current pick, then keeps modal.dataset.price (what Stripe Elements and
+	 * the promo check read) equal to unit × qty. A fixed pack hides the
+	 * section and sends no quantity at all.
+	 *
+	 * @param {HTMLElement} btn   The buy button that was clicked.
+	 * @param {HTMLElement} modal The modal state holder.
+	 */
+	function renderQtyChoice( btn, modal ) {
+		var section = document.getElementById( 'gg-booking-qty-section' );
+		var input   = document.getElementById( 'gg-booking-package-qty' );
+		var totalEl = document.getElementById( 'gg-booking-qty-total' );
+		var priceEl = document.getElementById( 'gg-booking-package-modal-price' );
+
+		if ( btn.dataset.variableQty !== '1' ) {
+			modal.dataset.quantity  = '';
+			modal.dataset.unitPrice = '';
+			if ( section ) {
+				section.style.display = 'none';
+			}
+			return;
+		}
+
+		var unitPrice = parseFloat( btn.dataset.price || '0' );
+		var perUnit   = parseInt( btn.dataset.sessionsPerUnit || '1', 10 ) || 1;
+		var min       = parseInt( btn.dataset.qtyMin || '1', 10 ) || 1;
+		var max       = Math.max( min, parseInt( btn.dataset.qtyMax || '1', 10 ) || 1 );
+
+		// Start from whatever the card's stepper says, so the modal never
+		// silently resets a number the buyer already chose.
+		var cardInput = document.querySelector( '.gg-booking-package-card__qty[data-package-id="' + btn.dataset.packageId + '"] .gg-booking-package-card__qty-input' );
+		var startQty  = ggClampQty( cardInput ? cardInput.value : min, min, max );
+
+		modal.dataset.unitPrice = String( unitPrice );
+
+		function applyQty( qty ) {
+			modal.dataset.quantity = String( qty );
+			modal.dataset.price    = String( Math.round( unitPrice * qty * 100 ) / 100 );
+			if ( priceEl ) {
+				priceEl.textContent = formatMoney( unitPrice * qty );
+			}
+			if ( totalEl ) {
+				totalEl.textContent = ggQtyTotalText( unitPrice, qty, perUnit );
+			}
+			// The Payment Element was built for the previous amount — tell it
+			// the new one so the methods it offers match what will be charged.
+			if ( window.gatherGroveBooking.packageShop.elements && typeof window.gatherGroveBooking.packageShop.elements.update === 'function' ) {
+				window.gatherGroveBooking.packageShop.elements.update( { amount: ggElementsAmount( modal ) } );
+			}
+			// A promo was validated against the old total; make them re-apply.
+			if ( window.gatherGroveBooking.packageShop.promoId > 0 ) {
+				var promoApply = document.getElementById( 'gg-booking-promo-apply-btn-modal' );
+				if ( promoApply ) {
+					promoApply.click();
+				}
+			}
+		}
+
+		if ( ! section || ! input ) {
+			modal.dataset.quantity = String( startQty );
+			modal.dataset.price    = String( Math.round( unitPrice * startQty * 100 ) / 100 );
+			return;
+		}
+
+		section.style.display = '';
+		input.value = String( startQty );
+		ggBindQtyStepper(
+			input,
+			document.getElementById( 'gg-booking-package-qty-minus' ),
+			document.getElementById( 'gg-booking-package-qty-plus' ),
+			min,
+			max,
+			applyQty
+		);
+	}
+
 	function initPackageShop() {
+		initPackageQtyControls();
+
 		var buyButtons = document.querySelectorAll( '.gg-booking-package-buy-btn' );
 		if ( ! buyButtons.length ) {
 			return;
@@ -2826,10 +3455,16 @@
 						if ( host ) {
 							host.appendChild( modal );
 						}
-						if ( window.ggPackageCardElement ) {
-							window.ggPackageCardElement.unmount();
-							window.ggPackageCardElement = null;
+						if ( window.gatherGroveBooking.packageShop.cardElement ) {
+							window.gatherGroveBooking.packageShop.cardElement.unmount();
+							window.gatherGroveBooking.packageShop.cardElement = null;
 						}
+						// Drop the Elements group with its Element. It carries
+						// the amount and currency the modal opened with, and
+						// reusing it for the next package would build that
+						// package's payment methods from the previous one's
+						// figures.
+						window.gatherGroveBooking.packageShop.elements = null;
 					}
 				} );
 
@@ -2871,8 +3506,8 @@
 				}
 
 				// Reset promo state.
-				window.ggShopPromoId  = 0;
-				window.ggShopDiscount = 0;
+				window.gatherGroveBooking.packageShop.promoId  = 0;
+				window.gatherGroveBooking.packageShop.discount = 0;
 				var promoInputM    = document.getElementById( 'gg-booking-promo-code-input-modal' );
 				var promoApplyM    = document.getElementById( 'gg-booking-promo-apply-btn-modal' );
 				var promoFeedbackM = document.getElementById( 'gg-booking-promo-feedback-modal' );
@@ -2966,30 +3601,64 @@
 				// offering no choice supplies empty lists and the whole section
 				// stays hidden, which is every package until a studio opts in.
 				renderBillingOptions( this, modal );
+				renderPwywChoice( this, modal );
+				// Variable quantity (1.150.0): after this, modal.dataset.price
+				// is unit × qty — the figure Elements and the promo check use.
+				renderQtyChoice( this, modal );
+				price = parseFloat( modal.dataset.price || price );
 
 				// Show/hide Stripe card. An invoiced membership must NOT mount
 				// a card field: asking someone to enter a card and then never
 				// charging it is the surest way to make them think they have
 				// been charged.
 				var cardWrapper = document.getElementById( 'gg-booking-package-card-wrapper' );
-				var needsCard   = price > 0 && modal.dataset.collectionMethod !== 'send_invoice';
+				var needsCard   = ( price > 0 || '1' === modal.dataset.pwywBand )
+					&& modal.dataset.collectionMethod !== 'send_invoice';
 				if ( cardWrapper ) {
 					cardWrapper.style.display = needsCard ? 'block' : 'none';
 				}
 
-				// Mount Stripe card if needed.
+				// Mount the Stripe Payment Element if needed.
+				//
+				// 1.116.0 replaced the card-only Element here. A studio that has
+				// enabled ACH Direct Debit (or anything else) in its Stripe
+				// dashboard now gets those methods offered at checkout instead
+				// of card being the only way to complete a membership — which
+				// mattered most to programmes billing hundreds a month, where
+				// card fees are a real cost to the community rather than a
+				// rounding error.
+				//
+				// Deferred-intent mode: the Element is built before any intent
+				// exists, so it takes mode/amount/currency instead of a client
+				// secret. `paymentMethodCreation: 'manual'` is what keeps the
+				// server contract identical — the browser still hands
+				// subscribe()/purchase() a payment_method_id exactly as the card
+				// Element did, so nothing downstream had to change.
 				if ( needsCard && config.stripePublishableKey && typeof window.Stripe === 'function' ) {
-					var stripe   = window.Stripe( config.stripePublishableKey );
-					var elements = stripe.elements();
+					var stripe = window.Stripe( config.stripePublishableKey );
 
 					// Unmount previous if exists.
-					if ( window.ggPackageCardElement ) {
-						window.ggPackageCardElement.unmount();
+					if ( window.gatherGroveBooking.packageShop.cardElement ) {
+						window.gatherGroveBooking.packageShop.cardElement.unmount();
 					}
 
-					window.ggPackageCardElement = elements.create( 'card' );
-					window.ggPackageCardElement.mount( '#gg-booking-package-card-element' );
-					window.ggPackageStripe = stripe;
+					var elements = stripe.elements( {
+						mode:                  'payment',
+						currency:              ggElementsCurrency(),
+						amount:                ggElementsAmount( modal ),
+						// Every purchase through this modal is either a
+						// subscription or a pack whose method we keep on file,
+						// so the mandate the buyer accepts has to cover future
+						// off-session charges. Without this an ACH debit is
+						// authorised once and every renewal fails.
+						setupFutureUsage:      'off_session',
+						paymentMethodCreation: 'manual'
+					} );
+
+					window.gatherGroveBooking.packageShop.elements    = elements;
+					window.gatherGroveBooking.packageShop.cardElement = elements.create( 'payment' );
+					window.gatherGroveBooking.packageShop.cardElement.mount( '#gg-booking-package-card-element' );
+					window.gatherGroveBooking.packageShop.stripe = stripe;
 				}
 			} );
 		} );
@@ -3052,10 +3721,10 @@
 				var pPrice     = parseFloat( modal ? modal.dataset.price : 0 );
 				var pType      = modal ? ( modal.dataset.packageType || 'class_pack' ) : 'class_pack';
 
-				if ( window.ggShopPromoId > 0 ) {
+				if ( window.gatherGroveBooking.packageShop.promoId > 0 ) {
 					// Remove promo.
-					window.ggShopPromoId  = 0;
-					window.ggShopDiscount = 0;
+					window.gatherGroveBooking.packageShop.promoId  = 0;
+					window.gatherGroveBooking.packageShop.discount = 0;
 					inputEl.value          = '';
 					inputEl.disabled       = false;
 					feedbackEl.textContent = '';
@@ -3079,8 +3748,8 @@
 					context,
 					function () { return pPrice; },
 					function ( data ) {
-						window.ggShopPromoId  = data.promo_id;
-						window.ggShopDiscount = data.discount;
+						window.gatherGroveBooking.packageShop.promoId  = data.promo_id;
+						window.gatherGroveBooking.packageShop.discount = data.discount;
 						feedbackEl.textContent = data.label + ' applied!';
 						feedbackEl.style.color = '#166534';
 						inputEl.disabled       = true;
@@ -3139,8 +3808,21 @@
 					}
 
 					var paymentMethodId = null;
-					var discount        = parseFloat( window.ggShopDiscount || 0 );
-					var finalPrice      = Math.max( 0, price - discount );
+					var discount        = parseFloat( window.gatherGroveBooking.packageShop.discount || 0 );
+
+					// On a sliding scale the LISTED price is not what gets
+					// charged — the typed amount is. Reading `price` here asked
+					// a family who had deliberately entered 0 for a card
+					// anyway, on the one plan where owing nothing is the point.
+					// A blank field still falls back to the listed price: the
+					// staff-agreed rate never reaches the browser, so the
+					// client cannot know it is zero and the server settles it.
+					var typedAmount = parseFloat( modal.dataset.chosenAmount );
+					var effective   = ( '1' === modal.dataset.pwywBand && ! isNaN( typedAmount ) )
+						? typedAmount
+						: price;
+
+					var finalPrice = Math.max( 0, effective - discount );
 
 					// An invoiced membership has no card by definition — that is
 					// the entire point of the option — so skip the payment-method
@@ -3152,12 +3834,21 @@
 					if ( wantsInvoice ) {
 						paymentMethodId = '';
 					} else if ( finalPrice > 0 ) {
-						var stripe      = window.ggPackageStripe;
-						var cardElement = window.ggPackageCardElement;
-						if ( ! stripe || ! cardElement ) {
+						var stripe      = window.gatherGroveBooking.packageShop.stripe;
+						var pmElements  = window.gatherGroveBooking.packageShop.elements;
+						if ( ! stripe || ! pmElements ) {
 							throw new Error( 'Stripe is not available.' );
 						}
-						var pm = await stripe.createPaymentMethod( { type: 'card', card: cardElement } );
+						// Deferred-intent Elements must be submitted before a
+						// PaymentMethod can be created from them — this is what
+						// runs the Element's own validation and, for ACH, the
+						// bank-selection flow. Its error is the buyer's to fix,
+						// so it surfaces exactly like a card error always did.
+						var submitResult = await pmElements.submit();
+						if ( submitResult.error ) {
+							throw submitResult.error;
+						}
+						var pm = await stripe.createPaymentMethod( { elements: pmElements } );
 						if ( pm.error ) {
 							throw pm.error;
 						}
@@ -3188,8 +3879,19 @@
 							recipient_email:   recipientEmail,
 							force:             forcePurchase
 						};
-						if ( window.ggShopPromoId > 0 ) {
-							body.promo_id = window.ggShopPromoId;
+						// Variable quantity (1.150.0): the gift carries the
+						// unit count too; the server clamps it again.
+						if ( modal.dataset.quantity ) {
+							body.quantity = parseInt( modal.dataset.quantity, 10 );
+						}
+						if ( window.gatherGroveBooking.packageShop.promoId > 0 ) {
+							body.promo_id = window.gatherGroveBooking.packageShop.promoId;
+						}
+						// Sliding scale: the gifter's chosen amount, same
+						// band field as the self-purchase — subscribe-for and
+						// purchase-for both validate it server-side.
+						if ( modal.dataset.chosenAmount ) {
+							body.chosen_amount = parseFloat( modal.dataset.chosenAmount );
 						}
 					} else {
 						endpoint = packageType === 'membership' ? 'memberships/subscribe' : 'packages/purchase';
@@ -3197,8 +3899,13 @@
 							package_id:        packageId,
 							payment_method_id: paymentMethodId
 						};
-						if ( window.ggShopPromoId > 0 ) {
-							body.promo_id = window.ggShopPromoId;
+						// Variable quantity (1.150.0): only ever set for a pack
+						// whose button carried data-variable-qty="1".
+						if ( modal.dataset.quantity ) {
+							body.quantity = parseInt( modal.dataset.quantity, 10 );
+						}
+						if ( window.gatherGroveBooking.packageShop.promoId > 0 ) {
+							body.promo_id = window.gatherGroveBooking.packageShop.promoId;
 						}
 
 						// How they chose to pay. Sent only for memberships —
@@ -3215,6 +3922,16 @@
 							if ( modal.dataset.memberClientId ) {
 								body.member_client_id = modal.dataset.memberClientId;
 							}
+						}
+
+						// Sliding scale: the amount chosen, for ANY package
+						// type — memberships resolve it in subscribe(), one-off
+						// packs in purchase(). Only sent when a band was
+						// rendered and the buyer actually entered a number; the
+						// server holds it to the band and falls back to
+						// agreed/suggested when absent (SlidingScale::amount_for).
+						if ( modal.dataset.chosenAmount ) {
+							body.chosen_amount = parseFloat( modal.dataset.chosenAmount );
 						}
 
 						// Include guest details if not logged in.
@@ -3300,14 +4017,31 @@
 						return;
 					}
 
-					// Card needs confirmation/3DS (the normal subscription
-					// default_incomplete path, and any 3DS pack purchase). On a
-					// clean confirm the charge goes through — remember that, because
-					// data.status stays 'requires_action' and must NOT be read as a
-					// failure below.
+					// The first payment needs confirming (the normal subscription
+					// default_incomplete path, any 3DS pack purchase, and every
+					// ACH debit). On a clean confirm the charge goes through —
+					// remember that, because data.status stays 'requires_action'
+					// and must NOT be read as a failure below.
+					//
+					// 🚨 `confirmCardPayment` was card-only, so it could not
+					// confirm the very rails 1.116.0 exists to offer. The generic
+					// `confirmPayment` covers card 3DS identically and ACH too.
+					// `redirect: 'if_required'` keeps the in-page flow for
+					// everything that does not genuinely need to leave the page,
+					// so the success handling below still runs.
+					//
+					// ⚠️ An ACH confirm resolves with the PaymentIntent in
+					// `processing`, NOT `succeeded` — the money lands days later.
+					// That is a clean confirm and is treated as one: the
+					// membership row is already written `pending`, AutoEnroll's
+					// sweep covers `pending` so the child is enrolled today, and
+					// the invoice webhook flips it `active` on settlement.
 					var confirmed = false;
 					if ( data.status === 'requires_action' && data.client_secret ) {
-						var confirmResult = await window.ggPackageStripe.confirmCardPayment( data.client_secret );
+						var confirmResult = await window.gatherGroveBooking.packageShop.stripe.confirmPayment( {
+							clientSecret: data.client_secret,
+							redirect:     'if_required'
+						} );
 						if ( confirmResult.error ) {
 							// Cancel booking to release seat.
 							cancelBookingOnPaymentFailure( data.booking_id || null );
@@ -3584,8 +4318,18 @@
 			// charges a one-time PaymentIntent, which would create the
 			// membership as a self-exhausting pack with no subscription behind
 			// it. The server rejects them with
-			// gg_membership_requires_subscription; buy via the memberships page.
+			// gg_membership_requires_subscription. Those the viewer may START
+			// in-flow render in the Subscribe group below instead
+			// (subscribe-and-book); the rest keep the memberships-page signpost.
 			return p.package_type !== 'membership';
+		} );
+
+		// Subscribe — memberships startable from here (server-decided:
+		// subscribe_in_flow rides the /packages/available payload from the same
+		// resolver the endpoint enforces). Self bookings only; when booking a
+		// household member the server never flags one.
+		var subscribable = packages.filter( function ( p ) {
+			return p.package_type === 'membership' && ! p.is_owned && p.is_valid && p.subscribe_in_flow;
 		} );
 
 		function priceLabelFor( price ) {
@@ -3631,6 +4375,27 @@
 			} );
 
 			select.appendChild( buyGroup );
+		}
+
+		if ( subscribable.length && ! isMemberMode ) {
+			var subGroup = document.createElement( 'optgroup' );
+			subGroup.label = getConfig( 'i18n', {} ).subscribe || 'Subscribe';
+
+			subscribable.forEach( function ( pkg ) {
+				var opt = document.createElement( 'option' );
+				opt.value = 'subscribe';
+				opt.dataset.packageId = pkg.package_id;
+				opt.dataset.clientPackageId = '';
+				opt.dataset.isOwned = '0';
+				opt.dataset.price = pkg.price;
+				opt.dataset.packageType = 'membership';
+				opt.dataset.billingSuffix = pkg.billing_suffix || '';
+				// "$X/month" — the suffix is the server's cadence label.
+				opt.textContent = pkg.title + ' — ' + priceLabelFor( pkg.price ) + ( pkg.billing_suffix || '' );
+				subGroup.appendChild( opt );
+			} );
+
+			select.appendChild( subGroup );
 		}
 
 		// Always add drop-in option last.
@@ -3839,7 +4604,18 @@
 		var noteEl   = form.querySelector( '[name="note"]' );
 		var phoneEl  = form.querySelector( '[name="guest_phone"]' );
 
+		// Who the access is for. The panel renders a hidden input when there is
+		// only one candidate and radios when there are several, so one lookup
+		// covers both; omitting it means "myself" and the server defaults the
+		// same way. The server re-checks it against can_manage() regardless —
+		// this value is a convenience, never the authorisation.
+		var forEl = form.querySelector( '[name="for_client_id"]:checked' )
+			|| form.querySelector( 'input[type="hidden"][name="for_client_id"]' );
+
 		var payload = { package_id: parseInt( form.dataset.packageId, 10 ) || 0 };
+		if ( forEl && parseInt( forEl.value, 10 ) > 0 ) {
+			payload.for_client_id = parseInt( forEl.value, 10 );
+		}
 		if ( noteEl && noteEl.value ) {
 			payload.note = noteEl.value;
 		}
@@ -4081,7 +4857,9 @@
 							form.style.display = 'none';
 							window.GGWaiverSigning( flowEl, result.body.data.waivers, {
 								bookForClientId: payload.book_for_client_id || 0,
-								signToken:       waiverSignToken( result.body )
+								signToken:       ( typeof window.GGWaiverSignToken === 'function' )
+									? window.GGWaiverSignToken( result.body )
+									: ''
 							}, function () {
 								flowEl.parentNode && flowEl.parentNode.removeChild( flowEl );
 								form.style.display = '';

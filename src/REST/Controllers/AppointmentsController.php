@@ -26,6 +26,10 @@ use GatherGrove\Booking\Services\BalanceService;
 use GatherGrove\Booking\Services\ClientService;
 use GatherGrove\Booking\Services\DepositCalculator;
 use GatherGrove\Booking\Services\FundingSourceService;
+use GatherGrove\Booking\Services\PackageService;
+use GatherGrove\Booking\Models\PromoCode;
+use GatherGrove\Booking\Services\PromoCodeService;
+use GatherGrove\Booking\Services\TransactionService;
 use GatherGrove\Booking\Utilities\Logger;
 
 final class AppointmentsController {
@@ -235,6 +239,26 @@ final class AppointmentsController {
 			// Re-validated server-side (must be the actor + can_manage) — never
 			// trusted. 0 = booked client pays from own balance.
 			'balance_client_id'  => [ 'required' => false, 'sanitize_callback' => 'absint', 'default' => 0 ],
+			// Service Packs (#70): payment_method='package' + the viewer's own
+			// gg_client_packages.id. Ownership + service coverage re-verified
+			// server-side (never trusted).
+			'client_package_id'  => [ 'required' => false, 'sanitize_callback' => 'absint', 'default' => 0 ],
+			// Promo codes on the appointment rail (#181). The widget sends the
+			// id + code it got back from POST /promo/validate; both are
+			// re-validated server-side against the SERVICE price — the
+			// client's amount is never trusted (rule 68).
+			'promo_id'           => [ 'required' => false, 'sanitize_callback' => 'absint', 'default' => 0 ],
+			'promo_code'         => [ 'required' => false, 'sanitize_callback' => 'sanitize_text_field', 'default' => '' ],
+			// Buy-a-bundle (1.151.0): payment_method='purchase_package' buys a
+			// service pack and books this slot from it in one card charge.
+			// purchase_package_id is the ggrove_package post; quantity the unit
+			// count on a variable pack (clamped server-side, 1 on a fixed pack);
+			// payment_method_id the Stripe PaymentMethod from createPaymentMethod
+			// — or payment_intent_id on the 3DS resubmit. Every figure is
+			// recomputed from the package meta (rule 68).
+			'purchase_package_id' => [ 'required' => false, 'sanitize_callback' => 'absint', 'default' => 0 ],
+			'quantity'            => [ 'required' => false, 'sanitize_callback' => 'absint', 'default' => 0 ],
+			'payment_method_id'   => [ 'required' => false, 'sanitize_callback' => 'sanitize_text_field', 'default' => '' ],
 		];
 	}
 
@@ -307,13 +331,57 @@ final class AppointmentsController {
 			if ( '' === $guest_name || '' === $guest_email || ! is_email( $guest_email ) ) {
 				return new \WP_Error( 'gg_guest_details_required', __( 'A valid name and email are required to book as a guest.', 'gather-grove-booking' ), [ 'status' => 400 ] );
 			}
-			$client_id = \GatherGrove\Booking\Services\ClientService::get_or_create_by_email( $guest_email, $guest_name, 'booking' );
+			// A guest can only pay by card or book a free slot (audit B5). The
+			// email is unverified, so 'balance' would let anyone drain the
+			// studio credit of whichever account owns that address.
+			if ( 'balance' === $payment_method ) {
+				return new \WP_Error( 'gg_balance_requires_login', __( 'Pay with balance requires a logged-in account.', 'gather-grove-booking' ), [ 'status' => 401 ] );
+			}
+			// A pack belongs to an account (Service Packs, #70) — guests never
+			// see one and can never spend one.
+			if ( 'package' === $payment_method ) {
+				return new \WP_Error( 'gg_pass_login_required', __( 'Please log in to use your session pack.', 'gather-grove-booking' ), [ 'status' => 401 ] );
+			}
 
-			// Mark the freshly-resolved row as a guest so the Clients list badge
+			// A member's address is never resolved from a form (audit B6): a
+			// returning guest row may book again, a claimed account logs in.
+			if ( ClientService::email_belongs_to_member( $guest_email ) ) {
+				return ClientService::login_required_for_existing_email_error();
+			}
+
+			$is_new_account = ! ClientService::email_has_account( $guest_email );
+
+			// Buy-a-bundle as a guest (1.151.0): the bundle must land on an
+			// account the buyer controls. A brand-new email gets the guest
+			// account the single-appointment path creates and owns the bundle;
+			// an EXISTING account is never credited from an unverified email —
+			// the class rail's purchase-and-book posture (audit B6).
+			if ( 'purchase_package' === $payment_method && ! $is_new_account ) {
+				return ClientService::login_required_for_existing_email_error();
+			}
+
+			$client_id      = \GatherGrove\Booking\Services\ClientService::get_or_create_by_email( $guest_email, $guest_name, 'booking' );
+
+			// Mark a freshly-CREATED row as a guest so the Clients list badge
 			// and the convert-on-login flow (rule 77) behave like class guests.
-			if ( $client_id > 0 ) {
+			// An existing account is never re-flagged from an unverified email
+			// (audit B5) — that would demote a member to a guest.
+			if ( $client_id > 0 && $is_new_account ) {
 				global $wpdb;
 				$wpdb->update( DbTables::clients(), [ 'is_guest' => 1 ], [ 'id' => $client_id ], [ '%d' ], [ '%d' ] );
+
+				// Bundle buyer: act as the freshly created account for the rest
+				// of the request so the purchase receipt (keyed on the current
+				// user, NotificationService::on_package_purchased) reaches the
+				// buyer — exactly what purchase_and_book does for a new guest.
+				if ( 'purchase_package' === $payment_method ) {
+					$guest_user_id = (int) $wpdb->get_var(
+						$wpdb->prepare( 'SELECT user_id FROM %i WHERE id = %d', DbTables::clients(), $client_id )
+					);
+					if ( $guest_user_id > 0 ) {
+						wp_set_current_user( $guest_user_id );
+					}
+				}
 			}
 		}
 
@@ -358,13 +426,51 @@ final class AppointmentsController {
 		}
 		ClientService::save_phone( $actor_client_id, $guest_phone );
 
+		// Buy-a-bundle (1.151.0): its own charge-then-book rail — the amount is
+		// the PACK's (unit × qty), not the service price, so none of the
+		// price / promo / deposit resolution below applies.
+		if ( 'purchase_package' === $payment_method ) {
+			return $this->purchase_bundle_and_book( $request, $service_id, $slot_start_utc, $client_id, $is_household_booking, $notes );
+		}
+
 		$price    = (float) get_post_meta( $service_id, 'gg_service_price', true );
 		$currency = (string) SettingsManager::get( 'general.currency', 'USD' );
 
+		// Promo code (#181) — re-validated here against the service price.
+		// The buyer (for per-client / new-clients-only gates) is the actor:
+		// the logged-in payer's email, or the guest's typed one. A code that
+		// fails validation is a hard 400 (unlike the class rail's silent
+		// full-price fallback): the widget showed the customer a discounted
+		// total, so charging full price silently would be the wrong surprise.
+		$original_price = $price;
+		$promo_id       = 0;
+		$promo_result   = null;
+		$buyer_email    = '';
+		if ( $user_id > 0 ) {
+			$payer_user  = wp_get_current_user();
+			$buyer_email = ( $payer_user && $payer_user->user_email ) ? (string) $payer_user->user_email : '';
+		} else {
+			$buyer_email = $guest_email;
+		}
+		$promo_outcome = $this->resolve_promo( $request, $price, $buyer_email, $actor_client_id );
+		if ( is_wp_error( $promo_outcome ) ) {
+			return $promo_outcome;
+		}
+		if ( null !== $promo_outcome ) {
+			$promo_id     = (int) $promo_outcome['promo_id'];
+			$promo_result = $promo_outcome;
+			$price        = (float) $promo_outcome['final_amount'];
+			// Below the Stripe minimum → free (mirrors the class rail).
+			if ( $price > 0 && $price < 0.50 ) {
+				$price = 0.00;
+			}
+		}
+		$is_promo_free = ( null !== $promo_result && $price <= 0 );
+
 		// Whitelist payment methods. 3.C supports: 'free' (price=0 only),
-		// 'balance', 'stripe'. 'comp' is admin-only (rule 52). Deposits land
-		// in 3.D.
-		$allowed = [ 'free', 'balance', 'stripe' ];
+		// 'balance', 'stripe'; Service Packs (#70) add 'package' (a session
+		// off an owned service pack). 'comp' is admin-only (rule 52).
+		$allowed = [ 'free', 'balance', 'stripe', 'package' ];
 		if ( '' === $payment_method ) {
 			$payment_method = $price <= 0 ? 'free' : 'stripe';
 		}
@@ -372,9 +478,32 @@ final class AppointmentsController {
 			return new \WP_Error( 'gg_invalid_payment_method', __( 'Unsupported payment method.', 'gather-grove-booking' ), [ 'status' => 400 ] );
 		}
 
-		// price=0 → free is the only valid choice.
+		// price=0 → free is the only valid choice (never burn a pack session
+		// on something that costs nothing).
 		if ( $price <= 0 && 'free' !== $payment_method ) {
 			$payment_method = 'free';
+		}
+
+		// …and the converse: 'free' is never a valid choice for a price that is
+		// still owed. Before this the row landed pending/unpaid but holding the
+		// slot; with promo-zeroed totals now legitimately routing through 'free',
+		// the server decides what is free — never the client (rule 68).
+		if ( $price > 0 && 'free' === $payment_method ) {
+			return new \WP_Error( 'gg_invalid_payment_method', __( 'This appointment is not free.', 'gather-grove-booking' ), [ 'status' => 400 ] );
+		}
+
+		// Service-pack gate (#70). The pack must be the BOOKED client's own row
+		// (v1: self only — a payer's pack is not spent on a household member),
+		// live, and its package must list this service. BookingService re-runs
+		// the same verification inside create_booking() as the backstop.
+		
+		// from the free build, where no pack can exist to redeem.
+		$client_package_id = 0;
+		$package_client_id = 0;
+		if ( 'package' === $payment_method ) {
+							return new \WP_Error( 'gg_invalid_payment_method', __( 'Unsupported payment method.', 'gather-grove-booking' ), [ 'status' => 400 ] );
+			
+			
 		}
 
 		// Balance owner gate (Phase 2, §4.2): only the actor's OWN balance may
@@ -424,6 +553,15 @@ final class AppointmentsController {
 			case 'free':
 				$payment_status = 'free';
 				$amount_paid    = 0.00;
+				break;
+			case 'package':
+				// One session off the pack (#70): settled at insert, no card,
+				// no deposit. BookingService deducts post-commit and cancel
+				// restores. Revenue was recognised when the pack was bought.
+				$payment_status = 'free';
+				$amount_paid    = 0.00;
+				$charge_amount  = 0.00;
+				$total_amount   = null;
 				break;
 			case 'balance':
 				// Balance always pays full — deposits don't apply (the
@@ -485,7 +623,11 @@ final class AppointmentsController {
 			'service_id'     => $service_id,
 			'slot_start_utc' => $slot_start_utc,
 			'client_id'      => $client_id,
-			'payment_method' => $payment_method,
+			// A promo that zeroes the total books like the class rail's
+			// free-after-promo path (payment_method null → BookingService stamps
+			// 'free'); a plain 'free' string would land the row pending because
+			// the subject's own price is non-zero.
+			'payment_method' => $is_promo_free ? null : $payment_method,
 			'payment_status' => $payment_status,
 			'amount_paid'    => $amount_paid,
 			'total_amount'   => $total_amount,
@@ -493,6 +635,11 @@ final class AppointmentsController {
 			// Phase 2 (§4.2): payer funding a member's appointment from their own
 			// balance. 0 = booked client pays from own balance. Gated above.
 			'balance_client_id' => $balance_client_id ?: null,
+			// Service Packs (#70): verified above; BookingService forces
+			// booking_type/payment_method to 'package' and deducts post-commit
+			// scoped to the verified owner (audit B2).
+			'client_package_id' => $client_package_id ?: null,
+			'package_client_id' => $package_client_id ?: null,
 			'notes'          => $notes,
 			'transaction_id' => '' !== $existing_pi_id ? $existing_pi_id : null,
 			'stripe_payment_intent_id' => '' !== $existing_pi_id ? $existing_pi_id : null,
@@ -529,11 +676,16 @@ final class AppointmentsController {
 			];
 			$http = $status_code_map[ $code ] ?? 400;
 
-			// The waiver gate carries an internal client_id; swap it for the
-			// short-lived signing credential before it reaches the browser
-			// (wp.org Round 7). Every other gate passes through untouched.
+			// Waiver gate: mirror BookingsController's shape so the widget can
+			// render the signing UI without a second request — `waivers` carries
+			// title/content/version for display, `data` carries the gate payload
+			// with the internal client_id swapped for the short-lived signing
+			// credential (wp.org Round 7). Before this the appointment JS only
+			// received bare waiver_ids, had no handler for the code, and showed
+			// the refusal with nothing to sign — a logged-out booker on a
+			// waiver-required service could never complete (#180).
 			if ( 'waiver_required' === $code ) {
-				$data = \GatherGrove\Booking\Services\WaiverService::attach_sign_token( $data );
+				return $this->waiver_required_error( $msg, $data );
 			}
 
 			// The intake gate carries internal type/post-id keys; swap them
@@ -559,6 +711,14 @@ final class AppointmentsController {
 		}
 
 		$booking_id = (int) ( $result['booking_id'] ?? 0 );
+
+		// Promo (#181): record the redemption + the discount ledger row against
+		// the booking — at the same point the class rail does (when the booking
+		// exists and the charge is about to be minted). If the PaymentIntent
+		// below fails, cancel_booking() releases it again (pending-cancel rule).
+		if ( 'confirmed' === $status && $booking_id > 0 ) {
+			$this->record_promo( $promo_id, $promo_result, $buyer_email, $actor_client_id, $client_id, $booking_id );
+		}
 
 		// Household: a parent/payer booked a dependent's appointment. Stamp the
 		// payer's contact so the payment-confirmed hook sends them a purchaser
@@ -604,11 +764,25 @@ final class AppointmentsController {
 			'status'        => $status,
 			'booking_id'    => $booking_id,
 			'reference'     => \GatherGrove\Booking\Utilities\Uuid::to_reference( $booking_uuid ),
+			// Full uuid: the cancel route only admits a logged-out booker by uuid
+			// (can_access_booking), so the widget needs it to release the seat
+			// when the card confirm fails client-side.
+			'booking_uuid'  => $booking_uuid,
 			'message'       => 'waitlisted' === $status
 				? __( 'The slot is full — you have been added to the waitlist.', 'gather-grove-booking' )
 				: __( 'Appointment booked.', 'gather-grove-booking' ),
 			'requires_payment' => false,
 		];
+
+		if ( null !== $promo_result ) {
+			$response['promo'] = [
+				'promo_id'       => $promo_id,
+				'label'          => (string) ( $promo_result['label'] ?? '' ),
+				'discount'       => (float) ( $promo_result['discount'] ?? 0 ),
+				'original_price' => $original_price,
+				'final_price'    => $price,
+			];
+		}
 
 		// Stripe path: if no existing PI was passed and we owe money, create
 		// a PaymentIntent for the charge amount (deposit when configured,
@@ -674,5 +848,507 @@ final class AppointmentsController {
 		}
 
 		return rest_ensure_response( $response );
+	}
+
+	/**
+	 * The 403 the widget's signing flow understands: `waivers` carries
+	 * title/content/version for display, `data` the gate payload with the
+	 * internal client_id swapped for the short-lived signing credential.
+	 *
+	 * @param array $data BookingService gate payload: waiver_ids, class_id, client_id.
+	 */
+	private function waiver_required_error( string $msg, array $data ): \WP_Error {
+		$waivers_for_display = [];
+		foreach ( (array) ( $data['waiver_ids'] ?? [] ) as $wid ) {
+			$waiver = \GatherGrove\Booking\Services\WaiverService::get_waiver_for_display( (int) $wid );
+			if ( null !== $waiver ) {
+				$waivers_for_display[] = $waiver;
+			}
+		}
+
+		return new \WP_Error(
+			'gg_waiver_required',
+			$msg,
+			[
+				'status'  => 403,
+				'waivers' => $waivers_for_display,
+				'data'    => \GatherGrove\Booking\Services\WaiverService::attach_sign_token( $data ),
+			]
+		);
+	}
+
+	// -------------------------------------------------------------------
+	// Buy-a-bundle (1.151.0): payment_method=purchase_package
+	// -------------------------------------------------------------------
+
+	/** @var callable|null Test seam standing in for paymentIntents->create() (rule 145). */
+	private static $intent_creator = null;
+
+	/** @var callable|null Test seam standing in for StripeGateway::refund(). */
+	private static $refunder = null;
+
+	/**
+	 * Replaces the synchronous PaymentIntent create+confirm for tests. The
+	 * callable receives the exact `paymentIntents->create()` args array and
+	 * must return an object with `status`, `id` and `client_secret`. Pass
+	 * null to restore. Mirrors PackagesController::set_intent_creator_for_testing().
+	 */
+	public static function set_intent_creator_for_testing( ?callable $creator ): void {
+		self::$intent_creator = $creator;
+	}
+
+	/**
+	 * Replaces the auto-refund call for tests. The callable receives the
+	 * PaymentIntent id and must return StripeGateway::refund()'s shape
+	 * (success, refund_id, amount, error). Pass null to restore.
+	 */
+	public static function set_refunder_for_testing( ?callable $refunder ): void {
+		self::$refunder = $refunder;
+	}
+
+	private function create_bundle_intent( array $args ): object {
+		if ( null !== self::$intent_creator ) {
+			return ( self::$intent_creator )( $args );
+		}
+		$stripe = new \Stripe\StripeClient( (string) SettingsManager::get( 'payments.stripe_secret_key' ) );
+		return $stripe->paymentIntents->create( $args );
+	}
+
+	private function refund_bundle_intent( string $payment_intent_id ): array {
+		if ( null !== self::$refunder ) {
+			return ( self::$refunder )( $payment_intent_id );
+		}
+		return ( new \GatherGrove\Booking\Payments\Gateways\StripeGateway() )->refund( $payment_intent_id, null, 'requested_by_customer' );
+	}
+
+	/**
+	 * Buys a service pack and books this slot from it in ONE card charge —
+	 * the appointment twin of PackagesController::purchase_and_book().
+	 *
+	 * Order of operations (every refusal before the charge costs nothing):
+	 *   1. package published, service_pack, covers this service; quantity
+	 *      clamped (400 outside min..max; fixed packs → 1); amount = unit × qty.
+	 *   2. slot pre-validated, waiver gate, service intake gate — the same
+	 *      gates BookingService would raise AFTER the money moved.
+	 *   3. PaymentIntent created + confirmed synchronously with the submitted
+	 *      PaymentMethod (`requires_action` → client_secret back to the widget
+	 *      for handleCardAction; it re-POSTs with payment_intent_id, verified
+	 *      against the intent's metadata + amount and refused if a pack already
+	 *      consumed it).
+	 *   4. on `succeeded`: purchase_package(…, qty) → AppointmentBookingService
+	 *      ::book() with payment_method=package. A booking failure after the
+	 *      charge refunds the intent, cancels the pack row and flips the
+	 *      purchase transaction to refunded (mirrors purchase_and_book).
+	 *
+	 * Promo codes are refused on this method: the appointment promo context
+	 * discounts the SERVICE price, a pack promo the PACK total, and the widget
+	 * has no way to show which one a code would mean here. Self only —
+	 * a household-member booking cannot buy a bundle (packs are self-only).
+	 *
+	 * @param \WP_REST_Request $request
+	 * @param int              $service_id
+	 * @param string           $slot_start_utc
+	 * @param int              $client_id            The booked client — owns the bundle.
+	 * @param bool             $is_household_booking
+	 * @param string           $notes
+	 */
+	private function purchase_bundle_and_book( \WP_REST_Request $request, int $service_id, string $slot_start_utc, int $client_id, bool $is_household_booking, string $notes ): \WP_REST_Response|\WP_Error {
+		global $wpdb;
+
+					return new \WP_Error( 'gg_invalid_payment_method', __( 'Unsupported payment method.', 'gather-grove-booking' ), [ 'status' => 400 ] );
+		
+		if ( $is_household_booking ) {
+			return new \WP_Error( 'gg_package_owner_invalid', __( 'Session bundles can only be bought for your own appointments.', 'gather-grove-booking' ), [ 'status' => 400 ] );
+		}
+
+		$package_id        = absint( $request->get_param( 'purchase_package_id' ) );
+		$payment_method_id = sanitize_text_field( (string) ( $request->get_param( 'payment_method_id' ) ?? '' ) );
+		$payment_intent_id = sanitize_text_field( (string) ( $request->get_param( 'payment_intent_id' ) ?? '' ) );
+		$intake_entry_uuid = sanitize_text_field( (string) $request->get_param( 'intake_entry_uuid' ) );
+
+		if ( $package_id <= 0 ) {
+			return new \WP_Error( 'gg_package_required', __( 'Please choose a session bundle to buy.', 'gather-grove-booking' ), [ 'status' => 400 ] );
+		}
+		if ( '' === $payment_method_id && '' === $payment_intent_id ) {
+			return new \WP_Error( 'gg_payment_method_required', __( 'Please enter your card details to buy a bundle.', 'gather-grove-booking' ), [ 'status' => 400 ] );
+		}
+		if ( absint( $request->get_param( 'promo_id' ) ) > 0 || '' !== trim( (string) $request->get_param( 'promo_code' ) ) ) {
+			return new \WP_Error( 'gg_promo_not_combinable', __( 'Promo codes cannot be combined with a session bundle purchase.', 'gather-grove-booking' ), [ 'status' => 400 ] );
+		}
+
+		if ( 'ggrove_package' !== get_post_type( $package_id ) || 'publish' !== get_post_status( $package_id ) ) {
+			return new \WP_Error( 'gg_package_not_found', __( 'That session bundle is no longer available.', 'gather-grove-booking' ), [ 'status' => 404 ] );
+		}
+		if ( ! PackageService::package_applies_to_service( $package_id, $service_id ) || PackageService::is_access_only( $package_id ) ) {
+			return new \WP_Error( 'gg_package_not_valid_for_service', __( 'That bundle cannot be used for this appointment.', 'gather-grove-booking' ), [ 'status' => 400 ] );
+		}
+
+		$quantity = PackageService::resolve_purchase_quantity( $package_id, absint( $request->get_param( 'quantity' ) ) );
+		if ( is_wp_error( $quantity ) ) {
+			return $quantity;
+		}
+		$unit_price = (float) get_post_meta( $package_id, 'gg_package_price', true );
+		$amount     = PackageService::purchase_amount( $unit_price, $quantity );
+		if ( $amount < 0.50 ) {
+			return new \WP_Error( 'gg_amount_too_small', __( 'This bundle is below the minimum card charge amount.', 'gather-grove-booking' ), [ 'status' => 400 ] );
+		}
+
+		// Slot pre-validation — an invalid / unavailable slot must never
+		// reach the card. BookingService re-checks capacity inside its
+		// transaction; that race is what the post-charge refund covers.
+		$slot = AppointmentBookingService::validate_slot( $service_id, $slot_start_utc );
+		if ( 'ok' !== ( $slot['status'] ?? '' ) ) {
+			$slot_code = (string) ( $slot['error_code'] ?? 'invalid_slot' );
+			return new \WP_Error(
+				'gg_' . $slot_code,
+				(string) ( $slot['message'] ?? __( 'The selected time is not available.', 'gather-grove-booking' ) ),
+				[ 'status' => 'no_availability' === $slot_code ? 404 : 400 ]
+			);
+		}
+
+		// Capacity pre-check — a slot that is already full must not reach the
+		// card. A bundle is never waitlisted (nothing to redeem the pack on),
+		// so the customer gets the plain 409 the class rail gives. The
+		// SELECT … FOR UPDATE inside BookingService still decides the race.
+		$existing_session = $wpdb->get_row(
+			$wpdb->prepare(
+				'SELECT capacity, seats_taken, status FROM %i WHERE service_id = %d AND start_datetime = %s LIMIT 1',
+				DbTables::sessions(),
+				$service_id,
+				$slot_start_utc
+			)
+		);
+		if ( $existing_session && ( 'scheduled' !== (string) $existing_session->status || (int) $existing_session->seats_taken >= (int) $existing_session->capacity ) ) {
+			return new \WP_Error( 'gg_capacity_full', __( 'That time was just taken. Please choose another slot.', 'gather-grove-booking' ), [ 'status' => 409 ] );
+		}
+
+		// Waiver gate — BEFORE the charge, so a missing signature is a plain
+		// 403 the widget's signing flow handles, not a charge + auto-refund.
+		// Same rule BookingService step 2d applies: a guest row under the
+		// 'pending' policy is not gated (the booking is flagged instead).
+		$guest_pending = 'pending' === (string) SettingsManager::get( 'booking.guest_waiver_mode', 'require' )
+			&& 1 === (int) $wpdb->get_var( $wpdb->prepare( 'SELECT is_guest FROM %i WHERE id = %d', DbTables::clients(), $client_id ) );
+		if ( ! $guest_pending ) {
+			$unsigned = [];
+			foreach ( \GatherGrove\Booking\Services\WaiverService::get_required_waiver_ids_for( $service_id, 'gg_service_required_waiver' ) as $wid ) {
+				if ( ! \GatherGrove\Booking\Services\WaiverService::has_valid_signature( $client_id, $wid ) ) {
+					$unsigned[] = $wid;
+				}
+			}
+			if ( ! empty( $unsigned ) ) {
+				return $this->waiver_required_error(
+					__( 'Please review and sign the required waiver(s) before booking.', 'gather-grove-booking' ),
+					[ 'waiver_ids' => $unsigned, 'class_id' => $service_id, 'client_id' => $client_id ]
+				);
+			}
+		}
+
+		// Service intake gate — pre-charge for the same reason.
+		$intake = \GatherGrove\Booking\Services\IntakeService::resolve(
+			\GatherGrove\Booking\Services\IntakeService::TYPE_SERVICE,
+			$service_id,
+			$intake_entry_uuid,
+			\GatherGrove\Booking\Services\ApplicationGateService::identity_for_client( $client_id )
+		);
+		if ( 'pass' !== ( $intake['status'] ?? '' ) ) {
+			return \GatherGrove\Booking\Services\IntakeService::rest_intake_required_error(
+				\GatherGrove\Booking\Services\IntakeService::TYPE_SERVICE,
+				$service_id,
+				(string) ( $intake['reason'] ?? '' )
+			);
+		}
+
+		$currency        = strtolower( (string) SettingsManager::get( 'general.currency', 'usd' ) );
+		$intent_metadata = [
+			'plugin'         => 'gather-grove-booking',
+			'gg_object_type' => 'appointment_bundle',
+			'gg_package_id'  => (string) $package_id,
+			'gg_quantity'    => (string) $quantity,
+			'gg_service_id'  => (string) $service_id,
+			'gg_client_id'   => (string) $client_id,
+		];
+
+		try {
+			if ( '' !== $payment_intent_id ) {
+				// 3DS resubmit. The id is client-supplied: it must have
+				// succeeded for THIS package + quantity + service + client, for
+				// at least the recomputed amount, in the site's currency — and
+				// must not already have bought a pack.
+				$verdict = \GatherGrove\Booking\Payments\PaymentIntentVerifier::verify( $payment_intent_id, $amount, $currency, $intent_metadata );
+				if ( ! $verdict['ok'] ) {
+					return new \WP_Error( 'gg_payment_unverified', __( 'We could not verify that payment. Please try again.', 'gather-grove-booking' ), [ 'status' => 402, 'reason' => $verdict['error'] ] );
+				}
+				$consumed = (int) $wpdb->get_var(
+					$wpdb->prepare( 'SELECT id FROM %i WHERE transaction_id = %s LIMIT 1', DbTables::client_packages(), $payment_intent_id )
+				);
+				if ( $consumed > 0 ) {
+					return new \WP_Error( 'gg_payment_intent_consumed', __( 'That payment has already been used.', 'gather-grove-booking' ), [ 'status' => 409 ] );
+				}
+				$intent = (object) [ 'id' => $payment_intent_id, 'status' => 'succeeded' ];
+			} else {
+				$intent = $this->create_bundle_intent( [
+					'amount'              => (int) round( $amount * 100 ),
+					'currency'            => $currency,
+					'payment_method'      => $payment_method_id,
+					'confirmation_method' => 'manual',
+					'confirm'             => true,
+					'return_url'          => home_url(),
+					'metadata'            => $intent_metadata,
+				] );
+			}
+
+			if ( 'requires_action' === $intent->status ) {
+				return rest_ensure_response( [
+					'status'              => 'requires_action',
+					'client_secret'       => $intent->client_secret,
+					'payment_intent_id'   => $intent->id,
+					'purchase_package_id' => $package_id,
+					'quantity'            => $quantity,
+				] );
+			}
+
+			if ( 'succeeded' !== $intent->status ) {
+				return new \WP_Error( 'gg_payment_failed', __( 'Payment could not be completed.', 'gather-grove-booking' ), [ 'status' => 402 ] );
+			}
+		} catch ( \Stripe\Exception\CardException $e ) {
+			return new \WP_Error( 'gg_card_error', $e->getMessage(), [ 'status' => 402 ] );
+		} catch ( \Throwable $e ) {
+			Logger::error( 'Appointment bundle purchase failed', [ 'package_id' => $package_id, 'service_id' => $service_id, 'error' => $e->getMessage() ] );
+			return new \WP_Error( 'gg_server_error', __( 'Something went wrong.', 'gather-grove-booking' ), [ 'status' => 500 ] );
+		}
+
+		// Stripe charged the card. From here on any failure must leave the
+		// buyer made whole: refund, cancel the pack row, flip the ledger.
+		$client_package_id = 0;
+		try {
+			$client_package_id = PackageService::purchase_package( $package_id, $client_id, (string) $intent->id, $amount, [], $quantity );
+
+			$result = ( new AppointmentBookingService() )->book( [
+				'service_id'        => $service_id,
+				'slot_start_utc'    => $slot_start_utc,
+				'client_id'         => $client_id,
+				'payment_method'    => 'package',
+				'payment_status'    => 'free',
+				'amount_paid'       => 0.00,
+				'total_amount'      => null,
+				'currency'          => (string) SettingsManager::get( 'general.currency', 'USD' ),
+				'client_package_id' => $client_package_id,
+				'package_client_id' => $client_id,
+				'notes'             => $notes,
+				'intake_entry_uuid' => $intake_entry_uuid,
+			] );
+
+			$status = (string) ( $result['status'] ?? '' );
+			if ( 'waitlisted' === $status ) {
+				// The seat went while the card was processing. A waitlist
+				// place is not what was bought — drop it and refund.
+				$waitlist_id = (int) ( $result['data']['waitlist_id'] ?? 0 );
+				if ( $waitlist_id > 0 ) {
+					$wpdb->delete( DbTables::waitlist(), [ 'id' => $waitlist_id ], [ '%d' ] );
+				}
+				throw new \RuntimeException( __( 'That time was just taken. Please choose another slot.', 'gather-grove-booking' ) );
+			}
+			if ( 'confirmed' !== $status ) {
+				throw new \RuntimeException(
+					(string) ( $result['message'] ?? __( 'Booking could not be completed.', 'gather-grove-booking' ) )
+				);
+			}
+			$booking_id = (int) ( $result['booking_id'] ?? 0 );
+		} catch ( \Throwable $fulfillment_error ) {
+			return $this->refund_bundle_after_failure( (string) $intent->id, $client_package_id, $package_id, $service_id, $client_id, $amount, $fulfillment_error->getMessage() );
+		}
+
+		$pack         = $wpdb->get_row( $wpdb->prepare( 'SELECT sessions_total, sessions_remaining FROM %i WHERE id = %d', DbTables::client_packages(), $client_package_id ) );
+		$booking_uuid = $booking_id > 0
+			? (string) $wpdb->get_var( $wpdb->prepare( 'SELECT uuid FROM %i WHERE id = %d', DbTables::bookings(), $booking_id ) )
+			: '';
+
+		return rest_ensure_response( [
+			'status'           => 'confirmed',
+			'booking_id'       => $booking_id,
+			'reference'        => \GatherGrove\Booking\Utilities\Uuid::to_reference( $booking_uuid ),
+			'message'          => __( 'Appointment booked.', 'gather-grove-booking' ),
+			'requires_payment' => false,
+			'bundle'           => [
+				'client_package_id'  => $client_package_id,
+				'package_id'         => $package_id,
+				'quantity'           => $quantity,
+				'amount'             => $amount,
+				'sessions_total'     => null === ( $pack->sessions_total ?? null ) ? null : (int) $pack->sessions_total,
+				'sessions_remaining' => null === ( $pack->sessions_remaining ?? null ) ? null : (int) $pack->sessions_remaining,
+			],
+		] );
+	}
+
+	/**
+	 * Fulfilment failed after the charge settled (most commonly the slot was
+	 * taken while Stripe processed the card). Refund the intent, cancel the
+	 * orphaned pack row, flip the purchase transaction to refunded so it
+	 * drops out of revenue (audit D2-2), log the refund row, and answer with
+	 * a clean error. Mirrors purchase_and_book()'s compensation.
+	 */
+	private function refund_bundle_after_failure( string $payment_intent_id, int $client_package_id, int $package_id, int $service_id, int $client_id, float $amount, string $error_message ): \WP_Error {
+		global $wpdb;
+
+		Logger::error( 'purchase_bundle_and_book: fulfillment failed after Stripe charge succeeded — auto-refunding.', [
+			'package_id'        => $package_id,
+			'service_id'        => $service_id,
+			'payment_intent_id' => $payment_intent_id,
+			'client_package_id' => $client_package_id,
+			'error'             => $error_message,
+		] );
+
+		$refund = $this->refund_bundle_intent( $payment_intent_id );
+
+		if ( $client_package_id > 0 ) {
+			$wpdb->update(
+				DbTables::client_packages(),
+				[
+					'status'              => 'cancelled',
+					'cancelled_at'        => current_time( 'mysql', true ),
+					'cancellation_reason' => 'Auto-refunded: ' . $error_message,
+				],
+				[ 'id' => $client_package_id ],
+				[ '%s', '%s', '%s' ],
+				[ '%d' ]
+			);
+		}
+
+		if ( ! empty( $refund['success'] ) ) {
+			$wpdb->query(
+				$wpdb->prepare(
+					'UPDATE %i' . " SET status = 'refunded' WHERE type = 'purchase' AND status = 'completed' AND stripe_id = %s",
+					DbTables::transactions(),
+					$payment_intent_id
+				)
+			);
+			TransactionService::log(
+				'refund',
+				$client_id,
+				-$amount,
+				[
+					'client_package_id' => $client_package_id ?: null,
+					'package_id'        => $package_id,
+					'stripe_id'         => (string) ( $refund['refund_id'] ?? '' ),
+					'payment_method'    => 'stripe',
+					'description'       => sprintf(
+						/* translators: %s: fulfillment failure reason */
+						__( 'Auto-refund (bundle purchase-and-book failed): %s', 'gather-grove-booking' ),
+						$error_message
+					),
+				]
+			);
+
+			return new \WP_Error(
+				'gg_fulfillment_failed',
+				sprintf(
+					/* translators: %s: specific failure reason */
+					__( '%s Your card was not charged.', 'gather-grove-booking' ),
+					$error_message
+				),
+				[ 'status' => 409 ]
+			);
+		}
+
+		Logger::error( 'purchase_bundle_and_book: AUTO-REFUND FAILED — manual intervention required.', [
+			'payment_intent_id' => $payment_intent_id,
+			'client_package_id' => $client_package_id,
+			'amount'            => $amount,
+			'refund_error'      => (string) ( $refund['error'] ?? '' ),
+		] );
+
+		return new \WP_Error(
+			'gg_fulfillment_refund_failed',
+			__( 'Your booking could not be completed and the automatic refund failed. Please contact the studio to resolve this — your payment details have been logged.', 'gather-grove-booking' ),
+			[ 'status' => 500 ]
+		);
+	}
+
+	/**
+	 * Resolves the request's promo (if any) against the SERVICE price.
+	 *
+	 * Accepts promo_id (what /promo/validate returned) or promo_code (typed);
+	 * the id wins when both are present. Returns null when no promo was sent,
+	 * a WP_Error (400) when one was sent but does not validate, else the
+	 * PromoCodeService::validate() result (valid, promo_id, discount,
+	 * final_amount, label, …).
+	 *
+	 * @return array|\WP_Error|null
+	 */
+	private function resolve_promo( \WP_REST_Request $request, float $price, string $buyer_email, int $buyer_client_id ) {
+		$promo_id   = absint( $request->get_param( 'promo_id' ) );
+		$promo_code = trim( (string) ( $request->get_param( 'promo_code' ) ?? '' ) );
+
+		if ( $promo_id <= 0 && '' === $promo_code ) {
+			return null;
+		}
+
+		$invalid = new \WP_Error(
+			'gg_invalid_promo',
+			__( 'That promo code is not valid for this appointment.', 'gather-grove-booking' ),
+			[ 'status' => 400 ]
+		);
+
+		if ( $price <= 0 ) {
+			// Nothing to discount — a code on a free service is meaningless.
+			return $invalid;
+		}
+
+		$code = $promo_code;
+		if ( $promo_id > 0 ) {
+			$promo = PromoCode::find_by_id( $promo_id );
+			if ( null === $promo ) {
+				return $invalid;
+			}
+			$code = (string) $promo->code;
+		}
+
+		$result = PromoCodeService::validate(
+			$code,
+			PromoCodeService::CONTEXT_APPOINTMENTS,
+			$price,
+			0,
+			$buyer_email,
+			$buyer_client_id
+		);
+
+		if ( empty( $result['valid'] ) ) {
+			return new \WP_Error(
+				'gg_invalid_promo',
+				(string) ( $result['message'] ?? $invalid->get_error_message() ),
+				[ 'status' => 400 ]
+			);
+		}
+
+		return $result;
+	}
+
+	/**
+	 * Records a validated promo against the booking: the redemption row (per-
+	 * client limits + uses_count) and the negative promo_discount transaction
+	 * the Reports promo panel reads. Mirrors
+	 * BookingsController::apply_promo_after_settle() for the single-code case.
+	 */
+	private function record_promo( int $promo_id, ?array $promo_result, string $buyer_email, int $buyer_client_id, int $client_id, int $booking_id ): void {
+		if ( $promo_id <= 0 || ! $promo_result || empty( $promo_result['valid'] ) ) {
+			return;
+		}
+
+		PromoCodeService::apply( $promo_id, [
+			'email'      => $buyer_email,
+			'client_id'  => $buyer_client_id,
+			'booking_id' => $booking_id,
+		] );
+
+		$promo_obj = PromoCode::find_by_id( $promo_id );
+		TransactionService::log(
+			'promo_discount',
+			$client_id,
+			-(float) ( $promo_result['discount'] ?? 0 ),
+			[
+				'booking_id'  => $booking_id,
+				'description' => 'Promo: ' . ( $promo_obj ? $promo_obj->code : '' ),
+			]
+		);
 	}
 }

@@ -49,6 +49,12 @@ final class AutomationDispatcher {
 	private const BATCH_SIZE = 50;
 
 	/**
+	 * Minutes a 'processing' claim may stand before it is treated as a
+	 * crashed send and released. A whole batch sends in well under this.
+	 */
+	private const STALE_CLAIM_MINUTES = 15;
+
+	/**
 	 * Map of automation_type → fully-qualified sender class name.
 	 *
 	 * Concrete senders register their mappings as they ship. The dispatcher
@@ -81,6 +87,10 @@ final class AutomationDispatcher {
 	 * Cron entry point. Drains up to BATCH_SIZE due rows.
 	 */
 	public function run(): void {
+		// A claim that outlived its tick is a crashed send; hand it back so
+		// it retries rather than sitting in 'processing' forever.
+		Automation::release_stale_claims( self::STALE_CLAIM_MINUTES );
+
 		$rows = Automation::find_due( self::BATCH_SIZE );
 
 		if ( empty( $rows ) ) {
@@ -94,6 +104,13 @@ final class AutomationDispatcher {
 		];
 
 		foreach ( $rows as $row ) {
+			// Claim before touching the row: WP-Cron can run two ticks at once
+			// (a slow tick plus the next one), and a second reader of the same
+			// pending row would send the same email twice. The guarded UPDATE
+			// hands each row to exactly one tick; the other sees 0 rows.
+			if ( ! Automation::claim( (int) $row->id ) ) {
+				continue;
+			}
 			$result = $this->process_row( $row );
 			++$processed[ $result ];
 		}
@@ -122,8 +139,10 @@ final class AutomationDispatcher {
 			}
 		}
 
-		// 2. Automation may have been disabled after queueing.
-		if ( ! AutomationConfig::is_enabled( $type ) ) {
+		// 2. Automation may have been disabled after queueing. Resolve with the
+		// class so a per-class "On" override still counts when the global
+		// switch is off — without the class_id the override is never seen.
+		if ( ! AutomationConfig::is_enabled( $type, $this->resolve_class_id( $row, $type ) ) ) {
 			Automation::mark_skipped( $id, 'disabled' );
 			return 'skipped';
 		}
@@ -170,6 +189,64 @@ final class AutomationDispatcher {
 
 		Automation::record_attempt( $id, $result['reason'] );
 		return 'failed';
+	}
+
+	/**
+	 * Finds the class a per-class-eligible row belongs to, so the enabled
+	 * check sees the class override. Payload first (post_class_followup
+	 * carries it), then the session row, then the booking's session. Null
+	 * for types that have no per-class override — no query spent on them.
+	 */
+	private function resolve_class_id( object $row, string $type ): ?int {
+		global $wpdb;
+
+		if ( ! AutomationType::is_per_class( $type ) ) {
+			return null;
+		}
+
+		$payload = [];
+		if ( ! empty( $row->payload ) ) {
+			$decoded = json_decode( (string) $row->payload, true );
+			$payload = is_array( $decoded ) ? $decoded : [];
+		}
+		$from_payload = (int) ( $payload['class_id'] ?? 0 );
+		if ( $from_payload > 0 ) {
+			return $from_payload;
+		}
+
+		$related_id   = (int) ( $row->related_id ?? 0 );
+		$related_type = (string) ( $row->related_type ?? '' );
+		if ( $related_id <= 0 ) {
+			return null;
+		}
+
+		if ( 'session' === $related_type ) {
+			$class_id = (int) $wpdb->get_var(
+				$wpdb->prepare(
+					"SELECT class_id FROM %i WHERE id = %d",
+					DbTables::sessions(),
+					$related_id
+				)
+			);
+			return $class_id > 0 ? $class_id : null;
+		}
+
+		if ( 'booking' === $related_type ) {
+			$class_id = (int) $wpdb->get_var(
+				$wpdb->prepare(
+					"SELECT s.class_id
+					 FROM %i b
+					 JOIN %i s ON s.id = b.session_id
+					 WHERE b.id = %d",
+					DbTables::bookings(),
+					DbTables::sessions(),
+					$related_id
+				)
+			);
+			return $class_id > 0 ? $class_id : null;
+		}
+
+		return null;
 	}
 
 	/**

@@ -100,7 +100,30 @@ final class NotificationInboxService {
 			return 0;
 		}
 
-		return (int) $wpdb->insert_id;
+		$notification_id = (int) $wpdb->insert_id;
+
+		/**
+		 * The bell recorded something new (PWA spec P4).
+		 *
+		 * 🔑 **Fired only after a successful insert**, which is what makes it
+		 * safe to hang a push off: every dedupe path above returns before this
+		 * line, so a retried job that produced no new bell row produces no
+		 * second buzz either. The dedupe was already the right shape; this hook
+		 * simply inherits it rather than needing one of its own.
+		 *
+		 * ⚠ A statement that a notification exists — not an instruction to
+		 * deliver it anywhere. A consumer decides for itself which kinds are
+		 * worth a lock screen, and the answer for most of them is none.
+		 *
+		 * @param int    $recipient_user_id WP user id.
+		 * @param string $kind              Sanitized notification kind.
+		 * @param string $title             The row's title.
+		 * @param array  $args              body / url / dedupe_key as supplied.
+		 * @param int    $notification_id   The stored row id.
+		 */
+		do_action( 'gather_grove/booking/notified', $recipient_user_id, $kind, $title, $args, $notification_id );
+
+		return $notification_id;
 	}
 
 	/**
@@ -173,6 +196,42 @@ final class NotificationInboxService {
 				DbTables::notifications(),
 				gmdate( 'Y-m-d H:i:s' ),
 				$user_id
+			)
+		);
+	}
+
+	/**
+	 * Stamp one row read — or every row, when no id is given.
+	 *
+	 * The per-row read the class docblock promised. Ownership is enforced IN
+	 * the WHERE, same as dismiss(): someone else's row id stamps nothing and
+	 * returns 0, indistinguishable from a row that does not exist. A dismissed
+	 * row is never stamped here — dismiss() already COALESCEd its read_at, so
+	 * `read_at IS NULL` excludes it for free.
+	 *
+	 * @param int $notification_id Row to stamp; 0 stamps every unread row.
+	 * @return int Rows stamped.
+	 */
+	public function mark_read( int $user_id, int $notification_id = 0 ): int {
+		global $wpdb;
+
+		if ( $user_id <= 0 || $notification_id < 0 ) {
+			return 0;
+		}
+
+		// One literal: the optional id filter switches itself off at 0.
+		return (int) $wpdb->query(
+			$wpdb->prepare(
+				'UPDATE %i
+				 SET read_at = %s
+				 WHERE recipient_user_id = %d
+				   AND read_at IS NULL
+				   AND ( %d = 0 OR id = %d )',
+				DbTables::notifications(),
+				gmdate( 'Y-m-d H:i:s' ),
+				$user_id,
+				$notification_id,
+				$notification_id
 			)
 		);
 	}

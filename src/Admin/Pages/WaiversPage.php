@@ -2,8 +2,9 @@
 /**
  * Admin page: waiver compliance — "who still owes a signature?".
  *
- * Contains WaiverComplianceListTable (WP_List_Table) and WaiversPage
- * (controller). Follows the same pattern as GiftCardsPage / InvoicesPage.
+ * The roster renders through Admin\Ui (stat tiles, card, toolbar,
+ * purpose-built rows, badges, bulk bar, pager) since 1.159.0; the bulk
+ * reminder flow, the CSV export and the paper-signature modal are unchanged.
  *
  * Free-tier studios have waivers too, and a studio that cannot see who is
  * unsigned has no way to act on the one thing a waiver exists for. Reports is
@@ -23,221 +24,20 @@ namespace GatherGrove\Booking\Admin\Pages;
 
 defined( 'ABSPATH' ) || exit;
 
-use GatherGrove\Booking\Models\WaiverSignature;
+use GatherGrove\Booking\Admin\Ui;
 use GatherGrove\Booking\Notifications\WaiverReminderEmail;
 use GatherGrove\Booking\Services\WaiverComplianceService;
+use GatherGrove\Booking\Utilities\Csv;
 use GatherGrove\Booking\Utilities\DateTimeHelper;
 use GatherGrove\Booking\Utilities\Logger;
-
-// ---------------------------------------------------------------------------
-// List Table
-// ---------------------------------------------------------------------------
-
-final class WaiverComplianceListTable extends \WP_List_Table {
-
-	private string $date_format;
-
-	/** @var array<int, array<string, mixed>> */
-	private array $all_rows;
-
-	/**
-	 * @param array<int, array<string, mixed>> $rows Pre-filtered compliance rows.
-	 */
-	public function __construct( array $rows ) {
-		parent::__construct( [
-			'singular' => 'waiver_row',
-			'plural'   => 'waiver_rows',
-			'ajax'     => false,
-		] );
-
-		$this->all_rows    = $rows;
-		$this->date_format = (string) get_option( 'date_format', 'Y-m-d' );
-	}
-
-	public function get_columns(): array {
-		return [
-			'cb'        => '<input type="checkbox" />',
-			'client'    => esc_html__( 'Client', 'gather-grove-booking' ),
-			'status'    => esc_html__( 'Status', 'gather-grove-booking' ),
-			'reason'    => esc_html__( 'Why', 'gather-grove-booking' ),
-			'signed_at' => esc_html__( 'Last signed', 'gather-grove-booking' ),
-			'contact'   => esc_html__( 'Contact', 'gather-grove-booking' ),
-			'actions'   => esc_html__( 'Actions', 'gather-grove-booking' ),
-		];
-	}
-
-	public function get_sortable_columns(): array {
-		return [];
-	}
-
-	/**
-	 * Only the reminder. Recording a paper signature is a per-row action —
-	 * it asserts that a specific person physically signed, which is not a
-	 * thing to do to forty rows at once.
-	 */
-	protected function get_bulk_actions(): array {
-		return [
-			'email_reminder' => esc_html__( 'Email a signing link…', 'gather-grove-booking' ),
-		];
-	}
-
-	public function prepare_items(): void {
-		// Rule 66 — always three elements. get_column_info() returns four on
-		// WP 5.5+ and silently renders no rows.
-		$this->_column_headers = [
-			$this->get_columns(),
-			[],
-			$this->get_sortable_columns(),
-		];
-
-		$per_page     = 50;
-		$current_page = $this->get_pagenum();
-		$total_items  = count( $this->all_rows );
-
-		$this->items = array_slice( $this->all_rows, ( $current_page - 1 ) * $per_page, $per_page );
-
-		$this->set_pagination_args( [
-			'total_items' => $total_items,
-			'per_page'    => $per_page,
-			'total_pages' => (int) ceil( $total_items / $per_page ),
-		] );
-	}
-
-	/**
-	 * @param array<string, mixed> $item
-	 */
-	protected function column_cb( $item ): string {
-		// A row with no address cannot be mailed, so it cannot be selected for
-		// the one bulk action there is — better than accepting the selection
-		// and silently dropping it at send time.
-		if ( '' === (string) $item['email'] ) {
-			return '';
-		}
-
-		return sprintf(
-			'<input type="checkbox" name="client_ids[]" value="%d" />',
-			(int) $item['client_id']
-		);
-	}
-
-	/**
-	 * @param array<string, mixed> $item
-	 * @param string               $column_name
-	 */
-	protected function column_default( $item, $column_name ): string {
-		switch ( $column_name ) {
-			case 'client':
-				$name = (string) $item['name'];
-				if ( '' === $name ) {
-					$name = sprintf(
-						/* translators: %d: client id */
-						__( 'Client #%d', 'gather-grove-booking' ),
-						(int) $item['client_id']
-					);
-				}
-
-				$flags = [];
-				if ( $item['is_dependent'] ) {
-					$flags[] = esc_html__( 'dependent', 'gather-grove-booking' );
-				}
-				if ( $item['is_guest'] ) {
-					$flags[] = esc_html__( 'guest', 'gather-grove-booking' );
-				}
-
-				$out = '<strong>' . esc_html( $name ) . '</strong>';
-				if ( ! empty( $flags ) ) {
-					$out .= ' <span class="gg-booking-muted">(' . esc_html( implode( ', ', $flags ) ) . ')</span>';
-				}
-
-				return $out;
-
-			case 'status':
-				$colors = [
-					WaiverComplianceService::STATUS_SIGNED   => '#2c7a3f',
-					WaiverComplianceService::STATUS_OUTDATED => '#b26b00',
-					WaiverComplianceService::STATUS_EXPIRED  => '#b26b00',
-					WaiverComplianceService::STATUS_NEVER    => '#b32d2e',
-				];
-				$status = (string) $item['status'];
-
-				return '<span style="color:' . esc_attr( $colors[ $status ] ?? '#2c2c2c' ) . ';font-weight:600;">'
-					. esc_html( WaiverComplianceService::status_label( $status ) )
-					. '</span>';
-
-			case 'reason':
-				return '<span class="gg-booking-muted">'
-					. esc_html( WaiverComplianceService::reason_label( (string) $item['reason'] ) )
-					. '</span>';
-
-			case 'signed_at':
-				if ( '' === (string) $item['signed_at'] ) {
-					return '<span class="gg-booking-muted">' . esc_html__( '—', 'gather-grove-booking' ) . '</span>';
-				}
-
-				try {
-					$local = DateTimeHelper::to_local(
-						DateTimeHelper::from_db( (string) $item['signed_at'] ),
-						DateTimeHelper::get_site_timezone()
-					);
-					$when = $local->format( $this->date_format );
-				} catch ( \Throwable ) {
-					$when = substr( (string) $item['signed_at'], 0, 10 );
-				}
-
-				$meta = [];
-				if ( '' !== (string) $item['signed_version'] ) {
-					/* translators: %s: waiver version string */
-					$meta[] = sprintf( __( 'v%s', 'gather-grove-booking' ), (string) $item['signed_version'] );
-				}
-				if ( 'manual' === (string) $item['method'] ) {
-					$meta[] = __( 'on paper', 'gather-grove-booking' );
-				}
-
-				return esc_html( $when )
-					. ( empty( $meta ) ? '' : ' <span class="gg-booking-muted">' . esc_html( implode( ' · ', $meta ) ) . '</span>' );
-
-			case 'contact':
-				$email = (string) $item['email'];
-				if ( '' === $email ) {
-					return '<span style="color:#b32d2e;">' . esc_html__( 'No email on file', 'gather-grove-booking' ) . '</span>';
-				}
-
-				return '<a href="mailto:' . esc_attr( $email ) . '">' . esc_html( $email ) . '</a>';
-
-			case 'actions':
-				$out = '<button type="button" class="button button-small gg-waiver-manual-sign"'
-					. ' data-client-id="' . esc_attr( (string) $item['client_id'] ) . '"'
-					. ' data-client-name="' . esc_attr( (string) $item['name'] ) . '">'
-					. esc_html__( 'Record paper signature', 'gather-grove-booking' )
-					. '</button>';
-
-				$client_url = add_query_arg(
-					[ 'page' => 'gg-booking-clients', 'client_id' => (int) $item['client_id'] ],
-					admin_url( 'admin.php' )
-				);
-
-				$out .= ' <a class="button button-small button-link" href="' . esc_url( $client_url ) . '">'
-					. esc_html__( 'Open client', 'gather-grove-booking' )
-					. '</a>';
-
-				return $out;
-		}
-
-		return '';
-	}
-
-	public function no_items(): void {
-		esc_html_e( 'Nobody matches this filter — which, on the "owes a signature" view, is the good outcome.', 'gather-grove-booking' );
-	}
-}
-
-// ---------------------------------------------------------------------------
-// Page controller
-// ---------------------------------------------------------------------------
 
 final class WaiversPage {
 
 	private const PAGE_SLUG = 'gg-booking-waivers';
+
+	private const PER_PAGE = 50;
+
+	private const TABLE_ID = 'gg-booking-waiver-compliance-table';
 
 	/** Viewing the roster. Same bar as the Clients list it sits beside. */
 	private const CAP_VIEW = 'gg_manage_clients';
@@ -321,24 +121,65 @@ final class WaiversPage {
 			'upcoming_only' => $upcoming_only,
 		] );
 
-		$table = new WaiverComplianceListTable( $rows );
-		$table->prepare_items();
+		$total = count( $rows );
+		$page  = Ui::page_number();
+		$items = array_slice( $rows, ( $page - 1 ) * self::PER_PAGE, self::PER_PAGE );
+
+		// Every current filter rides on the pager + the stat-tile links.
+		$filter_args = [
+			'page'          => self::PAGE_SLUG,
+			'waiver_id'     => $waiver_id,
+			'status'        => $status,
+			's'             => $search,
+			'upcoming_only' => $upcoming_only ? 1 : 0,
+		];
+		$pager_url   = add_query_arg( $filter_args, admin_url( 'admin.php' ) );
 
 		$version    = (string) get_post_meta( $waiver_id, 'gg_waiver_version', true );
 		$valid_days = get_post_meta( $waiver_id, 'gg_waiver_valid_for_days', true );
 
-		echo '<div class="wrap">';
-		echo '<h1 class="wp-heading-inline">' . esc_html__( 'Waiver Compliance', 'gather-grove-booking' ) . '</h1>';
-		echo '<hr class="wp-header-end">';
+		Ui::page_open(
+			__( 'Waiver Compliance', 'gather-grove-booking' ),
+			'',
+			null,
+			__( 'Who has signed the current version of each active waiver, and who still owes you a signature.', 'gather-grove-booking' ),
+			'gg-booking-waivers'
+		);
 
 		$this->render_admin_notice();
+		$this->render_summary( $summary, $filter_args );
 
-		// Waiver picker + the two settings that decide who has to re-sign.
-		echo '<form method="get" style="margin:12px 0;">';
+		// Headline state — version + expiry are the two levers that put people
+		// on this list, so they belong on it rather than three clicks away.
+		$validity = ( '' === $valid_days || null === $valid_days )
+			? __( 'forever', 'gather-grove-booking' )
+			: sprintf(
+				/* translators: %d: number of days */
+				_n( '%d day', '%d days', (int) $valid_days, 'gather-grove-booking' ),
+				(int) $valid_days
+			);
+
+		Ui::card_open(
+			(string) get_the_title( $waiver_id ),
+			sprintf(
+				/* translators: 1: waiver version string, 2: expiry description */
+				__( 'Current version: %1$s · Signatures valid: %2$s', 'gather-grove-booking' ),
+				'' !== $version ? $version : __( '(none set)', 'gather-grove-booking' ),
+				$validity
+			),
+			Ui::page_action( __( 'Edit waiver', 'gather-grove-booking' ), get_edit_post_link( $waiver_id ) ?: '#' ),
+			'gg-booking-card--table'
+		);
+
+		// Waiver picker + the filters that decide who is on the roster.
+		echo '<form method="get">';
 		echo '<input type="hidden" name="page" value="' . esc_attr( self::PAGE_SLUG ) . '">';
 
+		Ui::toolbar_open();
+
 		if ( count( $waivers ) > 1 ) {
-			echo '<select name="waiver_id" style="margin-right:8px;">';
+			printf( '<label class="screen-reader-text" for="gg-booking-waiver-filter-waiver">%s</label>', esc_html__( 'Waiver', 'gather-grove-booking' ) );
+			echo '<select name="waiver_id" id="gg-booking-waiver-filter-waiver">';
 			foreach ( $waivers as $waiver ) {
 				printf(
 					'<option value="%d" %s>%s</option>',
@@ -350,10 +191,10 @@ final class WaiversPage {
 			echo '</select>';
 		} else {
 			echo '<input type="hidden" name="waiver_id" value="' . esc_attr( (string) $waiver_id ) . '">';
-			echo '<strong style="margin-right:8px;">' . esc_html( (string) get_the_title( $waiver_id ) ) . '</strong>';
 		}
 
-		echo '<select name="status" style="margin-right:8px;">';
+		printf( '<label class="screen-reader-text" for="gg-booking-waiver-filter-status">%s</label>', esc_html__( 'Filter by status', 'gather-grove-booking' ) );
+		echo '<select name="status" id="gg-booking-waiver-filter-status">';
 		foreach ( $this->status_choices() as $value => $label ) {
 			printf(
 				'<option value="%s" %s>%s</option>',
@@ -364,10 +205,14 @@ final class WaiversPage {
 		}
 		echo '</select>';
 
-		echo '<input type="search" name="s" value="' . esc_attr( $search ) . '" placeholder="'
-			. esc_attr__( 'Search name or email', 'gather-grove-booking' ) . '" style="margin-right:8px;">';
+		printf( '<label class="screen-reader-text" for="gg-booking-waiver-search">%s</label>', esc_html__( 'Search name or email', 'gather-grove-booking' ) );
+		printf(
+			'<input type="search" id="gg-booking-waiver-search" name="s" value="%s" placeholder="%s">',
+			esc_attr( $search ),
+			esc_attr__( 'Search name or email', 'gather-grove-booking' )
+		);
 
-		echo '<label style="margin-right:8px;"><input type="checkbox" name="upcoming_only" value="1" '
+		echo '<label class="gg-booking-toolbar__check"><input type="checkbox" name="upcoming_only" value="1" '
 			. checked( $upcoming_only, true, false ) . '> '
 			. esc_html__( 'Only people with an upcoming session', 'gather-grove-booking' ) . '</label>';
 
@@ -386,76 +231,282 @@ final class WaiversPage {
 			),
 			'gg_waiver_compliance_export'
 		);
-		echo ' <a href="' . esc_url( $export_url ) . '" class="button">' . esc_html__( 'Export CSV', 'gather-grove-booking' ) . '</a>';
+		echo '<span class="gg-booking-toolbar__spacer"></span>';
+		echo '<a href="' . esc_url( $export_url ) . '" class="button">' . esc_html__( 'Export CSV', 'gather-grove-booking' ) . '</a>';
+
+		Ui::toolbar_close();
 		echo '</form>';
 
-		// Headline state — version + expiry are the two levers that put people
-		// on this list, so they belong on it rather than three clicks away.
-		echo '<p class="gg-booking-muted" style="margin:6px 0 4px;">';
-		printf(
-			/* translators: 1: waiver version string, 2: expiry description */
-			esc_html__( 'Current version: %1$s · Signatures valid: %2$s', 'gather-grove-booking' ),
-			'<strong>' . esc_html( '' !== $version ? $version : __( '(none set)', 'gather-grove-booking' ) ) . '</strong>',
-			'<strong>' . esc_html(
-				( '' === $valid_days || null === $valid_days )
-					? __( 'forever', 'gather-grove-booking' )
-					: sprintf(
-						/* translators: %d: number of days */
-						_n( '%d day', '%d days', (int) $valid_days, 'gather-grove-booking' ),
-						(int) $valid_days
-					)
-			) . '</strong>'
-		);
-		echo ' &middot; <a href="' . esc_url( get_edit_post_link( $waiver_id ) ?: '#' ) . '">'
-			. esc_html__( 'Edit waiver', 'gather-grove-booking' ) . '</a>';
-		echo '</p>';
-
-		$this->render_summary_bar( $summary );
-
+		// The roster + the bulk reminder — same field names and nonce render()
+		// reads: client_ids[] rows, an `action` select, gg_waiver_nonce for
+		// 'gg_waiver_bulk', gg_waiver_action=confirm_reminder.
 		echo '<form method="post">';
 		echo '<input type="hidden" name="page" value="' . esc_attr( self::PAGE_SLUG ) . '">';
 		echo '<input type="hidden" name="waiver_id" value="' . esc_attr( (string) $waiver_id ) . '">';
 		echo '<input type="hidden" name="gg_waiver_action" value="confirm_reminder">';
 		wp_nonce_field( 'gg_waiver_bulk', 'gg_waiver_nonce' );
-		$table->display();
+
+		$headings = [
+			[ 'check' => true ],
+			__( 'Client', 'gather-grove-booking' ),
+			__( 'Status', 'gather-grove-booking' ),
+			__( 'Why', 'gather-grove-booking' ),
+			__( 'Last signed', 'gather-grove-booking' ),
+			__( 'Contact', 'gather-grove-booking' ),
+			__( 'Actions', 'gather-grove-booking' ),
+		];
+
+		Ui::table_open( $headings, null, self::TABLE_ID );
+
+		if ( empty( $items ) ) {
+			Ui::empty_row(
+				__( 'Nobody matches this filter — which, on the "owes a signature" view, is the good outcome.', 'gather-grove-booking' ),
+				count( $headings )
+			);
+		}
+
+		foreach ( $items as $item ) {
+			$this->render_row( $item );
+		}
+
+		Ui::table_close();
+
+		// Only the reminder. Recording a paper signature is a per-row action —
+		// it asserts that a specific person physically signed, which is not a
+		// thing to do to forty rows at once.
+		Ui::bulk_bar(
+			[ 'email_reminder' => __( 'Email a signing link…', 'gather-grove-booking' ) ],
+			'action'
+		);
+
+		Ui::pager( $total, self::PER_PAGE, $page, $pager_url );
+
 		echo '</form>';
+		Ui::card_close();
 
 		$this->render_manual_sign_modal();
 
-		echo '</div>';
+		Ui::page_close();
+
+		// Select-all for the bulk checkboxes — scoped to this table's id.
+		$js  = '(function(){';
+		$js .= "var t=document.getElementById('" . self::TABLE_ID . "');if(!t){return;}";
+		$js .= "var all=t.querySelector('.gg-booking-table__select-all');if(!all){return;}";
+		$js .= "all.addEventListener('change',function(){";
+		$js .= "t.querySelectorAll('.gg-booking-table__select').forEach(function(cb){cb.checked=all.checked;});";
+		$js .= '});})();';
+
+		wp_add_inline_script( 'gather-grove-admin', $js );
 	}
 
 	/**
-	 * @param array<string, int> $summary
+	 * One compliance row.
+	 *
+	 * @param array<string, mixed> $item Compliance row.
 	 */
-	private function render_summary_bar( array $summary ): void {
-		$cards = [
-			[ __( 'Owes a signature', 'gather-grove-booking' ), $summary['owing'], '#b32d2e' ],
-			[ __( 'Never signed', 'gather-grove-booking' ), $summary[ WaiverComplianceService::STATUS_NEVER ], '#b32d2e' ],
-			[ __( 'Outdated version', 'gather-grove-booking' ), $summary[ WaiverComplianceService::STATUS_OUTDATED ], '#b26b00' ],
-			[ __( 'Expired', 'gather-grove-booking' ), $summary[ WaiverComplianceService::STATUS_EXPIRED ], '#b26b00' ],
-			[ __( 'Signed &amp; current', 'gather-grove-booking' ), $summary[ WaiverComplianceService::STATUS_SIGNED ], '#2c7a3f' ],
+	private function render_row( array $item ): void {
+		$client_id = (int) $item['client_id'];
+		$name      = (string) $item['name'];
+		if ( '' === $name ) {
+			$name = sprintf(
+				/* translators: %d: client id */
+				__( 'Client #%d', 'gather-grove-booking' ),
+				$client_id
+			);
+		}
+
+		echo '<tr>';
+
+		// A row with no address cannot be mailed, so it cannot be selected for
+		// the one bulk action there is — better than accepting the selection
+		// and silently dropping it at send time.
+		if ( '' === (string) $item['email'] ) {
+			echo '<td class="gg-booking-table__check"></td>';
+		} else {
+			Ui::row_check(
+				'client_ids[]',
+				$client_id,
+				sprintf(
+					/* translators: %s: client name */
+					__( 'Select %s', 'gather-grove-booking' ),
+					$name
+				)
+			);
+		}
+
+		echo '<td class="gg-booking-table__primary">';
+		$this->client_cell( $item, $name );
+		echo '</td>';
+
+		echo '<td>';
+		$this->status_badge( (string) $item['status'] );
+		echo '</td>';
+
+		echo '<td>';
+		Ui::muted( WaiverComplianceService::reason_label( (string) $item['reason'] ) );
+		echo '</td>';
+
+		echo '<td>';
+		$this->signed_at_cell( $item );
+		echo '</td>';
+
+		echo '<td>';
+		$this->contact_cell( (string) $item['email'] );
+		echo '</td>';
+
+		echo '<td>';
+		$this->row_actions( $item );
+		echo '</td>';
+
+		echo '</tr>';
+	}
+
+	/**
+	 * @param array<string, mixed> $item Compliance row.
+	 */
+	private function client_cell( array $item, string $name ): void {
+		$flags = [];
+		if ( $item['is_dependent'] ) {
+			$flags[] = __( 'dependent', 'gather-grove-booking' );
+		}
+		if ( $item['is_guest'] ) {
+			$flags[] = __( 'guest', 'gather-grove-booking' );
+		}
+
+		echo '<strong>' . esc_html( $name ) . '</strong>';
+
+		if ( ! empty( $flags ) ) {
+			echo ' ';
+			Ui::muted( '(' . implode( ', ', $flags ) . ')' );
+		}
+	}
+
+	/**
+	 * Signed is the good outcome; outdated + expired are recoverable with a
+	 * re-sign; never signed is the one that blocks a booking.
+	 */
+	private function status_badge( string $status ): void {
+		$variants = [
+			WaiverComplianceService::STATUS_SIGNED   => 'success',
+			WaiverComplianceService::STATUS_OUTDATED => 'warning',
+			WaiverComplianceService::STATUS_EXPIRED  => 'warning',
+			WaiverComplianceService::STATUS_NEVER    => 'error',
 		];
 
-		echo '<div style="display:flex;gap:12px;flex-wrap:wrap;margin:12px 0 4px;">';
-		foreach ( $cards as [ $label, $value, $color ] ) {
-			echo '<div style="background:#fff;border:1px solid #dcdcde;border-radius:6px;padding:10px 16px;min-width:120px;">';
-			echo '<div style="font-size:22px;font-weight:700;color:' . esc_attr( $color ) . ';">' . esc_html( (string) $value ) . '</div>';
-			echo '<div class="gg-booking-muted" style="font-size:12px;">' . wp_kses_post( $label ) . '</div>';
-			echo '</div>';
+		Ui::badge( WaiverComplianceService::status_label( $status ), $variants[ $status ] ?? 'neutral' );
+	}
+
+	/**
+	 * @param array<string, mixed> $item Compliance row.
+	 */
+	private function signed_at_cell( array $item ): void {
+		if ( '' === (string) $item['signed_at'] ) {
+			Ui::muted( __( '—', 'gather-grove-booking' ) );
+
+			return;
+		}
+
+		try {
+			$local = DateTimeHelper::to_local(
+				DateTimeHelper::from_db( (string) $item['signed_at'] ),
+				DateTimeHelper::get_site_timezone()
+			);
+			$when  = $local->format( (string) get_option( 'date_format', 'Y-m-d' ) );
+		} catch ( \Throwable ) {
+			$when = substr( (string) $item['signed_at'], 0, 10 );
+		}
+
+		$meta = [];
+		if ( '' !== (string) $item['signed_version'] ) {
+			/* translators: %s: waiver version string */
+			$meta[] = sprintf( __( 'v%s', 'gather-grove-booking' ), (string) $item['signed_version'] );
+		}
+		if ( 'manual' === (string) $item['method'] ) {
+			$meta[] = __( 'on paper', 'gather-grove-booking' );
+		}
+
+		echo esc_html( $when );
+
+		if ( ! empty( $meta ) ) {
+			echo ' ';
+			Ui::muted( implode( ' · ', $meta ) );
+		}
+	}
+
+	private function contact_cell( string $email ): void {
+		if ( '' === $email ) {
+			Ui::badge( __( 'No email on file', 'gather-grove-booking' ), 'error' );
+
+			return;
+		}
+
+		echo '<a href="mailto:' . esc_attr( $email ) . '">' . esc_html( $email ) . '</a>';
+	}
+
+	/**
+	 * Record paper signature (opens the modal; `.gg-waiver-manual-sign` +
+	 * data-client-id / data-client-name are what gather-grove-admin.js reads)
+	 * and the link through to the client record.
+	 *
+	 * @param array<string, mixed> $item Compliance row.
+	 */
+	private function row_actions( array $item ): void {
+		$client_url = add_query_arg(
+			[ 'page' => 'gg-booking-clients', 'client_id' => (int) $item['client_id'] ],
+			admin_url( 'admin.php' )
+		);
+
+		Ui::row_actions( sprintf(
+			'<button type="button" class="button button-small gg-waiver-manual-sign" data-client-id="%d" data-client-name="%s">%s</button><a href="%s">%s</a>',
+			(int) $item['client_id'],
+			esc_attr( (string) $item['name'] ),
+			esc_html__( 'Record paper signature', 'gather-grove-booking' ),
+			esc_url( $client_url ),
+			esc_html__( 'Open client', 'gather-grove-booking' )
+		) );
+	}
+
+	/**
+	 * The five-up count tiles; each links to its own status view, keeping the
+	 * waiver + upcoming-only filters. Then the number that stops a studio
+	 * believing a bulk reminder solved it.
+	 *
+	 * @param array<string, int>   $summary     From WaiverComplianceService::get_summary().
+	 * @param array<string, mixed> $filter_args The current filter query args.
+	 */
+	private function render_summary( array $summary, array $filter_args ): void {
+		$tiles = [
+			[ __( 'Owes a signature', 'gather-grove-booking' ), $summary['owing'], 'owing' ],
+			[ __( 'Never signed', 'gather-grove-booking' ), $summary[ WaiverComplianceService::STATUS_NEVER ], WaiverComplianceService::STATUS_NEVER ],
+			[ __( 'Outdated version', 'gather-grove-booking' ), $summary[ WaiverComplianceService::STATUS_OUTDATED ], WaiverComplianceService::STATUS_OUTDATED ],
+			[ __( 'Expired', 'gather-grove-booking' ), $summary[ WaiverComplianceService::STATUS_EXPIRED ], WaiverComplianceService::STATUS_EXPIRED ],
+			[ __( 'Signed & current', 'gather-grove-booking' ), $summary[ WaiverComplianceService::STATUS_SIGNED ], WaiverComplianceService::STATUS_SIGNED ],
+		];
+
+		echo '<div class="gg-booking-stats">';
+		foreach ( $tiles as [ $label, $value, $status ] ) {
+			Ui::stat(
+				$label,
+				number_format_i18n( (int) $value ),
+				'',
+				add_query_arg(
+					array_merge( $filter_args, [ 'status' => $status, 's' => '' ] ),
+					admin_url( 'admin.php' )
+				)
+			);
 		}
 		echo '</div>';
 
-		// The number that stops a studio believing a bulk reminder solved it.
 		if ( $summary['owing_unreachable'] > 0 ) {
-			echo '<div class="notice notice-warning inline" style="margin:10px 0;"><p>';
-			printf(
-				/* translators: 1: unreachable count, 2: reachable count */
-				esc_html__( '%1$d of the people who owe a signature have no email address on file, so no reminder can reach them — collect those in person or record a paper signature. The other %2$d can be emailed.', 'gather-grove-booking' ),
-				(int) $summary['owing_unreachable'],
-				(int) $summary['owing_reachable']
+			Ui::banner(
+				sprintf(
+					/* translators: 1: unreachable count, 2: reachable count */
+					__( '%1$d of the people who owe a signature have no email address on file, so no reminder can reach them — collect those in person or record a paper signature. The other %2$d can be emailed.', 'gather-grove-booking' ),
+					(int) $summary['owing_unreachable'],
+					(int) $summary['owing_reachable']
+				),
+				'warning'
 			);
-			echo '</p></div>';
 		}
 	}
 
@@ -496,16 +547,13 @@ final class WaiversPage {
 			[ 'page' => self::PAGE_SLUG, 'waiver_id' => $waiver_id ],
 			admin_url( 'admin.php' )
 		);
+		$back     = sprintf( '<a href="%s" class="button">%s</a>', esc_url( $back_url ), esc_html__( 'Back', 'gather-grove-booking' ) );
 
-		echo '<div class="wrap">';
-		echo '<h1>' . esc_html__( 'Send waiver reminders', 'gather-grove-booking' ) . '</h1>';
+		Ui::page_open( __( 'Send waiver reminders', 'gather-grove-booking' ), '', null, '', 'gg-booking-waivers' );
 
 		if ( empty( $client_ids ) ) {
-			echo '<div class="notice notice-warning"><p>'
-				. esc_html__( 'No clients were selected.', 'gather-grove-booking' )
-				. '</p></div>';
-			echo '<a href="' . esc_url( $back_url ) . '" class="button">' . esc_html__( 'Back', 'gather-grove-booking' ) . '</a>';
-			echo '</div>';
+			Ui::banner( __( 'No clients were selected.', 'gather-grove-booking' ), 'warning', '', $back );
+			Ui::page_close();
 			return;
 		}
 
@@ -521,30 +569,36 @@ final class WaiversPage {
 			}
 		}
 
-		echo '<p>' . esc_html__( 'These people will each receive one email with a link to review and sign. Nothing is sent until you confirm.', 'gather-grove-booking' ) . '</p>';
+		echo '<p class="gg-page-intro">' . esc_html__( 'These people will each receive one email with a link to review and sign. Nothing is sent until you confirm.', 'gather-grove-booking' ) . '</p>';
 
 		if ( ! empty( $sendable ) ) {
-			echo '<table class="widefat striped" style="max-width:640px;margin-bottom:16px;"><tbody>';
+			Ui::card_open( __( 'Recipients', 'gather-grove-booking' ), '', '', 'gg-booking-card--table' );
+			Ui::table_open( [
+				__( 'Name', 'gather-grove-booking' ),
+				__( 'Email', 'gather-grove-booking' ),
+			] );
 			foreach ( $sendable as $client_id => $email ) {
 				$name = \GatherGrove\Booking\Services\ClientService::display_name( (int) $client_id );
-				echo '<tr><td><strong>' . esc_html( $name ) . '</strong></td><td>' . esc_html( $email ) . '</td></tr>';
+				echo '<tr><td class="gg-booking-table__primary"><strong>' . esc_html( $name ) . '</strong></td><td>' . esc_html( $email ) . '</td></tr>';
 			}
-			echo '</tbody></table>';
+			Ui::table_close();
+			Ui::card_close();
 		}
 
 		if ( ! empty( $unsendable ) ) {
-			echo '<div class="notice notice-warning inline"><p>';
-			printf(
-				/* translators: %d: number of clients */
-				esc_html__( '%d selected client(s) will be skipped — either no email address on file, or nothing outstanding to sign.', 'gather-grove-booking' ),
-				count( $unsendable )
+			Ui::banner(
+				sprintf(
+					/* translators: %d: number of clients */
+					__( '%d selected client(s) will be skipped — either no email address on file, or nothing outstanding to sign.', 'gather-grove-booking' ),
+					count( $unsendable )
+				),
+				'warning'
 			);
-			echo '</p></div>';
 		}
 
 		if ( empty( $sendable ) ) {
-			echo '<a href="' . esc_url( $back_url ) . '" class="button">' . esc_html__( 'Back', 'gather-grove-booking' ) . '</a>';
-			echo '</div>';
+			echo wp_kses( '<p>' . $back . '</p>', \GatherGrove\Booking\Utilities\WidgetKses::allowed() );
+			Ui::page_close();
 			return;
 		}
 
@@ -556,6 +610,7 @@ final class WaiversPage {
 			echo '<input type="hidden" name="client_ids[]" value="' . esc_attr( (string) $client_id ) . '">';
 		}
 		wp_nonce_field( 'gg_waiver_send', 'gg_waiver_nonce' );
+		echo '<p class="submit">';
 		printf(
 			'<button type="submit" class="button button-primary">%s</button> ',
 			esc_html(
@@ -567,8 +622,9 @@ final class WaiversPage {
 			)
 		);
 		echo '<a href="' . esc_url( $back_url ) . '" class="button">' . esc_html__( 'Cancel', 'gather-grove-booking' ) . '</a>';
+		echo '</p>';
 		echo '</form>';
-		echo '</div>';
+		Ui::page_close();
 	}
 
 	/**
@@ -629,8 +685,7 @@ final class WaiversPage {
 	// -----------------------------------------------------------------------
 
 	/**
-	 * Streams the current filter as CSV (rule 59's pattern — php://output +
-	 * fputcsv, no temp file).
+	 * Streams the current filter as CSV through {@see Csv::stream()}.
 	 */
 	public function export_csv(): void {
 		if ( ! check_admin_referer( 'gg_waiver_compliance_export' ) ) {
@@ -652,46 +707,39 @@ final class WaiversPage {
 			'upcoming_only' => $upcoming_only,
 		] );
 
-		$filename = sprintf( 'waiver-compliance-%d-%s.csv', $waiver_id, gmdate( 'Y-m-d' ) );
+		$lines = static function () use ( $rows ): \Generator {
+			foreach ( $rows as $row ) {
+				yield [
+					$row['client_id'],
+					$row['name'],
+					$row['email'],
+					WaiverComplianceService::status_label( (string) $row['status'] ),
+					WaiverComplianceService::reason_label( (string) $row['reason'] ),
+					$row['signed_at'],
+					$row['signed_version'],
+					$row['method'],
+					$row['booking_count'],
+					$row['is_dependent'] ? 'yes' : 'no',
+				];
+			}
+		};
 
-		nocache_headers();
-		header( 'Content-Type: text/csv; charset=utf-8' );
-		header( 'Content-Disposition: attachment; filename=' . $filename );
-
-		// php://output is an in-memory response stream, not a file on disk —
-		// WP_Filesystem does not apply to CSV downloads.
-		$out = fopen( 'php://output', 'w' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
-
-		fputcsv( $out, [
-			__( 'Client ID', 'gather-grove-booking' ),
-			__( 'Name', 'gather-grove-booking' ),
-			__( 'Email', 'gather-grove-booking' ),
-			__( 'Status', 'gather-grove-booking' ),
-			__( 'Why', 'gather-grove-booking' ),
-			__( 'Last signed', 'gather-grove-booking' ),
-			__( 'Version signed', 'gather-grove-booking' ),
-			__( 'Method', 'gather-grove-booking' ),
-			__( 'Bookings', 'gather-grove-booking' ),
-			__( 'Dependent', 'gather-grove-booking' ),
-		] );
-
-		foreach ( $rows as $row ) {
-			fputcsv( $out, [
-				$row['client_id'],
-				$row['name'],
-				$row['email'],
-				WaiverComplianceService::status_label( (string) $row['status'] ),
-				WaiverComplianceService::reason_label( (string) $row['reason'] ),
-				$row['signed_at'],
-				$row['signed_version'],
-				$row['method'],
-				$row['booking_count'],
-				$row['is_dependent'] ? 'yes' : 'no',
-			] );
-		}
-
-		fclose( $out ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- php://output stream, not a file.
-		exit;
+		Csv::stream(
+			sprintf( 'waiver-compliance-%d-%s.csv', $waiver_id, gmdate( 'Y-m-d' ) ),
+			[
+				__( 'Client ID', 'gather-grove-booking' ),
+				__( 'Name', 'gather-grove-booking' ),
+				__( 'Email', 'gather-grove-booking' ),
+				__( 'Status', 'gather-grove-booking' ),
+				__( 'Why', 'gather-grove-booking' ),
+				__( 'Last signed', 'gather-grove-booking' ),
+				__( 'Version signed', 'gather-grove-booking' ),
+				__( 'Method', 'gather-grove-booking' ),
+				__( 'Bookings', 'gather-grove-booking' ),
+				__( 'Dependent', 'gather-grove-booking' ),
+			],
+			$lines()
+		);
 	}
 
 	// -----------------------------------------------------------------------
@@ -712,22 +760,18 @@ final class WaiversPage {
 	}
 
 	private function render_empty_state(): void {
-		?>
-		<div class="wrap">
-			<h1 class="wp-heading-inline"><?php esc_html_e( 'Waiver Compliance', 'gather-grove-booking' ); ?></h1>
-			<hr class="wp-header-end">
-			<div class="gg-empty-state">
-				<span class="gg-empty-state__icon" aria-hidden="true">📝</span>
-				<h3 class="gg-empty-state__title"><?php esc_html_e( 'No active waivers.', 'gather-grove-booking' ); ?></h3>
-				<p class="gg-empty-state__description">
-					<?php esc_html_e( 'Once you publish a waiver and mark it Active, this screen shows who has signed the current version and who still owes you a signature.', 'gather-grove-booking' ); ?>
-				</p>
-				<a href="<?php echo esc_url( admin_url( 'post-new.php?post_type=ggrove_waiver' ) ); ?>" class="button button-primary">
-					<?php esc_html_e( 'Create a waiver', 'gather-grove-booking' ); ?>
-				</a>
-			</div>
-		</div>
-		<?php
+		Ui::page_open( __( 'Waiver Compliance', 'gather-grove-booking' ), '', null, '', 'gg-booking-waivers' );
+		Ui::empty_state(
+			__( 'No active waivers.', 'gather-grove-booking' ),
+			__( 'Once you publish a waiver and mark it Active, this screen shows who has signed the current version and who still owes you a signature.', 'gather-grove-booking' ),
+			sprintf(
+				'<a href="%s" class="button button-primary">%s</a>',
+				esc_url( admin_url( 'post-new.php?post_type=ggrove_waiver' ) ),
+				esc_html__( 'Create a waiver', 'gather-grove-booking' )
+			),
+			'📝'
+		);
+		Ui::page_close();
 	}
 
 	/**
@@ -741,7 +785,7 @@ final class WaiversPage {
 		}
 		?>
 		<div id="gg-waiver-manual-sign-modal" class="gg-modal" style="display:none;">
-			<div class="gg-modal__content" style="max-width:460px;">
+			<div class="gg-modal__content gg-booking-waiver-sign-modal__content">
 				<h2><?php esc_html_e( 'Record a paper signature', 'gather-grove-booking' ); ?></h2>
 				<p class="description">
 					<?php esc_html_e( 'Use this when someone signed on paper or their waiver is held elsewhere. It records a signature against the current version, marked as collected manually — it does not email anyone.', 'gather-grove-booking' ); ?>
@@ -767,6 +811,11 @@ final class WaiversPage {
 		set_transient( 'gather_grove_waiver_notice_' . get_current_user_id(), [ $type, $message ], 60 );
 	}
 
+	/**
+	 * The send report. Set and read in the same request (the send handler
+	 * falls through to the list), so it is a section banner, not a
+	 * post-redirect `.notice`.
+	 */
 	private function render_admin_notice(): void {
 		$key    = 'gather_grove_waiver_notice_' . get_current_user_id();
 		$notice = get_transient( $key );
@@ -777,10 +826,6 @@ final class WaiversPage {
 
 		delete_transient( $key );
 
-		printf(
-			'<div class="notice notice-%s is-dismissible"><p>%s</p></div>',
-			esc_attr( (string) $notice[0] ),
-			esc_html( (string) $notice[1] )
-		);
+		Ui::banner( (string) $notice[1], 'warning' === (string) $notice[0] ? 'warning' : 'success' );
 	}
 }

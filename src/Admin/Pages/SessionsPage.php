@@ -2,8 +2,9 @@
 /**
  * Gather Grove Sessions admin page.
  *
- * Renders a WP_List_Table reading directly from {prefix}gg_sessions.
- * Provides AJAX handlers for cancelling and marking sessions complete.
+ * Renders the sessions list from {prefix}gg_sessions through Admin\Ui
+ * (card, purpose-built table, toolbar, badges, pager) since 1.159.0, and
+ * provides the AJAX handlers for editing, cancelling and completing sessions.
  *
  * Slug: gg-booking-sessions
  */
@@ -18,44 +19,17 @@ use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\Utilities\DateTimeHelper;
 use GatherGrove\Booking\Utilities\Logger;
 use GatherGrove\Booking\Admin\Settings\SettingsManager;
-use GatherGrove\Booking\Services\DemoMode;
+use GatherGrove\Booking\Admin\SessionCourseLink;
+use GatherGrove\Booking\Admin\Ui;
 use GatherGrove\Booking\Services\InstructorConflictChecker;
 use GatherGrove\Booking\Services\RoomConflictChecker;
 use GatherGrove\Booking\Services\SessionService;
+use GatherGrove\Booking\Services\Zoom\ZoomHostStartLink;
 
-if ( ! class_exists( 'WP_List_Table' ) ) {
-	require_once ABSPATH . 'wp-admin/includes/class-wp-list-table.php';
-}
+final class SessionsPage {
 
-// =============================================================================
-// List Table
-// =============================================================================
-
-/**
- * WP_List_Table implementation for the sessions list.
- *
- * @internal Used only by SessionsPage.
- */
-final class Sessions_List_Table extends \WP_List_Table {
-
-	/** @var string Site timezone identifier. */
-	private string $timezone;
-
-	/** @var string Date format. */
-	private string $date_format;
-
-	/** @var string Time format. */
-	private string $time_format;
-
-	/**
-	 * Cache of class_id → array of block records (id, label, …), populated
-	 * once per page render in prepare_items() so column_default() can resolve
-	 * a session's schedule_block_id to a label without hitting get_post_meta
-	 * for every row.
-	 *
-	 * @var array<int, array<int, array<string, mixed>>>
-	 */
-	private array $block_cache = [];
+	/** Rows per page. */
+	private const PER_PAGE = 25;
 
 	/** Allowed date filter values. */
 	private const ALLOWED_DATE_FILTERS = [ 'upcoming', 'today', 'this_week', 'past', 'all' ];
@@ -63,166 +37,242 @@ final class Sessions_List_Table extends \WP_List_Table {
 	/** Allowed status filter values. */
 	private const ALLOWED_STATUSES = [ 'scheduled', 'completed', 'cancelled', 'postponed', 'archived' ];
 
-	/** Allowed ORDER BY columns as [ alias, column ] pairs bound via %i.%i. */
+	/** Allowed ORDER BY columns: sort key => [ table alias, column ]. */
 	private const ALLOWED_ORDERBY = [
 		'start_datetime' => [ 's', 'start_datetime' ],
 		'status'         => [ 's', 'status' ],
 		'class_name'     => [ 'p_class', 'post_title' ],
 	];
 
-	public function __construct() {
-		parent::__construct( [
-			'singular' => 'session',
-			'plural'   => 'sessions',
-			'ajax'     => false,
-		] );
+	/** @var string Site timezone identifier. */
+	private string $timezone = 'UTC';
+
+	/** @var string Date format. */
+	private string $date_format = 'F j, Y';
+
+	/** @var string Time format. */
+	private string $time_format = 'g:i a';
+
+	/**
+	 * Cache of class_id → array of block records (id, label, …), populated
+	 * once per page render so a row can resolve its schedule_block_id to a
+	 * label without hitting get_post_meta for every row.
+	 *
+	 * @var array<int, array<int, array<string, mixed>>>
+	 */
+	private array $block_cache = [];
+
+	/**
+	 * Registers AJAX handlers.
+	 * Called from Admin::init() so hooks are registered before wp_ajax_* fires.
+	 */
+	public function register_ajax_hooks(): void {
+		add_action( 'wp_ajax_gather_grove_cancel_session',           [ $this, 'ajax_cancel_session' ] );
+		add_action( 'wp_ajax_gather_grove_complete_session',         [ $this, 'ajax_complete_session' ] );
+		add_action( 'wp_ajax_gather_grove_cancel_session_series',    [ $this, 'ajax_cancel_session_series' ] );
+		add_action( 'wp_ajax_gather_grove_clear_archived_sessions',  [ $this, 'ajax_clear_archived_sessions' ] );
+		add_action( 'wp_ajax_gather_grove_clear_cancelled_sessions', [ $this, 'ajax_clear_cancelled_sessions' ] );
+		add_action( 'wp_ajax_gather_grove_message_participants',     [ $this, 'ajax_message_participants' ] );
+		add_action( 'wp_ajax_gather_grove_edit_session',             [ $this, 'ajax_edit_session' ] );
+	}
+
+	/**
+	 * Renders the Sessions admin page.
+	 */
+	public function render(): void {
+		if ( ! current_user_can( 'gg_manage_sessions' ) ) {
+			wp_die( esc_html__( 'You do not have permission to access this page.', 'gather-grove-booking' ) );
+		}
+
+		global $wpdb;
+		$sessions_t = DbTables::sessions();
+
+		// Welcome empty state — no sessions exist at all. Shown before any
+		// filter is applied so studio owners land on a clear call-to-action
+		// instead of empty table chrome.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.DirectDatabaseQuery.DirectQuery
+		$total_sessions = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM %i", $sessions_t ));
+		if ( 0 === $total_sessions ) {
+			$classes_url = admin_url( 'edit.php?post_type=ggrove_class' );
+
+			Ui::page_open( __( 'Sessions', 'gather-grove-booking' ) );
+			Ui::empty_state(
+				__( 'No sessions yet.', 'gather-grove-booking' ),
+				__( 'Sessions are generated automatically when you create and publish a Class. Head to Classes to get started.', 'gather-grove-booking' ),
+				sprintf( '<a href="%s" class="button button-primary">%s</a>', esc_url( $classes_url ), esc_html__( 'Create Your First Class', 'gather-grove-booking' ) ),
+				'🌿'
+			);
+			Ui::page_close();
+
+			return;
+		}
 
 		$this->timezone    = DateTimeHelper::get_site_timezone();
 		$this->date_format = SettingsManager::get( 'general.date_format', get_option( 'date_format', 'F j, Y' ) );
 		$this->time_format = SettingsManager::get( 'general.time_format', get_option( 'time_format', 'g:i a' ) );
+
+		$bookings_t     = DbTables::bookings();
+		$archived_count = (int) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COUNT(*) FROM %i WHERE status = %s",
+				$sessions_t,
+				'archived'
+			)
+		);
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$show_archived = sanitize_text_field( wp_unslash( $_GET['show_archived'] ?? '' ) ) === '1';
+
+		// Count archived sessions that have NO bookings — only those are
+		// safe to purge. Sessions with any booking history (regardless of
+		// status) are financial records and must be preserved.
+		$purgeable_count = 0;
+		if ( $show_archived && $archived_count > 0 ) {
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$purgeable_count = (int) $wpdb->get_var( $wpdb->prepare(
+				"SELECT COUNT(*) FROM %i s
+				 WHERE s.status = 'archived'
+				 AND NOT EXISTS (
+				     SELECT 1 FROM %i b
+				     WHERE b.session_id = s.id
+				 )", $sessions_t, $bookings_t ));
+		}
+		$show_clear_archived = ( $show_archived && $purgeable_count > 0 );
+
+		// Cancelled sessions with no bookings are the same class of clutter —
+		// schedule rearrangements cancelled before anyone ever booked. Unlike
+		// archived rows they are visible in the default list, so the purge
+		// button is offered whenever any exist. Cancelled sessions WITH
+		// booking history stay: those cancellations are studio history.
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+		$cancelled_purgeable = (int) $wpdb->get_var( $wpdb->prepare(
+			"SELECT COUNT(*) FROM %i s
+			 WHERE s.status = 'cancelled'
+			 AND NOT EXISTS (
+			     SELECT 1 FROM %i b
+			     WHERE b.session_id = s.id
+			 )", $sessions_t, $bookings_t ));
+		$show_clear_cancelled = ( $cancelled_purgeable > 0 );
+
+		// Sort, page and rows. The base URL carries every current filter so
+		// sorting and paging never drop a filter; only 'paged' is reset.
+		$base_url = remove_query_arg( 'paged' );
+		$sort     = Ui::sort_state( array_keys( self::ALLOWED_ORDERBY ), 'start_datetime', 'asc', $base_url );
+		$page     = Ui::page_number();
+
+		[ $total_items, $items ] = $this->query_items( $sort, $page, self::PER_PAGE );
+		$this->prime_block_cache( $items );
+
+		Ui::page_open(
+			__( 'Sessions', 'gather-grove-booking' ),
+			'',
+			$total_sessions,
+			__( 'Every scheduled occurrence of a class. Filter by date, status, instructor, or location. Click the row actions to edit a session, cancel it, or jump to its attendance roster.', 'gather-grove-booking' )
+		);
+
+		Ui::card_open( '', '', '', 'gg-booking-card--table' );
+
+		printf( '<form id="gg-booking-sessions-filter" method="get" action="%s">', esc_url( admin_url( 'admin.php' ) ) );
+		echo '<input type="hidden" name="page" value="gg-booking-sessions">';
+		if ( $show_archived ) {
+			echo '<input type="hidden" name="show_archived" value="1">';
+		}
+
+		Ui::toolbar_open();
+		$this->render_filters();
+		echo '<span class="gg-booking-toolbar__spacer"></span>';
+		$this->render_housekeeping_actions( $show_archived, $archived_count, $show_clear_archived, $purgeable_count, $show_clear_cancelled, $cancelled_purgeable );
+		Ui::toolbar_close();
+
+		echo '</form>';
+
+		Ui::table_open(
+			[
+				[
+					'label' => __( 'Class', 'gather-grove-booking' ),
+					'sort'  => 'class_name',
+				],
+				[
+					'label' => __( 'Date & Time', 'gather-grove-booking' ),
+					'sort'  => 'start_datetime',
+				],
+				[
+					'label' => __( 'Duration', 'gather-grove-booking' ),
+					'class' => 'column-duration',
+				],
+				__( 'Instructor', 'gather-grove-booking' ),
+				__( 'Location', 'gather-grove-booking' ),
+				[
+					'label' => __( 'Capacity', 'gather-grove-booking' ),
+					'class' => 'column-capacity',
+				],
+				[
+					'label' => __( 'Status', 'gather-grove-booking' ),
+					'sort'  => 'status',
+					'class' => 'column-status',
+				],
+				[
+					'label' => __( 'Actions', 'gather-grove-booking' ),
+					'class' => 'column-actions',
+				],
+			],
+			$sort,
+			'gg-booking-sessions-table'
+		);
+
+		if ( empty( $items ) ) {
+			Ui::empty_row( __( 'No sessions match the current filters.', 'gather-grove-booking' ), 8 );
+		}
+
+		foreach ( $items as $item ) {
+			$this->render_row( $item );
+		}
+
+		Ui::table_close();
+		Ui::pager( $total_items, self::PER_PAGE, $page, $base_url );
+		Ui::card_close();
+
+		$this->render_cancel_modal();
+		$this->render_edit_session_modal();
+		( new SessionCourseLink() )->render_modal();
+		if ( $show_clear_archived ) {
+			$this->render_clear_archived_modal( $purgeable_count );
+		}
+		if ( $show_clear_cancelled ) {
+			$this->render_clear_cancelled_modal( $cancelled_purgeable );
+		}
+
+		Ui::page_close();
 	}
 
-	public function get_columns(): array {
-		return [
-			'class_name'  => esc_html__( 'Class', 'gather-grove-booking' ),
-			'date_time'   => esc_html__( 'Date & Time', 'gather-grove-booking' ),
-			'duration'    => esc_html__( 'Duration', 'gather-grove-booking' ),
-			'instructor'  => esc_html__( 'Instructor', 'gather-grove-booking' ),
-			'location'    => esc_html__( 'Location', 'gather-grove-booking' ),
-			'capacity'    => esc_html__( 'Capacity', 'gather-grove-booking' ),
-			'status'      => esc_html__( 'Status', 'gather-grove-booking' ),
-			'actions'     => esc_html__( 'Actions', 'gather-grove-booking' ),
-		];
-	}
-
-	public function get_sortable_columns(): array {
-		return [
-			'class_name' => [ 'class_name', false ],
-			'date_time'  => [ 'start_datetime', true ],
-			'status'     => [ 'status', false ],
-		];
-	}
+	// ── List query ───────────────────────────────────────────────────────────
 
 	/**
-	 * @param object $item
-	 * @param string $column_name
+	 * Counts and fetches the page of sessions the current filters select.
+	 *
+	 * @param array{orderby: string, order: string, base_url: string} $sort     From Ui::sort_state().
+	 * @param int                                                       $page     1-based page.
+	 * @param int                                                       $per_page Rows per page.
+	 * @return array{0: int, 1: array<int, object>} [ total rows, rows on this page ].
 	 */
-	protected function column_default( $item, $column_name ): string {
-		switch ( $column_name ) {
-			case 'class_name':
-				$class_html = esc_html( $item->class_name ?? '—' );
-				$block_id   = (string) ( $item->schedule_block_id ?? '' );
-				$class_id   = (int) ( $item->class_id ?? 0 );
-				if ( '' !== $block_id && $class_id > 0 ) {
-					$block_label = $this->resolve_block_label( $class_id, $block_id );
-					if ( '' !== $block_label ) {
-						$class_html .= '<br><small class="gg-booking-sessions-block-label">'
-							. esc_html( $block_label )
-							. '</small>';
-					}
-				}
-				return $class_html;
+	private function query_items( array $sort, int $page, int $per_page ): array {
+		$offset = ( $page - 1 ) * $per_page;
 
-			case 'date_time':
-				$cell = $this->render_datetime_cell( $item->start_datetime ?? '' );
-
-				$session_id     = absint( $item->id ?? 0 );
-				$attendance_url = add_query_arg(
-					[
-						'page'       => 'gg-booking-attendance',
-						'session_id' => $session_id,
-					],
-					admin_url( 'admin.php' )
-				);
-
-				if ( $session_id > 0 && '—' !== $cell ) {
-					$cell = sprintf(
-						'<a href="%1$s" title="%2$s">%3$s</a>',
-						esc_url( $attendance_url ),
-						esc_attr__( 'View attendance for this session', 'gather-grove-booking' ),
-						$cell
-					);
-				}
-
-				if ( ! empty( $item->is_overridden ) && (int) $item->is_overridden === 1 ) {
-					$cell .= ' <span class="gg-badge gg-badge--overridden">'
-						. esc_html__( 'Customized', 'gather-grove-booking' )
-						. '</span>';
-				}
-				return $cell;
-
-			case 'duration':
-				return $this->render_duration( $item->start_datetime ?? '', $item->end_datetime ?? '' );
-
-			case 'instructor':
-				$is_sub   = ! empty( $item->is_substitute ) && (int) $item->is_substitute === 1;
-				$sub_name = (string) ( $item->sub_instructor_name ?? '' );
-
-				if ( $is_sub && '' !== $sub_name ) {
-					return sprintf(
-						'%1$s <span class="gg-badge gg-badge--sub">%2$s</span>'
-						. '<span class="gg-booking-sessions-list__original-instructor">%3$s</span>',
-						esc_html( $sub_name ),
-						esc_html__( 'Sub', 'gather-grove-booking' ),
-						esc_html( sprintf(
-							/* translators: %s: original instructor name */
-							__( 'Originally: %s', 'gather-grove-booking' ),
-							(string) ( $item->instructor_name ?? '—' )
-						) )
-					);
-				}
-
-				return esc_html( $item->instructor_name ?? '—' );
-
-			case 'location':
-				return esc_html( $item->location_name ?? '—' );
-
-			case 'capacity':
-				return $this->render_capacity_cell(
-					absint( $item->seats_taken ),
-					absint( $item->capacity )
-				);
-
-			case 'status':
-				return wp_kses(
-					$this->render_badge( $item->status ?? '' ),
-					[ 'span' => [ 'class' => [] ] ]
-				);
-
-			case 'actions':
-				return $this->render_actions_cell( $item );
-
-			default:
-				return '';
-		}
-	}
-
-	public function prepare_items(): void {
-		$this->_column_headers = [
-			$this->get_columns(),
-			[],
-			$this->get_sortable_columns(),
-		];
-
-		$per_page     = 25;
-		$current_page = $this->get_pagenum();
-		$offset       = ( $current_page - 1 ) * $per_page;
-
-		[ $from, $to, $status, $show_archived, $class_id, $block_id, $loc_id, $day_start, $day_end, $like ] = $this->filter_values();
+		[ $from, $to, $subs_only, $status, $show_archived, $class_id, $block_id, $loc_id, $day_start, $day_end, $like ] = $this->filter_values();
 
 		global $wpdb;
 
 		// Whitelisted ORDER BY, bound as %i.%i.
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$raw_orderby                 = sanitize_key( wp_unslash( $_GET['orderby'] ?? 'start_datetime' ) );
-		[ $order_alias, $order_col ] = self::ALLOWED_ORDERBY[ $raw_orderby ] ?? [ 's', 'start_datetime' ];
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$raw_order = strtoupper( sanitize_key( wp_unslash( $_GET['order'] ?? 'asc' ) ) );
-		$desc      = 'DESC' === $raw_order;
+		[ $order_alias, $order_col ] = self::ALLOWED_ORDERBY[ $sort['orderby'] ] ?? [ 's', 'start_datetime' ];
+		$desc                        = 'desc' === $sort['order'];
 
 		// Every filter is folded into ONE fixed statement via bindable flags:
-		// an empty value (or 0) disables its clause. The argument lists are
-		// spelled out in full so the placeholder count is auditable.
+		// an empty value (or 0) disables its clause. The DATE bounds are the
+		// exception — MySQL 8 will not compare a DATETIME with '' even behind
+		// a true flag, so filter_values() binds a real datetime at each end
+		// (DateTimeHelper::db_lower_bound / db_upper_bound) and the clause
+		// compares directly. The argument lists are spelled out in full so the
+		// placeholder count is auditable.
 
 		// COUNT.
 		$total_items = (int) $wpdb->get_var( $wpdb->prepare(
@@ -230,27 +280,29 @@ final class Sessions_List_Table extends \WP_List_Table {
 			 LEFT JOIN {$wpdb->posts} p_class ON p_class.ID = s.class_id
 			 LEFT JOIN {$wpdb->posts} p_instr ON p_instr.ID = s.instructor_id
 			 LEFT JOIN {$wpdb->posts} sub_ip  ON sub_ip.ID  = s.sub_instructor_id
-			 WHERE ( %s = '' OR s.start_datetime >= %s )
-			   AND ( %s = '' OR s.start_datetime < %s )
+			 WHERE s.start_datetime >= %s
+			   AND s.start_datetime < %s
+			   AND ( %d = 0 OR ( s.is_substitute = 1 AND s.sub_instructor_id IS NOT NULL AND s.sub_instructor_id > 0 ) )
 			   AND ( %s = '' OR s.status = %s )
 			   AND ( %d = 1 OR s.status <> 'archived' )
 			   AND ( %d = 0 OR s.class_id = %d )
 			   AND ( %s = '' OR s.schedule_block_id = %s )
 			   AND ( %d = 0 OR s.location_id = %d )
-			   AND ( %s = '' OR s.start_datetime >= %s )
-			   AND ( %s = '' OR s.start_datetime <= %s )
+			   AND s.start_datetime >= %s
+			   AND s.start_datetime <= %s
 			   AND ( %s = '' OR ( p_class.post_title LIKE %s OR p_instr.post_title LIKE %s OR sub_ip.post_title LIKE %s ) )",
 			[
 				DbTables::sessions(),
-				$from, $from,
-				$to, $to,
+				$from,
+				$to,
+				$subs_only,
 				$status, $status,
 				$show_archived,
 				$class_id, $class_id,
 				$block_id, $block_id,
 				$loc_id, $loc_id,
-				$day_start, $day_start,
-				$day_end, $day_end,
+				$day_start,
+				$day_end,
 				$like, $like, $like, $like,
 			]
 		) );
@@ -258,12 +310,14 @@ final class Sessions_List_Table extends \WP_List_Table {
 		// Data. The sort direction cannot be bound, so the two directions
 		// are two complete literal statements.
 		if ( $desc ) {
-			$this->items = $wpdb->get_results( $wpdb->prepare(
+			$items = $wpdb->get_results( $wpdb->prepare(
 				"SELECT s.id, s.class_id, s.start_datetime, s.end_datetime,
 				        s.capacity, s.seats_taken, s.status,
 				        s.instructor_id, s.sub_instructor_id, s.is_substitute,
 				        s.location_id, s.room_id, s.schedule_block_id,
 				        s.notes AS session_note, s.is_overridden,
+				        s.course_lesson_id, s.cohort_id, s.cohort_position, s.recording_url,
+				        s.virtual_url, s.zoom_meeting_id,
 				        p_class.post_title    AS class_name,
 				        p_instr.post_title    AS instructor_name,
 				        sub_ip.post_title     AS sub_instructor_name,
@@ -273,41 +327,45 @@ final class Sessions_List_Table extends \WP_List_Table {
 				 LEFT JOIN {$wpdb->posts} p_instr  ON p_instr.ID  = s.instructor_id
 				 LEFT JOIN {$wpdb->posts} sub_ip   ON sub_ip.ID   = s.sub_instructor_id
 				 LEFT JOIN {$wpdb->posts} p_loc    ON p_loc.ID    = s.location_id
-				 WHERE ( %s = '' OR s.start_datetime >= %s )
-				   AND ( %s = '' OR s.start_datetime < %s )
+				 WHERE s.start_datetime >= %s
+				   AND s.start_datetime < %s
+				   AND ( %d = 0 OR ( s.is_substitute = 1 AND s.sub_instructor_id IS NOT NULL AND s.sub_instructor_id > 0 ) )
 				   AND ( %s = '' OR s.status = %s )
 				   AND ( %d = 1 OR s.status <> 'archived' )
 				   AND ( %d = 0 OR s.class_id = %d )
 				   AND ( %s = '' OR s.schedule_block_id = %s )
 				   AND ( %d = 0 OR s.location_id = %d )
-				   AND ( %s = '' OR s.start_datetime >= %s )
-				   AND ( %s = '' OR s.start_datetime <= %s )
+				   AND s.start_datetime >= %s
+				   AND s.start_datetime <= %s
 				   AND ( %s = '' OR ( p_class.post_title LIKE %s OR p_instr.post_title LIKE %s OR sub_ip.post_title LIKE %s ) )
 				 ORDER BY %i.%i DESC
 				 LIMIT %d OFFSET %d",
 				[
 					DbTables::sessions(),
-					$from, $from,
-					$to, $to,
+					$from,
+					$to,
+					$subs_only,
 					$status, $status,
 					$show_archived,
 					$class_id, $class_id,
 					$block_id, $block_id,
 					$loc_id, $loc_id,
-					$day_start, $day_start,
-					$day_end, $day_end,
+					$day_start,
+					$day_end,
 					$like, $like, $like, $like,
 					$order_alias, $order_col,
 					$per_page, $offset,
 				]
 			) );
 		} else {
-			$this->items = $wpdb->get_results( $wpdb->prepare(
+			$items = $wpdb->get_results( $wpdb->prepare(
 				"SELECT s.id, s.class_id, s.start_datetime, s.end_datetime,
 				        s.capacity, s.seats_taken, s.status,
 				        s.instructor_id, s.sub_instructor_id, s.is_substitute,
 				        s.location_id, s.room_id, s.schedule_block_id,
 				        s.notes AS session_note, s.is_overridden,
+				        s.course_lesson_id, s.cohort_id, s.cohort_position, s.recording_url,
+				        s.virtual_url, s.zoom_meeting_id,
 				        p_class.post_title    AS class_name,
 				        p_instr.post_title    AS instructor_name,
 				        sub_ip.post_title     AS sub_instructor_name,
@@ -317,29 +375,31 @@ final class Sessions_List_Table extends \WP_List_Table {
 				 LEFT JOIN {$wpdb->posts} p_instr  ON p_instr.ID  = s.instructor_id
 				 LEFT JOIN {$wpdb->posts} sub_ip   ON sub_ip.ID   = s.sub_instructor_id
 				 LEFT JOIN {$wpdb->posts} p_loc    ON p_loc.ID    = s.location_id
-				 WHERE ( %s = '' OR s.start_datetime >= %s )
-				   AND ( %s = '' OR s.start_datetime < %s )
+				 WHERE s.start_datetime >= %s
+				   AND s.start_datetime < %s
+				   AND ( %d = 0 OR ( s.is_substitute = 1 AND s.sub_instructor_id IS NOT NULL AND s.sub_instructor_id > 0 ) )
 				   AND ( %s = '' OR s.status = %s )
 				   AND ( %d = 1 OR s.status <> 'archived' )
 				   AND ( %d = 0 OR s.class_id = %d )
 				   AND ( %s = '' OR s.schedule_block_id = %s )
 				   AND ( %d = 0 OR s.location_id = %d )
-				   AND ( %s = '' OR s.start_datetime >= %s )
-				   AND ( %s = '' OR s.start_datetime <= %s )
+				   AND s.start_datetime >= %s
+				   AND s.start_datetime <= %s
 				   AND ( %s = '' OR ( p_class.post_title LIKE %s OR p_instr.post_title LIKE %s OR sub_ip.post_title LIKE %s ) )
 				 ORDER BY %i.%i ASC
 				 LIMIT %d OFFSET %d",
 				[
 					DbTables::sessions(),
-					$from, $from,
-					$to, $to,
+					$from,
+					$to,
+					$subs_only,
 					$status, $status,
 					$show_archived,
 					$class_id, $class_id,
 					$block_id, $block_id,
 					$loc_id, $loc_id,
-					$day_start, $day_start,
-					$day_end, $day_end,
+					$day_start,
+					$day_end,
 					$like, $like, $like, $like,
 					$order_alias, $order_col,
 					$per_page, $offset,
@@ -347,37 +407,39 @@ final class Sessions_List_Table extends \WP_List_Table {
 			) );
 		}
 
-		if ( ! is_array( $this->items ) ) {
-			$this->items = [];
+		if ( ! is_array( $items ) ) {
+			$items = [];
 		}
 
-		// Populate the per-class block cache once per render so column_default
-		// can resolve schedule_block_id → block label without calling
-		// get_post_meta() for every row. Only loads classes that actually
-		// appear in the current page of results.
+		return [ $total_items, $items ];
+	}
+
+	/**
+	 * Populates the per-class block cache once per render so a row can
+	 * resolve schedule_block_id → block label without calling get_post_meta()
+	 * for every row. Only loads classes that actually appear on this page.
+	 *
+	 * @param array<int, object> $items Rows on this page.
+	 */
+	private function prime_block_cache( array $items ): void {
 		$this->block_cache = [];
 		$class_ids         = array_unique( array_filter( array_map(
 			static fn( $row ) => (int) ( $row->class_id ?? 0 ),
-			$this->items
+			$items
 		) ) );
 		foreach ( $class_ids as $class_id ) {
 			$this->block_cache[ $class_id ] = $this->load_blocks_for_class( $class_id );
 		}
-
-		$this->set_pagination_args( [
-			'total_items' => $total_items,
-			'per_page'    => $per_page,
-		] );
 	}
 
 	/**
 	 * Reads the gg_class_schedule_blocks meta for one class and returns the
-	 * decoded block array, or [] when no blocks meta exists. Public so the
-	 * SessionsPage filter UI can use the same cache.
+	 * decoded block array, or [] when no blocks meta exists. The toolbar's
+	 * block filter reads the same source.
 	 *
 	 * @return array<int, array<string, mixed>>
 	 */
-	public function load_blocks_for_class( int $class_id ): array {
+	private function load_blocks_for_class( int $class_id ): array {
 		$json = (string) get_post_meta( $class_id, 'gg_class_schedule_blocks', true );
 		if ( '' === $json ) {
 			return [];
@@ -415,26 +477,15 @@ final class Sessions_List_Table extends \WP_List_Table {
 		return __( 'Orphan schedule', 'gather-grove-booking' );
 	}
 
+	// ── Toolbar ──────────────────────────────────────────────────────────────
+
 	/**
-	 * Adds a 'gg-booking-row--archived' class to <tr> elements for archived sessions
-	 * so they render visually muted via the matching CSS rule. Only matters
-	 * when the Show Archived toggle is active.
-	 *
-	 * @param object $item
+	 * The filter controls: search, date range, specific date, substituted-only,
+	 * status, class, schedule block and location, plus the Filter button.
+	 * Echoed inside the page's <form method="get"> between Ui::toolbar_open()
+	 * and Ui::toolbar_close().
 	 */
-	public function single_row( $item ): void {
-		$status     = (string) ( $item->status ?? '' );
-		$row_class  = 'archived' === $status ? ' class="gg-booking-row--archived"' : '';
-		echo wp_kses( '<tr' . $row_class . '>', \GatherGrove\Booking\Utilities\WidgetKses::allowed() ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
-		$this->single_row_columns( $item );
-		echo '</tr>';
-	}
-
-	protected function extra_tablenav( $which ): void {
-		if ( 'top' !== $which ) {
-			return;
-		}
-
+	private function render_filters(): void {
 		// phpcs:disable WordPress.Security.NonceVerification.Recommended
 		$date_filter   = sanitize_text_field( wp_unslash( $_GET['date_filter'] ?? 'upcoming' ) );
 		$status_filter = sanitize_text_field( wp_unslash( $_GET['status_filter'] ?? '' ) );
@@ -501,7 +552,6 @@ final class Sessions_List_Table extends \WP_List_Table {
 			'fields'         => 'ids',
 		] );
 
-		echo '<div class="alignleft actions">';
 
 		// Keyword search (class name or instructor name).
 		echo '<input type="search" name="gg_search" id="gg-booking-sessions-search" class="gg-booking-sessions-search" value="'
@@ -530,6 +580,15 @@ final class Sessions_List_Table extends \WP_List_Table {
 			echo '<a href="' . esc_url( $clear_url ) . '" class="gg-booking-filter-clear-date" title="'
 				. esc_attr__( 'Clear date filter', 'gather-grove-booking' ) . '">✕</a>';
 		}
+
+		// Substituted-only toggle — the payroll reconciliation view.
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$subs_only = '1' === sanitize_text_field( wp_unslash( $_GET['subs_only'] ?? '' ) );
+		printf(
+			'<label class="gg-booking-sessions-subs-only"><input type="checkbox" name="subs_only" value="1"%s /> %s</label>',
+			checked( $subs_only, true, false ),
+			esc_html__( 'Substituted only', 'gather-grove-booking' )
+		);
 
 		// Status filter.
 		echo '<select name="status_filter">';
@@ -606,21 +665,430 @@ final class Sessions_List_Table extends \WP_List_Table {
 		}
 
 		submit_button( esc_html__( 'Filter', 'gather-grove-booking' ), 'button', 'filter_action', false );
-		echo '</div>';
 	}
 
-	// ── Private helpers ──────────────────────────────────────────────────────
+	/**
+	 * The archived toggle and the two purge buttons, on the right of the
+	 * toolbar. Ids and data attributes are what gather-grove-admin.js reads
+	 * (initClearSessionsModal), so they stay exactly as they were.
+	 */
+	private function render_housekeeping_actions( bool $show_archived, int $archived_count, bool $show_clear_archived, int $purgeable_count, bool $show_clear_cancelled, int $cancelled_purgeable ): void {
+		if ( $archived_count > 0 ) {
+			// Build the toggle URL from the current request URI so existing
+			// filters (date_filter, status_filter, etc.) are preserved.
+			// Drop 'paged' so flipping the toggle always lands on page 1.
+			$toggle_url = add_query_arg(
+				'show_archived',
+				$show_archived ? '0' : '1',
+				remove_query_arg( 'paged' )
+			);
+
+			$toggle_label = $show_archived
+				? __( 'Hide Archived', 'gather-grove-booking' )
+				: sprintf(
+					/* translators: %d: number of archived sessions */
+					__( 'Show Archived (%d)', 'gather-grove-booking' ),
+					(int) $archived_count
+				);
+
+			printf(
+				'<a href="%s" class="button button-secondary gg-booking-archived-toggle">%s</a>',
+				esc_url( $toggle_url ),
+				esc_html( $toggle_label )
+			);
+		}
+
+		if ( $show_clear_archived ) {
+			printf(
+				'<button type="button" id="gg-booking-clear-archived" class="button button-link-delete" data-nonce="%s" data-count="%d">%s</button>',
+				esc_attr( wp_create_nonce( 'gather_grove_admin_session_action' ) ),
+				(int) $purgeable_count,
+				esc_html( sprintf(
+					/* translators: %d: number of purgeable archived sessions */
+					__( 'Clear Archived Sessions (%d)', 'gather-grove-booking' ),
+					(int) $purgeable_count
+				) )
+			);
+		}
+
+		if ( $show_clear_cancelled ) {
+			printf(
+				'<button type="button" id="gg-booking-clear-cancelled" class="button button-link-delete" data-nonce="%s" data-count="%d">%s</button>',
+				esc_attr( wp_create_nonce( 'gather_grove_admin_session_action' ) ),
+				(int) $cancelled_purgeable,
+				esc_html( sprintf(
+					/* translators: %d: number of purgeable cancelled sessions */
+					__( 'Clear Cancelled Sessions (%d)', 'gather-grove-booking' ),
+					(int) $cancelled_purgeable
+				) )
+			);
+		}
+	}
+
+	// ── Rows ─────────────────────────────────────────────────────────────────
+
+	/**
+	 * One session row. Archived rows are muted; the status badge is the pill
+	 * the admin JS rewrites after Mark Complete / Cancel.
+	 *
+	 * @param object $item Session row from query_items().
+	 */
+	private function render_row( object $item ): void {
+		$status = (string) ( $item->status ?? '' );
+
+		if ( 'archived' === $status ) {
+			echo '<tr class="is-muted gg-booking-row--archived">';
+		} else {
+			echo '<tr>';
+		}
+
+		echo '<td class="gg-booking-table__primary">';
+		$this->class_cell( $item );
+		echo '</td>';
+
+		echo '<td>';
+		$this->datetime_cell( $item );
+		echo '</td>';
+
+		echo '<td class="column-duration">' . esc_html( $this->duration_text( (string) ( $item->start_datetime ?? '' ), (string) ( $item->end_datetime ?? '' ) ) ) . '</td>';
+
+		echo '<td>';
+		$this->instructor_cell( $item );
+		echo '</td>';
+
+		echo '<td>';
+		echo esc_html( (string) ( $item->location_name ?? '—' ) );
+		$this->render_virtual_links( $item );
+		echo '</td>';
+
+		echo '<td class="column-capacity">';
+		$this->capacity_cell( absint( $item->seats_taken ?? 0 ), absint( $item->capacity ?? 0 ) );
+		echo '</td>';
+
+		echo '<td class="column-status">';
+		Ui::badge( ucwords( str_replace( '_', ' ', $status ) ), $status );
+		echo '</td>';
+
+		echo '<td class="column-actions">';
+		Ui::row_actions( $this->render_actions_cell( $item ) );
+		echo '</td>';
+
+		echo '</tr>';
+	}
+
+	/**
+	 * Class name, with the schedule-block label under it when the class has
+	 * more than one block.
+	 *
+	 * @param object $item Session row.
+	 */
+	private function class_cell( object $item ): void {
+		$class_name  = (string) ( $item->class_name ?? '' );
+		$block_id    = (string) ( $item->schedule_block_id ?? '' );
+		$class_id    = (int) ( $item->class_id ?? 0 );
+		$block_label = ( '' !== $block_id && $class_id > 0 ) ? $this->resolve_block_label( $class_id, $block_id ) : '';
+
+		if ( '' === $class_name ) {
+			$class_name = '—';
+		}
+
+		if ( '' === $block_label ) {
+			echo esc_html( $class_name );
+
+			return;
+		}
+
+		echo '<span class="gg-booking-table__stack"><span>' . esc_html( $class_name ) . '</span>';
+		Ui::muted( $block_label );
+		echo '</span>';
+	}
+
+	/**
+	 * Local start time linked to the attendance roster, plus the Customized
+	 * badge for a manually edited occurrence.
+	 *
+	 * @param object $item Session row.
+	 */
+	private function datetime_cell( object $item ): void {
+		$text       = $this->datetime_text( (string) ( $item->start_datetime ?? '' ) );
+		$session_id = absint( $item->id ?? 0 );
+
+		if ( $session_id > 0 && '—' !== $text ) {
+			$attendance_url = add_query_arg(
+				[
+					'page'       => 'gg-booking-attendance',
+					'session_id' => $session_id,
+				],
+				admin_url( 'admin.php' )
+			);
+
+			printf(
+				'<a href="%1$s" title="%2$s">%3$s</a>',
+				esc_url( $attendance_url ),
+				esc_attr__( 'View attendance for this session', 'gather-grove-booking' ),
+				esc_html( $text )
+			);
+		} else {
+			echo esc_html( $text );
+		}
+
+		if ( ! empty( $item->is_overridden ) && (int) $item->is_overridden === 1 ) {
+			echo ' ';
+			Ui::badge( __( 'Customized', 'gather-grove-booking' ), 'overridden' );
+		}
+	}
+
+	/**
+	 * The instructor of record — or the substitute with a Sub badge and the
+	 * original instructor under it.
+	 *
+	 * @param object $item Session row.
+	 */
+	private function instructor_cell( object $item ): void {
+		$is_sub   = ! empty( $item->is_substitute ) && (int) $item->is_substitute === 1;
+		$sub_name = (string) ( $item->sub_instructor_name ?? '' );
+
+		if ( ! $is_sub || '' === $sub_name ) {
+			echo esc_html( (string) ( $item->instructor_name ?? '—' ) );
+
+			return;
+		}
+
+		echo '<span class="gg-booking-table__stack"><span>' . esc_html( $sub_name ) . ' ';
+		Ui::badge( __( 'Sub', 'gather-grove-booking' ), 'sub' );
+		echo '</span>';
+		Ui::muted( sprintf(
+			/* translators: %s: original instructor name */
+			__( 'Originally: %s', 'gather-grove-booking' ),
+			(string) ( $item->instructor_name ?? '—' )
+		) );
+		echo '</span>';
+	}
+
+	/**
+	 * The seats-taken bar. The fill width is the one inline style left on
+	 * this screen: it is the datum itself, not presentation.
+	 */
+	private function capacity_cell( int $taken, int $capacity ): void {
+		if ( $capacity <= 0 ) {
+			esc_html_e( 'Unlimited', 'gather-grove-booking' );
+
+			return;
+		}
+
+		$pct        = min( 100, (int) round( $taken / $capacity * 100 ) );
+		$fill_class = 'gg-booking-capacity-bar__fill';
+		if ( $pct >= 90 ) {
+			$fill_class .= ' gg-booking-capacity-bar__fill--high';
+		} elseif ( $pct >= 70 ) {
+			$fill_class .= ' gg-booking-capacity-bar__fill--medium';
+		}
+
+		printf(
+			'<div class="gg-booking-capacity-bar"><div class="gg-booking-capacity-bar__track"><div class="%s" style="width:%d%%"></div></div><span class="gg-booking-capacity-bar__label">%s</span></div>',
+			esc_attr( $fill_class ),
+			(int) $pct,
+			esc_html( $taken . ' / ' . $capacity )
+		);
+	}
+
+	/**
+	 * Local date + time for a UTC datetime, or '—'. Plain text; the caller escapes.
+	 */
+	private function datetime_text( string $utc_datetime ): string {
+		if ( '' === $utc_datetime ) {
+			return '—';
+		}
+		try {
+			$local = DateTimeHelper::to_local( DateTimeHelper::from_db( $utc_datetime ), $this->timezone );
+			return $local->format( $this->date_format . ' ' . $this->time_format );
+		} catch ( \Exception $e ) {
+			return $utc_datetime;
+		}
+	}
+
+	/**
+	 * "45 min", "1h", "1h 30m", or '—'. Plain text; the caller escapes.
+	 */
+	private function duration_text( string $start_utc, string $end_utc ): string {
+		if ( '' === $start_utc || '' === $end_utc ) {
+			return '—';
+		}
+		try {
+			$start   = DateTimeHelper::from_db( $start_utc );
+			$end     = DateTimeHelper::from_db( $end_utc );
+			$minutes = (int) round( ( $end->getTimestamp() - $start->getTimestamp() ) / 60 );
+			if ( $minutes < 60 ) {
+				return sprintf(
+					/* translators: %d: number of minutes */
+					__( '%d min', 'gather-grove-booking' ),
+					$minutes
+				);
+			}
+			$hours = (int) floor( $minutes / 60 );
+			$rem   = $minutes % 60;
+			if ( 0 === $rem ) {
+				return sprintf(
+					/* translators: %d: number of hours */
+					__( '%dh', 'gather-grove-booking' ),
+					$hours
+				);
+			}
+			return sprintf(
+				/* translators: 1: hours, 2: minutes */
+				__( '%1$dh %2$dm', 'gather-grove-booking' ),
+				$hours,
+				$rem
+			);
+		} catch ( \Exception $e ) {
+			return '—';
+		}
+	}
+
+	/**
+	 * The per-row Actions <select>. Returned as escaped markup for
+	 * Ui::row_actions(); every data-* attribute is what gather-grove-admin.js
+	 * reads (onSessionActionSelect / ggOpenEditSessionModal).
+	 *
+	 * @param object $item Session row.
+	 */
+	private function render_actions_cell( object $item ): string {
+		$session_id    = absint( $item->id );
+		$class_id      = absint( $item->class_id ?? 0 );
+		$status        = $item->status ?? '';
+		$seats_taken   = absint( $item->seats_taken ?? 0 );
+		$class_name    = (string) ( $item->class_name ?? '' );
+		$start_dt      = (string) ( $item->start_datetime ?? '' );
+		$end_dt        = (string) ( $item->end_datetime ?? '' );
+		$instructor_id = absint( $item->instructor_id ?? 0 );
+		$location_id   = absint( $item->location_id ?? 0 );
+		$room_id       = absint( $item->room_id ?? 0 );
+		$capacity      = absint( $item->capacity ?? 0 );
+		$session_note  = (string) ( $item->session_note ?? '' );
+		$is_overridden = absint( $item->is_overridden ?? 0 );
+
+		$attendance_url = add_query_arg(
+			[
+				'page'       => 'gg-booking-attendance',
+				'session_id' => $session_id,
+			],
+			admin_url( 'admin.php' )
+		);
+
+		$can_message = current_user_can( 'gg_manage_bookings' ) || current_user_can( 'gg_instructor' );
+
+		$out  = '<select class="gg-booking-session-action-select" '
+			. 'data-session-id="' . esc_attr( (string) $session_id ) . '" '
+			. 'data-class-id="' . esc_attr( (string) $class_id ) . '" '
+			. 'data-class-name="' . esc_attr( $class_name ) . '" '
+			. 'data-confirmed="' . esc_attr( (string) $seats_taken ) . '" '
+			. 'data-nonce="' . esc_attr( wp_create_nonce( 'gather_grove_admin_session_action' ) ) . '" '
+			. 'data-message-nonce="' . esc_attr( wp_create_nonce( 'gather_grove_message_participants' ) ) . '" '
+			. 'data-attendance-url="' . esc_attr( $attendance_url ) . '" '
+			. 'data-start-datetime="' . esc_attr( $start_dt ) . '" '
+			. 'data-end-datetime="' . esc_attr( $end_dt ) . '" '
+			. 'data-instructor-id="' . esc_attr( (string) $instructor_id ) . '" '
+			. 'data-location-id="' . esc_attr( (string) $location_id ) . '" '
+			. 'data-room-id="' . esc_attr( (string) $room_id ) . '" '
+			. 'data-capacity="' . esc_attr( (string) $capacity ) . '" '
+			. 'data-session-note="' . esc_attr( $session_note ) . '" '
+			. 'data-is-overridden="' . esc_attr( (string) $is_overridden ) . '" '
+			. 'data-course-lesson-id="' . esc_attr( (string) absint( $item->course_lesson_id ?? 0 ) ) . '" '
+			. 'data-cohort-id="' . esc_attr( (string) absint( $item->cohort_id ?? 0 ) ) . '" '
+			. 'data-cohort-position="' . esc_attr( null === ( $item->cohort_position ?? null ) ? '' : (string) absint( $item->cohort_position ) ) . '" '
+			. 'data-recording-url="' . esc_attr( (string) ( $item->recording_url ?? '' ) ) . '" '
+			. 'data-virtual-url="' . esc_attr( (string) ( $item->virtual_url ?? '' ) ) . '" '
+			. 'data-start-meeting-url="' . esc_attr( ZoomHostStartLink::has_meeting( $item ) ? ZoomHostStartLink::url( $session_id ) : '' ) . '" '
+			. 'aria-label="' . esc_attr__( 'Session actions', 'gather-grove-booking' ) . '">';
+		$out .= '<option value="">' . esc_html__( 'Choose action…', 'gather-grove-booking' ) . '</option>';
+		$out .= '<option value="view_bookings">' . esc_html__( 'View Bookings', 'gather-grove-booking' ) . '</option>';
+
+		// Virtual sessions: the host's start link (plugin-created Zoom meeting)
+		// or the plain join link (any other virtual URL). Both open in a new
+		// tab via the JS dispatcher; the start link resolves Zoom's short-lived
+		// start_url at click time — see ZoomHostStartLink.
+		if ( 'scheduled' === $status && ZoomHostStartLink::has_meeting( $item ) ) {
+			$out .= '<option value="start_meeting">' . esc_html__( 'Start Zoom Meeting (host)', 'gather-grove-booking' ) . '</option>';
+		}
+		if ( 'scheduled' === $status && '' !== (string) ( $item->virtual_url ?? '' ) ) {
+			$out .= '<option value="open_join_link">' . esc_html__( 'Open Join Link', 'gather-grove-booking' ) . '</option>';
+		}
+
+		if ( 'scheduled' === $status && current_user_can( 'gg_manage_bookings' ) ) {
+			$out .= '<option value="book_client">' . esc_html__( 'Book Client', 'gather-grove-booking' ) . '</option>';
+		}
+
+		if ( 'scheduled' === $status ) {
+			$out .= '<option value="edit_session">' . esc_html__( 'Edit Session', 'gather-grove-booking' ) . '</option>';
+			$out .= '<option value="mark_complete">' . esc_html__( 'Mark Complete', 'gather-grove-booking' ) . '</option>';
+			$out .= '<option value="cancel_session">' . esc_html__( 'Cancel Session', 'gather-grove-booking' ) . '</option>';
+		}
+
+		// Offered on EVERY status, deliberately: a recording URL is set after the
+		// session has happened, by which point the status is 'completed' and the
+		// scheduled-only actions above are gone.
+		if ( current_user_can( 'gg_manage_bookings' ) && SessionCourseLink::courses_available() ) {
+			$out .= '<option value="course_link">' . esc_html__( 'Link to Course', 'gather-grove-booking' ) . '</option>';
+		}
+
+		if ( $can_message && 'scheduled' === $status && $seats_taken > 0 ) {
+			$out .= '<option value="message_participants">'
+				. esc_html__( 'Message Participants', 'gather-grove-booking' )
+				. '</option>';
+		}
+
+		$out .= '</select>';
+
+		return $out;
+	}
+
+	/**
+	 * Small links under the Location cell for virtual sessions: the host's
+	 * "Start meeting" link when the session carries a plugin-created Zoom
+	 * meeting, and the attendee join link whenever a virtual URL exists.
+	 * Nothing for in-person rows and anything not scheduled.
+	 *
+	 * @param object $item Session row.
+	 */
+	private function render_virtual_links( object $item ): void {
+		$session_id  = absint( $item->id ?? 0 );
+		$virtual_url = (string) ( $item->virtual_url ?? '' );
+
+		if ( $session_id <= 0 || 'scheduled' !== (string) ( $item->status ?? '' ) || '' === $virtual_url ) {
+			return;
+		}
+
+		echo '<br><small class="gg-booking-sessions-virtual">';
+
+		if ( ZoomHostStartLink::has_meeting( $item ) ) {
+			printf(
+				'<a class="gg-booking-sessions-virtual__start" href="%1$s" target="_blank" rel="noopener" title="%2$s">%3$s</a> · ',
+				esc_url( ZoomHostStartLink::url( $session_id ) ),
+				esc_attr__( 'Open the Zoom meeting as host', 'gather-grove-booking' ),
+				esc_html__( 'Start meeting', 'gather-grove-booking' )
+			);
+		}
+
+		printf(
+			'<a class="gg-booking-sessions-virtual__join" href="%1$s" target="_blank" rel="noopener" title="%2$s">%3$s</a>',
+			esc_url( $virtual_url ),
+			esc_attr__( 'The link attendees receive', 'gather-grove-booking' ),
+			esc_html__( 'Join link', 'gather-grove-booking' )
+		);
+
+		echo '</small>';
+	}
 
 	/**
 	 * Resolves the list filters into flat, bindable values.
 	 *
 	 * Each string is '' (each int 0) when its filter is off, which disables
 	 * the matching ( %s = '' OR … ) / ( %d = 0 OR … ) clause in the fixed
-	 * statements in prepare_items(). The archived toggle is the exception:
+	 * statements in query_items(). The archived toggle is the exception:
 	 * 1 SHOWS archived rows, 0 hides them.
 	 *
-	 * @return array{0: string, 1: string, 2: string, 3: int, 4: int, 5: string, 6: int, 7: string, 8: string, 9: string}
-	 *   [ range_from, range_to (exclusive), status, show_archived, class_id, block_id, location_id, day_start, day_end (inclusive), search LIKE ].
+	 * @return array{0: string, 1: string, 2: int, 3: string, 4: int, 5: int, 6: string, 7: int, 8: string, 9: string, 10: string}
+	 *   [ range_from, range_to (exclusive), subs_only, status, show_archived, class_id, block_id, location_id, day_start, day_end (inclusive), search LIKE ].
 	 */
 	private function filter_values(): array {
 		global $wpdb;
@@ -674,6 +1142,16 @@ final class Sessions_List_Table extends \WP_List_Table {
 				$from = $now;
 				break;
 		}
+
+		// Substituted-only filter.
+		//
+		// This is the reconciliation view: HVIA-style studios do not pay through
+		// the software, so the system records who TAUGHT but not who gets PAID.
+		// Ticking this with a date range gives whoever does payroll the one list
+		// they actually need — scheduled teacher, actual teacher, class, date —
+		// out of columns already being written on every substitution.
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$subs_only = '1' === sanitize_text_field( wp_unslash( $_GET['subs_only'] ?? '' ) ) ? 1 : 0;
 
 		// Status filter.
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
@@ -738,341 +1216,19 @@ final class Sessions_List_Table extends \WP_List_Table {
 		// Keyword search — class name or instructor name (original or substitute).
 		$like = '' !== $search ? '%' . $wpdb->esc_like( $search ) . '%' : '';
 
-		return [ $from, $to, $status, $show_archived, $class_id, $block_id, $loc_id, $day_start, $day_end, $like ];
-	}
-
-	private function render_datetime_cell( string $utc_datetime ): string {
-		if ( empty( $utc_datetime ) ) {
-			return '—';
-		}
-		try {
-			$local = DateTimeHelper::to_local( DateTimeHelper::from_db( $utc_datetime ), $this->timezone );
-			return esc_html( $local->format( $this->date_format . ' ' . $this->time_format ) );
-		} catch ( \Exception $e ) {
-			return esc_html( $utc_datetime );
-		}
-	}
-
-	private function render_duration( string $start_utc, string $end_utc ): string {
-		if ( empty( $start_utc ) || empty( $end_utc ) ) {
-			return '—';
-		}
-		try {
-			$start   = DateTimeHelper::from_db( $start_utc );
-			$end     = DateTimeHelper::from_db( $end_utc );
-			$minutes = (int) round( ( $end->getTimestamp() - $start->getTimestamp() ) / 60 );
-			if ( $minutes < 60 ) {
-				return esc_html( sprintf(
-					/* translators: %d: number of minutes */
-					__( '%d min', 'gather-grove-booking' ),
-					$minutes
-				) );
-			}
-			$hours = (int) floor( $minutes / 60 );
-			$rem   = $minutes % 60;
-			if ( 0 === $rem ) {
-				return esc_html( sprintf(
-					/* translators: %d: number of hours */
-					__( '%dh', 'gather-grove-booking' ),
-					$hours
-				) );
-			}
-			return esc_html( sprintf(
-				/* translators: 1: hours, 2: minutes */
-				__( '%1$dh %2$dm', 'gather-grove-booking' ),
-				$hours,
-				$rem
-			) );
-		} catch ( \Exception $e ) {
-			return '—';
-		}
-	}
-
-	private function render_capacity_cell( int $taken, int $capacity ): string {
-		if ( $capacity <= 0 ) {
-			return esc_html__( 'Unlimited', 'gather-grove-booking' );
-		}
-
-		$pct        = min( 100, (int) round( $taken / $capacity * 100 ) );
-		$fill_class = 'gg-booking-capacity-bar__fill';
-		if ( $pct >= 90 ) {
-			$fill_class .= ' gg-booking-capacity-bar__fill--high';
-		} elseif ( $pct >= 70 ) {
-			$fill_class .= ' gg-booking-capacity-bar__fill--medium';
-		}
-
-		return sprintf(
-			'<div class="gg-booking-capacity-bar">
-				<div class="gg-booking-capacity-bar__track">
-					<div class="%s" style="width:%d%%"></div>
-				</div>
-				<span class="gg-booking-capacity-bar__label">%s</span>
-			</div>',
-			esc_attr( $fill_class ),
-			$pct,
-			esc_html( $taken . ' / ' . $capacity )
-		);
-	}
-
-	/** @param object $item */
-	private function render_actions_cell( object $item ): string {
-		$session_id    = absint( $item->id );
-		$class_id      = absint( $item->class_id ?? 0 );
-		$status        = $item->status ?? '';
-		$seats_taken   = absint( $item->seats_taken ?? 0 );
-		$class_name    = (string) ( $item->class_name ?? '' );
-		$start_dt      = (string) ( $item->start_datetime ?? '' );
-		$end_dt        = (string) ( $item->end_datetime ?? '' );
-		$instructor_id = absint( $item->instructor_id ?? 0 );
-		$location_id   = absint( $item->location_id ?? 0 );
-		$room_id       = absint( $item->room_id ?? 0 );
-		$capacity      = absint( $item->capacity ?? 0 );
-		$session_note  = (string) ( $item->session_note ?? '' );
-		$is_overridden = absint( $item->is_overridden ?? 0 );
-
-		$attendance_url = add_query_arg(
-			[
-				'page'       => 'gg-booking-attendance',
-				'session_id' => $session_id,
-			],
-			admin_url( 'admin.php' )
-		);
-
-		$can_message = current_user_can( 'gg_manage_bookings' ) || current_user_can( 'gg_instructor' );
-
-		$out  = '<select class="gg-booking-session-action-select" '
-			. 'data-session-id="' . esc_attr( (string) $session_id ) . '" '
-			. 'data-class-id="' . esc_attr( (string) $class_id ) . '" '
-			. 'data-class-name="' . esc_attr( $class_name ) . '" '
-			. 'data-confirmed="' . esc_attr( (string) $seats_taken ) . '" '
-			. 'data-nonce="' . esc_attr( wp_create_nonce( 'gather_grove_admin_session_action' ) ) . '" '
-			. 'data-message-nonce="' . esc_attr( wp_create_nonce( 'gather_grove_message_participants' ) ) . '" '
-			. 'data-attendance-url="' . esc_attr( $attendance_url ) . '" '
-			. 'data-start-datetime="' . esc_attr( $start_dt ) . '" '
-			. 'data-end-datetime="' . esc_attr( $end_dt ) . '" '
-			. 'data-instructor-id="' . esc_attr( (string) $instructor_id ) . '" '
-			. 'data-location-id="' . esc_attr( (string) $location_id ) . '" '
-			. 'data-room-id="' . esc_attr( (string) $room_id ) . '" '
-			. 'data-capacity="' . esc_attr( (string) $capacity ) . '" '
-			. 'data-session-note="' . esc_attr( $session_note ) . '" '
-			. 'data-is-overridden="' . esc_attr( (string) $is_overridden ) . '" '
-			. 'aria-label="' . esc_attr__( 'Session actions', 'gather-grove-booking' ) . '">';
-		$out .= '<option value="">' . esc_html__( 'Choose action…', 'gather-grove-booking' ) . '</option>';
-		$out .= '<option value="view_bookings">' . esc_html__( 'View Bookings', 'gather-grove-booking' ) . '</option>';
-
-		if ( 'scheduled' === $status && current_user_can( 'gg_manage_bookings' ) ) {
-			$out .= '<option value="book_client">' . esc_html__( 'Book Client', 'gather-grove-booking' ) . '</option>';
-		}
-
-		if ( 'scheduled' === $status ) {
-			$out .= '<option value="edit_session">' . esc_html__( 'Edit Session', 'gather-grove-booking' ) . '</option>';
-			$out .= '<option value="mark_complete">' . esc_html__( 'Mark Complete', 'gather-grove-booking' ) . '</option>';
-			$out .= '<option value="cancel_session">' . esc_html__( 'Cancel Session', 'gather-grove-booking' ) . '</option>';
-		}
-
-		if ( $can_message && 'scheduled' === $status && $seats_taken > 0 ) {
-			$out .= '<option value="message_participants">'
-				. esc_html__( 'Message Participants', 'gather-grove-booking' )
-				. '</option>';
-		}
-
-		$out .= '</select>';
-
-		return $out;
-	}
-
-	private function render_badge( string $status ): string {
-		return sprintf(
-			'<span class="%s">%s</span>',
-			esc_attr( 'gg-badge gg-badge--' . $status ),
-			esc_html( ucwords( str_replace( '_', ' ', $status ) ) )
-		);
-	}
-}
-
-// =============================================================================
-// Page class
-// =============================================================================
-
-final class SessionsPage {
-
-	/**
-	 * Registers AJAX handlers.
-	 * Called from Admin::init() so hooks are registered before wp_ajax_* fires.
-	 */
-	public function register_ajax_hooks(): void {
-		add_action( 'wp_ajax_gather_grove_cancel_session',           [ $this, 'ajax_cancel_session' ] );
-		add_action( 'wp_ajax_gather_grove_complete_session',         [ $this, 'ajax_complete_session' ] );
-		add_action( 'wp_ajax_gather_grove_cancel_session_series',    [ $this, 'ajax_cancel_session_series' ] );
-		add_action( 'wp_ajax_gather_grove_clear_archived_sessions',  [ $this, 'ajax_clear_archived_sessions' ] );
-		add_action( 'wp_ajax_gather_grove_message_participants',     [ $this, 'ajax_message_participants' ] );
-		add_action( 'wp_ajax_gather_grove_edit_session',             [ $this, 'ajax_edit_session' ] );
-		add_action( 'admin_enqueue_scripts',               [ $this, 'get_column_widths' ], 20 );
-	}
-
-	/**
-	 * Outputs inline column-width styles for the sessions WP_List_Table.
-	 *
-	 * Hooked to admin_head globally but bails on every screen except the
-	 * Sessions admin page so other admin pages aren't affected.
-	 */
-	public function get_column_widths(): void {
-		$screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
-		if ( ! $screen || false === strpos( (string) $screen->id, 'gg-booking-sessions' ) ) {
-			return;
-		}
-		wp_add_inline_style(
-			'gather-grove-admin',
-			'.wp-list-table .column-duration { width: 80px; }'
-			. '.wp-list-table .column-capacity { width: 90px; }'
-			. '.wp-list-table .column-status   { width: 110px; }'
-			. '.wp-list-table .column-actions  { width: 150px; }'
-		);
-	}
-
-	/**
-	 * Renders the Sessions admin page.
-	 */
-	public function render(): void {
-		if ( ! current_user_can( 'gg_manage_sessions' ) ) {
-			wp_die( esc_html__( 'You do not have permission to access this page.', 'gather-grove-booking' ) );
-		}
-
-		global $wpdb;
-		$sessions_t = DbTables::sessions();
-
-		// Welcome empty state — no sessions exist at all. Shown before any
-		// filter is applied so studio owners land on a clear call-to-action
-		// instead of empty list-table chrome.
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.DirectDatabaseQuery.DirectQuery
-		$total_sessions = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM %i", $sessions_t ));
-		if ( 0 === $total_sessions ) {
-			$classes_url = admin_url( 'edit.php?post_type=ggrove_class' );
-			?>
-			<div class="wrap">
-				<h1 class="wp-heading-inline"><?php esc_html_e( 'Sessions', 'gather-grove-booking' ); ?></h1>
-				<hr class="wp-header-end">
-				<div class="gg-empty-state">
-					<span class="gg-empty-state__icon" aria-hidden="true">🌿</span>
-					<h3 class="gg-empty-state__title"><?php esc_html_e( 'No sessions yet.', 'gather-grove-booking' ); ?></h3>
-					<p class="gg-empty-state__description"><?php esc_html_e( 'Sessions are generated automatically when you create and publish a Class. Head to Classes to get started.', 'gather-grove-booking' ); ?></p>
-					<a href="<?php echo esc_url( $classes_url ); ?>" class="button button-primary">
-						<?php esc_html_e( 'Create Your First Class', 'gather-grove-booking' ); ?>
-					</a>
-				</div>
-			</div>
-			<?php
-			return;
-		}
-
-		$list_table = new Sessions_List_Table();
-		$list_table->prepare_items();
-
-		$bookings_t     = DbTables::bookings();
-		$archived_count = (int) $wpdb->get_var(
-			$wpdb->prepare(
-				"SELECT COUNT(*) FROM %i WHERE status = %s",
-				$sessions_t,
-				'archived'
-			)
-		);
-
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$show_archived = sanitize_text_field( wp_unslash( $_GET['show_archived'] ?? '' ) ) === '1';
-
-		// Count archived sessions that have NO bookings — only those are
-		// safe to purge. Sessions with any booking history (regardless of
-		// status) are financial records and must be preserved.
-		$purgeable_count = 0;
-		if ( $show_archived && $archived_count > 0 ) {
-			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-			$purgeable_count = (int) $wpdb->get_var( $wpdb->prepare(
-				"SELECT COUNT(*) FROM %i s
-				 WHERE s.status = 'archived'
-				 AND NOT EXISTS (
-				     SELECT 1 FROM %i b
-				     WHERE b.session_id = s.id
-				 )", $sessions_t, $bookings_t ));
-		}
-		$show_clear_archived = ( $show_archived && $purgeable_count > 0 );
-
-		?>
-		<div class="wrap">
-			<h1 class="wp-heading-inline">
-				<?php esc_html_e( 'Sessions', 'gather-grove-booking' ); ?>
-				<span class="gg-page-count" title="<?php esc_attr_e( 'Total sessions on file', 'gather-grove-booking' ); ?>">
-					<?php echo esc_html( number_format_i18n( $total_sessions ) ); ?>
-				</span>
-			</h1>
-			<hr class="wp-header-end">
-
-			<p class="gg-page-intro">
-				<?php esc_html_e( 'Every scheduled occurrence of a class. Filter by date, status, instructor, or location. Click the row actions to edit a session, cancel it, or jump to its attendance roster.', 'gather-grove-booking' ); ?>
-			</p>
-
-			<?php if ( $archived_count > 0 ) : ?>
-				<?php
-				// Build the toggle URL from the current request URI so existing
-				// filters (date_filter, status_filter, etc.) are preserved.
-				// Drop 'paged' so flipping the toggle always lands on page 1.
-				$toggle_url = add_query_arg(
-					'show_archived',
-					$show_archived ? '0' : '1',
-					remove_query_arg( 'paged' )
-				);
-				?>
-				<p class="gg-booking-archived-toggle">
-					<a href="<?php echo esc_url( $toggle_url ); ?>" class="button button-secondary">
-						<?php
-						if ( $show_archived ) {
-							esc_html_e( 'Hide Archived', 'gather-grove-booking' );
-						} else {
-							printf(
-								/* translators: %d: number of archived sessions */
-								esc_html__( 'Show Archived (%d)', 'gather-grove-booking' ),
-								(int) $archived_count
-							);
-						}
-						?>
-					</a>
-				</p>
-			<?php endif; ?>
-
-			<?php if ( $show_clear_archived ) : ?>
-				<p class="gg-booking-clear-archived-wrap">
-					<button type="button"
-							id="gg-booking-clear-archived"
-							class="button button-link-delete"
-							data-nonce="<?php echo esc_attr( wp_create_nonce( 'gather_grove_admin_session_action' ) ); ?>"
-							data-count="<?php echo esc_attr( (string) $purgeable_count ); ?>">
-						<?php
-						printf(
-							/* translators: %d: number of purgeable archived sessions */
-							esc_html__( 'Clear Archived Sessions (%d)', 'gather-grove-booking' ),
-							(int) $purgeable_count
-						);
-						?>
-					</button>
-				</p>
-			<?php endif; ?>
-
-			<form id="gg-booking-sessions-filter" method="get" action="<?php echo esc_url( admin_url( 'admin.php' ) ); ?>">
-				<input type="hidden" name="page" value="gg-booking-sessions">
-				<?php if ( $show_archived ) : ?>
-					<input type="hidden" name="show_archived" value="1">
-				<?php endif; ?>
-				<div id="gg-booking-sessions-table">
-					<?php $list_table->display(); ?>
-				</div>
-			</form>
-
-			<?php $this->render_cancel_modal(); ?>
-			<?php $this->render_edit_session_modal(); ?>
-			<?php if ( $show_clear_archived ) : ?>
-				<?php $this->render_clear_archived_modal( $purgeable_count ); ?>
-			<?php endif; ?>
-		</div>
-		<?php
+		return [
+			DateTimeHelper::db_lower_bound( $from ),
+			DateTimeHelper::db_upper_bound( $to ),
+			$subs_only,
+			$status,
+			$show_archived,
+			$class_id,
+			$block_id,
+			$loc_id,
+			DateTimeHelper::db_lower_bound( $day_start ),
+			DateTimeHelper::db_upper_bound( $day_end ),
+			$like,
+		];
 	}
 
 	/**
@@ -1119,6 +1275,60 @@ final class SessionsPage {
 						</button>
 						<button type="button" id="gg-booking-clear-archived-confirm" class="button button-primary gg-booking-button--danger">
 							<?php esc_html_e( 'Yes, Delete Archived Sessions', 'gather-grove-booking' ); ?>
+						</button>
+					</div>
+				</div>
+			</div>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Renders the confirmation modal for the Clear Cancelled Sessions action.
+	 *
+	 * Only output when the parent render() determined that the button should
+	 * be visible. Mirrors the archived modal: only cancelled sessions with no
+	 * booking history at all are eligible, so cancellations people were
+	 * actually booked into remain on record.
+	 *
+	 * @param int $purgeable_count Number of cancelled sessions with no bookings.
+	 */
+	private function render_clear_cancelled_modal( int $purgeable_count ): void {
+		?>
+		<div id="gg-booking-clear-cancelled-modal" class="gg-booking-admin-modal" style="display:none;">
+			<div class="gg-booking-admin-modal__overlay">
+				<div class="gg-booking-admin-modal__box" role="dialog" aria-modal="true" aria-labelledby="gg-booking-clear-cancelled-title">
+					<div class="gg-booking-admin-modal__header">
+						<h2 id="gg-booking-clear-cancelled-title"><?php esc_html_e( 'Clear Cancelled Sessions', 'gather-grove-booking' ); ?></h2>
+						<button type="button" class="gg-booking-admin-modal__close" id="gg-booking-clear-cancelled-x" aria-label="<?php esc_attr_e( 'Close', 'gather-grove-booking' ); ?>">&times;</button>
+					</div>
+					<div class="gg-booking-admin-modal__body">
+						<p>
+							<?php
+							printf(
+								/* translators: %s: number of cancelled sessions, wrapped in <strong> */
+								esc_html__( 'This will permanently delete %s that have no booking history.', 'gather-grove-booking' ),
+								'<strong>' . sprintf(
+									/* translators: %d: number of cancelled sessions */
+									esc_html( _n( '%d cancelled session', '%d cancelled sessions', $purgeable_count, 'gather-grove-booking' ) ),
+									(int) $purgeable_count
+								) . '</strong>'
+							);
+							?>
+						</p>
+
+						<p><strong><?php esc_html_e( 'This cannot be undone.', 'gather-grove-booking' ); ?></strong></p>
+
+						<p class="gg-booking-modal-hint">
+							<?php esc_html_e( 'Cancelled sessions that had bookings are preserved automatically — those cancellations are part of your studio history.', 'gather-grove-booking' ); ?>
+						</p>
+					</div>
+					<div class="gg-booking-admin-modal__footer">
+						<button type="button" id="gg-booking-clear-cancelled-dismiss" class="button">
+							<?php esc_html_e( 'Cancel', 'gather-grove-booking' ); ?>
+						</button>
+						<button type="button" id="gg-booking-clear-cancelled-confirm" class="button button-primary gg-booking-button--danger">
+							<?php esc_html_e( 'Yes, Delete Cancelled Sessions', 'gather-grove-booking' ); ?>
 						</button>
 					</div>
 				</div>
@@ -1640,6 +1850,29 @@ final class SessionsPage {
 	 * can accidentally purge bookable history.
 	 */
 	public function ajax_clear_archived_sessions(): void {
+		$this->purge_bookingless_sessions( 'archived' );
+	}
+
+	/**
+	 * AJAX: permanently delete cancelled sessions that have no bookings.
+	 *
+	 * Same shape as the archived purge: cancelled sessions that anyone was
+	 * ever booked into are preserved as studio history.
+	 */
+	public function ajax_clear_cancelled_sessions(): void {
+		$this->purge_bookingless_sessions( 'cancelled' );
+	}
+
+	/**
+	 * Shared purge behind the two Clear buttons.
+	 *
+	 * Only deletes sessions of the given status with NO bookings — the
+	 * NOT EXISTS subquery is mandatory; without it we would destroy
+	 * financial history.
+	 *
+	 * @param string $status Session status to purge: 'archived' or 'cancelled'.
+	 */
+	private function purge_bookingless_sessions( string $status ): void {
 		if ( ! wp_verify_nonce(
 			sanitize_text_field( wp_unslash( $_POST['nonce'] ?? '' ) ),
 			'gather_grove_admin_session_action'
@@ -1655,21 +1888,26 @@ final class SessionsPage {
 		$sessions_t = DbTables::sessions();
 		$bookings_t = DbTables::bookings();
 
-		// Only delete archived sessions with NO bookings — the NOT EXISTS
-		// subquery is mandatory; without it we would destroy financial
-		// history. Status and table names are hard-coded constants so no
-		// $wpdb->prepare() values are needed.
+		// Table names are hard-coded constants; the status value is prepared.
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-		$deleted = $wpdb->query( $wpdb->prepare(
-			"DELETE s FROM %i s
-			 WHERE s.status = 'archived'
-			 AND NOT EXISTS (
-			     SELECT 1 FROM %i b
-			     WHERE b.session_id = s.id
-			 )", $sessions_t, $bookings_t ));
+		$deleted = $wpdb->query(
+			$wpdb->prepare(
+				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				"DELETE s FROM %i s
+				 WHERE s.status = %s
+				 AND NOT EXISTS (
+				     SELECT 1 FROM %i b
+				     WHERE b.session_id = s.id
+				 )",
+				$sessions_t,
+				$status,
+				$bookings_t
+			)
+		);
 
 		if ( false === $deleted ) {
-			Logger::error( 'Archived sessions purge failed', [
+			Logger::error( 'Sessions purge failed', [
+				'status'     => $status,
 				'deleted_by' => get_current_user_id(),
 				'db_error'   => $wpdb->last_error,
 			] );
@@ -1681,23 +1919,27 @@ final class SessionsPage {
 
 		$deleted = (int) $deleted;
 
-		Logger::info( 'Archived sessions purged', [
+		Logger::info( 'Sessions purged', [
+			'status'     => $status,
 			'count'      => $deleted,
 			'deleted_by' => get_current_user_id(),
 		] );
 
+		$message = ( 'cancelled' === $status )
+			? sprintf(
+				/* translators: %d: number of sessions deleted */
+				_n( '%d cancelled session deleted.', '%d cancelled sessions deleted.', $deleted, 'gather-grove-booking' ),
+				$deleted
+			)
+			: sprintf(
+				/* translators: %d: number of sessions deleted */
+				_n( '%d archived session deleted.', '%d archived sessions deleted.', $deleted, 'gather-grove-booking' ),
+				$deleted
+			);
+
 		wp_send_json_success(
 			[
-				'message' => sprintf(
-					/* translators: %d: number of sessions deleted */
-					_n(
-						'%d archived session deleted.',
-						'%d archived sessions deleted.',
-						$deleted,
-						'gather-grove-booking'
-					),
-					$deleted
-				),
+				'message' => $message,
 				'deleted' => $deleted,
 			]
 		);

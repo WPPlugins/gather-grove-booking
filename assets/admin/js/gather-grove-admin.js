@@ -7,6 +7,12 @@
 
 /* global gatherGroveAdmin */
 
+// Admin-side globals live under window.gatherGroveBooking.admin (the same
+// namespace the front end localises). The old window.gg* names stay as
+// aliases: inline PHP callers and the other admin IIFEs read them.
+window.gatherGroveBooking = window.gatherGroveBooking || {};
+window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
+
 ( function () {
 	'use strict';
 
@@ -57,7 +63,8 @@
 		return { date: date, time: time, label: labelFmt };
 	}
 
-	window.ggSiteTzParts = siteTzParts;
+	window.gatherGroveBooking.admin.siteTzParts = siteTzParts;
+	window.ggSiteTzParts = window.gatherGroveBooking.admin.siteTzParts; // alias
 
 	/**
 	 * Posts to admin-ajax.php and returns a Promise resolving to the parsed JSON.
@@ -154,7 +161,7 @@
 				// Update the status badge in the row.
 				var row = btn.closest( 'tr' );
 				if ( row ) {
-					var badge = row.querySelector( '.gg-badge' );
+					var badge = ( row.querySelector( '.column-status .gg-badge' ) || row.querySelector( '.gg-badge' ) );
 					if ( badge ) {
 						badge.className = 'gg-badge gg-badge--cancelled';
 						badge.textContent = 'Cancelled';
@@ -203,7 +210,7 @@
 			if ( response.success ) {
 				var row = btn.closest( 'tr' );
 				if ( row ) {
-					var badge = row.querySelector( '.gg-badge' );
+					var badge = ( row.querySelector( '.column-status .gg-badge' ) || row.querySelector( '.gg-badge' ) );
 					if ( badge ) {
 						badge.className = 'gg-badge gg-badge--completed';
 						badge.textContent = 'Completed';
@@ -251,6 +258,19 @@
 			return;
 		}
 
+		// Start Zoom Meeting (host) / Open Join Link — new tab. The start URL is
+		// an admin-post redirect that fetches Zoom's short-lived start_url.
+		if ( 'start_meeting' === action || 'open_join_link' === action ) {
+			var target = 'start_meeting' === action
+				? select.dataset.startMeetingUrl
+				: select.dataset.virtualUrl;
+			if ( target ) {
+				window.open( target, '_blank', 'noopener' );
+			}
+			select.value = '';
+			return;
+		}
+
 		// Book Client — open manual booking modal, pre-filled with the session.
 		if ( 'book_client' === action ) {
 			if ( 'function' === typeof window.ggOpenManualBookModal ) {
@@ -286,7 +306,7 @@
 				if ( response.success ) {
 					var row = select.closest( 'tr' );
 					if ( row ) {
-						var badge = row.querySelector( '.gg-badge' );
+						var badge = ( row.querySelector( '.column-status .gg-badge' ) || row.querySelector( '.gg-badge' ) );
 						if ( badge ) {
 							badge.className   = 'gg-badge gg-badge--completed';
 							badge.textContent = 'Completed';
@@ -314,6 +334,15 @@
 		if ( 'edit_session' === action ) {
 			if ( 'function' === typeof window.ggOpenEditSessionModal ) {
 				window.ggOpenEditSessionModal( select );
+			}
+			select.value = '';
+			return;
+		}
+
+		// Link to Course — open the Courses bridge modal.
+		if ( 'course_link' === action ) {
+			if ( 'function' === typeof window.ggOpenCourseLinkModal ) {
+				window.ggOpenCourseLinkModal( select );
 			}
 			select.value = '';
 			return;
@@ -706,9 +735,9 @@
 				if ( row ) {
 					var statusCell = row.querySelector( '.column-status span' );
 					if ( statusCell ) {
-						statusCell.style.background = '#fee2e2';
-						statusCell.style.color      = '#991b1b';
-						statusCell.textContent      = 'Cancelled';
+						// Swap the alias, never paint a hex: the badge keeps the studio's tokens.
+						statusCell.className   = 'gg-badge gg-badge--cancelled';
+						statusCell.textContent = ( gatherGroveAdmin.i18n && gatherGroveAdmin.i18n.cancelled ) || 'Cancelled';
 					}
 				}
 				// Remove the cancel button — it no longer applies.
@@ -960,6 +989,121 @@
 	 * posts to wp_ajax_gg_edit_session and reloads the page so the list
 	 * reflects the changes (including the "Customized" badge).
 	 */
+	/**
+	 * Wires up the Link to Course modal (Sessions list page).
+	 *
+	 * Writes the four ecosystem bridge columns on gg_sessions that connect a
+	 * session to a Gather Grove Courses lesson. Populated from data attributes
+	 * on the row action <select>, exactly like the Edit Session modal.
+	 */
+	function initCourseLinkModal() {
+		var modal = document.getElementById( 'gg-booking-course-link-modal' );
+		if ( ! modal ) {
+			return;
+		}
+
+		var lessonEl    = document.getElementById( 'gg-booking-course-link-lesson' );
+		var cohortEl    = document.getElementById( 'gg-booking-course-link-cohort' );
+		var positionEl  = document.getElementById( 'gg-booking-course-link-position' );
+		var recordingEl = document.getElementById( 'gg-booking-course-link-recording' );
+		var messageEl   = document.getElementById( 'gg-booking-course-link-message' );
+		var confirmBtn  = document.getElementById( 'gg-booking-course-link-confirm' );
+		var cancelBtn   = document.getElementById( 'gg-booking-course-link-cancel' );
+		var closeBtn    = document.getElementById( 'gg-booking-course-link-x' );
+
+		function closeModal() {
+			modal.style.display = 'none';
+			if ( messageEl ) {
+				messageEl.style.display = 'none';
+				messageEl.textContent   = '';
+				messageEl.className     = 'gg-booking-modal__message';
+			}
+		}
+
+		function showMessage( text, isError ) {
+			if ( ! messageEl ) { return; }
+			messageEl.textContent   = text;
+			messageEl.className     = 'gg-booking-modal__message ' + ( isError ? 'gg-booking-modal__message--error' : 'gg-booking-modal__message--success' );
+			messageEl.style.display = '';
+		}
+
+		/**
+		 * Select a value if the option exists, else fall back to 0. A lesson or
+		 * cohort can be deleted after a session was linked to it; without this
+		 * the <select> would silently show the first option while the row still
+		 * holds the stale id, and saving would then rewrite a value the studio
+		 * never chose.
+		 */
+		function setSelect( el, value ) {
+			if ( ! el ) { return; }
+			el.value = value || '0';
+			if ( el.selectedIndex < 0 || el.value !== ( value || '0' ) ) {
+				el.value = '0';
+			}
+		}
+
+		window.ggOpenCourseLinkModal = window.gatherGroveBooking.admin.openCourseLinkModal = function ( select ) {
+			modal.dataset.sessionId = select.dataset.sessionId || '';
+			modal.dataset.nonce     = select.dataset.nonce || '';
+
+			setSelect( lessonEl, select.dataset.courseLessonId );
+			setSelect( cohortEl, select.dataset.cohortId );
+
+			if ( positionEl ) {
+				positionEl.value = select.dataset.cohortPosition || '';
+			}
+			if ( recordingEl ) {
+				recordingEl.value = select.dataset.recordingUrl || '';
+			}
+
+			modal.style.display = '';
+		};
+
+		if ( cancelBtn ) { cancelBtn.addEventListener( 'click', closeModal ); }
+		if ( closeBtn )  { closeBtn.addEventListener( 'click', closeModal ); }
+
+		if ( confirmBtn ) {
+			confirmBtn.addEventListener( 'click', function () {
+				var original = confirmBtn.textContent;
+
+				confirmBtn.disabled    = true;
+				confirmBtn.textContent = 'Saving…';
+
+				ajaxPost( 'gather_grove_link_session_course', {
+					nonce:            modal.dataset.nonce,
+					session_id:       modal.dataset.sessionId,
+					course_lesson_id: lessonEl ? lessonEl.value : '0',
+					cohort_id:        cohortEl ? cohortEl.value : '0',
+					cohort_position:  positionEl ? positionEl.value : '',
+					recording_url:    recordingEl ? recordingEl.value : ''
+				} ).then( function ( response ) {
+					confirmBtn.disabled    = false;
+					confirmBtn.textContent = original;
+
+					if ( response.success ) {
+						showMessage( response.data.message, false );
+						window.setTimeout( closeModal, 800 );
+						window.setTimeout( function () {
+							window.location.reload();
+						}, 1000 );
+						return;
+					}
+
+					showMessage(
+						response.data && response.data.message
+							? response.data.message
+							: gatherGroveAdmin.i18n.error,
+						true
+					);
+				} ).catch( function () {
+					confirmBtn.disabled    = false;
+					confirmBtn.textContent = original;
+					showMessage( gatherGroveAdmin.i18n.error, true );
+				} );
+			} );
+		}
+	}
+
 	function initEditSessionModal() {
 		var modal = document.getElementById( 'gg-booking-edit-session-modal' );
 		if ( ! modal ) {
@@ -978,10 +1122,6 @@
 		var confirmBtn   = document.getElementById( 'gg-booking-edit-session-confirm' );
 		var cancelBtn    = document.getElementById( 'gg-booking-edit-session-cancel' );
 
-		function pad( n ) {
-			return ( n < 10 ? '0' : '' ) + n;
-		}
-
 		function closeModal() {
 			modal.style.display = 'none';
 			if ( messageEl ) {
@@ -998,7 +1138,7 @@
 			messageEl.style.display = '';
 		}
 
-		window.ggOpenEditSessionModal = function ( select ) {
+		window.ggOpenEditSessionModal = window.gatherGroveBooking.admin.openEditSessionModal = function ( select ) {
 			var startStr  = select.dataset.startDatetime || '';
 			var endStr    = select.dataset.endDatetime || '';
 			var sessionId = select.dataset.sessionId || '';
@@ -1260,22 +1400,28 @@
 	}
 
 	/**
-	 * Wires up the Clear Archived Sessions modal.
+	 * Wires up the Clear Archived / Clear Cancelled Sessions modals.
 	 *
-	 * The button + modal only render server-side when there is at least one
-	 * purgeable archived session AND show_archived is active, so we bail
-	 * silently on every other admin screen.
+	 * Each button + modal pair only renders server-side when there is at
+	 * least one purgeable session of its status, so we bail silently on
+	 * every other admin screen. Both pairs share one markup/id convention:
+	 * {prefix}, {prefix}-modal, {prefix}-confirm, {prefix}-dismiss, {prefix}-x.
 	 */
 	function initClearArchivedModal() {
-		var openBtn = document.getElementById( 'gg-booking-clear-archived' );
-		var modal   = document.getElementById( 'gg-booking-clear-archived-modal' );
+		initClearSessionsModal( 'gg-booking-clear-archived', 'gather_grove_clear_archived_sessions' );
+		initClearSessionsModal( 'gg-booking-clear-cancelled', 'gather_grove_clear_cancelled_sessions' );
+	}
+
+	function initClearSessionsModal( prefix, ajaxAction ) {
+		var openBtn = document.getElementById( prefix );
+		var modal   = document.getElementById( prefix + '-modal' );
 		if ( ! openBtn || ! modal ) {
 			return;
 		}
 
-		var confirmBtn = document.getElementById( 'gg-booking-clear-archived-confirm' );
-		var dismissBtn = document.getElementById( 'gg-booking-clear-archived-dismiss' );
-		var closeBtn   = document.getElementById( 'gg-booking-clear-archived-x' );
+		var confirmBtn = document.getElementById( prefix + '-confirm' );
+		var dismissBtn = document.getElementById( prefix + '-dismiss' );
+		var closeBtn   = document.getElementById( prefix + '-x' );
 
 		function closeModal() {
 			modal.style.display = 'none';
@@ -1314,7 +1460,7 @@
 
 				setButtonState( confirmBtn, true, originalText );
 
-				ajaxPost( 'gather_grove_clear_archived_sessions', {
+				ajaxPost( ajaxAction, {
 					nonce: nonce,
 				} ).then( function ( response ) {
 					closeModal();
@@ -1467,6 +1613,9 @@
 
 		// Edit-session modal (Sessions list page).
 		initEditSessionModal();
+
+		// Link to Course modal (Sessions list page).
+		initCourseLinkModal();
 
 		// Apply-to-future-sessions modal (ggrove_class edit screen).
 		initApplySessionsModal();
@@ -1974,10 +2123,58 @@
 			} );
 		}
 
+		// MONTHLY_BYDAY defaults: which "Nth weekday" a Y-m-d date is.
+		// Mirrors ClassMetaBox::monthly_byday_defaults_for_date() — a date
+		// that is the 5th of its weekday reports "Last" (-1) because the
+		// picker offers 1st–4th + Last and a 5th-X rule would skip most
+		// months. Returns null for a blank/invalid date so the caller can
+		// leave the picker alone (the server then derives from today).
+		var ggMonthlyBydayDefaults = function ( ymd ) {
+			var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec( ymd || '' );
+			if ( ! m ) {
+				return null;
+			}
+			var d = new Date( Date.UTC( parseInt( m[1], 10 ), parseInt( m[2], 10 ) - 1, parseInt( m[3], 10 ) ) );
+			if ( isNaN( d.getTime() ) || d.getUTCDate() !== parseInt( m[3], 10 ) ) {
+				return null;
+			}
+			var codes   = [ 'SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA' ];
+			var ordinal = Math.ceil( d.getUTCDate() / 7 );
+			return {
+				byday:    codes[ d.getUTCDay() ],
+				bysetpos: ordinal >= 5 ? -1 : ordinal
+			};
+		};
+
+		// Pre-fill a block's MONTHLY_BYDAY picker from its Start Date while
+		// the picker is still "auto" (untouched by the studio). Once either
+		// select is changed by hand the row flips data-gg-auto to 0 and the
+		// date stops driving it.
+		var syncMonthlyBydayFromStartDate = function ( block ) {
+			var row = block.querySelector( '.gg-booking-sched-block-monthly-byday-row' );
+			if ( ! row || row.getAttribute( 'data-gg-auto' ) === '0' ) {
+				return;
+			}
+			var dateInput = block.querySelector( 'input[type="date"][name$="[start_date]"]' );
+			var defaults  = ggMonthlyBydayDefaults( dateInput ? dateInput.value : '' );
+			if ( ! defaults ) {
+				return;
+			}
+			var setposSel  = row.querySelector( '.gg-booking-sched-block-bysetpos' );
+			var weekdaySel = row.querySelector( '.gg-booking-sched-block-byweekday' );
+			if ( setposSel ) {
+				setposSel.value = String( defaults.bysetpos );
+			}
+			if ( weekdaySel ) {
+				weekdaySel.value = defaults.byday;
+			}
+		};
+
 		// Schedule blocks repeater. Per-block frequency change toggles the
-		// byday-row visibility and switches the start-date label between
-		// "Start Date" and "Event Date *". Class-level horizon is hidden
-		// when every block is ONCE (no horizon-relevant block exists).
+		// byday-row / monthly-byday-row visibility and switches the
+		// start-date label between "Start Date" and "Event Date *".
+		// Class-level horizon is hidden when every block is ONCE (no
+		// horizon-relevant block exists).
 		var togglePerBlockFreq = function ( block ) {
 			var freqSel = block.querySelector( '.gg-booking-sched-block-freq' );
 			if ( ! freqSel ) {
@@ -1985,11 +2182,19 @@
 			}
 			var v       = freqSel.value;
 			var isOnce  = ( v === 'ONCE' );
+			var isMonthlyByday = ( v === 'MONTHLY_BYDAY' );
 			var bydayRow = block.querySelector( '.gg-booking-sched-block-byday-row' );
 			if ( bydayRow ) {
 				bydayRow.style.display = ( ! isOnce && ( v === 'WEEKLY' || v === 'BIWEEKLY' ) )
 					? ''
 					: 'none';
+			}
+			var monthlyBydayRow = block.querySelector( '.gg-booking-sched-block-monthly-byday-row' );
+			if ( monthlyBydayRow ) {
+				monthlyBydayRow.style.display = isMonthlyByday ? '' : 'none';
+			}
+			if ( isMonthlyByday ) {
+				syncMonthlyBydayFromStartDate( block );
 			}
 			var startDateLabel = block.querySelector( '.gg-booking-sched-block-startdate-label' );
 			if ( startDateLabel ) {
@@ -2007,10 +2212,33 @@
 		var blocksContainer = document.getElementById( 'gg-booking-sched-blocks' );
 		if ( blocksContainer ) {
 			blocksContainer.addEventListener( 'change', function ( e ) {
-				if ( e.target && e.target.classList && e.target.classList.contains( 'gg-booking-sched-block-freq' ) ) {
-					var block = e.target.closest( '.gg-booking-sched-block' );
+				var t = e.target;
+				if ( ! t || ! t.classList ) {
+					return;
+				}
+				if ( t.classList.contains( 'gg-booking-sched-block-freq' ) ) {
+					var block = t.closest( '.gg-booking-sched-block' );
 					if ( block ) {
 						togglePerBlockFreq( block );
+					}
+					return;
+				}
+				// Hand-picking the ordinal or weekday ends the Start Date
+				// auto-fill for that block.
+				if ( t.classList.contains( 'gg-booking-sched-block-bysetpos' ) || t.classList.contains( 'gg-booking-sched-block-byweekday' ) ) {
+					var pickerRow = t.closest( '.gg-booking-sched-block-monthly-byday-row' );
+					if ( pickerRow ) {
+						pickerRow.setAttribute( 'data-gg-auto', '0' );
+					}
+					return;
+				}
+				// A Start Date change re-derives the picker while it is
+				// still auto (only visible/relevant on MONTHLY_BYDAY).
+				if ( t.type === 'date' && /\[start_date\]$/.test( t.name || '' ) ) {
+					var dateBlock = t.closest( '.gg-booking-sched-block' );
+					var freqSel   = dateBlock ? dateBlock.querySelector( '.gg-booking-sched-block-freq' ) : null;
+					if ( dateBlock && freqSel && freqSel.value === 'MONTHLY_BYDAY' ) {
+						syncMonthlyBydayFromStartDate( dateBlock );
 					}
 				}
 			} );
@@ -2318,7 +2546,7 @@
 					if ( response.success ) {
 						var row = btn.closest( 'tr' );
 						if ( row ) {
-							var badge = row.querySelector( '.gg-badge' );
+							var badge = ( row.querySelector( '.column-status .gg-badge' ) || row.querySelector( '.gg-badge' ) );
 							if ( badge ) {
 								badge.className   = 'gg-badge gg-badge--cancelled';
 								badge.textContent = 'Cancelled';
@@ -2448,18 +2676,40 @@
 		var sessionsSelect = document.getElementById( 'gg_package_membership_sessions' );
 
 		function toggleMembershipFields() {
-			var isMembership = typeSelect.value === 'membership';
+			var isMembership  = typeSelect.value === 'membership';
+			var isServicePack = typeSelect.value === 'service_pack';
 			document.querySelectorAll( '.gg-booking-membership-fields' ).forEach( function ( el ) {
 				el.style.display = isMembership ? '' : 'none';
 			} );
 			document.querySelectorAll( '.gg-booking-non-membership-fields' ).forEach( function ( el ) {
 				el.style.display = isMembership ? 'none' : '';
 			} );
+			// Service Packs (#70): service picker replaces the class targeting UI.
+			document.querySelectorAll( '.gg-booking-service-pack-fields' ).forEach( function ( el ) {
+				el.style.display = isServicePack ? '' : 'none';
+			} );
+			document.querySelectorAll( '.gg-booking-class-targeting-fields' ).forEach( function ( el ) {
+				el.style.display = isServicePack ? 'none' : '';
+			} );
+			toggleVariableQtyRow();
 
 			// Toggle allowance row based on sessions select.
 			if ( sessionsSelect ) {
 				toggleAllowanceRow();
 			}
+		}
+
+		// Variable-quantity service packs (1.150.0): the min/max row only
+		// means anything when the checkbox is on AND the type is service_pack.
+		var variableQtyCheck = document.getElementById( 'gg_package_variable_qty' );
+		function toggleVariableQtyRow() {
+			var show = typeSelect.value === 'service_pack' && variableQtyCheck && variableQtyCheck.checked;
+			document.querySelectorAll( '.gg-booking-variable-qty-fields' ).forEach( function ( el ) {
+				el.style.display = show ? '' : 'none';
+			} );
+		}
+		if ( variableQtyCheck ) {
+			variableQtyCheck.addEventListener( 'change', toggleVariableQtyRow );
 		}
 
 		function toggleAllowanceRow() {
@@ -2498,8 +2748,9 @@
 			} );
 		}
 
-		// Course Access (ADR 0006 #2) — show the Course IDs row only when the
-		// access tier is "Specific courses".
+		// Course Access (ADR 0006 #2) — show the course picker row (checkbox
+		// list when the Courses CPT exists, text fallback otherwise) only when
+		// the access tier is "Specific courses".
 		var courseTier = document.getElementById( 'gg_package_course_access_tier' );
 		if ( courseTier ) {
 			var toggleCourseIds = function () {
@@ -2823,7 +3074,7 @@
 	// in initMetaBoxHandlers() can call this after appending a fresh block
 	// row so the new Location dropdown's listener is wired and the initial
 	// hide-mismatched pass runs once.
-	window.ggInitRoomCascadeOn = function ( containerEl ) {
+	window.ggInitRoomCascadeOn = window.gatherGroveBooking.admin.initRoomCascadeOn = function ( containerEl ) {
 		if ( ! containerEl ) {
 			return;
 		}
@@ -3212,7 +3463,8 @@
 		modal.style.display = '';
 	}
 
-	window.ggOpenMessageModal = openMessageModal;
+	window.gatherGroveBooking.admin.openMessageModal = openMessageModal;
+	window.ggOpenMessageModal = window.gatherGroveBooking.admin.openMessageModal; // alias
 
 	document.addEventListener( 'click', function ( e ) {
 		var btn = e.target.closest( '.gg-booking-message-participants-btn' );
@@ -4551,17 +4803,17 @@
 				'<button type="button" class="gg-booking-admin-modal__close gg-booking-bal-x" aria-label="Close">&times;</button>' +
 			'</div>' +
 			'<div class="gg-booking-admin-modal__body">' +
-				'<p class="gg-booking-muted gg-booking-modal-intro">' +
+				'<p class="gg-booking-muted gg-booking-modal__intro">' +
 					'Current balance: <strong>' + escHtml( balanceFmt ) + ' ' + escHtml( ctx.currency ) + '</strong>' +
 				'</p>' +
-				'<div class="gg-booking-modal-direction">' +
-					'<label class="gg-booking-modal-direction__option">' +
+				'<div class="gg-booking-modal__direction">' +
+					'<label class="gg-booking-modal__direction-option">' +
 						'<input type="radio" name="gg-booking-bal-direction" value="credit" checked> ' +
-						'<span class="gg-booking-modal-direction__credit">Credit (add to balance)</span>' +
+						'<span class="gg-booking-modal__direction-credit">Credit (add to balance)</span>' +
 					'</label>' +
-					'<label class="gg-booking-modal-direction__option">' +
+					'<label class="gg-booking-modal__direction-option">' +
 						'<input type="radio" name="gg-booking-bal-direction" value="debit"> ' +
-						'<span class="gg-booking-modal-direction__debit">Debit (subtract from balance)</span>' +
+						'<span class="gg-booking-modal__direction-debit">Debit (subtract from balance)</span>' +
 					'</label>' +
 				'</div>' +
 				'<div class="gg-booking-modal-field">' +
@@ -4746,18 +4998,18 @@
 				'<button type="button" class="gg-booking-admin-modal__close gg-booking-pkg-x" aria-label="Close">&times;</button>' +
 			'</div>' +
 			'<div class="gg-booking-admin-modal__body">' +
-				'<p class="gg-booking-muted gg-booking-modal-intro">' +
+				'<p class="gg-booking-muted gg-booking-modal__intro">' +
 					escHtml( noun ) + ': <strong>' + escHtml( ctx.packageName || '—' ) + '</strong><br>' +
 					'Sessions remaining: <strong>' + remaining + '</strong>' +
 				'</p>' +
-				'<div class="gg-booking-modal-direction">' +
-					'<label class="gg-booking-modal-direction__option">' +
+				'<div class="gg-booking-modal__direction">' +
+					'<label class="gg-booking-modal__direction-option">' +
 						'<input type="radio" name="gg-booking-pkg-direction" value="add" checked> ' +
-						'<span class="gg-booking-modal-direction__credit">Add sessions</span>' +
+						'<span class="gg-booking-modal__direction-credit">Add sessions</span>' +
 					'</label>' +
-					'<label class="gg-booking-modal-direction__option">' +
+					'<label class="gg-booking-modal__direction-option">' +
 						'<input type="radio" name="gg-booking-pkg-direction" value="subtract"> ' +
-						'<span class="gg-booking-modal-direction__debit">Subtract sessions</span>' +
+						'<span class="gg-booking-modal__direction-debit">Subtract sessions</span>' +
 					'</label>' +
 				'</div>' +
 				'<div class="gg-booking-modal-field">' +
@@ -4932,6 +5184,97 @@
 	}
 
 	if ( document.readyState === 'loading' ) {
+		document.addEventListener( 'DOMContentLoaded', init );
+	} else {
+		init();
+	}
+} )();
+
+/**
+ * Offline payments (pwyw spec §14). Self-contained IIFE (rule 81) — backs
+ * the "Record an offline payment" form on the client detail page. The
+ * window.confirm() step is deliberate: an offline payment recorded twice
+ * double-credits with no natural idempotency key, so the summary names the
+ * amount AND any credit already waiting before anything is written.
+ */
+( function () {
+	'use strict';
+
+	function init() {
+		document.body.addEventListener( 'click', function ( e ) {
+			var btn = e.target && e.target.closest && e.target.closest( '.gg-booking-offline-record-btn' );
+			if ( ! btn ) { return; }
+
+			e.preventDefault();
+
+			var clientId = btn.getAttribute( 'data-client-id' );
+			var nonce    = btn.getAttribute( 'data-nonce' );
+			if ( ! clientId || ! nonce ) { return; }
+
+			var amountEl = document.getElementById( 'gg-booking-offline-amount' );
+			var methodEl = document.getElementById( 'gg-booking-offline-method' );
+			var dateEl   = document.getElementById( 'gg-booking-offline-received' );
+			var noteEl   = document.getElementById( 'gg-booking-offline-note' );
+			var stripeEl = document.getElementById( 'gg-booking-offline-credit-stripe' );
+
+			var amount = amountEl ? parseFloat( amountEl.value ) : NaN;
+			if ( isNaN( amount ) || amount <= 0 ) {
+				window.alert( 'Enter the amount you actually received.' );
+				return;
+			}
+
+			var existing = parseFloat( btn.getAttribute( 'data-credit' ) || '0' );
+			var currency = btn.getAttribute( 'data-currency' ) || '';
+			var summary  = 'Record ' + amount.toFixed( 2 ) + ' ' + currency + ' received offline?';
+			if ( existing > 0 ) {
+				summary += '\n\nThis member already has ' + existing.toFixed( 2 ) + ' ' + currency
+					+ ' waiting on their next invoice — make sure this is not the same money twice.';
+			}
+			if ( ! window.confirm( summary ) ) { return; }
+
+			btn.disabled     = true;
+			var originalText = btn.textContent;
+			btn.textContent  = 'Recording…';
+
+			var body = new URLSearchParams();
+			body.append( 'action',        'gather_grove_admin_record_offline_payment' );
+			body.append( 'client_id',     clientId );
+			body.append( 'nonce',         nonce );
+			body.append( 'amount',        String( amount ) );
+			body.append( 'method',        methodEl ? methodEl.value : '' );
+			body.append( 'received_on',   dateEl ? dateEl.value : '' );
+			body.append( 'note',          noteEl ? noteEl.value : '' );
+			body.append( 'credit_stripe', ( stripeEl && ! stripeEl.checked ) ? '0' : '1' );
+
+			fetch( ( window.ajaxurl || '/wp-admin/admin-ajax.php' ), {
+				method:      'POST',
+				credentials: 'same-origin',
+				headers:     { 'Content-Type': 'application/x-www-form-urlencoded' },
+				body:        body.toString(),
+			} ).then( function ( res ) {
+				return res.json().then( function ( payload ) {
+					return { ok: res.ok, body: payload };
+				} );
+			} ).then( function ( result ) {
+				var msg = ( result.body && result.body.data && result.body.data.message )
+					? result.body.data.message
+					: ( result.ok ? 'Recorded.' : 'Could not record the payment.' );
+				window.alert( msg );
+				if ( result.ok && result.body && result.body.success ) {
+					window.location.reload();
+				} else {
+					btn.disabled    = false;
+					btn.textContent = originalText;
+				}
+			} ).catch( function () {
+				window.alert( 'Network error. Nothing was recorded — please try again.' );
+				btn.disabled    = false;
+				btn.textContent = originalText;
+			} );
+		} );
+	}
+
+	if ( 'loading' === document.readyState ) {
 		document.addEventListener( 'DOMContentLoaded', init );
 	} else {
 		init();
@@ -5396,12 +5739,25 @@
 		feedback.style.display = '';
 	}
 
-	function post( action, fields, button ) {
+	/**
+	 * `onFail` lets a caller undo an optimistic control when the server says
+	 * no. Success always reloads, so there is nothing to undo on that path —
+	 * the page repaints from the database. A control left showing the state
+	 * the user asked for after a refusal is a UI claiming access the gate did
+	 * not grant.
+	 */
+	function post( action, fields, button, onFail ) {
 		var body = new FormData();
 		body.append( 'action', action );
 		body.append( 'nonce', nonce );
 		body.append( 'payer_client_id', payer );
 		Object.keys( fields ).forEach( function ( k ) { body.append( k, fields[ k ] ); } );
+
+		function failed( msg ) {
+			notify( msg, true );
+			if ( button ) { button.disabled = false; }
+			if ( typeof onFail === 'function' ) { onFail(); }
+		}
 
 		if ( button ) { button.disabled = true; }
 		fetch( ajaxurl, { method: 'POST', credentials: 'same-origin', body: body } )
@@ -5410,13 +5766,11 @@
 				if ( res && res.success ) {
 					window.location.reload();
 				} else {
-					notify( ( res && res.data && res.data.message ) || 'Something went wrong.', true );
-					if ( button ) { button.disabled = false; }
+					failed( ( res && res.data && res.data.message ) || 'Something went wrong.' );
 				}
 			} )
 			.catch( function () {
-				notify( 'Network error. Please try again.', true );
-				if ( button ) { button.disabled = false; }
+				failed( 'Network error. Please try again.' );
 			} );
 	}
 
@@ -5446,6 +5800,36 @@
 		if ( ! btn ) { return; }
 		if ( ! window.confirm( 'Remove this member from the household?' ) ) { return; }
 		post( 'gather_grove_household_unlink_member', { member_client_id: btn.dataset.memberId }, btn );
+	} );
+
+	// "Booked for by household" — supported adults (1.168.0). A change event,
+	// not a click, so keyboard toggling works. Confirms on TICK only: the
+	// studio is recording that an adult agreed someone else may act for them,
+	// which deserves one deliberate beat; untick is the cautious direction.
+	//
+	// `post()` reloads on success, so the checkbox is repainted from the
+	// server's own state rather than left showing what was asked for. On
+	// refusal it is put back by hand — a checkbox that stays ticked after a
+	// 409 is a UI claiming access the gate does not grant.
+	panel.addEventListener( 'change', function ( e ) {
+		var box = e.target.closest ? e.target.closest( '.gg-household-supported-toggle' ) : null;
+		if ( ! box ) { return; }
+
+		if ( box.checked && ! window.confirm(
+			'Record that this person has agreed the household may book for them? '
+			+ 'They can turn this off themselves from their own account at any time.'
+		) ) {
+			box.checked = false;
+			return;
+		}
+
+		var asked = box.checked;
+		post( 'gather_grove_household_set_supported', {
+			member_client_id: box.dataset.memberId,
+			supported: asked ? '1' : '0'
+		}, box, function () {
+			box.checked = ! asked;
+		} );
 	} );
 } )();
 
@@ -5611,4 +5995,171 @@
 	} else {
 		initReports();
 	}
+} )();
+
+/**
+ * Founding-cohort import (pwyw spec §14) — Clients screen.
+ *
+ * Preview-then-import, and the gate between them is real: Import stays
+ * disabled until a preview of THIS exact text has come back, and re-editing
+ * the textarea disables it again. The import provisions accounts and credits
+ * money for a whole cohort in one call, so "I pasted the wrong column order"
+ * must not be a thing you can find out afterwards.
+ */
+( function () {
+	'use strict';
+
+	var panel = document.getElementById( 'gg-founding-import' );
+	if ( ! panel ) { return; }
+
+	var csvEl     = document.getElementById( 'gg-founding-import-csv' );
+	var previewEl = document.getElementById( 'gg-founding-import-preview' );
+	var runEl     = document.getElementById( 'gg-founding-import-run' );
+	var resultEl  = document.getElementById( 'gg-founding-import-result' );
+	var nonce     = panel.getAttribute( 'data-nonce' ) || '';
+
+	// The text that was actually previewed. Import is only ever enabled for
+	// this exact string.
+	var previewed = null;
+
+	function esc( value ) {
+		var div = document.createElement( 'div' );
+		div.textContent = String( value == null ? '' : value );
+		return div.innerHTML;
+	}
+
+	function post( action ) {
+		var body = new URLSearchParams();
+		body.append( 'action', action );
+		body.append( 'nonce', nonce );
+		body.append( 'csv', csvEl ? csvEl.value : '' );
+
+		return fetch( ( window.ajaxurl || '/wp-admin/admin-ajax.php' ), {
+			method:      'POST',
+			credentials: 'same-origin',
+			headers:     { 'Content-Type': 'application/x-www-form-urlencoded' },
+			body:        body.toString(),
+		} ).then( function ( res ) { return res.json(); } );
+	}
+
+	function renderErrors( errors ) {
+		if ( ! errors || ! errors.length ) { return ''; }
+
+		return '<div class="notice notice-warning inline"><p><strong>'
+			+ esc( 'Lines that need attention' ) + '</strong></p><ul>'
+			+ errors.map( function ( line ) { return '<li>' + esc( line ) + '</li>'; } ).join( '' )
+			+ '</ul></div>';
+	}
+
+	function renderPreview( data ) {
+		var totals = data.totals || {};
+		var rows   = data.rows || [];
+
+		var html = renderErrors( data.errors );
+
+		if ( ! rows.length ) {
+			resultEl.innerHTML = html || '<p>' + esc( 'Nothing to import.' ) + '</p>';
+			return false;
+		}
+
+		html += '<p><strong>' + esc(
+			totals.families + ' families, ' + totals.children + ' household members'
+		) + '</strong></p>';
+
+		html += '<table class="widefat striped"><thead><tr>'
+			+ '<th>' + esc( 'Line' ) + '</th>'
+			+ '<th>' + esc( 'Parent' ) + '</th>'
+			+ '<th>' + esc( 'What happens' ) + '</th>'
+			+ '</tr></thead><tbody>';
+
+		rows.forEach( function ( row ) {
+			html += '<tr><td>' + esc( row.line ) + '</td><td>'
+				+ esc( row.parent ) + '<br><span class="description">' + esc( row.email ) + '</span></td><td><ul>'
+				+ ( row.notes || [] ).map( function ( note ) {
+					return '<li>' + esc( note ) + '</li>';
+				} ).join( '' )
+				+ '</ul></td></tr>';
+		} );
+
+		html += '</tbody></table>';
+
+		resultEl.innerHTML = html;
+		return true;
+	}
+
+	function renderResult( data ) {
+		var html = '<div class="notice notice-success inline"><p>'
+			+ esc( 'Imported ' + data.imported + ' families. Nobody was emailed.' )
+			+ '</p></div>';
+
+		html += renderErrors( data.errors );
+
+		if ( data.lines && data.lines.length ) {
+			html += '<ul>' + data.lines.map( function ( line ) {
+				return '<li>' + esc( line ) + '</li>';
+			} ).join( '' ) + '</ul>';
+		}
+
+		resultEl.innerHTML = html;
+	}
+
+	if ( csvEl ) {
+		csvEl.addEventListener( 'input', function () {
+			if ( csvEl.value !== previewed ) {
+				previewed    = null;
+				runEl.disabled = true;
+			}
+		} );
+	}
+
+	previewEl.addEventListener( 'click', function () {
+		previewEl.disabled = true;
+		resultEl.innerHTML = '<p>' + esc( 'Checking…' ) + '</p>';
+
+		post( 'gather_grove_admin_preview_founding_cohort' ).then( function ( res ) {
+			previewEl.disabled = false;
+
+			if ( ! res || ! res.success ) {
+				resultEl.innerHTML = '<div class="notice notice-error inline"><p>'
+					+ esc( ( res && res.data && res.data.message ) || 'Could not read that list.' )
+					+ '</p></div>';
+				return;
+			}
+
+			if ( renderPreview( res.data ) ) {
+				previewed      = csvEl.value;
+				runEl.disabled = false;
+			}
+		} ).catch( function () {
+			previewEl.disabled = false;
+			resultEl.innerHTML = '<div class="notice notice-error inline"><p>'
+				+ esc( 'Network error. Please try again.' ) + '</p></div>';
+		} );
+	} );
+
+	runEl.addEventListener( 'click', function () {
+		if ( csvEl.value !== previewed ) { return; }
+
+		runEl.disabled     = true;
+		previewEl.disabled = true;
+		resultEl.innerHTML = '<p>' + esc( 'Importing…' ) + '</p>';
+
+		post( 'gather_grove_admin_import_founding_cohort' ).then( function ( res ) {
+			previewEl.disabled = false;
+			previewed          = null;
+
+			if ( ! res || ! res.success ) {
+				resultEl.innerHTML = '<div class="notice notice-error inline"><p>'
+					+ esc( ( res && res.data && res.data.message ) || 'The import did not run.' )
+					+ '</p></div>';
+				return;
+			}
+
+			renderResult( res.data );
+		} ).catch( function () {
+			previewEl.disabled = false;
+			resultEl.innerHTML = '<div class="notice notice-error inline"><p>'
+				+ esc( 'Network error — check the Clients list before re-running.' ) + '</p></div>';
+		} );
+	} );
 } )();

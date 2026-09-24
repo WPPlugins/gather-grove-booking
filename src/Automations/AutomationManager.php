@@ -21,6 +21,7 @@ defined( 'ABSPATH' ) || exit;
 use GatherGrove\Booking\Automations\Listeners\AttendanceListener;
 use GatherGrove\Booking\Automations\Listeners\BookingListener;
 use GatherGrove\Booking\Automations\Listeners\ClassListener;
+use GatherGrove\Booking\Automations\Listeners\GraceWindowListener;
 use GatherGrove\Booking\Automations\Listeners\PackageListener;
 use GatherGrove\Booking\Automations\Listeners\SessionListener;
 use GatherGrove\Booking\Automations\Senders\BirthdayGreetingSender;
@@ -31,6 +32,9 @@ use GatherGrove\Booking\Automations\Senders\ComebackWelcomeSender;
 use GatherGrove\Booking\Automations\Senders\FirstClassFollowupSender;
 use GatherGrove\Booking\Automations\Senders\FirstClassInTypeSender;
 use GatherGrove\Booking\Automations\Senders\InactivityWinbackSender;
+use GatherGrove\Booking\Automations\Senders\MembershipGraceEndingSender;
+use GatherGrove\Booking\Automations\Senders\MembershipGraceExpiredSender;
+use GatherGrove\Booking\Automations\Senders\MembershipRateCheckInSender;
 use GatherGrove\Booking\Automations\Senders\MembershipRenewalSender;
 use GatherGrove\Booking\Automations\Senders\MilestoneClassCountSender;
 use GatherGrove\Booking\Automations\Senders\NewClassAnnouncementSender;
@@ -88,6 +92,11 @@ final class AutomationManager {
 		// Phase 1.6 — final tier.
 		AutomationDispatcher::register_sender( AutomationType::WAITLIST_EXPIRY_REMINDER,    WaitlistExpiryReminderSender::class );
 		AutomationDispatcher::register_sender( AutomationType::NEW_CLASS_ANNOUNCEMENT,      NewClassAnnouncementSender::class );
+
+		// Grace window + sliding scale (pwyw spec §6/§7a). Memberships are
+		
+		// other package senders.
+		
 	}
 
 	private function register_listeners(): void {

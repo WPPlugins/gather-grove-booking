@@ -42,8 +42,26 @@ final class HouseholdSelector {
 			return;
 		}
 
-		$members = ClientService::household_members( $client_id );
+		// 🚨 `bookable_members()`, NOT `household_members()` (1.168.0). The
+		// picker must offer exactly the people the server will accept — see
+		// that method's docblock for the three ways these two answers had
+		// silently diverged, including a customer who could see his adult
+		// daughter in this list and got a 403 when he chose her.
+		$members = ClientService::bookable_members( $client_id );
 		$type    = $multi ? 'checkbox' : 'radio';
+
+		// Only the household's OWNER can add to it. A manager or a supported
+		// adult reaching the add form would hit `gg_household_nesting` from
+		// the REST layer — the guard is already correct server-side, so the
+		// only thing left to fix is offering the action at all.
+		$is_payer = ClientService::household_parent_of( $client_id ) <= 0;
+
+		// A member with nobody to book for and no right to add anyone has no
+		// question to answer. Render nothing rather than a "Who is this for?"
+		// group whose only option is "Myself".
+		if ( empty( $members ) && ! $is_payer ) {
+			return;
+		}
 
 		// Progressive disclosure: with an empty household we render the SAME
 		// markup but flag it `--empty`, so the CSS collapses the card chrome +
@@ -53,6 +71,10 @@ final class HouseholdSelector {
 		// cleanly. When the first member is added inline, the booking/appointment
 		// JS strips `--empty` and the full selector reveals itself (rule: keep the
 		// form lean for solo bookers without losing the entry point).
+		//
+		// A MANAGER never lands in this state: they reach the early return
+		// above instead, because collapsing to a lone "+ Add a family member"
+		// would offer them the one action they may not take.
 		$is_empty = empty( $members );
 		$root_cls = 'gg-booking-member-selector'
 			. ( $is_empty ? ' gg-booking-member-selector--empty' : '' );
@@ -89,7 +111,9 @@ final class HouseholdSelector {
 				. '</p>';
 		}
 
-		self::add_control();
+		if ( $is_payer ) {
+			self::add_control();
+		}
 
 		echo '</div>'; // selector
 	}

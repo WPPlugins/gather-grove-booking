@@ -47,6 +47,36 @@ final class PaymentIntentVerifier {
 	}
 
 	/**
+	 * Retrieves a PaymentIntent through the same seam verify() uses, so the
+	 * cleanup sweep (audit B8) can ask Stripe what became of a pending
+	 * booking's intent — and a test can answer for Stripe.
+	 *
+	 * @return object|null The intent, or null when it could not be retrieved.
+	 */
+	public static function retrieve( string $pi_id ): ?object {
+		$pi_id = trim( $pi_id );
+		if ( '' === $pi_id ) {
+			return null;
+		}
+		try {
+			if ( null !== self::$retriever ) {
+				return ( self::$retriever )( $pi_id );
+			}
+			$secret = (string) SettingsManager::get( 'payments.stripe_secret_key' );
+			if ( '' === $secret ) {
+				return null;
+			}
+			return ( new \Stripe\StripeClient( $secret ) )->paymentIntents->retrieve( $pi_id );
+		} catch ( \Throwable $e ) {
+			Logger::warning( 'PaymentIntent retrieve failed', [
+				'payment_intent_id' => $pi_id,
+				'error'             => $e->getMessage(),
+			] );
+			return null;
+		}
+	}
+
+	/**
 	 * Verify a client-supplied PaymentIntent id against the expected charge.
 	 *
 	 * @param string               $pi_id             The PaymentIntent id from the request.

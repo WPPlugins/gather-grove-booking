@@ -147,6 +147,10 @@ final class DbTables {
 		return self::resolve( 'session_instructors' );
 	}
 
+	public static function sub_requests(): string {
+		return self::resolve( 'sub_requests' );
+	}
+
 	public static function membership_requests(): string {
 		return self::resolve( 'membership_requests' );
 	}
@@ -197,6 +201,7 @@ final class DbTables {
 			'household_invites'  => self::household_invites(),
 			'gift_cards'         => self::gift_cards(),
 			'session_instructors' => self::session_instructors(),
+			'sub_requests'       => self::sub_requests(),
 			'membership_requests' => self::membership_requests(),
 		);
 	}

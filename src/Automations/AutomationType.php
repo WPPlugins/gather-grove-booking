@@ -70,6 +70,9 @@ final class AutomationType {
 	public const PRE_CLASS_PREP              = 'pre_class_prep';
 	public const WAITLIST_EXPIRY_REMINDER    = 'waitlist_expiry_reminder';
 	public const NEW_CLASS_ANNOUNCEMENT      = 'new_class_announcement';
+	public const MEMBERSHIP_GRACE_ENDING     = 'membership_grace_ending';
+	public const MEMBERSHIP_GRACE_EXPIRED    = 'membership_grace_expired';
+	public const MEMBERSHIP_RATE_CHECK_IN    = 'membership_rate_check_in';
 
 	/**
 	 * @return array<string, array{
@@ -316,6 +319,48 @@ final class AutomationType {
 				'force_send'        => false,
 				'group'             => 'addon',
 				'client_pref_group' => 'promotions',
+			],
+			// Dunning grace window (pwyw spec §7a). Both force_send: losing
+			// access over a card hiccup is financial/safety-critical — a
+			// member must not be able to pref themselves out of hearing that
+			// their access is about to pause. Inert unless a package sets
+			// gg_package_grace_days (nothing is ever scheduled otherwise).
+			self::MEMBERSHIP_GRACE_ENDING => [
+				'label'             => __( 'Membership Grace Ending Soon', 'gather-grove-booking' ),
+				'description'       => __( 'Sent a few days before a dunning grace period ends, while there is still time to fix the payment.', 'gather-grove-booking' ),
+				'class'             => 'operational',
+				'audience'          => 'client',
+				'per_class'         => false,
+				'default_enabled'   => true,
+				'force_send'        => true,
+				'group'             => 'core',
+				'client_pref_group' => null,
+			],
+			self::MEMBERSHIP_GRACE_EXPIRED => [
+				'label'             => __( 'Membership Grace Expired', 'gather-grove-booking' ),
+				'description'       => __( 'Sent when a dunning grace period ends and booking access pauses — names the way back in.', 'gather-grove-booking' ),
+				'class'             => 'operational',
+				'audience'          => 'client',
+				'per_class'         => false,
+				'default_enabled'   => true,
+				'force_send'        => true,
+				'group'             => 'core',
+				'client_pref_group' => null,
+			],
+			// Sliding-scale rate check-in (pwyw spec §6). Fires every
+			// gg_package_pwyw_review_months from each membership's OWN
+			// activation date — an invitation, not a bill, so prefs may
+			// disable it. Inert unless a package enables the sliding scale.
+			self::MEMBERSHIP_RATE_CHECK_IN => [
+				'label'             => __( 'Sliding-Scale Rate Check-In', 'gather-grove-booking' ),
+				'description'       => __( 'Quarterly (configurable) invitation for sliding-scale members to revisit their rate. Doing nothing keeps the current rate.', 'gather-grove-booking' ),
+				'class'             => 'operational',
+				'audience'          => 'client',
+				'per_class'         => false,
+				'default_enabled'   => true,
+				'force_send'        => false,
+				'group'             => 'core',
+				'client_pref_group' => null,
 			],
 		];
 	}

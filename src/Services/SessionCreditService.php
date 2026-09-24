@@ -43,7 +43,6 @@ final class SessionCreditService {
 	public const SOURCE_COURSES_ENROLLMENT = 'courses_enrollment';
 	public const SOURCE_PACKAGE_PURCHASE   = 'package_purchase';
 	public const SOURCE_ADMIN_GRANT        = 'admin_grant';
-	public const SOURCE_MIGRATION          = 'migration';
 
 	/**
 	 * Display-only, unlocked read. Sum of count_remaining across the client's

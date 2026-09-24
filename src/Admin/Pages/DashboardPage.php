@@ -12,6 +12,7 @@ namespace GatherGrove\Booking\Admin\Pages;
 
 defined( 'ABSPATH' ) || exit;
 
+use GatherGrove\Booking\Admin\Ui;
 use GatherGrove\Booking\Admin\Settings\SettingsManager;
 use GatherGrove\Booking\Admin\StarterPageImporter;
 use GatherGrove\Booking\Models\DbTables;
@@ -56,61 +57,45 @@ final class DashboardPage {
 		$currency        = SettingsManager::get( 'general.currency', 'USD' );
 
 		?>
-		<div class="wrap gg-booking-dashboard">
-			<h1 class="wp-heading-inline"><?php esc_html_e( 'Gather Grove Dashboard', 'gather-grove-booking' ); ?></h1>
-			<hr class="wp-header-end">
+		<?php Ui::page_open( __( 'Gather Grove Dashboard', 'gather-grove-booking' ), '', null, '', 'gg-booking-dashboard' ); ?>
 
 			<?php $this->render_starter_import_card(); ?>
 			<?php $this->render_theme_builder_info(); ?>
 
-			<!-- ── Stat Cards ─────────────────────────────────────────────── -->
-			<div class="gg-booking-stat-cards">
-
-				<div class="gg-booking-stat-card">
-					<span class="gg-booking-stat-card__value"><?php echo esc_html( (string) $stats['todays_sessions'] ); ?></span>
-					<span class="gg-booking-stat-card__label"><?php esc_html_e( "Today's Sessions", 'gather-grove-booking' ); ?></span>
-				</div>
-
-				<div class="gg-booking-stat-card">
-					<span class="gg-booking-stat-card__value"><?php echo esc_html( (string) $stats['todays_bookings'] ); ?></span>
-					<span class="gg-booking-stat-card__label"><?php esc_html_e( "Today's Bookings", 'gather-grove-booking' ); ?></span>
-				</div>
-
-				<div class="gg-booking-stat-card">
-					<span class="gg-booking-stat-card__value">
-						<?php echo esc_html( CurrencyHelper::format( $stats['weekly_revenue'], $currency ) ); ?>
-					</span>
-					<span class="gg-booking-stat-card__label"><?php esc_html_e( "This Week's Revenue", 'gather-grove-booking' ); ?></span>
-				</div>
-
-				<div class="gg-booking-stat-card">
-					<span class="gg-booking-stat-card__value"><?php echo esc_html( (string) $stats['active_clients'] ); ?></span>
-					<span class="gg-booking-stat-card__label"><?php esc_html_e( 'Active Clients (30d)', 'gather-grove-booking' ); ?></span>
-				</div>
-
-			</div><!-- .gg-booking-stat-cards -->
+			<!-- ── Stat tiles ─────────────────────────────────────────────── -->
+			<div class="gg-booking-stats">
+				<?php
+				Ui::stat( __( "Today's Sessions", 'gather-grove-booking' ), (string) $stats['todays_sessions'], '', admin_url( 'admin.php?page=gg-booking-sessions' ) );
+				Ui::stat( __( "Today's Bookings", 'gather-grove-booking' ), (string) $stats['todays_bookings'], '', admin_url( 'admin.php?page=gg-booking-bookings' ) );
+				Ui::stat( __( "This Week's Revenue", 'gather-grove-booking' ), CurrencyHelper::format( $stats['weekly_revenue'], $currency ), '', admin_url( 'admin.php?page=gg-booking-reports' ) );
+				Ui::stat( __( 'Active Clients (30d)', 'gather-grove-booking' ), (string) $stats['active_clients'], '', admin_url( 'admin.php?page=gg-booking-clients' ) );
+				?>
+			</div>
 
 			<!-- ── Two-Column Layout ──────────────────────────────────────── -->
 			<div class="gg-booking-dashboard-columns">
 
 				<!-- Today's Schedule -->
 				<div class="gg-booking-dashboard-column">
-					<h2><?php esc_html_e( "Today's Schedule", 'gather-grove-booking' ); ?></h2>
+					<?php
+					Ui::card_open(
+						__( "Today's Schedule", 'gather-grove-booking' ),
+						'',
+						Ui::page_action( __( 'All sessions', 'gather-grove-booking' ), admin_url( 'admin.php?page=gg-booking-sessions' ) ),
+						'gg-booking-card--table'
+					);
 
-					<?php if ( empty( $todays_sessions ) ) : ?>
-						<p class="gg-booking-empty-row"><?php esc_html_e( 'No sessions scheduled today.', 'gather-grove-booking' ); ?></p>
-					<?php else : ?>
-						<table class="wp-list-table widefat fixed striped">
-							<thead>
-								<tr>
-									<th><?php esc_html_e( 'Class', 'gather-grove-booking' ); ?></th>
-									<th><?php esc_html_e( 'Time', 'gather-grove-booking' ); ?></th>
-									<th><?php esc_html_e( 'Instructor', 'gather-grove-booking' ); ?></th>
-									<th><?php esc_html_e( 'Seats', 'gather-grove-booking' ); ?></th>
-									<th><?php esc_html_e( 'Status', 'gather-grove-booking' ); ?></th>
-								</tr>
-							</thead>
-							<tbody>
+					if ( empty( $todays_sessions ) ) :
+						Ui::empty_state( __( 'No sessions scheduled today.', 'gather-grove-booking' ), '', '', '', true );
+					else :
+						Ui::table_open( [
+							__( 'Class', 'gather-grove-booking' ),
+							__( 'Time', 'gather-grove-booking' ),
+							__( 'Instructor', 'gather-grove-booking' ),
+							__( 'Seats', 'gather-grove-booking' ),
+							__( 'Status', 'gather-grove-booking' ),
+						] );
+						?>
 							<?php foreach ( $todays_sessions as $session ) :
 								try {
 									$local_dt = DateTimeHelper::to_local(
@@ -137,39 +122,38 @@ final class DashboardPage {
 									<td><?php echo esc_html( $local_dt->format( $time_format ) ); ?></td>
 									<td><?php echo esc_html( $session->instructor_name ?? '—' ); ?></td>
 									<td><?php echo esc_html( $session->seats_taken . ' / ' . $session->capacity ); ?></td>
-									<td>
-										<?php
-										echo wp_kses(
-											$this->render_badge( $session->status ),
-											[ 'span' => [ 'class' => [] ] ]
-										);
-										?>
-									</td>
+									<td><?php Ui::status_badge( (string) $session->status ); ?></td>
 								</tr>
 							<?php endforeach; ?>
-							</tbody>
-						</table>
-					<?php endif; ?>
+						<?php
+						Ui::table_close();
+					endif;
+					Ui::card_close();
+					?>
 				</div><!-- today's schedule -->
 
 				<!-- Recent Bookings -->
 				<div class="gg-booking-dashboard-column">
-					<h2><?php esc_html_e( 'Recent Bookings', 'gather-grove-booking' ); ?></h2>
+					<?php
+					Ui::card_open(
+						__( 'Recent Bookings', 'gather-grove-booking' ),
+						'',
+						Ui::page_action( __( 'All bookings', 'gather-grove-booking' ), admin_url( 'admin.php?page=gg-booking-bookings' ) ),
+						'gg-booking-card--table'
+					);
 
-					<?php if ( empty( $recent_bookings ) ) : ?>
-						<p class="gg-booking-empty-row"><?php esc_html_e( 'No recent bookings.', 'gather-grove-booking' ); ?></p>
-					<?php else : ?>
-						<table class="wp-list-table widefat fixed striped">
-							<thead>
-								<tr>
-									<th><?php esc_html_e( 'Client', 'gather-grove-booking' ); ?></th>
-									<th><?php esc_html_e( 'Class', 'gather-grove-booking' ); ?></th>
-									<th><?php esc_html_e( 'Session', 'gather-grove-booking' ); ?></th>
-									<th><?php esc_html_e( 'Amount', 'gather-grove-booking' ); ?></th>
-									<th><?php esc_html_e( 'Status', 'gather-grove-booking' ); ?></th>
-								</tr>
-							</thead>
-							<tbody>
+					if ( empty( $recent_bookings ) ) :
+						Ui::empty_state( __( 'No recent bookings.', 'gather-grove-booking' ), '', '', '', true );
+					else :
+						Ui::table_open( [
+							__( 'Client', 'gather-grove-booking' ),
+							__( 'Class', 'gather-grove-booking' ),
+							__( 'Session', 'gather-grove-booking' ),
+							__( 'Amount', 'gather-grove-booking' ),
+							__( 'Status', 'gather-grove-booking' ),
+						] );
+						?>
+							<?php BookingAmountDisplay::prime_rows( (array) $recent_bookings ); ?>
 							<?php foreach ( $recent_bookings as $booking ) :
 								try {
 									$local_dt = DateTimeHelper::to_local(
@@ -224,28 +208,23 @@ final class DashboardPage {
 											? wp_kses( $amount_cell, BookingAmountDisplay::ALLOWED_HTML )
 											: esc_html( CurrencyHelper::format( (float) $booking->amount_paid, $currency ) );
 									?></td>
-									<td>
+									<td class="gg-booking-table__badges">
 										<?php
-										echo wp_kses(
-											$this->render_badge( BookingAmountDisplay::payment_badge_value( $booking ) ),
-											[ 'span' => [ 'class' => [] ] ]
-										);
-										echo ' ';
-										echo wp_kses(
-											$this->render_badge( $booking->status ),
-											[ 'span' => [ 'class' => [] ] ]
-										);
+										Ui::status_badge( (string) BookingAmountDisplay::payment_badge_value( $booking ) );
+										Ui::status_badge( (string) $booking->status );
 										?>
 									</td>
 								</tr>
 							<?php endforeach; ?>
-							</tbody>
-						</table>
-					<?php endif; ?>
+						<?php
+						Ui::table_close();
+					endif;
+					Ui::card_close();
+					?>
 				</div><!-- recent bookings -->
 
 			</div><!-- .gg-booking-dashboard-columns -->
-		</div><!-- .wrap -->
+		<?php Ui::page_close(); ?>
 		<?php
 	}
 
@@ -326,16 +305,16 @@ final class DashboardPage {
 		$import_nonce = wp_create_nonce( 'gather_grove_import_starter_pages' );
 
 		?>
-		<details class="gg-booking-starter-import-card postbox"<?php echo $all_present ? '' : ' open'; ?> style="max-width:720px;margin:16px 0 24px;padding:0;">
+		<details class="gg-card gg-booking-card gg-booking-starter-import-card"<?php echo $all_present ? '' : ' open'; ?>>
 			<summary class="gg-booking-starter-import__summary">
 				<span class="gg-booking-starter-import__summary-title"><?php echo esc_html( $all_present ? __( 'Studio pages', 'gather-grove-booking' ) : __( 'Set up your studio pages in one click', 'gather-grove-booking' ) ); ?></span>
 				<?php if ( $all_present ) : ?>
 					<span class="gg-booking-starter-import__summary-hint"><?php esc_html_e( 'All pages in place — click to manage', 'gather-grove-booking' ); ?></span>
 				<?php endif; ?>
 			</summary>
-			<div class="inside">
+			<div class="gg-booking-starter-import__body">
 
-				<p style="margin:0 0 12px;">
+				<p class="gg-booking-mb-3">
 					<?php
 					echo esc_html(
 						$all_present
@@ -354,79 +333,74 @@ final class DashboardPage {
 				$studio_name = trim( (string) SettingsManager::get( 'branding.studio_name', '' ) );
 				if ( '' === $studio_name ) :
 					$branding_url = admin_url( 'admin.php?page=gg-booking-settings&tab=branding' );
-					?>
-					<div class="notice notice-warning inline" style="margin:0 0 16px;padding:10px 12px;">
-						<p style="margin:0;">
-							<strong><?php esc_html_e( 'Set your studio name first.', 'gather-grove-booking' ); ?></strong>
-							<?php
-							printf(
-								/* translators: %s: the WordPress site title used as a fallback. */
-								esc_html__( 'These pages use your studio name in their headings and copy. You haven\'t set one yet, so they\'ll fall back to your site title (%s) — set it now so your pages advertise your business.', 'gather-grove-booking' ),
-								esc_html( (string) get_bloginfo( 'name' ) )
-							);
-							?>
-							<a href="<?php echo esc_url( $branding_url ); ?>"><?php esc_html_e( 'Set studio name →', 'gather-grove-booking' ); ?></a>
-						</p>
-					</div>
-					<?php
+					Ui::banner(
+						sprintf(
+							/* translators: %s: the WordPress site title used as a fallback. */
+							__( 'These pages use your studio name in their headings and copy. You haven\'t set one yet, so they\'ll fall back to your site title (%s) — set it now so your pages advertise your business.', 'gather-grove-booking' ),
+							(string) get_bloginfo( 'name' )
+						),
+						'warning',
+						__( 'Set your studio name first.', 'gather-grove-booking' ),
+						sprintf( '<a class="button" href="%s">%s</a>', esc_url( $branding_url ), esc_html__( 'Set studio name', 'gather-grove-booking' ) )
+					);
 				endif;
 				?>
 
-				<ul class="gg-booking-starter-status" style="margin:0 0 16px;line-height:1.9;list-style:none;padding:0;">
+				<ul class="gg-booking-starter-status">
 					<?php foreach ( $page_status as $row ) : ?>
 						<li>
 							<?php if ( $row['exists'] ) : ?>
-								<span aria-hidden="true" style="color:#00a32a;font-weight:bold;">&#10003;</span>
+								<span aria-hidden="true" class="gg-booking-starter-status__mark is-done">&#10003;</span>
 								<?php echo esc_html( $row['label'] ); ?>
 							<?php else : ?>
-								<span aria-hidden="true" style="color:#c3c4c7;">&#9675;</span>
+								<span aria-hidden="true" class="gg-booking-starter-status__mark">&#9675;</span>
 								<?php echo esc_html( $row['label'] ); ?>
-								<em style="color:#8c6d1f;"><?php esc_html_e( '— will be created', 'gather-grove-booking' ); ?></em>
+								<em class="gg-booking-starter-status__note"><?php esc_html_e( '— will be created', 'gather-grove-booking' ); ?></em>
 							<?php endif; ?>
 						</li>
 					<?php endforeach; ?>
 					<?php foreach ( $templates as $tlabel => $texists ) : ?>
 						<li>
 							<?php if ( $texists ) : ?>
-								<span aria-hidden="true" style="color:#00a32a;font-weight:bold;">&#10003;</span>
-								<?php echo esc_html( $tlabel ); ?> <em style="color:#646970;"><?php esc_html_e( '(Theme Builder)', 'gather-grove-booking' ); ?></em>
+								<span aria-hidden="true" class="gg-booking-starter-status__mark is-done">&#10003;</span>
+								<?php echo esc_html( $tlabel ); ?> <em class="gg-booking-muted"><?php esc_html_e( '(Theme Builder)', 'gather-grove-booking' ); ?></em>
 							<?php elseif ( $elementor_pro_active ) : ?>
-								<span aria-hidden="true" style="color:#c3c4c7;">&#9675;</span>
-								<?php echo esc_html( $tlabel ); ?> <em style="color:#8c6d1f;"><?php esc_html_e( '— will be created (Theme Builder)', 'gather-grove-booking' ); ?></em>
+								<span aria-hidden="true" class="gg-booking-starter-status__mark">&#9675;</span>
+								<?php echo esc_html( $tlabel ); ?> <em class="gg-booking-starter-status__note"><?php esc_html_e( '— will be created (Theme Builder)', 'gather-grove-booking' ); ?></em>
 							<?php else : ?>
-								<span aria-hidden="true" style="color:#c3c4c7;">&#9675;</span>
-								<?php echo esc_html( $tlabel ); ?> <em style="color:#8c6d1f;"><?php esc_html_e( '(skipped — requires Elementor Pro)', 'gather-grove-booking' ); ?></em>
+								<span aria-hidden="true" class="gg-booking-starter-status__mark">&#9675;</span>
+								<?php echo esc_html( $tlabel ); ?> <em class="gg-booking-starter-status__note"><?php esc_html_e( '(skipped — requires Elementor Pro)', 'gather-grove-booking' ); ?></em>
 							<?php endif; ?>
 						</li>
 					<?php endforeach; ?>
 				</ul>
 
-				<label for="gg-booking-import-parent" style="display:block;margin:0 0 4px;">
+				<label for="gg-booking-import-parent" class="gg-booking-starter-import__label">
 					<strong><?php esc_html_e( 'Base page (optional):', 'gather-grove-booking' ); ?></strong>
 				</label>
-				<select id="gg-booking-import-parent" style="min-width:260px;">
+				<select id="gg-booking-import-parent" class="gg-booking-starter-import__parent">
 					<option value="0"><?php esc_html_e( '— No parent (root level) —', 'gather-grove-booking' ); ?></option>
 				</select>
-				<p class="description" style="margin:4px 0 16px;">
+				<p class="description gg-booking-starter-import__hint">
 					<?php esc_html_e( 'Pages are created at the root level unless you pick a parent. Example: selecting an existing "Booking" page would create /booking/schedule, /booking/book, etc.', 'gather-grove-booking' ); ?>
 				</p>
 
-				<label for="gg-booking-import-create-home" style="display:flex;align-items:flex-start;gap:8px;margin:0 0 16px;max-width:560px;">
-					<input type="checkbox" id="gg-booking-import-create-home" value="1" style="margin-top:3px;" />
+				<label for="gg-booking-import-create-home" class="gg-booking-starter-import__home">
+					<input type="checkbox" id="gg-booking-import-create-home" value="1" />
 					<span>
 						<strong><?php esc_html_e( 'Also create a starter Home page', 'gather-grove-booking' ); ?></strong><br>
 						<span class="description"><?php esc_html_e( 'Builds a branded landing page (hero, upcoming classes, memberships, appointments, meet-the-team) and sets it as your site’s front page — only if you don’t already have one. Off by default.', 'gather-grove-booking' ); ?></span>
 					</span>
 				</label>
 
-				<div style="display:flex;align-items:center;gap:10px;">
+				<div class="gg-booking-starter-import__actions">
 					<button type="button" id="gg-booking-import-starter-pages" class="button button-primary button-large">
 						<?php echo esc_html( $all_present ? __( 'Re-create missing pages', 'gather-grove-booking' ) : __( 'Create studio pages', 'gather-grove-booking' ) ); ?>
 					</button>
-					<span class="spinner gg-booking-import-spinner" style="float:none;margin:0;visibility:hidden;"></span>
+					<span class="spinner gg-booking-import-spinner"></span>
 				</div>
 
-				<div id="gg-booking-import-result" style="margin-top:16px;"></div>
+				<div id="gg-booking-import-result" class="gg-booking-starter-import__result"></div>
 			</div>
 		</details>
 
@@ -589,22 +563,22 @@ final class DashboardPage {
 		$theme_builder_url = admin_url( 'edit.php?post_type=elementor_library&tabs_group=theme' );
 
 		?>
-		<details class="gg-booking-theme-builder-info" style="max-width:720px;margin:0 0 20px;background:#f6f7f7;border:1px solid #dcdcde;border-radius:4px;padding:0;">
-			<summary style="cursor:pointer;padding:10px 14px;font-weight:600;">
+		<details class="gg-card gg-booking-card gg-booking-card--compact gg-booking-theme-builder-info">
+			<summary class="gg-booking-theme-builder-info__summary">
 				<?php esc_html_e( 'How Class & Instructor Theme Builder templates work', 'gather-grove-booking' ); ?>
 			</summary>
-			<div style="padding:0 14px 14px;font-size:13px;line-height:1.6;color:#3c434a;">
-				<p style="margin:0 0 8px;">
+			<div class="gg-booking-theme-builder-info__body">
+				<p>
 					<?php esc_html_e( 'Gather Grove installs a default Elementor Theme Builder template for every Class and every Instructor on your site. Edit the template once and the layout applies everywhere — all classes share the "Class — Default" template, all instructors share "Instructor Profile — Default".', 'gather-grove-booking' ); ?>
 				</p>
-				<p style="margin:0 0 8px;">
+				<p>
 					<strong><?php esc_html_e( 'To customise a single class or instructor:', 'gather-grove-booking' ); ?></strong>
 					<?php esc_html_e( 'open Elementor → Templates → Theme Builder, duplicate the default template, and set its conditions to target just the one class (e.g. Include → Singular → Classes → #42). Elementor picks the more specific template automatically.', 'gather-grove-booking' ); ?>
 				</p>
-				<p style="margin:0 0 8px;">
+				<p>
 					<?php esc_html_e( 'Alternatively, keep your new template unrestricted and add an Exclude rule on the default template for the class you want to override — either approach works.', 'gather-grove-booking' ); ?>
 				</p>
-				<p style="margin:8px 0 0;">
+				<p>
 					<a href="<?php echo esc_url( $theme_builder_url ); ?>">
 						<?php esc_html_e( 'Open Theme Builder →', 'gather-grove-booking' ); ?>
 					</a>
@@ -701,21 +675,5 @@ final class DashboardPage {
 		);
 
 		return is_array( $results ) ? $results : [];
-	}
-
-	/**
-	 * Returns a pre-escaped HTML badge <span> for a given status string.
-	 *
-	 * Callers should output with wp_kses( $this->render_badge(...), [ 'span' => [ 'class' => [] ] ] ).
-	 *
-	 * @param string $status  Raw status string from the database.
-	 * @return string         Safe HTML span.
-	 */
-	private function render_badge( string $status ): string {
-		return sprintf(
-			'<span class="%s">%s</span>',
-			esc_attr( 'gg-badge gg-badge--' . $status ),
-			esc_html( ucwords( str_replace( '_', ' ', $status ) ) )
-		);
 	}
 }

@@ -107,14 +107,18 @@ final class SessionCompletionJob {
 
 			++$completed_count;
 
-			// 2. Fetch all confirmed bookings for this session.
+			// 2. Fetch all confirmed bookings for this session — with the
+			//    linked WP user joined in, so the Member resolution below
+			//    (bundle-handshakes §2.3) is not a statement per booking.
 			$bookings = $wpdb->get_results(
 				$wpdb->prepare(
-					"SELECT id, client_id
-					 FROM %i
-					 WHERE session_id = %d
-					   AND status = 'confirmed'",
+					"SELECT b.id, b.client_id, c.user_id
+					 FROM %i b
+					 LEFT JOIN %i c ON c.id = b.client_id
+					 WHERE b.session_id = %d
+					   AND b.status = 'confirmed'",
 					$bookings_t,
+					DbTables::clients(),
 					$session_id
 				)
 			);
@@ -125,25 +129,28 @@ final class SessionCompletionJob {
 
 			$now = current_time( 'mysql', true );
 
+			// 3. Existing attendance records for this session in ONE read
+			//    (manual check-ins at Front Desk / the instructor roster). The
+			//    old per-booking probe was a statement each, on a column that
+			//    had no index of its own.
+			$existing_rows = $wpdb->get_col(
+				$wpdb->prepare(
+					"SELECT booking_id
+					 FROM %i
+					 WHERE session_id = %d",
+					$attendance_t,
+					$session_id
+				)
+			);
+			$already_recorded = array_fill_keys( array_map( 'intval', (array) $existing_rows ), true );
+
 			foreach ( $bookings as $booking ) {
 				$booking_id = absint( $booking->id );
 				$client_id  = $booking->client_id
 					? absint( $booking->client_id )
 					: null;
 
-				// 3. Check for an existing attendance record (may have been
-				//    set by manual check-in at Front Desk).
-				$existing_id = $wpdb->get_var(
-					$wpdb->prepare(
-						"SELECT id
-						 FROM %i
-						 WHERE booking_id = %d",
-						$attendance_t,
-						$booking_id
-					)
-				);
-
-				if ( $existing_id ) {
+				if ( isset( $already_recorded[ $booking_id ] ) ) {
 					// Manual check-in data takes priority over auto-completion.
 					continue;
 				}
@@ -188,11 +195,7 @@ final class SessionCompletionJob {
 				// orphaned clients (no linked WP user) are skipped — the
 				// event is for resolvable Members only.
 				if ( null !== $client_id ) {
-					$user_id = (int) $wpdb->get_var( $wpdb->prepare(
-						"SELECT user_id FROM %i WHERE id = %d",
-						DbTables::clients(),
-						$client_id
-					) );
+					$user_id = (int) ( $booking->user_id ?? 0 );
 					if ( $user_id > 0 ) {
 						do_action(
 							'gather_grove/booking/attendance_recorded',

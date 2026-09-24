@@ -34,6 +34,13 @@ use GatherGrove\Booking\Utilities\Uuid;
 final class SessionGenerator {
 
 	/**
+	 * True while generate() / extend_horizon() are walking their class batch,
+	 * so the once-per-run announcement below is held until the batch ends
+	 * rather than firing per class.
+	 */
+	private bool $in_batch = false;
+
+	/**
 	 * Number of days ahead to generate sessions.
 	 * Matches CLAUDE.md default; can be overridden per class via meta.
 	 */
@@ -69,10 +76,13 @@ final class SessionGenerator {
 			return;
 		}
 
+		$this->in_batch = true;
 		foreach ( $classes as $class_id ) {
 			$inserted        = $this->generate_for_class( $class_id );
 			$total_inserted += $inserted;
 		}
+		$this->in_batch = false;
+		$this->announce_generated( $total_inserted );
 
 		Logger::info(
 			'SessionGenerator::generate() completed.',
@@ -132,13 +142,16 @@ final class SessionGenerator {
 		// ------------------------------------------------------------------
 		$class_mode = (string) get_post_meta( $class_id, 'gg_class_mode', true );
 		if ( 'enrollment' === $class_mode ) {
-			return $this->generate_for_enrollment_class(
+			$inserted = $this->generate_for_enrollment_class(
 				$class_id,
 				$default_instructor_id,
 				$default_location_id,
 				$default_room_id,
 				$default_capacity
 			);
+			$this->announce_generated( $inserted );
+
+			return $inserted;
 		}
 
 		// ------------------------------------------------------------------
@@ -196,7 +209,39 @@ final class SessionGenerator {
 			]
 		);
 
+		$this->announce_generated( $total_inserted );
+
 		return $total_inserted;
+	}
+
+	/**
+	 * Fires `gather_grove_sessions_generated` ONCE per generation run.
+	 *
+	 * The per-row `gather_grove_session_generated` action still fires for
+	 * every INSERT and must — the co-instructor seeding and the ecosystem
+	 * bridge are genuinely per session. What this collapses is the work that
+	 * is per RUN: the schedule transient flush (four range-DELETEs on
+	 * wp_options) used to hang off the per-row action, so a nightly run that
+	 * created 400 sessions issued 1,600 deletes to empty a cache that was
+	 * already empty after the first one.
+	 *
+	 * Held while a batch (generate / extend_horizon) is in flight and fired
+	 * by the batch when it ends; fired directly for a single-class call
+	 * (admin "generate now", class save).
+	 *
+	 * @param int $sessions_created Rows inserted by the run; 0 fires nothing.
+	 */
+	private function announce_generated( int $sessions_created ): void {
+		if ( $this->in_batch || $sessions_created <= 0 ) {
+			return;
+		}
+
+		/**
+		 * Fires once after a generation run has inserted its sessions.
+		 *
+		 * @param int $sessions_created Number of sessions inserted by the run.
+		 */
+		do_action( 'gather_grove_sessions_generated', $sessions_created );
 	}
 
 	/**
@@ -295,10 +340,11 @@ final class SessionGenerator {
 
 		// Warn if horizon is shorter than the recurrence interval.
 		$min_sensible_map = [
-			'DAILY'    => 7,
-			'WEEKLY'   => 14,
-			'BIWEEKLY' => 21,
-			'MONTHLY'  => 45,
+			'DAILY'         => 7,
+			'WEEKLY'        => 14,
+			'BIWEEKLY'      => 21,
+			'MONTHLY'       => 45,
+			'MONTHLY_BYDAY' => 45,
 		];
 
 		$freq = $rule->get_freq();
@@ -932,9 +978,12 @@ final class SessionGenerator {
 
 		$total_inserted = 0;
 
+		$this->in_batch = true;
 		foreach ( $classes as $class_id ) {
 			$total_inserted += $this->generate_for_class( $class_id, 2 );
 		}
+		$this->in_batch = false;
+		$this->announce_generated( $total_inserted );
 
 		Logger::info(
 			'SessionGenerator::extend_horizon() completed.',

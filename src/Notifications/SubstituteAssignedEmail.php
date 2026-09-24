@@ -15,6 +15,7 @@ defined( 'ABSPATH' ) || exit;
 
 use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\Admin\Settings\SettingsManager;
+use GatherGrove\Booking\Utilities\LocationAddress;
 use GatherGrove\Booking\Utilities\DateTimeHelper;
 use GatherGrove\Booking\Utilities\Logger;
 
@@ -26,6 +27,7 @@ final class SubstituteAssignedEmail extends EmailNotification {
 	private string $class_name        = '';
 	private string $formatted_date    = '';
 	private string $location_name     = '';
+	private string $location_address  = '';
 	private int    $sub_instructor_id = 0;
 	private int    $original_id       = 0;
 	private string $attendance_url    = '';
@@ -50,10 +52,13 @@ final class SubstituteAssignedEmail extends EmailNotification {
 			return $this->replace_placeholders( $stored );
 		}
 
-		return sprintf(
-			/* translators: %s: class name */
-			__( 'You\'re covering a class: %s', 'gather-grove-booking' ),
-			$this->class_name
+		return $this->subject_with_labels(
+			sprintf(
+				/* translators: %s: class name */
+				__( 'You\'re covering a {class_label_singular_lower}: %s', 'gather-grove-booking' ),
+				$this->class_name
+			),
+			$this->label_tokens()
 		);
 	}
 
@@ -73,19 +78,20 @@ final class SubstituteAssignedEmail extends EmailNotification {
 		return $this->get_template(
 			'substitute-assigned.php',
 			[
-				'sub_name'       => $this->sub_name,
-				'original_name'  => $this->original_name,
-				'class_name'     => $this->class_name,
-				'session_date'   => $this->formatted_date,
-				'location_name'  => $this->location_name,
-				'attendance_url' => $this->attendance_url,
-				'studio_name'    => $studio_name,
-				'intro'          => $intro,
-				'heading'        => $this->template_heading_for( 'substitute_assigned', '', $tokens ),
-				'extra_info' => $this->template_extra_info_for( 'substitute_assigned', '', $tokens ),
-				'cta_label'  => $this->template_cta_label_for( 'substitute_assigned', __( 'View Class Roster', 'gather-grove-booking' ), $tokens ),
-				'cta_url'    => $this->template_cta_url_for( 'substitute_assigned', $this->attendance_url ),
-				'signoff'        => $this->template_signoff_for( 'substitute_assigned', '', $tokens ),
+				'sub_name'         => $this->sub_name,
+				'original_name'    => $this->original_name,
+				'class_name'       => $this->class_name,
+				'session_date'     => $this->formatted_date,
+				'location_name'    => $this->location_name,
+				'location_address' => $this->location_address,
+				'attendance_url'   => $this->attendance_url,
+				'studio_name'      => $studio_name,
+				'intro'            => $intro,
+				'heading'          => $this->template_heading_for( 'substitute_assigned', '', $tokens ),
+				'extra_info'       => $this->template_extra_info_for( 'substitute_assigned', '', $tokens ),
+				'cta_label'        => $this->template_cta_label_for( 'substitute_assigned', __( 'View Class Roster', 'gather-grove-booking' ), $tokens ),
+				'cta_url'          => $this->template_cta_url_for( 'substitute_assigned', $this->attendance_url ),
+				'signoff'          => $this->template_signoff_for( 'substitute_assigned', '', $tokens ),
 			]
 		);
 	}
@@ -140,6 +146,7 @@ final class SubstituteAssignedEmail extends EmailNotification {
 
 		$this->class_name    = $session->class_name    ?? '';
 		$this->location_name = $session->location_name ?? '';
+		$this->location_address = LocationAddress::single_line( (int) ( $session->location_id ?? 0 ) );
 
 		// Resolve sub instructor email and name.
 		$this->sub_name        = (string) get_the_title( $this->sub_instructor_id );

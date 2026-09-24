@@ -261,10 +261,6 @@ final class BillingOptions {
 	// Collection
 	// -----------------------------------------------------------------------
 
-	public static function is_known_collection( string $method ): bool {
-		return in_array( $method, [ self::COLLECT_AUTOMATIC, self::COLLECT_INVOICE ], true );
-	}
-
 	public static function allows_invoice( int $package_id ): bool {
 		return '1' === (string) get_post_meta( $package_id, self::META_ALLOW_INVOICE, true );
 	}

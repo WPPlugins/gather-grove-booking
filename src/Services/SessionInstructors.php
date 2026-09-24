@@ -421,7 +421,7 @@ final class SessionInstructors {
 				)
 			);
 			if ( count( $filtered ) !== count( $ids ) ) {
-				update_post_meta( (int) $row->post_id, 'gg_class_co_instructor_ids', wp_json_encode( $filtered ) );
+				update_post_meta( (int) $row->post_id, 'gg_class_co_instructor_ids', wp_json_encode( $filtered, JSON_UNESCAPED_UNICODE ) );
 			}
 		}
 

@@ -37,7 +37,6 @@ final class BookingAmountDisplay {
 	public const ALLOWED_HTML = [
 		'span' => [
 			'class' => [],
-			'style' => [],
 		],
 	];
 
@@ -89,7 +88,7 @@ final class BookingAmountDisplay {
 			);
 
 		return $included
-			. '<span class="gg-booking-amount-enrollment-note" style="display:block;font-size:11px;color:#6b7280;">'
+			. '<span class="gg-booking-amount-note gg-booking-amount-enrollment-note">'
 			. esc_html( $context )
 			. '</span>';
 	}
@@ -112,7 +111,7 @@ final class BookingAmountDisplay {
 		return '<span class="gg-booking-amount-included">'
 			. esc_html__( 'Included', 'gather-grove-booking' )
 			. '</span>'
-			. '<span class="gg-booking-amount-guest-note" style="display:block;font-size:11px;color:#6b7280;">'
+			. '<span class="gg-booking-amount-note gg-booking-amount-guest-note">'
 			. esc_html( sprintf(
 				/* translators: %d: parent booking ID */
 				__( 'guest seat on booking #%d', 'gather-grove-booking' ),
@@ -143,14 +142,18 @@ final class BookingAmountDisplay {
 
 		[ $type, $title ] = self::resolve_package( $cpid );
 
-		$label = 'membership' === $type
-			? esc_html__( 'Membership', 'gather-grove-booking' )
-			: esc_html__( 'Class Pack', 'gather-grove-booking' );
+		if ( 'membership' === $type ) {
+			$label = esc_html__( 'Membership', 'gather-grove-booking' );
+		} elseif ( 'service_pack' === $type ) {
+			$label = esc_html__( 'Session Pack', 'gather-grove-booking' );
+		} else {
+			$label = esc_html__( 'Class Pack', 'gather-grove-booking' );
+		}
 
 		$out = '<span class="gg-booking-amount-covered">' . $label . '</span>';
 
 		if ( '' !== $title ) {
-			$out .= '<span class="gg-booking-amount-covered-note" style="display:block;font-size:11px;color:#6b7280;">'
+			$out .= '<span class="gg-booking-amount-note gg-booking-amount-covered-note">'
 				. esc_html( $title )
 				. '</span>';
 		}
@@ -203,6 +206,209 @@ final class BookingAmountDisplay {
 		}
 
 		return 'completed' === $status ? 'paid' : $status;
+	}
+
+	/**
+	 * Clears the per-request package cache. Test seam only — production code
+	 * has one cache per request by design.
+	 */
+	public static function flush_package_cache(): void {
+		self::$package_cache = [];
+	}
+
+	/**
+	 * Warms the package cache for a whole page of rows in ONE statement.
+	 *
+	 * resolve_package() caches per client_package_id, so a page listing 25
+	 * bookings on 25 distinct packs still paid 25 SELECTs + 25 title/meta
+	 * reads. Every list surface (Bookings, Attendance, Clients, Dashboard,
+	 * the instructor roster) calls this before its row loop; the per-row
+	 * readers below then never touch the database.
+	 *
+	 * @param array<int, mixed> $client_package_ids Row ids in gg_client_packages;
+	 *        empties / duplicates / already-cached ids are skipped.
+	 */
+	public static function prime( array $client_package_ids ): void {
+		$ids = [];
+		foreach ( $client_package_ids as $id ) {
+			$id = (int) $id;
+			if ( $id > 0 && ! isset( self::$package_cache[ $id ] ) ) {
+				$ids[ $id ] = $id;
+			}
+		}
+		if ( [] === $ids ) {
+			return;
+		}
+
+		global $wpdb;
+
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT id, package_id FROM %i WHERE FIND_IN_SET( id, %s )",
+				DbTables::client_packages(),
+				implode( ',', $ids )
+			)
+		);
+
+		$package_by_row = [];
+		foreach ( (array) $rows as $row ) {
+			$package_by_row[ (int) $row->id ] = (int) $row->package_id;
+		}
+
+		// Titles + gg_package_type meta for every definition in one prime.
+		RowCachePrimer::prime_posts( array_values( $package_by_row ) );
+
+		foreach ( $ids as $id ) {
+			$package_id = $package_by_row[ $id ] ?? 0;
+			$type       = '';
+			$title      = '';
+			if ( $package_id > 0 ) {
+				$type  = (string) get_post_meta( $package_id, 'gg_package_type', true );
+				$title = (string) get_the_title( $package_id );
+			}
+			self::$package_cache[ $id ] = [ $type, $title ];
+		}
+	}
+
+	/**
+	 * prime() for a list of booking rows — reads each row's
+	 * `client_package_id` (the column every list surface already selects).
+	 *
+	 * @param array<int, object|array<string, mixed>> $rows
+	 */
+	public static function prime_rows( array $rows ): void {
+		$ids = [];
+		foreach ( $rows as $row ) {
+			$row   = is_object( $row ) ? get_object_vars( $row ) : (array) $row;
+			$ids[] = (int) ( $row['client_package_id'] ?? 0 );
+		}
+		self::prime( $ids );
+	}
+
+	/**
+	 * Human-readable funding summary for one roster row.
+	 *
+	 * Answers the two questions an instructor actually has when they look at a
+	 * name on the roster: *how is this person paying for today?* and, if it is
+	 * off a pack, *how much do they have left?*
+	 *
+	 * The balance is computed AT THIS BOOKING, not read live off the pack.
+	 * `sessions_remaining` is a running total — rendering it against a class
+	 * from three weeks ago would show today's number on a historical row and
+	 * quietly misreport every past session. The caller supplies
+	 * `package_later_count` (SEATS the client has since taken off the same
+	 * pack) and this walks back from the live balance to reach the figure that
+	 * was true on the day.
+	 *
+	 * 🚨 Seats, not bookings — a pack is debited by `group_size` (rule 130), so
+	 * one booking for a member plus a guest costs TWO sessions.
+	 *
+	 * @param object $row Roster row. Needs ->payment_status / ->payment_method;
+	 *                    optionally ->client_package_id, ->package_sessions_total,
+	 *                    ->package_sessions_remaining, ->package_later_count,
+	 *                    ->package_seats.
+	 * @return array{token:string, label:string, detail:string}|null
+	 *         Null when there is nothing worth showing.
+	 */
+	public static function funding_summary( object $row ): ?array {
+		$token = self::payment_badge_value( $row );
+
+		if ( '' === $token ) {
+			return null;
+		}
+
+		// Purchase-and-book writes the FIRST booking off a new pack with
+		// payment_status 'paid' (the money moved right then, buying the pack)
+		// while every later booking on it is 'free'. The shared admin badge is
+		// right to call that first one "Paid" — but on a roster it breaks the
+		// very thing this line exists for: the session that started the pack
+		// would drop out of the count, and the instructor sees 5/6 with no 6/6
+		// before it. Treat any booking anchored to a client package as
+		// pack-funded here, and let the amount columns keep their own reading.
+		$cpid   = isset( $row->client_package_id ) ? (int) $row->client_package_id : 0;
+		$method = (string) ( $row->payment_method ?? '' );
+
+		if ( $cpid > 0
+			&& in_array( $method, [ 'package', 'membership' ], true )
+			&& ! in_array( $token, [ 'pack', 'membership' ], true )
+		) {
+			$type  = self::resolve_package( $cpid )[0];
+			$token = ( 'membership' === $type || 'membership' === $method ) ? 'membership' : 'pack';
+		}
+
+		$labels = [
+			'pack'       => __( 'Pack', 'gather-grove-booking' ),
+			'membership' => __( 'Membership', 'gather-grove-booking' ),
+			'credit'     => __( 'Credit', 'gather-grove-booking' ),
+			'paid'       => __( 'Paid', 'gather-grove-booking' ),
+			'pending'    => __( 'Unpaid', 'gather-grove-booking' ),
+			'refunded'   => __( 'Refunded', 'gather-grove-booking' ),
+			'comp'       => __( 'Comp', 'gather-grove-booking' ),
+			'free'       => __( 'Free', 'gather-grove-booking' ),
+			'guest'      => __( 'Guest seat', 'gather-grove-booking' ),
+		];
+
+		$label  = $labels[ $token ] ?? ucfirst( $token );
+		$detail = '';
+
+		if ( 'pack' === $token ) {
+			$total = isset( $row->package_sessions_total ) ? (int) $row->package_sessions_total : 0;
+
+			// An unlimited pack (sessions_remaining NULL) has no balance to
+			// count, and a caller that supplied neither field gets the plain
+			// badge — never invent a number.
+			$has_balance = isset( $row->package_sessions_remaining )
+				&& null !== $row->package_sessions_remaining
+				&& isset( $row->package_later_count )
+				&& null !== $row->package_later_count;
+
+			if ( $total > 0 && $has_balance ) {
+				$left = max( 0, min(
+					$total,
+					(int) $row->package_sessions_remaining + (int) $row->package_later_count
+				) );
+
+				/* translators: 1: sessions remaining, 2: sessions in the pack. */
+				$label = sprintf( __( 'Pack %1$d/%2$d', 'gather-grove-booking' ), $left, $total );
+
+				$detail = sprintf(
+					/* translators: 1: sessions remaining, 2: sessions in the pack. */
+					_n(
+						'%1$d of %2$d session left on their pack after this class',
+						'%1$d of %2$d sessions left on their pack after this class',
+						$left,
+						'gather-grove-booking'
+					),
+					$left,
+					$total
+				);
+			}
+
+			// A group booking takes more than one session off the pack, which
+			// makes the counter drop by 2 or 3 between consecutive rows. Say so,
+			// or it reads as an error.
+			$seats = isset( $row->package_seats ) ? (int) $row->package_seats : 1;
+			if ( $seats > 1 && '' !== $detail ) {
+				$detail .= sprintf(
+					/* translators: %d: number of seats on this one booking. */
+					' ' . _n( '(%d seat on this booking)', '(%d seats on this booking)', $seats, 'gather-grove-booking' ),
+					$seats
+				);
+			}
+
+			if ( $cpid > 0 ) {
+				$title = self::resolve_package( $cpid )[1];
+				if ( '' !== $title ) {
+					$detail = '' !== $detail ? $title . ' — ' . $detail : $title;
+				}
+			}
+		}
+
+		return [
+			'token'  => $token,
+			'label'  => $label,
+			'detail' => $detail,
+		];
 	}
 
 	/**

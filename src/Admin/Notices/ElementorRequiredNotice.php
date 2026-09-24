@@ -44,10 +44,14 @@ final class ElementorRequiredNotice {
 			return;
 		}
 
-		// Show on the Plugins screen and on any Gather Grove admin page.
+		// Show on the Plugins screen and on Booking's own admin pages.
+		// 'gg-booking-', not 'gg-'/'gather-grove': the broad matches also hit
+		// sibling GG plugins' screens (gg-forms-*, gather-grove-courses-*, …)
+		// and stamped Booking's Elementor notice onto pages that don't need
+		// Elementor at all.
 		$is_relevant = ( 'plugins' === $screen->id )
-			|| ( false !== strpos( $screen->id, 'gg-' ) )
-			|| ( false !== strpos( $screen->id, 'gather-grove' ) );
+			|| ( false !== strpos( $screen->id, 'gg-booking-' ) )
+			|| ( false !== strpos( $screen->id, 'gather-grove-booking' ) );
 
 		if ( ! $is_relevant ) {
 			return;

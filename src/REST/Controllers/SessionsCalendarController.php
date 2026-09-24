@@ -15,7 +15,9 @@ use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\Utilities\ClassColorHelper;
 use GatherGrove\Booking\Utilities\ClassMedia;
 use GatherGrove\Booking\Utilities\ClassPrice;
+use GatherGrove\Booking\Utilities\ClassTerms;
 use GatherGrove\Booking\Utilities\DateTimeHelper;
+use GatherGrove\Booking\Utilities\RowCachePrimer;
 use GatherGrove\Booking\Utilities\SessionQuery;
 
 final class SessionsCalendarController {
@@ -216,8 +218,8 @@ final class SessionsCalendarController {
 				 LEFT JOIN {$wpdb->postmeta} pm_private
 					ON p.ID = pm_private.post_id AND pm_private.meta_key = 'gg_class_is_private'
 				 WHERE FIND_IN_SET( s.status, %s )
-				   AND ( %s = '' OR s.start_datetime >= %s )
-				   AND ( %s = '' OR s.start_datetime <= %s )
+				   AND s.start_datetime >= %s
+				   AND s.start_datetime <= %s
 				   AND ( %d = 0 OR s.instructor_id = %d )
 				   AND ( %d = 0 OR s.location_id = %d )
 				   AND ( %d = 0 OR s.room_id = %d )
@@ -241,8 +243,6 @@ final class SessionsCalendarController {
 				DbTables::sessions(),
 				$status_csv,
 				$start_utc,
-				$start_utc,
-				$end_utc,
 				$end_utc,
 				$q_instructor,
 				$q_instructor,
@@ -269,11 +269,15 @@ final class SessionsCalendarController {
 			$rows = [];
 		}
 
+		// A month view is 100–300 rows; prime once so the permalinks, images,
+		// description meta and badge terms below are cache hits per event.
+		RowCachePrimer::prime_session_rows( $rows );
+
 		$events = [];
 		foreach ( $rows as $row ) {
-			$type_terms  = wp_get_object_terms( (int) $row->class_id, 'ggrove_class_type' );
-			$level_terms = wp_get_object_terms( (int) $row->class_id, 'ggrove_class_level' );
-			$age_terms   = wp_get_object_terms( (int) $row->class_id, 'ggrove_class_age' );
+			$type_terms  = ClassTerms::get( (int) $row->class_id, 'ggrove_class_type' );
+			$level_terms = ClassTerms::get( (int) $row->class_id, 'ggrove_class_level' );
+			$age_terms   = ClassTerms::get( (int) $row->class_id, 'ggrove_class_age' );
 
 			$type_name = ( is_array( $type_terms ) && ! empty( $type_terms ) && ! is_wp_error( $type_terms ) )
 				? (string) $type_terms[0]->name
@@ -292,6 +296,14 @@ final class SessionsCalendarController {
 			$end_local_dt   = DateTimeHelper::to_local(
 				DateTimeHelper::from_db( (string) ( $row->end_datetime ?? $row->start_datetime ) ),
 				$site_tz_string
+			);
+
+			// The session's OWN length, not the class default — see
+			// DateTimeHelper::session_duration_minutes().
+			$duration_mins = DateTimeHelper::session_duration_minutes(
+				(string) $row->start_datetime,
+				isset( $row->end_datetime ) ? (string) $row->end_datetime : null,
+				(int) ( $row->class_duration ?? 0 )
 			);
 
 			$capacity    = (int) $row->capacity;
@@ -349,7 +361,7 @@ final class SessionsCalendarController {
 					// (rule 117 / feedback #3). start_local kept for back-compat.
 					'date_local'       => $start_local_dt->format( 'D, F j' ),
 					'time_local'       => $start_local_dt->format( 'g:i a' ),
-					'duration_mins'    => (int) ( $row->class_duration ?? 0 ),
+					'duration_mins'    => $duration_mins,
 					// Course / Enrollment mode (feedback #4). Always non-course in
 					// the free build (no enrollment classes), so the popover's
 					// Course badge + Enroll CTA never surface there.

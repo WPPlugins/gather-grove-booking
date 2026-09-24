@@ -62,14 +62,11 @@ final class AutomationScheduler {
 			? (string) $args['idempotency_key']
 			: self::build_default_key( $type, $args, $utc );
 
-		// Skip if a row with this key already exists, regardless of status —
-		// avoids re-scheduling something that already went out (or was
-		// cancelled deliberately).
-		if ( null !== Automation::find_by_idempotency_key( $key ) ) {
-			return 0;
-		}
-
-		return Automation::insert( [
+		// A row with this key already existing — in ANY status — means 0:
+		// never re-schedule something that already went out (or was cancelled
+		// deliberately). The UNIQUE key decides that in the INSERT itself, so
+		// this is one statement rather than SELECT-then-INSERT.
+		return Automation::insert_if_absent( [
 			'automation_type' => $type,
 			'client_id'       => $args['client_id']    ?? null,
 			'related_id'      => $args['related_id']   ?? null,

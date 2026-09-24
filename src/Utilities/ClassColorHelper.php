@@ -59,8 +59,10 @@ final class ClassColorHelper {
 		}
 
 		// 2. Category color.
-		$terms = wp_get_post_terms( $class_id, 'ggrove_class_category' );
-		if ( ! empty( $terms ) && ! is_wp_error( $terms ) ) {
+		// Cache-backed read (RowCachePrimer warms it per result set) — the
+		// old per-call term read was one query per row on every list surface.
+		$terms = ClassTerms::get( $class_id, 'ggrove_class_category' );
+		if ( ! empty( $terms ) ) {
 			$cat_color = (string) get_term_meta( $terms[0]->term_id, 'gg_category_color', true );
 			$sanitized = sanitize_hex_color( $cat_color );
 			if ( $sanitized ) {

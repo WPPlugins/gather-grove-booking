@@ -9,6 +9,28 @@ final class WaiverPostType {
 
 	public const POST_TYPE = 'ggrove_waiver';
 
+	/** Who a waiver concerns. Stored in `gg_waiver_applies_to`. */
+	public const APPLIES_EVERYONE     = 'everyone';
+	public const APPLIES_PARTICIPANTS = 'participants';
+
+	/**
+	 * Who this waiver concerns — the single reader, so the editor, the portal
+	 * and the compliance screen cannot disagree.
+	 *
+	 * Unset (every waiver that existed before this option) reads as
+	 * `everyone`, which is exactly what those waivers did, so no migration and
+	 * no behaviour change on upgrade. Anything unrecognised reads as `everyone`
+	 * too: the wider scope is the safe direction to fail in, since it can only
+	 * ever show someone a waiver they did not need, never hide one they did.
+	 */
+	public static function applies_to( int $waiver_id ): string {
+		$stored = (string) get_post_meta( $waiver_id, 'gg_waiver_applies_to', true );
+
+		return self::APPLIES_PARTICIPANTS === $stored
+			? self::APPLIES_PARTICIPANTS
+			: self::APPLIES_EVERYONE;
+	}
+
 	public function init(): void {
 		add_action( 'init', [ $this, 'register' ], 10 );
 		add_action( 'add_meta_boxes', [ $this, 'add_meta_boxes' ] );
@@ -66,6 +88,10 @@ final class WaiverPostType {
 		$valid_for_days = get_post_meta( $post->ID, 'gg_waiver_valid_for_days', true );
 		$active         = get_post_meta( $post->ID, 'gg_waiver_active', true );
 		$active         = ( '' === $active ) ? '1' : $active;
+		$form_uuid      = get_post_meta( $post->ID, 'gg_waiver_form_uuid', true ) ?: '';
+		$form_page_url  = get_post_meta( $post->ID, 'gg_waiver_form_page_url', true ) ?: '';
+		$is_form_backed = '' !== $form_uuid;
+		$applies_to     = self::applies_to( $post->ID );
 
 		wp_nonce_field( 'gather_grove_waiver_meta_' . $post->ID, 'gg_waiver_meta_nonce' );
 		?>
@@ -75,7 +101,18 @@ final class WaiverPostType {
 				   value="<?php echo esc_attr( $version ); ?>"
 				   placeholder="<?php echo esc_attr( gmdate( 'Y-m-d' ) ); ?>"
 				   style="width:100%;">
-			<span class="description"><?php esc_html_e( 'Change this to require all clients to re-sign.', 'gather-grove-booking' ); ?></span>
+			<span class="description">
+				<?php
+				// Say what a version bump actually costs. On a plain waiver it is
+				// one click for the signer; on a form-backed one it is the whole
+				// form again, which is right for a real revision and punitive for
+				// fixing a typo. A studio that learns this by watching families
+				// re-answer twenty questions has learned it too late.
+				echo $is_form_backed
+					? esc_html__( 'Change this to require everyone to re-sign. Because this waiver is signed by completing a form, re-signing means filling the whole form in again — leave the version alone when correcting a typo.', 'gather-grove-booking' )
+					: esc_html__( 'Change this to require all clients to re-sign.', 'gather-grove-booking' );
+				?>
+			</span>
 		</p>
 		<p>
 			<label for="gg_waiver_valid_for_days"><strong><?php esc_html_e( 'Valid For (days)', 'gather-grove-booking' ); ?></strong></label><br>
@@ -85,13 +122,58 @@ final class WaiverPostType {
 			<span class="description"><?php esc_html_e( 'Leave blank = sign once, valid forever.', 'gather-grove-booking' ); ?></span>
 		</p>
 		<p>
+			<label for="gg_waiver_applies_to"><strong><?php esc_html_e( 'Applies to', 'gather-grove-booking' ); ?></strong></label><br>
+			<select id="gg_waiver_applies_to" name="gg_waiver_applies_to" style="width:100%;">
+				<option value="everyone" <?php selected( self::APPLIES_EVERYONE, $applies_to ); ?>>
+					<?php esc_html_e( 'Everyone with an account', 'gather-grove-booking' ); ?>
+				</option>
+				<option value="participants" <?php selected( self::APPLIES_PARTICIPANTS, $applies_to ); ?>>
+					<?php esc_html_e( 'Participants only', 'gather-grove-booking' ); ?>
+				</option>
+			</select>
+			<span class="description">
+				<?php esc_html_e( 'On a family account, "Participants only" stops asking a parent for a copy of their own when they book for their children and never attend themselves. They still keep signing on each child\'s behalf. If that parent ever books a place for themselves, this waiver is asked for at checkout as usual.', 'gather-grove-booking' ); ?>
+			</span>
+		</p>
+		<p>
 			<label>
 				<input type="checkbox" name="gg_waiver_active" value="1"
 					<?php checked( '1', $active ); ?>>
 				<?php esc_html_e( 'Active', 'gather-grove-booking' ); ?>
 			</label>
 		</p>
+
+		<hr>
+
+		<p>
+			<strong><?php esc_html_e( 'Sign by completing a form', 'gather-grove-booking' ); ?></strong><br>
+			<span class="description">
+				<?php esc_html_e( 'Optional. A waiver on its own shows your text and takes one signature. If what people agree to needs answers — initials beside each clause, consent choices, a child\'s details — build it in Gather Grove Forms and name it here. Members then see this waiver in their portal as usual, and "Review & Sign" opens your form.', 'gather-grove-booking' ); ?>
+			</span>
+		</p>
+		<p>
+			<label for="gg_waiver_form_uuid"><strong><?php esc_html_e( 'Form ID', 'gather-grove-booking' ); ?></strong></label><br>
+			<input type="text" id="gg_waiver_form_uuid" name="gg_waiver_form_uuid"
+				   value="<?php echo esc_attr( $form_uuid ); ?>"
+				   placeholder="<?php esc_attr_e( 'Leave blank for a normal waiver', 'gather-grove-booking' ); ?>"
+				   style="width:100%;">
+		</p>
+		<p>
+			<label for="gg_waiver_form_page_url"><strong><?php esc_html_e( 'Form page', 'gather-grove-booking' ); ?></strong></label><br>
+			<input type="url" id="gg_waiver_form_page_url" name="gg_waiver_form_page_url"
+				   value="<?php echo esc_attr( $form_page_url ); ?>"
+				   placeholder="https://" style="width:100%;">
+			<span class="description"><?php esc_html_e( 'The page your form is embedded on. Both fields are needed — a form with nowhere to open it cannot be signed.', 'gather-grove-booking' ); ?></span>
+		</p>
 		<?php
+		// Fail loudly in the editor rather than quietly at signing time. Half a
+		// configuration reads as an ordinary waiver everywhere else, so this is
+		// the only place a studio can find out.
+		if ( $is_form_backed && '' === $form_page_url ) {
+			echo '<p class="notice notice-warning" style="padding:6px 10px;margin:0;">'
+				. esc_html__( 'This waiver names a form but no page to open it on, so it will behave as an ordinary waiver until you add one.', 'gather-grove-booking' )
+				. '</p>';
+		}
 	}
 
 	public function save_meta( int $post_id ): void {
@@ -126,7 +208,35 @@ final class WaiverPostType {
 			update_post_meta( $post_id, 'gg_waiver_valid_for_days', $valid_for_days );
 		}
 
+		// Only the narrowing value is ever stored; `everyone` deletes the key so
+		// the absent-meta default and an explicit choice of the default are the
+		// same state on disk, and there is one answer to "what does this waiver
+		// say" rather than two that happen to agree.
+		$applies_to = sanitize_key( wp_unslash( $_POST['gg_waiver_applies_to'] ?? '' ) );
+		if ( self::APPLIES_PARTICIPANTS === $applies_to ) {
+			update_post_meta( $post_id, 'gg_waiver_applies_to', self::APPLIES_PARTICIPANTS );
+		} else {
+			delete_post_meta( $post_id, 'gg_waiver_applies_to' );
+		}
+
 		$active = isset( $_POST['gg_waiver_active'] ) ? '1' : '0';
 		update_post_meta( $post_id, 'gg_waiver_active', $active );
+
+		// Form-as-Waiver. Both keys are DELETED rather than stored empty when
+		// cleared, so `get_post_meta()` answers '' either way and there is one
+		// representation of "this is an ordinary waiver".
+		$form_uuid = sanitize_text_field( wp_unslash( $_POST['gg_waiver_form_uuid'] ?? '' ) );
+		if ( '' === $form_uuid ) {
+			delete_post_meta( $post_id, 'gg_waiver_form_uuid' );
+		} else {
+			update_post_meta( $post_id, 'gg_waiver_form_uuid', $form_uuid );
+		}
+
+		$form_page_url = esc_url_raw( wp_unslash( $_POST['gg_waiver_form_page_url'] ?? '' ) );
+		if ( '' === $form_page_url ) {
+			delete_post_meta( $post_id, 'gg_waiver_form_page_url' );
+		} else {
+			update_post_meta( $post_id, 'gg_waiver_form_page_url', $form_page_url );
+		}
 	}
 }

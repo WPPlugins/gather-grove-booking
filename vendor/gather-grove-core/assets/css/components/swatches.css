@@ -1,0 +1,68 @@
+/**
+ * Gather Grove — Colour swatches.
+ *
+ * A row of round swatches under a colour field. Data from
+ * `Brand\Swatches`, markup from `Swatches::html()`, behaviour from
+ * `assets/js/components/swatches.js`. Booking's earth-tone list and the
+ * palettes, shared by every plugin that offers a colour.
+ *
+ * BEM-ish: `.gg-swatches` is the row; `__group` / `__label` slot each
+ * named group; `.gg-swatch` is one button. `.is-active` marks the swatch
+ * matching the field's current value.
+ */
+
+.gg-swatches {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--gg-space-2, 8px) var(--gg-space-3, 12px);
+	margin: var(--gg-space-2, 8px) 0 0;
+	max-width: 520px;
+}
+
+.gg-swatches__group {
+	display: inline-flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px;
+}
+
+.gg-swatches__label {
+	font-size: 11px;
+	line-height: 1;
+	letter-spacing: .04em;
+	text-transform: uppercase;
+	color: var(--gg-color-text-muted, #6b675f);
+	margin-right: 4px;
+}
+
+.gg-swatch {
+	width: 22px;
+	height: 22px;
+	padding: 0;
+	margin: 0;
+	border: 1px solid rgba(0, 0, 0, .18);
+	border-radius: 50%;
+	box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .35);
+	cursor: pointer;
+	transition: transform .1s ease;
+}
+
+.gg-swatch:hover {
+	transform: scale(1.15);
+}
+
+.gg-swatch:focus-visible {
+	outline: 2px solid var(--gg-color-focus, #2271b1);
+	outline-offset: 2px;
+}
+
+.gg-swatch.is-active {
+	box-shadow: 0 0 0 2px var(--gg-color-surface, #fff), 0 0 0 4px var(--gg-color-primary, #254032);
+}
+
+.gg-swatch:disabled {
+	cursor: default;
+	opacity: .5;
+	transform: none;
+}

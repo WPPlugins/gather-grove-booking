@@ -17,6 +17,7 @@ defined( 'ABSPATH' ) || exit;
 
 use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\Utilities\DateTimeHelper;
+use GatherGrove\Booking\Utilities\RowCachePrimer;
 use GatherGrove\Booking\Utilities\SessionQuery;
 
 final class ScheduleFragmentController {
@@ -191,8 +192,8 @@ final class ScheduleFragmentController {
 				 LEFT JOIN {$wpdb->postmeta} pm_private
 					ON p.ID = pm_private.post_id AND pm_private.meta_key = 'gg_class_is_private'
 				 WHERE FIND_IN_SET( s.status, %s )
-				   AND ( %s = '' OR s.start_datetime >= %s )
-				   AND ( %s = '' OR s.start_datetime <= %s )
+				   AND s.start_datetime >= %s
+				   AND s.start_datetime <= %s
 				   AND ( %d = 0 OR s.instructor_id = %d )
 				   AND ( %d = 0 OR s.location_id = %d )
 				   AND ( %d = 0 OR s.room_id = %d )
@@ -215,8 +216,6 @@ final class ScheduleFragmentController {
 				DbTables::sessions(),
 				$status_csv,
 				$start_utc,
-				$start_utc,
-				$end_utc,
 				$end_utc,
 				$q_instructor,
 				$q_instructor,
@@ -267,8 +266,8 @@ final class ScheduleFragmentController {
 				 LEFT JOIN {$wpdb->postmeta} pm_private
 					ON p.ID = pm_private.post_id AND pm_private.meta_key = 'gg_class_is_private'
 				 WHERE FIND_IN_SET( s.status, %s )
-				   AND ( %s = '' OR s.start_datetime >= %s )
-				   AND ( %s = '' OR s.start_datetime <= %s )
+				   AND s.start_datetime >= %s
+				   AND s.start_datetime <= %s
 				   AND ( %d = 0 OR s.instructor_id = %d )
 				   AND ( %d = 0 OR s.location_id = %d )
 				   AND ( %d = 0 OR s.room_id = %d )
@@ -293,8 +292,6 @@ final class ScheduleFragmentController {
 				DbTables::sessions(),
 				$status_csv,
 				$start_utc,
-				$start_utc,
-				$end_utc,
 				$end_utc,
 				$q_instructor,
 				$q_instructor,
@@ -345,6 +342,10 @@ final class ScheduleFragmentController {
 				echo '<p class="gg-booking-schedule__empty">' . esc_html( $no_text !== '' ? $no_text : __( 'No classes scheduled. Check back soon.', 'gather-grove-booking' ) ) . '</p>';
 			} else {
 				$widget = \GatherGrove\Booking\Elementor\Widgets\ScheduleWidget::get_instance_for_fragment( $settings );
+
+				// Same prime the widget's own render does — this AJAX path
+				// re-renders through the same row methods.
+				RowCachePrimer::prime_session_rows( $rows );
 
 				if ( 'list' === $view_mode ) {
 					echo '<div class="gg-booking-sessions-list">';

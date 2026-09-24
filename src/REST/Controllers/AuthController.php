@@ -23,8 +23,10 @@ namespace GatherGrove\Booking\REST\Controllers;
 defined( 'ABSPATH' ) || exit;
 
 use GatherGrove\Booking\Admin\Settings\SettingsManager;
+use GatherGrove\Booking\Notifications\MagicLinkEmail;
 use GatherGrove\Booking\Services\ClientService;
 use GatherGrove\Booking\Services\LoginRedirectService;
+use GatherGrove\Core\Auth\MagicLink;
 use WP_Error;
 use WP_REST_Request;
 use WP_REST_Response;
@@ -42,7 +44,45 @@ final class AuthController {
 	private const RL_MAX_ATTEMPTS = 8;
 	private const RL_WINDOW_SECS  = 300;
 
+	// Token partition for \GatherGrove\Core\Auth\MagicLink (ADR 0013) — a
+	// token minted by this surface can never be consumed by another (.io glue,
+	// Communities invites, …) and vice versa.
+	private const MAGIC_CONTEXT = 'booking';
+
+	// A magic link is a bearer credential that mints a full session, so it
+	// lives minutes, not the core 24h default: long enough to arrive by email
+	// and be clicked, short enough that a forwarded/archived/briefly-exposed
+	// inbox is not a day-long open door. Applied via the core TTL filter so
+	// mint AND verify agree (the stateless timestamp check reads the same TTL).
+	private const MAGIC_TTL = 15 * MINUTE_IN_SECONDS;
+
+	/**
+	 * The optional page a login or sign-up was FOR.
+	 *
+	 * Sent by the Login widget from its own `?redirect_to=` (a Communities
+	 * invite, any "sign in to continue" link). Only cleaned here —
+	 * LoginRedirectService::resolve_for_request() decides whether it is safe
+	 * to honour, and ignores it when it is not.
+	 *
+	 * @return array<string, mixed>
+	 */
+	private static function redirect_to_arg(): array {
+		return [
+			'required'          => false,
+			'default'           => '',
+			'sanitize_callback' => 'esc_url_raw',
+			'validate_callback' => static function ( $value ): bool {
+				return is_string( $value ) && strlen( $value ) <= 2048;
+			},
+		];
+	}
+
 	public function register_routes(): void {
+		// Shorten the magic-link lifetime for THIS context only (registered on
+		// every REST request, so both the mint and the verify/consume request
+		// see the same window).
+		add_filter( 'gather_grove/auth/magic_link_ttl', [ $this, 'filter_magic_ttl' ], 10, 2 );
+
 		register_rest_route( self::NAMESPACE, '/auth/login', [
 			[
 				'methods'             => WP_REST_Server::CREATABLE,
@@ -79,6 +119,7 @@ final class AuthController {
 							return ! empty( $value ) && 'false' !== $value && '0' !== $value;
 						},
 					],
+					'redirect_to' => self::redirect_to_arg(),
 				],
 			],
 		] );
@@ -121,6 +162,7 @@ final class AuthController {
 							return is_string( $value ) && strlen( $value ) <= 30;
 						},
 					],
+					'redirect_to' => self::redirect_to_arg(),
 				],
 			],
 		] );
@@ -167,6 +209,61 @@ final class AuthController {
 						'validate_callback' => static function ( $value ): bool {
 							return is_string( $value ) && '' !== $value && strlen( $value ) <= 4096;
 						},
+					],
+				],
+			],
+		] );
+
+		// Magic-link sign-in (ADR 0013). Request endpoint: guest-write, so
+		// honeypot + IP rate limit are mandatory (ecosystem-conventions §5)
+		// and the response is uniformly generic (the reset_request posture —
+		// no account-existence leak in body, status, or message).
+		register_rest_route( self::NAMESPACE, '/auth/magic-request', [
+			[
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => [ $this, 'magic_request' ],
+				'permission_callback' => '__return_true',
+				'args'                => [
+					'email'   => [
+						'required'          => true,
+						'sanitize_callback' => 'sanitize_email',
+						'validate_callback' => static function ( $value ): bool {
+							return is_string( $value ) && false !== filter_var( $value, FILTER_VALIDATE_EMAIL ) && strlen( $value ) <= 256;
+						},
+					],
+					// Honeypot. Real visitors never see the field; a value
+					// here means a bot filled every input it found.
+					'website' => [
+						'required'          => false,
+						'default'           => '',
+						'sanitize_callback' => 'sanitize_text_field',
+					],
+				],
+			],
+		] );
+
+		// The link itself. GET renders the scanner-safe interstitial and
+		// consumes NOTHING (email security scanners pre-fetch every link —
+		// the 2026-07-12 lesson, see BookingApprovalController); the human's
+		// POST is what consumes the token and starts the session. Auth is the
+		// signed token; both methods render HTML / redirect, never JSON.
+		register_rest_route( self::NAMESPACE, '/auth/magic', [
+			[
+				'methods'             => 'GET, POST',
+				'callback'            => [ $this, 'magic' ],
+				'permission_callback' => '__return_true',
+				'args'                => [
+					'e' => [
+						'required'          => true,
+						'sanitize_callback' => 'sanitize_email',
+					],
+					't' => [
+						'required'          => true,
+						'sanitize_callback' => 'absint',
+					],
+					'k' => [
+						'required'          => true,
+						'sanitize_callback' => 'sanitize_text_field',
 					],
 				],
 			],
@@ -280,7 +377,7 @@ final class AuthController {
 		// legitimate logins from this IP start fresh.
 		delete_transient( $transient_key );
 
-		$redirect_url = LoginRedirectService::resolve_for_user( (int) $signon_result->ID );
+		$redirect_url = LoginRedirectService::resolve_for_request( (int) $signon_result->ID, (string) $request->get_param( 'redirect_to' ) );
 
 		return new WP_REST_Response( [
 			'success'      => true,
@@ -399,7 +496,7 @@ final class AuthController {
 		// throttled on their very next action from the same IP.
 		delete_transient( $transient_key );
 
-		$redirect_url = LoginRedirectService::resolve_for_user( (int) $signon->ID );
+		$redirect_url = LoginRedirectService::resolve_for_request( (int) $signon->ID, (string) $request->get_param( 'redirect_to' ) );
 
 		return new WP_REST_Response( [
 			'success'      => true,
@@ -527,6 +624,332 @@ final class AuthController {
 			'success' => true,
 			'message' => __( 'Your password has been reset. You can now log in with your new password.', 'gather-grove-booking' ),
 		], 200 );
+	}
+
+	// ---------------------------------------------------------------------------
+	// Magic-link sign-in (ADR 0013)
+	// ---------------------------------------------------------------------------
+
+	/**
+	 * Clamp the magic-link TTL to {@see self::MAGIC_TTL} for this surface's
+	 * context, leaving other contexts (and the core default) untouched.
+	 *
+	 * @param int    $ttl     The TTL the core engine proposes.
+	 * @param string $context The token context being minted/verified.
+	 * @return int
+	 */
+	public function filter_magic_ttl( $ttl, $context ): int {
+		return self::MAGIC_CONTEXT === $context ? self::MAGIC_TTL : (int) $ttl;
+	}
+
+	/**
+	 * Whether an account is privileged enough that passwordless sign-in should
+	 * be refused (site admins / owners). `manage_options` is the administrator
+	 * capability; a magic link must never be a password-free path into it.
+	 */
+	private function is_high_privilege( WP_User $user ): bool {
+		return user_can( $user, 'manage_options' );
+	}
+
+	/**
+	 * POST /gather-grove/v1/auth/magic-request
+	 *
+	 * Mints a one-time sign-in link and mails it. Policy comes from
+	 * `general.magic_login` (server truth — the Login widget only presents
+	 * what this allows): 'members' sends to existing accounts only, 'anyone'
+	 * sends to unknown emails too (the account is created at the CLICK, never
+	 * here — no ghost accounts, no enumeration surface), 'off' refuses.
+	 *
+	 * Every branch — off, honeypot, throttled, unknown email, sent — returns
+	 * the IDENTICAL generic 200. The only place copy may differentiate is
+	 * inside the mailbox, which only its owner reads.
+	 *
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function magic_request( WP_REST_Request $request ) {
+		// --- Rate limit by IP. Sliding window via transient. ----------------
+		$ip_hash       = md5( sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0' ) ) );
+		$transient_key = 'gather_grove_magic_rl_' . $ip_hash;
+		$attempts      = (int) get_transient( $transient_key );
+
+		if ( $attempts >= self::RL_MAX_ATTEMPTS ) {
+			return new WP_Error(
+				'gg_magic_rate_limited',
+				__( 'Too many requests. Please wait a few minutes and try again.', 'gather-grove-booking' ),
+				[ 'status' => 429 ]
+			);
+		}
+
+		set_transient( $transient_key, $attempts + 1, self::RL_WINDOW_SECS );
+
+		$generic_response = new WP_REST_Response( [
+			'success' => true,
+			'message' => __( 'If that email can sign in here, a link is on its way. It works once, within 15 minutes.', 'gather-grove-booking' ),
+		], 200 );
+
+		// Honeypot tripped, feature off — same generic body, nothing sent.
+		if ( '' !== (string) $request->get_param( 'website' ) ) {
+			return $generic_response;
+		}
+
+		$policy = (string) SettingsManager::get( 'general.magic_login', 'members' );
+		if ( ! in_array( $policy, [ 'members', 'anyone' ], true ) ) {
+			return $generic_response;
+		}
+
+		$email = (string) $request->get_param( 'email' );
+		$user  = get_user_by( 'email', $email );
+
+		if ( ! ( $user instanceof WP_User ) && 'anyone' !== $policy ) {
+			return $generic_response;
+		}
+
+		// Never mint a passwordless link into a high-privilege account: a magic
+		// link proves only mailbox control, and an admin/owner mailbox that is
+		// forwarded, shared, or briefly compromised must not yield a full admin
+		// session without a password. These accounts sign in the ordinary way.
+		// Same generic body, so this is not an is-this-an-admin oracle.
+		if ( $user instanceof WP_User && $this->is_high_privilege( $user ) ) {
+			return $generic_response;
+		}
+
+		// Per-email send throttle (the engine opens the window when it says
+		// "not throttled", so this sits last — ask only when about to send).
+		if ( MagicLink::throttled( $email, self::MAGIC_CONTEXT ) ) {
+			return $generic_response;
+		}
+
+		$minted = MagicLink::mint( $email, self::MAGIC_CONTEXT );
+
+		$link_url = add_query_arg(
+			[
+				'e' => rawurlencode( strtolower( $email ) ),
+				't' => (string) $minted['ts'],
+				'k' => rawurlencode( $minted['token'] ),
+			],
+			rest_url( 'gather-grove/booking/v1/auth/magic' )
+		);
+
+		( new MagicLinkEmail( $email, $link_url, $user instanceof WP_User ? $user : null ) )->send();
+
+		return $generic_response;
+	}
+
+	/**
+	 * GET|POST /gather-grove/v1/auth/magic
+	 *
+	 * The link itself. GET verifies only and renders the confirm interstitial
+	 * — a scanner pre-fetch consumes nothing. POST consumes the token, signs
+	 * the visitor in (creating the account first under the 'anyone' policy),
+	 * and redirects. Renders HTML / issues a redirect and exits — the REST
+	 * serializer never wraps this (the verify_email() precedent).
+	 */
+	public function magic( WP_REST_Request $request ): void {
+		$email = strtolower( (string) $request->get_param( 'e' ) );
+		$ts    = (int) $request->get_param( 't' );
+		$token = (string) $request->get_param( 'k' );
+
+		$policy = (string) SettingsManager::get( 'general.magic_login', 'members' );
+		if ( ! in_array( $policy, [ 'members', 'anyone' ], true ) ) {
+			// Feature turned off after the link went out — treat as expired.
+			$this->render_magic_landing( 'expired' );
+			exit;
+		}
+
+		$is_post = 'POST' === strtoupper( (string) ( $_SERVER['REQUEST_METHOD'] ?? 'GET' ) );
+
+		if ( ! $is_post ) {
+			$status = MagicLink::verify( $email, $ts, $token, self::MAGIC_CONTEXT );
+
+			if ( 'valid' === $status ) {
+				$this->render_magic_confirm( $email, $ts, $token );
+			} else {
+				$this->render_magic_landing( $status );
+			}
+			exit;
+		}
+
+		$status = MagicLink::consume( $email, $ts, $token, self::MAGIC_CONTEXT );
+		if ( 'valid' !== $status ) {
+			$this->render_magic_landing( $status );
+			exit;
+		}
+
+		$user   = get_user_by( 'email', $email );
+		$is_new = false;
+
+		if ( ! ( $user instanceof WP_User ) ) {
+			if ( 'anyone' !== $policy ) {
+				// The account vanished between send and click (or the studio
+				// tightened the policy). The token already proved mailbox
+				// ownership, so there is nothing to leak — but nothing to
+				// sign in to either.
+				$this->render_magic_landing( 'invalid' );
+				exit;
+			}
+
+			$user_id = ClientService::create_passwordless( $email );
+			$user    = is_wp_error( $user_id ) ? false : get_user_by( 'id', (int) $user_id );
+
+			if ( ! ( $user instanceof WP_User ) ) {
+				$this->render_magic_landing( 'invalid' );
+				exit;
+			}
+			$is_new = true;
+		}
+
+		// Belt-and-brace for the issuance rule above: refuse to complete a
+		// passwordless sign-in into a high-privilege account even if a link was
+		// already outstanding (minted before this rule, or the account was
+		// elevated after the link was sent). Admins sign in with a password.
+		if ( $this->is_high_privilege( $user ) ) {
+			$this->render_magic_landing( 'invalid' );
+			exit;
+		}
+
+		// The click proves mailbox ownership — passively verify with its own
+		// audit reason, then start the session. Firing wp_login keeps every
+		// ecosystem listener honest (guest convert, activity, security
+		// plugins) — it is what wp_signon() would have fired.
+		ClientService::verify_email_via_proof( (int) $user->ID, 'magic_link' );
+		wp_set_auth_cookie( (int) $user->ID, true );
+		do_action( 'wp_login', $user->user_login, $user );
+
+		/**
+		 * Fires after a magic-link sign-in completes.
+		 *
+		 * @param int  $user_id The signed-in user.
+		 * @param bool $is_new  True when the account was created by this click.
+		 */
+		do_action( 'gather_grove/booking/magic_login', (int) $user->ID, $is_new );
+
+		$redirect_url = LoginRedirectService::resolve_for_user( (int) $user->ID );
+
+		/**
+		 * Filters the post-sign-in destination for magic-link logins. This is
+		 * the seam the gathergrove.io glue uses for its locked flow (first
+		 * login → profile setup, returning → community home).
+		 *
+		 * @param string $redirect_url Role-resolved default (LoginRedirectService).
+		 * @param int    $user_id      The signed-in user.
+		 * @param bool   $is_new       True when the account was created by this click.
+		 */
+		$redirect_url = (string) apply_filters( 'gather_grove/booking/magic_login_redirect_url', $redirect_url, (int) $user->ID, $is_new );
+
+		wp_safe_redirect( $redirect_url ?: home_url( '/' ) );
+		exit;
+	}
+
+	/**
+	 * The scanner-safe confirm interstitial: a GET landed here and consumed
+	 * nothing; the human clicks through (POST re-submits the same signed
+	 * token as hidden fields). Mirrors BookingApprovalController's confirm
+	 * page so the email-link flows feel consistent.
+	 */
+	private function render_magic_confirm( string $email, int $ts, string $token ): void {
+		$studio_name = (string) SettingsManager::get( 'branding.studio_name', get_bloginfo( 'name' ) );
+		$action_url  = rest_url( 'gather-grove/booking/v1/auth/magic' );
+
+		status_header( 200 );
+		nocache_headers();
+
+		wp_enqueue_style( 'gather-grove-confirmation', GATHER_GROVE_PLUGIN_URL . 'assets/css/gather-grove-confirmation.css', [], GATHER_GROVE_VERSION );
+		header( 'Content-Type: text/html; charset=utf-8' );
+		?>
+<!DOCTYPE html>
+<html lang="<?php echo esc_attr( get_bloginfo( 'language' ) ); ?>">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<meta name="robots" content="noindex,nofollow">
+	<title><?php echo esc_html( sprintf( /* translators: %s: studio name */ __( 'Sign in — %s', 'gather-grove-booking' ), $studio_name ) ); ?></title>
+	<?php wp_print_styles( 'gather-grove-confirmation' ); ?>
+</head>
+<body>
+	<div class="gg-card">
+		<span class="gg-badge"><?php esc_html_e( 'Almost in', 'gather-grove-booking' ); ?></span>
+		<h1 class="gg-booking-h1"><?php esc_html_e( 'One click to confirm', 'gather-grove-booking' ); ?></h1>
+		<p class="gg-booking-msg"><?php esc_html_e( 'Press the button to confirm it\'s you, and you\'re signed in.', 'gather-grove-booking' ); ?></p>
+		<form method="post" action="<?php echo esc_url( $action_url ); ?>">
+			<input type="hidden" name="e" value="<?php echo esc_attr( $email ); ?>">
+			<input type="hidden" name="t" value="<?php echo esc_attr( (string) $ts ); ?>">
+			<input type="hidden" name="k" value="<?php echo esc_attr( $token ); ?>">
+			<p><button type="submit" class="gg-booking-btn"><?php esc_html_e( 'Continue', 'gather-grove-booking' ); ?></button></p>
+		</form>
+	</div>
+	<p class="gg-booking-footer"><?php echo esc_html( $studio_name ); ?> &middot; <?php echo esc_html( gmdate( 'Y' ) ); ?></p>
+</body>
+</html>
+		<?php
+	}
+
+	/**
+	 * The failure landing for a magic link that can no longer sign anyone in.
+	 * Mirrors render_verify_landing() so the email-link flows feel consistent.
+	 *
+	 * @param string $status One of 'expired' | 'used' | 'invalid'.
+	 */
+	private function render_magic_landing( string $status ): void {
+		$studio_name = (string) SettingsManager::get( 'branding.studio_name', get_bloginfo( 'name' ) );
+		$login_url   = (string) SettingsManager::get( 'general.login_page_url', '' );
+		$home_url    = home_url( '/' );
+
+		status_header( 'invalid' === $status ? 400 : 410 );
+		nocache_headers();
+
+		switch ( $status ) {
+			case 'used':
+				$banner  = __( 'This link has done its job', 'gather-grove-booking' );
+				$message = __( 'It was already used to sign in. If that was you on another device, you\'re all set there. Otherwise, request a fresh link — it takes one email.', 'gather-grove-booking' );
+				break;
+
+			case 'expired':
+				$banner  = __( 'This link has expired', 'gather-grove-booking' );
+				$message = __( 'Sign-in links work once, within 24 hours. Request a fresh one — it takes one email.', 'gather-grove-booking' );
+				break;
+
+			default:
+				$banner  = __( 'This link isn\'t valid', 'gather-grove-booking' );
+				$message = __( 'It may have been mistyped or replaced by a newer one. Request a fresh link — it takes one email.', 'gather-grove-booking' );
+				break;
+		}
+
+		wp_enqueue_style( 'gather-grove-confirmation', GATHER_GROVE_PLUGIN_URL . 'assets/css/gather-grove-confirmation.css', [], GATHER_GROVE_VERSION );
+		header( 'Content-Type: text/html; charset=utf-8' );
+		?>
+<!DOCTYPE html>
+<html lang="<?php echo esc_attr( get_bloginfo( 'language' ) ); ?>">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<meta name="robots" content="noindex,nofollow">
+	<title><?php echo esc_html( sprintf( /* translators: %s: studio name */ __( 'Sign in — %s', 'gather-grove-booking' ), $studio_name ) ); ?></title>
+	<?php wp_print_styles( 'gather-grove-confirmation' ); ?>
+</head>
+<body style="--gg-color-accent: #b32d2e;">
+	<div class="gg-card">
+		<span class="gg-badge"><?php esc_html_e( 'Link unavailable', 'gather-grove-booking' ); ?></span>
+		<h1 class="gg-booking-h1"><?php echo esc_html( $banner ); ?></h1>
+		<p class="gg-booking-msg"><?php echo esc_html( $message ); ?></p>
+		<p>
+			<?php if ( '' !== $login_url ) : ?>
+				<a class="gg-booking-btn" href="<?php echo esc_url( $login_url ); ?>">
+					<?php esc_html_e( 'Get a new sign-in link', 'gather-grove-booking' ); ?>
+				</a>
+				<a class="gg-booking-btn gg-booking-btn--secondary" href="<?php echo esc_url( $home_url ); ?>">
+					<?php esc_html_e( 'Back to site', 'gather-grove-booking' ); ?>
+				</a>
+			<?php else : ?>
+				<a class="gg-booking-btn" href="<?php echo esc_url( $home_url ); ?>">
+					<?php esc_html_e( 'Back to site', 'gather-grove-booking' ); ?>
+				</a>
+			<?php endif; ?>
+		</p>
+	</div>
+	<p class="gg-booking-footer"><?php echo esc_html( $studio_name ); ?> &middot; <?php echo esc_html( gmdate( 'Y' ) ); ?></p>
+</body>
+</html>
+		<?php
 	}
 
 	// ---------------------------------------------------------------------------

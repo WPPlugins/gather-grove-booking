@@ -14,16 +14,18 @@ namespace GatherGrove\Booking\Admin\Pages;
 defined( 'ABSPATH' ) || exit;
 
 use GatherGrove\Booking\Admin\Settings\SettingsManager;
+use GatherGrove\Booking\Admin\Ui;
 use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\Services\DemoMode;
 use GatherGrove\Booking\Services\Reports\DemoFilter;
 use GatherGrove\Booking\Services\TransactionService;
+use GatherGrove\Booking\Utilities\Csv;
 use GatherGrove\Booking\Utilities\DateTimeHelper;
 
 final class ReportsPage {
 
-	private const AT_RISK_THRESHOLD_DAYS = 45;
 	private const NO_SHOW_MIN_BOOKINGS   = 5;
+	private const TX_PER_PAGE            = 25; // Rows per page of the transaction log.
 
 	public function init(): void {
 		add_action( 'wp_ajax_gather_grove_export_transactions', [ $this, 'export_csv' ] );
@@ -527,50 +529,6 @@ final class ReportsPage {
 				DemoFilter::flag()
 			)
 		);
-	}
-
-	/**
-	 * Counts attendance rows with status='attended' created inside the window.
-	 * Uses gg_attendance.created_at as the timestamp — the
-	 * SessionCompletionJob (rule 50) stamps it at completion time, and
-	 * manual check-ins via Front Desk / Instructor portal stamp it at
-	 * check-in time, so it's a reasonable approximation of "when the
-	 * attendance happened" without needing the gg_sessions JOIN.
-	 */
-	private function count_attended_30d( string $start, string $end ): int {
-		global $wpdb;
-
-		return (int) $wpdb->get_var( $wpdb->prepare(
-			"SELECT COUNT(*) FROM %i
-			 WHERE status = 'attended'
-			 AND created_at BETWEEN %s AND %s",
-			DbTables::attendance(),
-			$start,
-			$end
-		) );
-	}
-
-	/**
-	 * New gg_clients rows registered in the window. Uses gg_clients.created_at
-	 * — authoritative point at which the client entered the plugin's
-	 * booking system (set by ClientService::get_or_create() at row insert
-	 * time). Different from count_new_clients() above, which counts the
-	 * first-ever booking date — that helper is range-aware and answers
-	 * "who took their first class in this window"; this one answers "who
-	 * created an account in this window," more useful for a 30d signup
-	 * trend metric.
-	 */
-	private function count_new_clients_in_window( string $start, string $end ): int {
-		global $wpdb;
-
-		return (int) $wpdb->get_var( $wpdb->prepare(
-			"SELECT COUNT(*) FROM %i
-			 WHERE created_at BETWEEN %s AND %s AND ( %d = 1 OR is_demo = 0 )",
-			DbTables::clients(),
-			$start,
-			$end,
-			DemoFilter::flag()
-		) );
 	}
 
 	/**
@@ -1333,10 +1291,7 @@ final class ReportsPage {
 
 		$clients = (int) $wpdb->get_var( $wpdb->prepare(
 			"SELECT COUNT( DISTINCT client_id ) FROM %i
-			 WHERE status IN ( 'confirmed', 'attended', 'no_show', 'late_cancel' ) AND client_id IS NOT NULL AND ( %d = 1 OR is_demo = 0 )",
-			DbTables::bookings(),
-			DemoFilter::flag()
-		));
+			 WHERE status IN ( 'confirmed', 'attended', 'no_show', 'late_cancel' ) AND client_id IS NOT NULL AND ( %d = 1 OR is_demo = 0 )", DbTables::bookings(), DemoFilter::flag() ));
 
 		return $clients > 0 ? $revenue / $clients : 0.0;
 	}
@@ -1354,7 +1309,12 @@ final class ReportsPage {
 		// Placeholder order after the three tables: the revenue type list, the demo flag, LIMIT.
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
-				"SELECT c.id AS client_id, c.user_id, u.display_name,
+				"SELECT c.id AS client_id, c.user_id,
+				        COALESCE(
+				          NULLIF( u.display_name, '' ),
+				          NULLIF( c.name, '' ),
+				          NULLIF( hp.name, '' )
+				        ) AS display_name,
 				        COALESCE( SUM( t.amount ), 0 ) AS revenue,
 				        ( SELECT MAX( b.created_at ) FROM %i b
 				          WHERE b.client_id = c.id
@@ -1362,12 +1322,14 @@ final class ReportsPage {
 				 FROM %i t
 				 INNER JOIN %i c ON c.id = t.client_id
 				 LEFT JOIN {$wpdb->users} u ON u.ID = c.user_id
+				 LEFT JOIN %i hp ON hp.id = c.household_parent_id
 				 WHERE FIND_IN_SET( t.type, %s ) AND t.status = 'completed' AND t.amount > 0 AND ( %d = 1 OR t.is_demo = 0 )
-				 GROUP BY c.id, c.user_id, u.display_name
+				 GROUP BY c.id, c.user_id, display_name
 				 ORDER BY revenue DESC
 				 LIMIT %d",
 				DbTables::bookings(),
 				DbTables::transactions(),
+				DbTables::clients(),
 				DbTables::clients(),
 				implode( ',', TransactionService::REVENUE_TYPES ),
 				DemoFilter::flag(),
@@ -1453,8 +1415,19 @@ final class ReportsPage {
 			$wpdb->prepare(
 				"SELECT
 				  t.created_at AS date,
-				  u.display_name AS client,
-				  u.user_email AS email,
+				  COALESCE(
+				    NULLIF( u.display_name, '' ),
+				    NULLIF( c.name, '' ),
+				    NULLIF( hpu.display_name, '' ),
+				    NULLIF( hp.name, '' )
+				  ) AS client,
+				  COALESCE(
+				    NULLIF( u.user_email, '' ),
+				    NULLIF( c.email, '' ),
+				    NULLIF( hpu.user_email, '' ),
+				    NULLIF( hp.email, '' )
+				  ) AS email,
+				  NULLIF( hp.name, '' ) AS payer,
 				  p.post_title AS package,
 				  t.type,
 				  t.amount,
@@ -1465,12 +1438,17 @@ final class ReportsPage {
 				   ON c.id = t.client_id
 				 LEFT JOIN {$wpdb->prefix}users u
 				   ON u.ID = c.user_id
+				 LEFT JOIN %i hp
+				   ON hp.id = c.household_parent_id
+				 LEFT JOIN {$wpdb->prefix}users hpu
+				   ON hpu.ID = hp.user_id
 				 LEFT JOIN {$wpdb->prefix}posts p
 				   ON t.package_id = p.ID
 				 WHERE t.created_at BETWEEN %s AND %s AND ( %d = 1 OR t.is_demo = 0 )
 				   AND ( %s = 'all' OR t.type = %s )
 				 ORDER BY t.created_at DESC",
 				DbTables::transactions(),
+				DbTables::clients(),
 				DbTables::clients(),
 				$start,
 				$end,
@@ -1481,43 +1459,37 @@ final class ReportsPage {
 			ARRAY_A
 		);
 
-		$filename = 'gather-grove-transactions-' . gmdate( 'Y-m-d' ) . '.csv';
+		$lines = static function () use ( $rows ): \Generator {
+			foreach ( $rows as $row ) {
+				yield [
+					! empty( $row['date'] ) ? wp_date( 'Y-m-d H:i:s', strtotime( $row['date'] . ' UTC' ) ) : '',
+					$row['client'],
+					$row['payer'] ?? '',
+					$row['email'],
+					$row['package'],
+					$row['type'],
+					number_format( (float) $row['amount'], 2 ),
+					$row['status'],
+					$row['stripe_id'],
+				];
+			}
+		};
 
-		header( 'Content-Type: text/csv; charset=utf-8' );
-		header( 'Content-Disposition: attachment; filename=' . $filename );
-
-		$output = fopen( 'php://output', 'w' );
-
-		fputcsv( $output, [
-			__( 'Date', 'gather-grove-booking' ),
-			__( 'Client', 'gather-grove-booking' ),
-			__( 'Email', 'gather-grove-booking' ),
-			__( 'Package', 'gather-grove-booking' ),
-			__( 'Type', 'gather-grove-booking' ),
-			__( 'Amount', 'gather-grove-booking' ),
-			__( 'Status', 'gather-grove-booking' ),
-			__( 'Stripe ID', 'gather-grove-booking' ),
-		] );
-
-		foreach ( $rows as $row ) {
-			$row_date = ! empty( $row['date'] )
-				? wp_date( 'Y-m-d H:i:s', strtotime( $row['date'] . ' UTC' ) )
-				: '';
-			fputcsv( $output, [
-				$row_date,
-				$row['client'],
-				$row['email'],
-				$row['package'],
-				$row['type'],
-				number_format( (float) $row['amount'], 2 ),
-				$row['status'],
-				$row['stripe_id'],
-			] );
-		}
-
-		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- streaming CSV to php://output; WP_Filesystem cannot stream.
-		fclose( $output );
-		exit;
+		Csv::stream(
+			'gather-grove-transactions-' . gmdate( 'Y-m-d' ) . '.csv',
+			[
+				__( 'Date', 'gather-grove-booking' ),
+				__( 'Client', 'gather-grove-booking' ),
+				__( 'Paid By', 'gather-grove-booking' ),
+				__( 'Email', 'gather-grove-booking' ),
+				__( 'Package', 'gather-grove-booking' ),
+				__( 'Type', 'gather-grove-booking' ),
+				__( 'Amount', 'gather-grove-booking' ),
+				__( 'Status', 'gather-grove-booking' ),
+				__( 'Stripe ID', 'gather-grove-booking' ),
+			],
+			$lines()
+		);
 	}
 
 	// ---------------------------------------------------------------------
@@ -1561,27 +1533,24 @@ final class ReportsPage {
 			"SELECT 1 FROM %i LIMIT 1", DbTables::transactions() ));
 		$has_any_data = ( $has_any_bookings || $has_any_transactions ) ? 1 : 0;
 
-		?>
-		<div class="wrap gg-booking-reports-wrap">
-			<h1 class="wp-heading-inline"><?php esc_html_e( 'Reports', 'gather-grove-booking' ); ?></h1>
-			<hr class="wp-header-end">
+		Ui::page_open( __( 'Reports', 'gather-grove-booking' ), '', null, '', 'gg-booking-reports-wrap' );
 
-			<?php if ( 0 === $has_any_data ) : ?>
-				<div class="gg-empty-state">
-					<span class="gg-empty-state__icon" aria-hidden="true">📊</span>
-					<h3 class="gg-empty-state__title"><?php esc_html_e( 'No data to report on yet.', 'gather-grove-booking' ); ?></h3>
-					<p class="gg-empty-state__description">
-						<?php esc_html_e( 'Reports come alive once your studio starts taking bookings, selling packages, and processing payments. Revenue, booking health, client insights, and a full transaction log will all appear here automatically.', 'gather-grove-booking' ); ?>
-					</p>
-					<a href="<?php echo esc_url( admin_url( 'admin.php?page=gg-booking-dashboard' ) ); ?>" class="button button-primary">
-						<?php esc_html_e( 'Back to Dashboard', 'gather-grove-booking' ); ?>
-					</a>
-				</div>
-				</div><?php // close .wrap early — skip the rest of the page when empty. ?>
-				<?php
-				return;
-			endif;
-			?>
+		if ( 0 === $has_any_data ) {
+			Ui::empty_state(
+				__( 'No data to report on yet.', 'gather-grove-booking' ),
+				__( 'Reports come alive once your studio starts taking bookings, selling packages, and processing payments. Revenue, booking health, client insights, and a full transaction log will all appear here automatically.', 'gather-grove-booking' ),
+				sprintf(
+					'<a href="%s" class="button button-primary">%s</a>',
+					esc_url( admin_url( 'admin.php?page=gg-booking-dashboard' ) ),
+					esc_html__( 'Back to Dashboard', 'gather-grove-booking' )
+				),
+				'📊'
+			);
+			Ui::page_close(); // Skip the rest of the page when empty.
+
+			return;
+		}
+		?>
 
 			<?php $this->render_snapshot( $snapshots, $currency ); ?>
 
@@ -1612,27 +1581,27 @@ final class ReportsPage {
 				|| $wpdb->get_var( $wpdb->prepare( 'SELECT 1 FROM %i WHERE created_at BETWEEN %s AND %s LIMIT 1', DbTables::transactions(), $win_start, $win_end ) );
 			$first_display  = '' !== $first_activity ? date_i18n( (string) get_option( 'date_format' ), strtotime( $first_activity ) ) : '';
 			?>
-			<?php if ( ! $window_has_data ) : ?>
-				<div class="notice notice-info inline gg-booking-reports-window-note gg-booking-notice">
-					<p><?php
-					printf(
+			<?php
+			if ( ! $window_has_data ) {
+				Ui::banner(
+					sprintf(
 						/* translators: %s: date the studio's history begins */
-						esc_html__( 'No activity in the selected range. Your studio\'s history begins %s — widen the range or pick another period to see data here.', 'gather-grove-booking' ),
-						esc_html( $first_display )
-					);
-					?></p>
-				</div>
-			<?php elseif ( '' !== $first_activity && $win_start < $first_activity ) : ?>
-				<div class="notice notice-info inline gg-booking-reports-window-note gg-booking-notice">
-					<p><?php
-					printf(
+						__( 'No activity in the selected range. Your studio\'s history begins %s — widen the range or pick another period to see data here.', 'gather-grove-booking' ),
+						$first_display
+					),
+					'info'
+				);
+			} elseif ( '' !== $first_activity && $win_start < $first_activity ) {
+				Ui::banner(
+					sprintf(
 						/* translators: %s: date of the studio's first recorded activity */
-						esc_html__( 'This range starts before your first recorded activity (%s); earlier dates simply have nothing to show.', 'gather-grove-booking' ),
-						esc_html( $first_display )
-					);
-					?></p>
-				</div>
-			<?php endif; ?>
+						__( 'This range starts before your first recorded activity (%s); earlier dates simply have nothing to show.', 'gather-grove-booking' ),
+						$first_display
+					),
+					'info'
+				);
+			}
+			?>
 
 			<?php $this->render_kpi_bar( $kpis, $currency, $comparison_label ); ?>
 
@@ -1657,19 +1626,16 @@ final class ReportsPage {
 			// (rule 131), headline KPI bar, and metric chart above all stay
 			// free — the "where are we right now" view every studio needs.
 			
-			?>
 
-		</div>
-
-		<?php
+		Ui::page_close();
 	}
 
 	private function render_filters( string $range, string $date_from, string $date_to, string $type ): void {
 		?>
-		<div class="gg-booking-reports-filters">
+		<?php Ui::card_open( '', '', '', 'gg-booking-reports-filters' ); ?>
 			<form method="get" action="">
 				<input type="hidden" name="page" value="gg-booking-reports">
-				<div class="gg-booking-filter-row">
+				<?php Ui::toolbar_open(); ?>
 					<select name="range" id="gg-booking-range-select">
 						<?php
 						// Catalog §9.4 — 12 presets with the Stripe-pattern
@@ -1687,7 +1653,7 @@ final class ReportsPage {
 						?>
 					</select>
 
-					<div id="gg-booking-custom-range" style="display:<?php echo 'custom' === $range ? 'flex' : 'none'; ?>; gap:8px; align-items:center;">
+					<div id="gg-booking-custom-range" class="gg-booking-custom-range" style="display:<?php echo 'custom' === $range ? 'flex' : 'none'; ?>;">
 						<input type="date" name="date_from" value="<?php echo esc_attr( $date_from ); ?>">
 						<span><?php esc_html_e( 'to', 'gather-grove-booking' ); ?></span>
 						<input type="date" name="date_to" value="<?php echo esc_attr( $date_to ); ?>">
@@ -1726,14 +1692,14 @@ final class ReportsPage {
 					// include demo-flagged rows in every report aggregation.
 					if ( DemoMode::is_active() ) :
 						?>
-						<label class="gg-booking-demo-data-toggle" style="display:inline-flex; align-items:center; gap:4px; margin-left:8px;" title="<?php esc_attr_e( 'Demo Mode is on. By default reports hide demo bookings; check this to include them for QA.', 'gather-grove-booking' ); ?>">
+						<label class="gg-booking-demo-data-toggle" title="<?php esc_attr_e( 'Demo Mode is on. By default reports hide demo bookings; check this to include them for QA.', 'gather-grove-booking' ); ?>">
 							<input type="checkbox" name="gg_demo_data" value="1" <?php checked( DemoFilter::include_demo() ); ?>>
 							<?php esc_html_e( 'Include demo data', 'gather-grove-booking' ); ?>
 						</label>
 					<?php endif; ?>
-				</div>
+				<?php Ui::toolbar_close(); ?>
 			</form>
-		</div>
+		<?php Ui::card_close(); ?>
 		<?php
 	}
 
@@ -1795,7 +1761,7 @@ final class ReportsPage {
 
 			<div class="gg-booking-snapshot__cards">
 				<?php foreach ( $cards as $card ) : ?>
-					<div class="gg-booking-snapshot__card">
+					<div class="gg-card gg-card--accent gg-booking-snapshot__card">
 						<span class="gg-booking-snapshot__icon" aria-hidden="true"><?php
 							// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static, developer-authored SVG.
 							echo wp_kses( $icons[ $card['stat'] ] ?? '', \GatherGrove\Booking\Utilities\WidgetKses::allowed() );
@@ -1829,10 +1795,19 @@ final class ReportsPage {
 	 * semantics. Position is absolute, anchored below the trigger.
 	 */
 	private function render_tooltip_trigger( string $tooltip_text, string $context_label ): void {
+		echo wp_kses( $this->tooltip_trigger_html( $tooltip_text, $context_label ), \GatherGrove\Booking\Utilities\WidgetKses::allowed() );
+	}
+
+	/**
+	 * The tooltip trigger as already-escaped markup — for a card head's
+	 * `$actions_html`, where the "?" sits beside the drilldown's title.
+	 */
+	private function tooltip_trigger_html( string $tooltip_text, string $context_label ): string {
 		if ( '' === $tooltip_text ) {
-			return;
+			return '';
 		}
-		printf(
+
+		return sprintf(
 			'<span class="gg-booking-tooltip" role="presentation">'
 				. '<button type="button" class="gg-booking-tooltip__trigger" aria-label="%s">?</button>'
 				. '<span class="gg-booking-tooltip__body" role="tooltip">%s</span>'
@@ -1993,7 +1968,7 @@ final class ReportsPage {
 			$value = $kpis[ $key ]['value'];
 			$delta = $kpis[ $key ]['delta'];
 
-			echo '<div class="gg-booking-stat-card gg-booking-kpi-card">';
+			echo '<div class="gg-card gg-card--accent gg-booking-stat-card gg-booking-kpi-card">';
 			echo '<div class="gg-booking-stat-card__value">';
 			// KPI bar is a tight context — abbreviate above 10K (catalog §9.5).
 			echo esc_html( $this->format_kpi_value( (float) $value, $cfg['format'], $currency, true ) );
@@ -2208,7 +2183,7 @@ final class ReportsPage {
 
 		<?php /* Card 1 — Top performers (catalog §3.1, multi-block) */ ?>
 		<div class="gg-booking-panel-stats gg-booking-panel-stats--hero">
-			<div class="gg-booking-panel-stat gg-booking-panel-stat--multi">
+			<div class="gg-card gg-card--accent gg-booking-panel-stat gg-booking-panel-stat--multi">
 				<div class="gg-booking-panel-stat__label">
 					<?php esc_html_e( 'Top performers', 'gather-grove-booking' ); ?>
 					<?php $this->render_tooltip_trigger(
@@ -2261,7 +2236,7 @@ final class ReportsPage {
 			$is_recurring_placeholder = 0.0 === (float) $recurring['recurring'] && 0.0 === (float) $recurring['one_time'];
 			$share_class              = 'gg-booking-panel-stat__value' . ( $is_recurring_placeholder ? ' gg-booking-panel-stat__value--placeholder' : '' );
 			?>
-			<div class="gg-booking-panel-stat">
+			<div class="gg-card gg-card--accent gg-booking-panel-stat">
 				<span class="gg-booking-panel-stat__label">
 					<?php esc_html_e( 'Recurring share', 'gather-grove-booking' ); ?>
 					<?php $this->render_tooltip_trigger(
@@ -2293,7 +2268,7 @@ final class ReportsPage {
 			$is_arpm_placeholder = 0.0 === $arpm;
 			$arpm_class          = 'gg-booking-panel-stat__value' . ( $is_arpm_placeholder ? ' gg-booking-panel-stat__value--placeholder' : '' );
 			?>
-			<div class="gg-booking-panel-stat">
+			<div class="gg-card gg-card--accent gg-booking-panel-stat">
 				<span class="gg-booking-panel-stat__label">
 					<?php echo esc_html( $arpm_label ); ?>
 					<?php $this->render_tooltip_trigger( $arpm_tip, $arpm_label ); ?>
@@ -2310,7 +2285,7 @@ final class ReportsPage {
 			$refund_tip   = __( 'Percentage of revenue refunded this period. Watch list above 3%.', 'gather-grove-booking' );
 			$is_refund_placeholder = 0.0 === $refund;
 			$refund_value_class    = 'gg-booking-panel-stat__value' . ( $is_refund_placeholder ? ' gg-booking-panel-stat__value--placeholder' : '' );
-			$refund_card_class     = 'gg-booking-panel-stat' . ( $refund > 3.0 ? ' gg-booking-panel-stat--warning' : '' );
+			$refund_card_class     = 'gg-card gg-card--accent gg-booking-panel-stat' . ( $refund > 3.0 ? ' gg-booking-panel-stat--warning' : '' );
 			?>
 			<div class="<?php echo esc_attr( $refund_card_class ); ?>">
 				<span class="gg-booking-panel-stat__label">
@@ -2324,39 +2299,39 @@ final class ReportsPage {
 		</div>
 
 		<?php /* Card 2 — Revenue by category (catalog §3.2) */ ?>
-		<div class="gg-booking-report-section">
-			<h3 class="gg-booking-report-section__heading">
-				<?php esc_html_e( 'Revenue by category', 'gather-grove-booking' ); ?>
-				<?php $this->render_tooltip_trigger(
-					__( 'How each class category contributes to revenue this period. Drop-in and invoice payments only — package and membership revenue spans multiple categories and is not attributable to one.', 'gather-grove-booking' ),
-					__( 'Revenue by category', 'gather-grove-booking' )
-				); ?>
-			</h3>
-
-			<?php if ( empty( $by_cat ) ) : ?>
-				<p class="gg-booking-no-results"><?php esc_html_e( 'No category-tagged revenue in this period.', 'gather-grove-booking' ); ?></p>
-			<?php else : ?>
-				<table class="wp-list-table widefat fixed striped">
-					<thead>
-						<tr>
-							<th><?php esc_html_e( 'Category', 'gather-grove-booking' ); ?></th>
-							<th><?php esc_html_e( 'Revenue', 'gather-grove-booking' ); ?></th>
-							<th><?php esc_html_e( 'Share', 'gather-grove-booking' ); ?></th>
-						</tr>
-					</thead>
-					<tbody>
-						<?php foreach ( $by_cat as $row ) : ?>
-							<tr>
-								<td><strong><?php echo esc_html( $row['label'] ); ?></strong></td>
-								<td><?php echo esc_html( $this->format_kpi_value( (float) $row['revenue'], 'currency', $currency ) ); ?></td>
-								<td><?php echo esc_html( number_format_i18n( (float) $row['share'], 1 ) ) . '%'; ?></td>
-							</tr>
-						<?php endforeach; ?>
-					</tbody>
-				</table>
-			<?php endif; ?>
-		</div>
 		<?php
+		$this->drilldown_card_open(
+			__( 'Revenue by category', 'gather-grove-booking' ),
+			__( 'How each class category contributes to revenue this period. Drop-in and invoice payments only — package and membership revenue spans multiple categories and is not attributable to one.', 'gather-grove-booking' )
+		);
+		Ui::table_open( [
+			__( 'Category', 'gather-grove-booking' ),
+			__( 'Revenue', 'gather-grove-booking' ),
+			__( 'Share', 'gather-grove-booking' ),
+		] );
+		if ( empty( $by_cat ) ) :
+			Ui::empty_row( __( 'No category-tagged revenue in this period.', 'gather-grove-booking' ), 3 );
+		else :
+			foreach ( $by_cat as $row ) :
+				?>
+				<tr>
+					<td class="gg-booking-table__primary"><?php echo esc_html( $row['label'] ); ?></td>
+					<td><?php echo esc_html( $this->format_kpi_value( (float) $row['revenue'], 'currency', $currency ) ); ?></td>
+					<td><?php echo esc_html( number_format_i18n( (float) $row['share'], 1 ) ) . '%'; ?></td>
+				</tr>
+				<?php
+			endforeach;
+		endif;
+		Ui::table_close();
+		Ui::card_close();
+	}
+
+	/**
+	 * Opens one drilldown card: the catalog title with its "?" tooltip
+	 * beside it, on the table surface unless `$table` is false.
+	 */
+	private function drilldown_card_open( string $title, string $tooltip, bool $table = true ): void {
+		Ui::card_open( $title, '', $this->tooltip_trigger_html( $tooltip, $title ), $table ? 'gg-booking-card--table' : '' );
 	}
 
 	/**
@@ -2381,168 +2356,112 @@ final class ReportsPage {
 		?>
 
 		<?php /* Card 1 — Top classes by revenue (catalog §4.1) */ ?>
-		<div class="gg-booking-report-section">
-			<h3 class="gg-booking-report-section__heading">
-				<?php esc_html_e( 'Top classes by revenue', 'gather-grove-booking' ); ?>
-				<?php $this->render_tooltip_trigger(
-					__( 'Classes ranked by total revenue this period. Includes per-class average price and total bookings. Drop-in and invoice payments only — package and membership revenue spans multiple classes and is not attributable to one.', 'gather-grove-booking' ),
-					__( 'Top classes by revenue', 'gather-grove-booking' )
-				); ?>
-			</h3>
-
-			<?php if ( empty( $top_revenue ) ) : ?>
-				<p class="gg-booking-no-results"><?php esc_html_e( 'No class-attributable revenue in this period.', 'gather-grove-booking' ); ?></p>
-			<?php else : ?>
-				<table class="wp-list-table widefat fixed striped">
-					<thead>
-						<tr>
-							<th><?php esc_html_e( 'Class', 'gather-grove-booking' ); ?></th>
-							<th><?php esc_html_e( 'Bookings', 'gather-grove-booking' ); ?></th>
-							<th><?php esc_html_e( 'Avg price', 'gather-grove-booking' ); ?></th>
-							<th><?php esc_html_e( 'Revenue', 'gather-grove-booking' ); ?></th>
-						</tr>
-					</thead>
-					<tbody>
-						<?php foreach ( $top_revenue as $row ) :
-							$class_link = $row->class_id ? get_edit_post_link( (int) $row->class_id ) : '';
-						?>
-							<tr>
-								<td>
-									<?php if ( $class_link ) : ?>
-										<a href="<?php echo esc_url( $class_link ); ?>"><strong><?php echo esc_html( $row->class_name ?? __( '(deleted class)', 'gather-grove-booking' ) ); ?></strong></a>
-									<?php else : ?>
-										<strong><?php echo esc_html( $row->class_name ?? __( '(deleted class)', 'gather-grove-booking' ) ); ?></strong>
-									<?php endif; ?>
-								</td>
-								<td><?php echo esc_html( number_format_i18n( (int) $row->bookings ) ); ?></td>
-								<td><?php echo esc_html( $this->format_kpi_value( (float) $row->avg_price, 'currency', $currency ) ); ?></td>
-								<td><strong><?php echo esc_html( $this->format_kpi_value( (float) $row->revenue, 'currency', $currency ) ); ?></strong></td>
-							</tr>
-						<?php endforeach; ?>
-					</tbody>
-				</table>
-			<?php endif; ?>
-		</div>
+		<?php
+		$this->drilldown_card_open(
+			__( 'Top classes by revenue', 'gather-grove-booking' ),
+			__( 'Classes ranked by total revenue this period. Includes per-class average price and total bookings. Drop-in and invoice payments only — package and membership revenue spans multiple classes and is not attributable to one.', 'gather-grove-booking' )
+		);
+		Ui::table_open( [
+			__( 'Class', 'gather-grove-booking' ),
+			__( 'Bookings', 'gather-grove-booking' ),
+			__( 'Avg price', 'gather-grove-booking' ),
+			__( 'Revenue', 'gather-grove-booking' ),
+		] );
+		if ( empty( $top_revenue ) ) :
+			Ui::empty_row( __( 'No class-attributable revenue in this period.', 'gather-grove-booking' ), 4 );
+		else :
+			foreach ( $top_revenue as $row ) :
+				?>
+				<tr>
+					<td class="gg-booking-table__primary"><?php $this->class_name_cell( $row ); ?></td>
+					<td><?php echo esc_html( number_format_i18n( (int) $row->bookings ) ); ?></td>
+					<td><?php echo esc_html( $this->format_kpi_value( (float) $row->avg_price, 'currency', $currency ) ); ?></td>
+					<td><strong><?php echo esc_html( $this->format_kpi_value( (float) $row->revenue, 'currency', $currency ) ); ?></strong></td>
+				</tr>
+				<?php
+			endforeach;
+		endif;
+		Ui::table_close();
+		Ui::card_close();
+		?>
 
 		<?php /* Card 2 — Top classes by bookings (catalog §4.2) */ ?>
-		<div class="gg-booking-report-section">
-			<h3 class="gg-booking-report-section__heading">
-				<?php esc_html_e( 'Top classes by bookings', 'gather-grove-booking' ); ?>
-				<?php $this->render_tooltip_trigger(
-					__( 'Classes ranked by total bookings this period. Includes average occupancy percentage.', 'gather-grove-booking' ),
-					__( 'Top classes by bookings', 'gather-grove-booking' )
-				); ?>
-			</h3>
-
-			<?php if ( empty( $top_bookings ) ) : ?>
-				<p class="gg-booking-no-results"><?php esc_html_e( 'No bookings in this period.', 'gather-grove-booking' ); ?></p>
-			<?php else : ?>
-				<table class="wp-list-table widefat fixed striped">
-					<thead>
-						<tr>
-							<th><?php esc_html_e( 'Class', 'gather-grove-booking' ); ?></th>
-							<th><?php esc_html_e( 'Bookings', 'gather-grove-booking' ); ?></th>
-							<th><?php esc_html_e( 'Avg occupancy', 'gather-grove-booking' ); ?></th>
-						</tr>
-					</thead>
-					<tbody>
-						<?php foreach ( $top_bookings as $row ) :
-							$class_link = $row->class_id ? get_edit_post_link( (int) $row->class_id ) : '';
-							$occupancy  = $row->avg_occupancy; // null = unlimited capacity (no meaningful %)
-						?>
-							<tr>
-								<td>
-									<?php if ( $class_link ) : ?>
-										<a href="<?php echo esc_url( $class_link ); ?>"><strong><?php echo esc_html( $row->class_name ?? __( '(deleted class)', 'gather-grove-booking' ) ); ?></strong></a>
-									<?php else : ?>
-										<strong><?php echo esc_html( $row->class_name ?? __( '(deleted class)', 'gather-grove-booking' ) ); ?></strong>
-									<?php endif; ?>
-								</td>
-								<td><strong><?php echo esc_html( number_format_i18n( (int) $row->bookings ) ); ?></strong></td>
-								<td>
-									<?php if ( null === $occupancy ) : ?>
-										<span class="gg-booking-panel-stat__value--placeholder" title="<?php esc_attr_e( 'Unlimited capacity — occupancy not applicable', 'gather-grove-booking' ); ?>">—</span>
-									<?php else : ?>
-										<div class="gg-booking-fill-bar">
-											<div class="gg-booking-fill-bar__track">
-												<div class="gg-booking-fill-bar__fill" style="width:<?php echo esc_attr( (string) min( 100.0, (float) $occupancy ) ); ?>%;"></div>
-											</div>
-											<span class="gg-booking-fill-bar__label"><?php echo esc_html( number_format_i18n( (float) $occupancy, 1 ) ) . '%'; ?></span>
-										</div>
-									<?php endif; ?>
-								</td>
-							</tr>
-						<?php endforeach; ?>
-					</tbody>
-				</table>
-			<?php endif; ?>
-		</div>
+		<?php
+		$this->drilldown_card_open(
+			__( 'Top classes by bookings', 'gather-grove-booking' ),
+			__( 'Classes ranked by total bookings this period. Includes average occupancy percentage.', 'gather-grove-booking' )
+		);
+		Ui::table_open( [
+			__( 'Class', 'gather-grove-booking' ),
+			__( 'Bookings', 'gather-grove-booking' ),
+			__( 'Avg occupancy', 'gather-grove-booking' ),
+		] );
+		if ( empty( $top_bookings ) ) :
+			Ui::empty_row( __( 'No bookings in this period.', 'gather-grove-booking' ), 3 );
+		else :
+			foreach ( $top_bookings as $row ) :
+				?>
+				<tr>
+					<td class="gg-booking-table__primary"><?php $this->class_name_cell( $row ); ?></td>
+					<td><strong><?php echo esc_html( number_format_i18n( (int) $row->bookings ) ); ?></strong></td>
+					<td><?php $this->fill_bar_cell( $row->avg_occupancy, __( 'Unlimited capacity — occupancy not applicable', 'gather-grove-booking' ) ); ?></td>
+				</tr>
+				<?php
+			endforeach;
+		endif;
+		Ui::table_close();
+		Ui::card_close();
+		?>
 
 		<?php /* Card 3 — Class fill heatmap (catalog §4.3, showcase) */ ?>
-		<div class="gg-booking-report-section">
-			<h3 class="gg-booking-report-section__heading">
-				<?php esc_html_e( 'Class fill heatmap', 'gather-grove-booking' ); ?>
-				<?php $this->render_tooltip_trigger(
-					__( 'Average class occupancy by day and time. Darker = fuller. Reveals where you have capacity and where classes are turning people away.', 'gather-grove-booking' ),
-					__( 'Class fill heatmap', 'gather-grove-booking' )
-				); ?>
-			</h3>
-			<?php $this->render_fill_heatmap( $heatmap ); ?>
-		</div>
+		<?php
+		$this->drilldown_card_open(
+			__( 'Class fill heatmap', 'gather-grove-booking' ),
+			__( 'Average class occupancy by day and time. Darker = fuller. Reveals where you have capacity and where classes are turning people away.', 'gather-grove-booking' ),
+			false
+		);
+		$this->render_fill_heatmap( $heatmap );
+		Ui::card_close();
+		?>
 
 		<?php /* Card 4 — No-show rate by class (catalog §4.4) */ ?>
-		<div class="gg-booking-report-section">
-			<h3 class="gg-booking-report-section__heading">
-				<?php esc_html_e( 'No-show rate by class', 'gather-grove-booking' ); ?>
-				<?php $this->render_tooltip_trigger(
-					__( "Percentage of booked spots that didn't check in, ranked by class. Above 15% suggests pricing or scheduling needs review.", 'gather-grove-booking' ),
-					__( 'No-show rate by class', 'gather-grove-booking' )
-				); ?>
-			</h3>
-
-			<?php if ( empty( $no_show ) ) : ?>
-				<p class="gg-booking-no-results">
-					<?php
-					printf(
-						/* translators: %d: minimum bookings threshold */
-						esc_html__( 'Not enough data — no class has the minimum %d bookings yet.', 'gather-grove-booking' ),
-						(int) self::NO_SHOW_MIN_BOOKINGS
-					);
-					?>
-				</p>
-			<?php else : ?>
-				<table class="wp-list-table widefat fixed striped">
-					<thead>
-						<tr>
-							<th><?php esc_html_e( 'Class', 'gather-grove-booking' ); ?></th>
-							<th><?php esc_html_e( 'Bookings', 'gather-grove-booking' ); ?></th>
-							<th><?php esc_html_e( 'No-shows', 'gather-grove-booking' ); ?></th>
-							<th><?php esc_html_e( 'No-show rate', 'gather-grove-booking' ); ?></th>
-						</tr>
-					</thead>
-					<tbody>
-						<?php foreach ( $no_show as $row ) :
-							$class_link = $row->class_id ? get_edit_post_link( (int) $row->class_id ) : '';
-							$rate       = (float) $row->no_show_rate;
-							$rate_class = 'gg-booking-rate' . ( $rate >= 15.0 ? ' gg-booking-rate--warn' : '' );
-						?>
-							<tr>
-								<td>
-									<?php if ( $class_link ) : ?>
-										<a href="<?php echo esc_url( $class_link ); ?>"><strong><?php echo esc_html( $row->class_name ?? __( '(deleted class)', 'gather-grove-booking' ) ); ?></strong></a>
-									<?php else : ?>
-										<strong><?php echo esc_html( $row->class_name ?? __( '(deleted class)', 'gather-grove-booking' ) ); ?></strong>
-									<?php endif; ?>
-								</td>
-								<td><?php echo esc_html( number_format_i18n( (int) $row->bookings ) ); ?></td>
-								<td><?php echo esc_html( number_format_i18n( (int) $row->no_shows ) ); ?></td>
-								<td><strong class="<?php echo esc_attr( $rate_class ); ?>"><?php echo esc_html( number_format_i18n( $rate, 1 ) ) . '%'; ?></strong></td>
-							</tr>
-						<?php endforeach; ?>
-					</tbody>
-				</table>
-			<?php endif; ?>
-		</div>
+		<?php
+		$this->drilldown_card_open(
+			__( 'No-show rate by class', 'gather-grove-booking' ),
+			__( "Percentage of booked spots that didn't check in, ranked by class. Above 15% suggests pricing or scheduling needs review.", 'gather-grove-booking' )
+		);
+		Ui::table_open( [
+			__( 'Class', 'gather-grove-booking' ),
+			__( 'Bookings', 'gather-grove-booking' ),
+			__( 'No-shows', 'gather-grove-booking' ),
+			__( 'No-show rate', 'gather-grove-booking' ),
+		] );
+		if ( empty( $no_show ) ) :
+			Ui::empty_row(
+				sprintf(
+					/* translators: %d: minimum bookings threshold */
+					__( 'Not enough data — no class has the minimum %d bookings yet.', 'gather-grove-booking' ),
+					(int) self::NO_SHOW_MIN_BOOKINGS
+				),
+				4
+			);
+		else :
+			foreach ( $no_show as $row ) :
+				$rate       = (float) $row->no_show_rate;
+				$rate_class = 'gg-booking-rate' . ( $rate >= 15.0 ? ' gg-booking-rate--warn' : '' );
+				?>
+				<tr>
+					<td class="gg-booking-table__primary"><?php $this->class_name_cell( $row ); ?></td>
+					<td><?php echo esc_html( number_format_i18n( (int) $row->bookings ) ); ?></td>
+					<td><?php echo esc_html( number_format_i18n( (int) $row->no_shows ) ); ?></td>
+					<td><strong class="<?php echo esc_attr( $rate_class ); ?>"><?php echo esc_html( number_format_i18n( $rate, 1 ) ) . '%'; ?></strong></td>
+				</tr>
+				<?php
+			endforeach;
+		endif;
+		Ui::table_close();
+		Ui::card_close();
+		?>
 
 		<?php /* Card 5 — Waitlist conversion (catalog §4.5). §9.7: hidden entirely when the waitlist feature has never been used. */ ?>
 		<?php if ( ! empty( $data['waitlist_used'] ) ) : ?>
@@ -2551,7 +2470,7 @@ final class ReportsPage {
 			$is_wl_placeholder = (int) $waitlist['offers'] === 0;
 			$wl_value_class    = 'gg-booking-panel-stat__value' . ( $is_wl_placeholder ? ' gg-booking-panel-stat__value--placeholder' : '' );
 			?>
-			<div class="gg-booking-panel-stat">
+			<div class="gg-card gg-card--accent gg-booking-panel-stat">
 				<span class="gg-booking-panel-stat__label">
 					<?php esc_html_e( 'Waitlist conversion', 'gather-grove-booking' ); ?>
 					<?php $this->render_tooltip_trigger(
@@ -2591,9 +2510,8 @@ final class ReportsPage {
 	 */
 	private function render_fill_heatmap( array $heatmap ): void {
 		if ( empty( $heatmap['has_data'] ) ) {
-			?>
-			<p class="gg-booking-no-results"><?php esc_html_e( 'No sessions in this range. Try expanding the date selector above.', 'gather-grove-booking' ); ?></p>
-			<?php
+			Ui::empty_state( __( 'No sessions in this range. Try expanding the date selector above.', 'gather-grove-booking' ), '', '', '', true );
+
 			return;
 		}
 
@@ -2726,6 +2644,53 @@ final class ReportsPage {
 	}
 
 	/**
+	 * A class name, linked to its edit screen when the class still exists.
+	 *
+	 * @param object $row A drilldown row carrying `class_id` + `class_name`.
+	 */
+	private function class_name_cell( object $row ): void {
+		$class_link = ! empty( $row->class_id ) ? get_edit_post_link( (int) $row->class_id ) : '';
+		$name       = (string) ( $row->class_name ?? __( '(deleted class)', 'gather-grove-booking' ) );
+
+		if ( $class_link ) {
+			printf( '<a href="%s">%s</a>', esc_url( $class_link ), esc_html( $name ) );
+
+			return;
+		}
+
+		echo esc_html( $name );
+	}
+
+	/**
+	 * A fill-rate bar with its percentage, or a muted em-dash when the
+	 * rate is null (unlimited capacity — no meaningful %). The bar width
+	 * is the datum itself, so it stays inline.
+	 *
+	 * @param float|int|string|null $rate  0–100, or null.
+	 * @param string                $title Tooltip for the null case.
+	 */
+	private function fill_bar_cell( $rate, string $title = '' ): void {
+		if ( null === $rate ) {
+			printf(
+				'<span class="gg-booking-panel-stat__value--placeholder"%s>—</span>',
+				'' !== $title ? ' title="' . esc_attr( $title ) . '"' : ''
+			);
+
+			return;
+		}
+
+		$rate = (float) $rate;
+		?>
+		<div class="gg-booking-fill-bar">
+			<div class="gg-booking-fill-bar__track">
+				<div class="gg-booking-fill-bar__fill" style="width:<?php echo esc_attr( (string) min( 100.0, $rate ) ); ?>%;"></div>
+			</div>
+			<span class="gg-booking-fill-bar__label"><?php echo esc_html( number_format_i18n( $rate, 1 ) ) . '%'; ?></span>
+		</div>
+		<?php
+	}
+
+	/**
 	 * Renders one stat card inside a drilldown `.gg-booking-panel-stats` grid.
 	 * Mirrors the Snapshot card shape and reuses `format_kpi_value()` so the
 	 * em-dash empty-state treatment (catalog §9.2) cascades through every
@@ -2735,7 +2700,7 @@ final class ReportsPage {
 		$formatted     = $this->format_kpi_value( $value, $format, $currency );
 		$is_placeholder = 0.0 === $value;
 		$value_class    = 'gg-booking-panel-stat__value' . ( $is_placeholder ? ' gg-booking-panel-stat__value--placeholder' : '' );
-		$item_class     = 'gg-booking-panel-stat' . ( '' !== $modifier ? ' gg-booking-panel-stat--' . $modifier : '' );
+		$item_class     = 'gg-card gg-card--accent gg-booking-panel-stat' . ( '' !== $modifier ? ' gg-booking-panel-stat--' . $modifier : '' );
 		?>
 		<div class="<?php echo esc_attr( $item_class ); ?>">
 			<span class="gg-booking-panel-stat__label">
@@ -2795,15 +2760,13 @@ final class ReportsPage {
 		</div>
 
 		<?php /* Card 5 — Client value (catalog §5.5): avg LTV + top clients */ ?>
-		<div class="gg-booking-report-section">
-			<h3 class="gg-booking-report-section__heading">
-				<?php esc_html_e( 'Client value', 'gather-grove-booking' ); ?>
-				<?php $this->render_tooltip_trigger(
-					__( 'Average lifetime value across all clients, plus your top clients by total revenue.', 'gather-grove-booking' ),
-					__( 'Client value', 'gather-grove-booking' )
-				); ?>
-			</h3>
-
+		<?php
+		$this->drilldown_card_open(
+			__( 'Client value', 'gather-grove-booking' ),
+			__( 'Average lifetime value across all clients, plus your top clients by total revenue.', 'gather-grove-booking' ),
+			false
+		);
+		?>
 			<div class="gg-booking-panel-stats">
 				<?php $this->render_panel_stat(
 					__( 'Average lifetime value', 'gather-grove-booking' ),
@@ -2815,49 +2778,45 @@ final class ReportsPage {
 				); ?>
 			</div>
 
-			<?php if ( empty( $top ) ) : ?>
-				<p class="gg-booking-no-results"><?php esc_html_e( 'No client revenue in the books yet.', 'gather-grove-booking' ); ?></p>
-			<?php else : ?>
-				<table class="wp-list-table widefat fixed striped">
-					<thead>
-						<tr>
-							<th><?php esc_html_e( 'Top clients by revenue', 'gather-grove-booking' ); ?></th>
-							<th><?php esc_html_e( 'Lifetime revenue', 'gather-grove-booking' ); ?></th>
-							<th><?php esc_html_e( 'Last booking', 'gather-grove-booking' ); ?></th>
-						</tr>
-					</thead>
-					<tbody>
-						<?php foreach ( $top as $row ) :
-							$name       = $row->display_name ?: __( '(no name)', 'gather-grove-booking' );
-							$client_url = $row->user_id ? add_query_arg(
-								[
-									'page'    => 'gg-booking-clients',
-									'view'    => 'detail',
-									'user_id' => (int) $row->user_id,
-								],
-								admin_url( 'admin.php' )
-							) : '';
-							$last = $row->last_at
-								? wp_date( 'M j, Y', strtotime( $row->last_at . ' UTC' ) )
-								: __( 'Never', 'gather-grove-booking' );
-						?>
-							<tr>
-								<td>
-									<?php if ( $client_url ) : ?>
-										<a href="<?php echo esc_url( $client_url ); ?>"><strong><?php echo esc_html( $name ); ?></strong></a>
-									<?php else : ?>
-										<strong><?php echo esc_html( $name ); ?></strong>
-									<?php endif; ?>
-								</td>
-								<td><strong><?php echo esc_html( $this->format_kpi_value( (float) $row->revenue, 'currency', $currency ) ); ?></strong></td>
-								<td><?php echo esc_html( $last ); ?></td>
-							</tr>
-						<?php endforeach; ?>
-					</tbody>
-				</table>
-			<?php endif; ?>
-		</div>
-		<?php
+			<?php
+			Ui::table_open( [
+				__( 'Top clients by revenue', 'gather-grove-booking' ),
+				__( 'Lifetime revenue', 'gather-grove-booking' ),
+				__( 'Last booking', 'gather-grove-booking' ),
+			] );
+			if ( empty( $top ) ) :
+				Ui::empty_row( __( 'No client revenue in the books yet.', 'gather-grove-booking' ), 3 );
+			else :
+				foreach ( $top as $row ) :
+					$name       = $row->display_name ?: __( '(no name)', 'gather-grove-booking' );
+					$client_url = $row->user_id ? add_query_arg(
+						[
+							'page'    => 'gg-booking-clients',
+							'view'    => 'detail',
+							'user_id' => (int) $row->user_id,
+						],
+						admin_url( 'admin.php' )
+					) : '';
+					$last = $row->last_at
+						? wp_date( 'M j, Y', strtotime( $row->last_at . ' UTC' ) )
+						: __( 'Never', 'gather-grove-booking' );
+					?>
+					<tr>
+						<td class="gg-booking-table__primary">
+							<?php if ( $client_url ) : ?>
+								<a href="<?php echo esc_url( $client_url ); ?>"><?php echo esc_html( $name ); ?></a>
+							<?php else : ?>
+								<?php echo esc_html( $name ); ?>
+							<?php endif; ?>
+						</td>
+						<td><strong><?php echo esc_html( $this->format_kpi_value( (float) $row->revenue, 'currency', $currency ) ); ?></strong></td>
+						<td><?php echo esc_html( $last ); ?></td>
+					</tr>
+					<?php
+				endforeach;
+			endif;
+			Ui::table_close();
+			Ui::card_close();
 	}
 
 	/**
@@ -2872,9 +2831,8 @@ final class ReportsPage {
 		$instructors = $data['instructors'] ?? [];
 
 		if ( empty( $instructors ) ) {
-			?>
-			<p class="gg-booking-no-results"><?php esc_html_e( 'No instructor activity in this period.', 'gather-grove-booking' ); ?></p>
-			<?php
+			Ui::empty_state( __( 'No instructor activity in this period.', 'gather-grove-booking' ), '', '', '', true );
+
 			return;
 		}
 
@@ -2890,7 +2848,11 @@ final class ReportsPage {
 		usort( $by_friction, static fn( $a, $b ): int => ( $b->cancellations + $b->subs ) <=> ( $a->cancellations + $a->subs ) );
 		?>
 
-		<div class="gg-booking-instructor-filter">
+		<?php
+		// Per-instructor filter: `#gg-instructor-filter` / `data-role` and
+		// every row's `data-instructor` are what gather-grove-admin.js scopes on.
+		Ui::toolbar_open( 'gg-booking-instructor-filter' );
+		?>
 			<label for="gg-instructor-filter" class="screen-reader-text"><?php esc_html_e( 'Filter by instructor', 'gather-grove-booking' ); ?></label>
 			<select id="gg-instructor-filter" data-role="gg-instructor-filter">
 				<option value=""><?php esc_html_e( 'All instructors', 'gather-grove-booking' ); ?></option>
@@ -2898,136 +2860,129 @@ final class ReportsPage {
 					<option value="<?php echo esc_attr( (string) $i->id ); ?>"><?php echo esc_html( $i->name ); ?></option>
 				<?php endforeach; ?>
 			</select>
-		</div>
+		<?php Ui::toolbar_close(); ?>
 
 		<?php /* Card 1 — Classes taught (catalog §6.1) */ ?>
-		<div class="gg-booking-report-section">
-			<h3 class="gg-booking-report-section__heading">
-				<?php esc_html_e( 'Classes taught by instructor', 'gather-grove-booking' ); ?>
-				<?php $this->render_tooltip_trigger( __( 'Total classes taught by each instructor this period.', 'gather-grove-booking' ), __( 'Classes taught by instructor', 'gather-grove-booking' ) ); ?>
-			</h3>
-			<table class="wp-list-table widefat fixed striped">
-				<thead><tr>
-					<th><?php esc_html_e( 'Instructor', 'gather-grove-booking' ); ?></th>
-					<th><?php esc_html_e( 'Classes taught', 'gather-grove-booking' ); ?></th>
-				</tr></thead>
-				<tbody>
-					<?php foreach ( $by_taught as $i ) : ?>
-						<tr data-instructor="<?php echo esc_attr( (string) $i->id ); ?>">
-							<td><strong><?php echo esc_html( $i->name ); ?></strong></td>
-							<td><?php echo esc_html( number_format_i18n( $i->classes_taught ) ); ?></td>
-						</tr>
-					<?php endforeach; ?>
-				</tbody>
-			</table>
-		</div>
+		<?php
+		$this->drilldown_card_open(
+			__( 'Classes taught by instructor', 'gather-grove-booking' ),
+			__( 'Total classes taught by each instructor this period.', 'gather-grove-booking' )
+		);
+		Ui::table_open( [
+			__( 'Instructor', 'gather-grove-booking' ),
+			__( 'Classes taught', 'gather-grove-booking' ),
+		] );
+		foreach ( $by_taught as $i ) :
+			?>
+			<tr data-instructor="<?php echo esc_attr( (string) $i->id ); ?>">
+				<td class="gg-booking-table__primary"><?php echo esc_html( $i->name ); ?></td>
+				<td><?php echo esc_html( number_format_i18n( $i->classes_taught ) ); ?></td>
+			</tr>
+			<?php
+		endforeach;
+		Ui::table_close();
+		Ui::card_close();
+		?>
 
 		<?php /* Card 2 — Average class fill, horizontal bars (catalog §6.2) */ ?>
-		<div class="gg-booking-report-section">
-			<h3 class="gg-booking-report-section__heading">
-				<?php esc_html_e( 'Average class fill by instructor', 'gather-grove-booking' ); ?>
-				<?php $this->render_tooltip_trigger( __( 'Average occupancy across classes taught by each instructor this period.', 'gather-grove-booking' ), __( 'Average class fill by instructor', 'gather-grove-booking' ) ); ?>
-			</h3>
-			<table class="wp-list-table widefat fixed striped">
-				<thead><tr>
-					<th><?php esc_html_e( 'Instructor', 'gather-grove-booking' ); ?></th>
-					<th><?php esc_html_e( 'Average fill', 'gather-grove-booking' ); ?></th>
-				</tr></thead>
-				<tbody>
-					<?php foreach ( $by_fill as $i ) : ?>
-						<tr data-instructor="<?php echo esc_attr( (string) $i->id ); ?>">
-							<td><strong><?php echo esc_html( $i->name ); ?></strong></td>
-							<td>
-								<?php if ( null === $i->fill_rate ) : ?>
-									<span class="gg-booking-panel-stat__value--placeholder" title="<?php esc_attr_e( 'Unlimited-capacity classes only — fill not applicable', 'gather-grove-booking' ); ?>">—</span>
-								<?php else : ?>
-									<div class="gg-booking-fill-bar">
-										<div class="gg-booking-fill-bar__track">
-											<div class="gg-booking-fill-bar__fill" style="width:<?php echo esc_attr( (string) min( 100.0, (float) $i->fill_rate ) ); ?>%;"></div>
-										</div>
-										<span class="gg-booking-fill-bar__label"><?php echo esc_html( number_format_i18n( (float) $i->fill_rate, 1 ) ) . '%'; ?></span>
-									</div>
-								<?php endif; ?>
-							</td>
-						</tr>
-					<?php endforeach; ?>
-				</tbody>
-			</table>
-		</div>
+		<?php
+		$this->drilldown_card_open(
+			__( 'Average class fill by instructor', 'gather-grove-booking' ),
+			__( 'Average occupancy across classes taught by each instructor this period.', 'gather-grove-booking' )
+		);
+		Ui::table_open( [
+			__( 'Instructor', 'gather-grove-booking' ),
+			__( 'Average fill', 'gather-grove-booking' ),
+		] );
+		foreach ( $by_fill as $i ) :
+			?>
+			<tr data-instructor="<?php echo esc_attr( (string) $i->id ); ?>">
+				<td class="gg-booking-table__primary"><?php echo esc_html( $i->name ); ?></td>
+				<td><?php $this->fill_bar_cell( $i->fill_rate, __( 'Unlimited-capacity classes only — fill not applicable', 'gather-grove-booking' ) ); ?></td>
+			</tr>
+			<?php
+		endforeach;
+		Ui::table_close();
+		Ui::card_close();
+		?>
 
 		<?php /* Card 3 — Revenue by instructor (catalog §6.3) */ ?>
-		<div class="gg-booking-report-section">
-			<h3 class="gg-booking-report-section__heading">
-				<?php esc_html_e( 'Revenue by instructor', 'gather-grove-booking' ); ?>
-				<?php $this->render_tooltip_trigger( __( 'Revenue attributed to each instructor based on their classes this period. Drop-in and invoice payments only — package and membership revenue spans multiple classes and is not attributable to one.', 'gather-grove-booking' ), __( 'Revenue by instructor', 'gather-grove-booking' ) ); ?>
-			</h3>
-			<table class="wp-list-table widefat fixed striped">
-				<thead><tr>
-					<th><?php esc_html_e( 'Instructor', 'gather-grove-booking' ); ?></th>
-					<th><?php esc_html_e( 'Revenue', 'gather-grove-booking' ); ?></th>
-				</tr></thead>
-				<tbody>
-					<?php foreach ( $by_revenue as $i ) : ?>
-						<tr data-instructor="<?php echo esc_attr( (string) $i->id ); ?>">
-							<td><strong><?php echo esc_html( $i->name ); ?></strong></td>
-							<td><?php echo esc_html( $this->format_kpi_value( (float) $i->revenue, 'currency', $currency ) ); ?></td>
-						</tr>
-					<?php endforeach; ?>
-				</tbody>
-			</table>
-		</div>
+		<?php
+		$this->drilldown_card_open(
+			__( 'Revenue by instructor', 'gather-grove-booking' ),
+			__( 'Revenue attributed to each instructor based on their classes this period. Drop-in and invoice payments only — package and membership revenue spans multiple classes and is not attributable to one.', 'gather-grove-booking' )
+		);
+		Ui::table_open( [
+			__( 'Instructor', 'gather-grove-booking' ),
+			__( 'Revenue', 'gather-grove-booking' ),
+		] );
+		foreach ( $by_revenue as $i ) :
+			?>
+			<tr data-instructor="<?php echo esc_attr( (string) $i->id ); ?>">
+				<td class="gg-booking-table__primary"><?php echo esc_html( $i->name ); ?></td>
+				<td><?php echo esc_html( $this->format_kpi_value( (float) $i->revenue, 'currency', $currency ) ); ?></td>
+			</tr>
+			<?php
+		endforeach;
+		Ui::table_close();
+		Ui::card_close();
+		?>
 
 		<?php /* Card 4 — Cancellations and subs (catalog §6.4) */ ?>
-		<div class="gg-booking-report-section">
-			<h3 class="gg-booking-report-section__heading">
-				<?php esc_html_e( 'Cancellations and subs by instructor', 'gather-grove-booking' ); ?>
-				<?php $this->render_tooltip_trigger( __( 'Number of classes canceled or covered by a substitute, per instructor this period.', 'gather-grove-booking' ), __( 'Cancellations and subs by instructor', 'gather-grove-booking' ) ); ?>
-			</h3>
-			<table class="wp-list-table widefat fixed striped">
-				<thead><tr>
-					<th><?php esc_html_e( 'Instructor', 'gather-grove-booking' ); ?></th>
-					<th><?php esc_html_e( 'Cancellations', 'gather-grove-booking' ); ?></th>
-					<th><?php esc_html_e( 'Substituted', 'gather-grove-booking' ); ?></th>
-				</tr></thead>
-				<tbody>
-					<?php foreach ( $by_friction as $i ) : ?>
-						<tr data-instructor="<?php echo esc_attr( (string) $i->id ); ?>">
-							<td><strong><?php echo esc_html( $i->name ); ?></strong></td>
-							<td><?php echo esc_html( number_format_i18n( $i->cancellations ) ); ?></td>
-							<td><?php echo esc_html( number_format_i18n( $i->subs ) ); ?></td>
-						</tr>
-					<?php endforeach; ?>
-				</tbody>
-			</table>
-		</div>
+		<?php
+		$this->drilldown_card_open(
+			__( 'Cancellations and subs by instructor', 'gather-grove-booking' ),
+			__( 'Number of classes canceled or covered by a substitute, per instructor this period.', 'gather-grove-booking' )
+		);
+		Ui::table_open( [
+			__( 'Instructor', 'gather-grove-booking' ),
+			__( 'Cancellations', 'gather-grove-booking' ),
+			__( 'Substituted', 'gather-grove-booking' ),
+		] );
+		foreach ( $by_friction as $i ) :
+			?>
+			<tr data-instructor="<?php echo esc_attr( (string) $i->id ); ?>">
+				<td class="gg-booking-table__primary"><?php echo esc_html( $i->name ); ?></td>
+				<td><?php echo esc_html( number_format_i18n( $i->cancellations ) ); ?></td>
+				<td><?php echo esc_html( number_format_i18n( $i->subs ) ); ?></td>
+			</tr>
+			<?php
+		endforeach;
+		Ui::table_close();
+		Ui::card_close();
+		?>
 
 		<?php /* Card 5 — Instructor payouts, grayed placeholder (catalog §6.5) */ ?>
-		<div class="gg-booking-report-section">
-			<h3 class="gg-booking-report-section__heading">
-				<?php esc_html_e( 'Instructor payouts', 'gather-grove-booking' ); ?>
-				<?php $this->render_tooltip_trigger( __( 'Per-instructor payouts based on configured pay rules. Coming in v1.3 with the pay rules engine. CSV-exportable for payroll.', 'gather-grove-booking' ), __( 'Instructor payouts', 'gather-grove-booking' ) ); ?>
-			</h3>
-			<div class="gg-booking-coming-soon">
-				<span class="gg-booking-coming-soon__badge"><?php esc_html_e( 'Coming soon — v1.3', 'gather-grove-booking' ); ?></span>
-				<table class="wp-list-table widefat fixed striped" aria-hidden="true">
-					<thead><tr>
-						<th><?php esc_html_e( 'Instructor', 'gather-grove-booking' ); ?></th>
-						<th><?php esc_html_e( 'Classes taught', 'gather-grove-booking' ); ?></th>
-						<th><?php esc_html_e( 'Payout', 'gather-grove-booking' ); ?></th>
-					</tr></thead>
-					<tbody>
-						<?php foreach ( $by_taught as $i ) : ?>
-							<tr data-instructor="<?php echo esc_attr( (string) $i->id ); ?>">
-								<td><strong><?php echo esc_html( $i->name ); ?></strong></td>
-								<td><?php echo esc_html( number_format_i18n( $i->classes_taught ) ); ?></td>
-								<td>—</td>
-							</tr>
-						<?php endforeach; ?>
-					</tbody>
-				</table>
-			</div>
-		</div>
 		<?php
+		$this->drilldown_card_open(
+			__( 'Instructor payouts', 'gather-grove-booking' ),
+			__( 'Per-instructor payouts based on configured pay rules. Coming in v1.3 with the pay rules engine. CSV-exportable for payroll.', 'gather-grove-booking' )
+		);
+		?>
+			<div class="gg-booking-coming-soon">
+				<?php Ui::badge( __( 'Coming soon — v1.3', 'gather-grove-booking' ), 'neutral' ); ?>
+				<div aria-hidden="true">
+					<?php
+					Ui::table_open( [
+						__( 'Instructor', 'gather-grove-booking' ),
+						__( 'Classes taught', 'gather-grove-booking' ),
+						__( 'Payout', 'gather-grove-booking' ),
+					] );
+					foreach ( $by_taught as $i ) :
+						?>
+						<tr data-instructor="<?php echo esc_attr( (string) $i->id ); ?>">
+							<td class="gg-booking-table__primary"><?php echo esc_html( $i->name ); ?></td>
+							<td><?php echo esc_html( number_format_i18n( $i->classes_taught ) ); ?></td>
+							<td>—</td>
+						</tr>
+						<?php
+					endforeach;
+					Ui::table_close();
+					?>
+				</div>
+			</div>
+		<?php
+		Ui::card_close();
 	}
 
 	/**
@@ -3041,9 +2996,8 @@ final class ReportsPage {
 		// §9.7 graceful hiding — no promo codes ever created = feature absent.
 		// Show one calm line instead of four em-dash cards nudging an unused feature.
 		if ( empty( $data['has_codes'] ) ) {
-			?>
-			<p class="gg-booking-no-results"><?php esc_html_e( 'No promo codes yet. Create one under Promo Codes and redemptions will show up here.', 'gather-grove-booking' ); ?></p>
-			<?php
+			Ui::empty_state( __( 'No promo codes yet. Create one under Promo Codes and redemptions will show up here.', 'gather-grove-booking' ), '', '', '', true );
+
 			return;
 		}
 
@@ -3056,7 +3010,7 @@ final class ReportsPage {
 		?>
 		<?php /* Card 1 — Promo redemptions (catalog §8.1) */ ?>
 		<div class="gg-booking-panel-stats">
-			<div class="gg-booking-panel-stat">
+			<div class="gg-card gg-card--accent gg-booking-panel-stat">
 				<span class="gg-booking-panel-stat__label">
 					<?php esc_html_e( 'Promo redemptions', 'gather-grove-booking' ); ?>
 					<?php $this->render_tooltip_trigger( __( 'Total promo code redemptions this period, with discount value applied.', 'gather-grove-booking' ), __( 'Promo redemptions', 'gather-grove-booking' ) ); ?>
@@ -3079,11 +3033,13 @@ final class ReportsPage {
 		</div>
 
 		<?php /* Card 2 — Revenue from promotions (catalog §8.2, 3-value stack, net headline) */ ?>
-		<div class="gg-booking-report-section">
-			<h3 class="gg-booking-report-section__heading">
-				<?php esc_html_e( 'Revenue from promotions', 'gather-grove-booking' ); ?>
-				<?php $this->render_tooltip_trigger( __( 'Total revenue from transactions where a promo code was applied this period. Revenue is the gross value; net contribution is what you collected after the discount.', 'gather-grove-booking' ), __( 'Revenue from promotions', 'gather-grove-booking' ) ); ?>
-			</h3>
+		<?php
+		$this->drilldown_card_open(
+			__( 'Revenue from promotions', 'gather-grove-booking' ),
+			__( 'Total revenue from transactions where a promo code was applied this period. Revenue is the gross value; net contribution is what you collected after the discount.', 'gather-grove-booking' ),
+			false
+		);
+		?>
 			<div class="gg-booking-promo-stack">
 				<div class="gg-booking-promo-stack__row">
 					<span class="gg-booking-promo-stack__value"><?php echo esc_html( $this->format_kpi_value( $revenue, 'currency', $currency ) ); ?></span>
@@ -3098,7 +3054,7 @@ final class ReportsPage {
 					<span class="gg-booking-promo-stack__label"><?php esc_html_e( 'Net contribution', 'gather-grove-booking' ); ?></span>
 				</div>
 			</div>
-		</div>
+		<?php Ui::card_close(); ?>
 
 		<?php /* Card 3 — New clients from promotions (catalog §8.3) */ ?>
 		<div class="gg-booking-panel-stats">
@@ -3113,37 +3069,35 @@ final class ReportsPage {
 		</div>
 
 		<?php /* Card 4 — Top promotions by net contribution (catalog §8.4) */ ?>
-		<div class="gg-booking-report-section">
-			<h3 class="gg-booking-report-section__heading">
-				<?php esc_html_e( 'Top promotions by net contribution', 'gather-grove-booking' ); ?>
-				<?php $this->render_tooltip_trigger( __( 'Promo codes ranked by net revenue contribution (revenue earned minus discount given) — the most profitable promos to repeat, which is often not the most redeemed.', 'gather-grove-booking' ), __( 'Top promotions by net contribution', 'gather-grove-booking' ) ); ?>
-			</h3>
-			<?php if ( empty( $top ) ) : ?>
-				<p class="gg-booking-no-results"><?php esc_html_e( 'No promo redemptions in this period.', 'gather-grove-booking' ); ?></p>
-			<?php else : ?>
-				<table class="wp-list-table widefat fixed striped">
-					<thead><tr>
-						<th><?php esc_html_e( 'Code', 'gather-grove-booking' ); ?></th>
-						<th><?php esc_html_e( 'Redemptions', 'gather-grove-booking' ); ?></th>
-						<th><?php esc_html_e( 'Revenue', 'gather-grove-booking' ); ?></th>
-						<th><?php esc_html_e( 'Discount', 'gather-grove-booking' ); ?></th>
-						<th><?php esc_html_e( 'Net contribution', 'gather-grove-booking' ); ?></th>
-					</tr></thead>
-					<tbody>
-						<?php foreach ( $top as $row ) : ?>
-							<tr>
-								<td><strong><?php echo esc_html( $row->code ); ?></strong></td>
-								<td><?php echo esc_html( number_format_i18n( $row->redemptions ) ); ?></td>
-								<td><?php echo esc_html( $this->format_kpi_value( $row->revenue, 'currency', $currency ) ); ?></td>
-								<td><?php echo esc_html( $this->format_kpi_value( $row->discount, 'currency', $currency ) ); ?></td>
-								<td><strong class="<?php echo esc_attr( $row->net >= 0 ? 'gg-booking-net--positive' : 'gg-booking-net--negative' ); ?>"><?php echo esc_html( $this->format_kpi_value( $row->net, 'currency', $currency ) ); ?></strong></td>
-							</tr>
-						<?php endforeach; ?>
-					</tbody>
-				</table>
-			<?php endif; ?>
-		</div>
 		<?php
+		$this->drilldown_card_open(
+			__( 'Top promotions by net contribution', 'gather-grove-booking' ),
+			__( 'Promo codes ranked by net revenue contribution (revenue earned minus discount given) — the most profitable promos to repeat, which is often not the most redeemed.', 'gather-grove-booking' )
+		);
+		Ui::table_open( [
+			__( 'Code', 'gather-grove-booking' ),
+			__( 'Redemptions', 'gather-grove-booking' ),
+			__( 'Revenue', 'gather-grove-booking' ),
+			__( 'Discount', 'gather-grove-booking' ),
+			__( 'Net contribution', 'gather-grove-booking' ),
+		] );
+		if ( empty( $top ) ) :
+			Ui::empty_row( __( 'No promo redemptions in this period.', 'gather-grove-booking' ), 5 );
+		else :
+			foreach ( $top as $row ) :
+				?>
+				<tr>
+					<td class="gg-booking-table__primary"><?php echo esc_html( $row->code ); ?></td>
+					<td><?php echo esc_html( number_format_i18n( $row->redemptions ) ); ?></td>
+					<td><?php echo esc_html( $this->format_kpi_value( $row->revenue, 'currency', $currency ) ); ?></td>
+					<td><?php echo esc_html( $this->format_kpi_value( $row->discount, 'currency', $currency ) ); ?></td>
+					<td><strong class="<?php echo esc_attr( $row->net >= 0 ? 'gg-booking-net--positive' : 'gg-booking-net--negative' ); ?>"><?php echo esc_html( $this->format_kpi_value( $row->net, 'currency', $currency ) ); ?></strong></td>
+				</tr>
+				<?php
+			endforeach;
+		endif;
+		Ui::table_close();
+		Ui::card_close();
 	}
 
 	/**
@@ -3164,45 +3118,43 @@ final class ReportsPage {
 		$total   = (int) ( $sources['total'] ?? 0 );
 		?>
 		<?php /* Card 1 — Booking sources (catalog §7.1) */ ?>
-		<div class="gg-booking-report-section">
-			<h3 class="gg-booking-report-section__heading">
-				<?php esc_html_e( 'Booking sources', 'gather-grove-booking' ); ?>
-				<?php $this->render_tooltip_trigger( __( 'Where bookings originated this period: client portal, admin entries, package redemptions, and other channels.', 'gather-grove-booking' ), __( 'Booking sources', 'gather-grove-booking' ) ); ?>
-			</h3>
-			<?php if ( $total <= 0 ) : ?>
-				<p class="gg-booking-no-results"><?php esc_html_e( 'No bookings in this period.', 'gather-grove-booking' ); ?></p>
-			<?php else :
-				$buckets = [
-					'portal'    => __( 'Client portal', 'gather-grove-booking' ),
-					'admin'     => __( 'Admin entries', 'gather-grove-booking' ),
-					'package'   => __( 'Package redemptions', 'gather-grove-booking' ),
-					'comp_free' => __( 'Comp / free', 'gather-grove-booking' ),
-				];
-			?>
-				<table class="wp-list-table widefat fixed striped">
-					<thead><tr>
-						<th><?php esc_html_e( 'Source', 'gather-grove-booking' ); ?></th>
-						<th><?php esc_html_e( 'Bookings', 'gather-grove-booking' ); ?></th>
-						<th><?php esc_html_e( 'Share', 'gather-grove-booking' ); ?></th>
-					</tr></thead>
-					<tbody>
-						<?php foreach ( $buckets as $key => $label ) :
-							$n = (int) ( $sources[ $key ] ?? 0 );
-							if ( $n <= 0 ) {
-								continue;
-							}
-							$share = ( $n / $total ) * 100.0;
-						?>
-							<tr>
-								<td><strong><?php echo esc_html( $label ); ?></strong></td>
-								<td><?php echo esc_html( number_format_i18n( $n ) ); ?></td>
-								<td><?php echo esc_html( number_format_i18n( $share, 1 ) ) . '%'; ?></td>
-							</tr>
-						<?php endforeach; ?>
-					</tbody>
-				</table>
-			<?php endif; ?>
-		</div>
+		<?php
+		$this->drilldown_card_open(
+			__( 'Booking sources', 'gather-grove-booking' ),
+			__( 'Where bookings originated this period: client portal, admin entries, package redemptions, and other channels.', 'gather-grove-booking' )
+		);
+		Ui::table_open( [
+			__( 'Source', 'gather-grove-booking' ),
+			__( 'Bookings', 'gather-grove-booking' ),
+			__( 'Share', 'gather-grove-booking' ),
+		] );
+		if ( $total <= 0 ) :
+			Ui::empty_row( __( 'No bookings in this period.', 'gather-grove-booking' ), 3 );
+		else :
+			$buckets = [
+				'portal'    => __( 'Client portal', 'gather-grove-booking' ),
+				'admin'     => __( 'Admin entries', 'gather-grove-booking' ),
+				'package'   => __( 'Package redemptions', 'gather-grove-booking' ),
+				'comp_free' => __( 'Comp / free', 'gather-grove-booking' ),
+			];
+			foreach ( $buckets as $key => $label ) :
+				$n = (int) ( $sources[ $key ] ?? 0 );
+				if ( $n <= 0 ) {
+					continue;
+				}
+				$share = ( $n / $total ) * 100.0;
+				?>
+				<tr>
+					<td class="gg-booking-table__primary"><?php echo esc_html( $label ); ?></td>
+					<td><?php echo esc_html( number_format_i18n( $n ) ); ?></td>
+					<td><?php echo esc_html( number_format_i18n( $share, 1 ) ) . '%'; ?></td>
+				</tr>
+				<?php
+			endforeach;
+		endif;
+		Ui::table_close();
+		Ui::card_close();
+		?>
 
 		<?php /* Cards 2 + 3 — Cancellation rate + No-show rate (catalog §7.2-7.3) */ ?>
 		<div class="gg-booking-panel-stats">
@@ -3231,40 +3183,29 @@ final class ReportsPage {
 		</p>
 
 		<?php /* Card 4 — Peak vs off-peak capacity (catalog §7.4; aggregate in v1.1) */ ?>
-		<div class="gg-booking-report-section">
-			<h3 class="gg-booking-report-section__heading">
-				<?php esc_html_e( 'Peak vs off-peak capacity', 'gather-grove-booking' ); ?>
-				<?php $this->render_tooltip_trigger( __( 'How class capacity is being used in peak hours (weekday evenings + weekend mornings) versus off-peak. Reveals where you have room to add classes and where you\'re already constrained.', 'gather-grove-booking' ), __( 'Peak vs off-peak capacity', 'gather-grove-booking' ) ); ?>
-			</h3>
-			<?php
-			$pf = $peak['peak_fill'] ?? null;
-			$of = $peak['offpeak_fill'] ?? null;
-			if ( null === $pf && null === $of ) : ?>
-				<p class="gg-booking-no-results"><?php esc_html_e( 'No capacity-bearing sessions in this period.', 'gather-grove-booking' ); ?></p>
-			<?php else : ?>
-				<table class="wp-list-table widefat fixed striped">
-					<tbody>
-						<?php foreach ( [ [ __( 'Peak hours', 'gather-grove-booking' ), $pf ], [ __( 'Off-peak hours', 'gather-grove-booking' ), $of ] ] as $pair ) : ?>
-							<tr>
-								<td><strong><?php echo esc_html( $pair[0] ); ?></strong></td>
-								<td>
-									<?php if ( null === $pair[1] ) : ?>
-										<span class="gg-booking-panel-stat__value--placeholder">—</span>
-									<?php else : ?>
-										<div class="gg-booking-fill-bar">
-											<div class="gg-booking-fill-bar__track">
-												<div class="gg-booking-fill-bar__fill" style="width:<?php echo esc_attr( (string) min( 100.0, (float) $pair[1] ) ); ?>%;"></div>
-											</div>
-											<span class="gg-booking-fill-bar__label"><?php echo esc_html( number_format_i18n( (float) $pair[1], 1 ) ) . '%'; ?></span>
-										</div>
-									<?php endif; ?>
-								</td>
-							</tr>
-						<?php endforeach; ?>
-					</tbody>
-				</table>
-			<?php endif; ?>
-		</div>
+		<?php
+		$this->drilldown_card_open(
+			__( 'Peak vs off-peak capacity', 'gather-grove-booking' ),
+			__( 'How class capacity is being used in peak hours (weekday evenings + weekend mornings) versus off-peak. Reveals where you have room to add classes and where you\'re already constrained.', 'gather-grove-booking' )
+		);
+		$pf = $peak['peak_fill'] ?? null;
+		$of = $peak['offpeak_fill'] ?? null;
+		if ( null === $pf && null === $of ) :
+			Ui::empty_state( __( 'No capacity-bearing sessions in this period.', 'gather-grove-booking' ), '', '', '', true );
+		else :
+			Ui::table_open( [] ); // A key/value readout: no heading row.
+			foreach ( [ [ __( 'Peak hours', 'gather-grove-booking' ), $pf ], [ __( 'Off-peak hours', 'gather-grove-booking' ), $of ] ] as $pair ) :
+				?>
+				<tr>
+					<td class="gg-booking-table__primary"><?php echo esc_html( $pair[0] ); ?></td>
+					<td><?php $this->fill_bar_cell( $pair[1] ); ?></td>
+				</tr>
+				<?php
+			endforeach;
+			Ui::table_close();
+		endif;
+		Ui::card_close();
+		?>
 
 		<?php
 		/* Card 5 — Room capacity (catalog §7.5, §9.7 four-state). States 1
@@ -3273,51 +3214,44 @@ final class ReportsPage {
 		$total_rooms = (int) ( $rooms['total_configured'] ?? 0 );
 		$room_rows   = $rooms['rows'] ?? [];
 		if ( $total_rooms > 1 && ! empty( $room_rows ) ) :
-		?>
-			<div class="gg-booking-report-section">
-				<h3 class="gg-booking-report-section__heading">
-					<?php esc_html_e( 'Room capacity', 'gather-grove-booking' ); ?>
-					<?php $this->render_tooltip_trigger( __( 'How class capacity is being used across each room this period. Helps identify underused rooms and overburdened ones.', 'gather-grove-booking' ), __( 'Room capacity', 'gather-grove-booking' ) ); ?>
-				</h3>
-				<?php if ( 1 === count( $room_rows ) ) :
-					$only = $room_rows[0]; ?>
-					<?php /* State 3 — multi-room studio, only one room used this period. */ ?>
-					<p class="gg-booking-report-section__note">
-						<?php
-						printf(
-							/* translators: 1: room name, 2: fill percentage */
-							esc_html__( 'Active room this period: %1$s (%2$s fill). Other rooms had no bookings in this window.', 'gather-grove-booking' ),
-							'<strong>' . esc_html( $only->name ) . '</strong>',
-							esc_html( number_format_i18n( (float) $only->fill_rate, 1 ) ) . '%'
-						);
-						?>
-					</p>
-				<?php else : ?>
-					<?php /* State 2 — multi-room studio, all rooms used: ranked bars. */ ?>
-					<table class="wp-list-table widefat fixed striped">
-						<thead><tr>
-							<th><?php esc_html_e( 'Room', 'gather-grove-booking' ); ?></th>
-							<th><?php esc_html_e( 'Capacity used', 'gather-grove-booking' ); ?></th>
-						</tr></thead>
-						<tbody>
-							<?php foreach ( $room_rows as $room ) : ?>
-								<tr>
-									<td><strong><?php echo esc_html( $room->name ); ?></strong></td>
-									<td>
-										<div class="gg-booking-fill-bar">
-											<div class="gg-booking-fill-bar__track">
-												<div class="gg-booking-fill-bar__fill" style="width:<?php echo esc_attr( (string) min( 100.0, (float) $room->fill_rate ) ); ?>%;"></div>
-											</div>
-											<span class="gg-booking-fill-bar__label"><?php echo esc_html( number_format_i18n( (float) $room->fill_rate, 1 ) ) . '%'; ?></span>
-										</div>
-									</td>
-								</tr>
-							<?php endforeach; ?>
-						</tbody>
-					</table>
-				<?php endif; ?>
-			</div>
-		<?php endif; ?>
-		<?php
+			$single_room = ( 1 === count( $room_rows ) );
+			$this->drilldown_card_open(
+				__( 'Room capacity', 'gather-grove-booking' ),
+				__( 'How class capacity is being used across each room this period. Helps identify underused rooms and overburdened ones.', 'gather-grove-booking' ),
+				! $single_room
+			);
+			if ( $single_room ) :
+				$only = $room_rows[0];
+				/* State 3 — multi-room studio, only one room used this period. */
+				?>
+				<p class="gg-booking-report-section__note">
+					<?php
+					printf(
+						/* translators: 1: room name, 2: fill percentage */
+						esc_html__( 'Active room this period: %1$s (%2$s fill). Other rooms had no bookings in this window.', 'gather-grove-booking' ),
+						'<strong>' . esc_html( $only->name ) . '</strong>',
+						esc_html( number_format_i18n( (float) $only->fill_rate, 1 ) ) . '%'
+					);
+					?>
+				</p>
+				<?php
+			else :
+				/* State 2 — multi-room studio, all rooms used: ranked bars. */
+				Ui::table_open( [
+					__( 'Room', 'gather-grove-booking' ),
+					__( 'Capacity used', 'gather-grove-booking' ),
+				] );
+				foreach ( $room_rows as $room ) :
+					?>
+					<tr>
+						<td class="gg-booking-table__primary"><?php echo esc_html( $room->name ); ?></td>
+						<td><?php $this->fill_bar_cell( $room->fill_rate ); ?></td>
+					</tr>
+					<?php
+				endforeach;
+				Ui::table_close();
+			endif;
+			Ui::card_close();
+		endif;
 	}
 }

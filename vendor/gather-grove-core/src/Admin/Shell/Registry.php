@@ -151,7 +151,9 @@ final class Registry {
 	private function normalise( array $module ): array {
 		return [
 			'id'                => (string) $module['id'],
-			'label'             => (string) $module['label'],
+			// label + description may be a callable (Contract::resolve) so a
+			// sibling can defer __() past init; do NOT stringify here.
+			'label'             => is_callable( $module['label'] ) ? $module['label'] : (string) $module['label'],
 			'version'           => (string) $module['version'],
 			'capability'        => (string) $module['capability'],
 			'placement'         => (string) $module['placement'],

@@ -130,13 +130,28 @@
 	}
 
 	/**
-	 * Whether this URL points at one of our REST routes.
+	 * Whether this URL points at one of our REST routes ON THIS ORIGIN.
+	 *
+	 * The origin check is load-bearing security, not tidiness: without it a
+	 * page fetch to a foreign absolute URL that merely CONTAINS our prefix
+	 * (e.g. `https://evil.example/gather-grove/x`) would get the live session
+	 * nonce attached — or, worse, replayed with a freshly minted one after the
+	 * attacker's server answers 403 `rest_cookie_invalid_nonce` — handing the
+	 * victim's `wp_rest` nonce cross-origin (CSRF for the nonce's lifetime).
+	 * Relative URLs resolve to our own origin and stay in scope.
 	 *
 	 * @param {string} url Request URL.
 	 * @return {boolean}
 	 */
 	function isOurRoute( url ) {
-		return -1 !== url.indexOf( PREFIX );
+		if ( -1 === url.indexOf( PREFIX ) ) {
+			return false;
+		}
+		try {
+			return new URL( url, window.location.href ).origin === window.location.origin;
+		} catch ( e ) {
+			return false;
+		}
 	}
 
 	/**

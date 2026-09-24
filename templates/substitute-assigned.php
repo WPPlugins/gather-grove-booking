@@ -8,6 +8,7 @@
  *   string $class_name      Class post title.
  *   string $session_date    Formatted local date/time.
  *   string $location_name   Location post title.
+ *   string $location_address    Single-line street address, or '' if unavailable.
  *   string $attendance_url  Admin URL to attendance page for this session.
  *   string $studio_name     Studio name from settings.
  *   string $intro           Editable intro paragraph from SettingsManager, or ''.
@@ -88,6 +89,9 @@ $gg_font_size  = absint( $styles['base_font_size']         ?? 15 );
 					</td>
 					<td style="color:<?php echo esc_attr( $gg_body_text ); ?>;font-size:<?php echo (int) $gg_font_size; ?>px;vertical-align:top;">
 						<?php echo esc_html( $location_name ); ?>
+						<?php if ( ! empty( $location_address ) ) : ?>
+						<br><span style="color:<?php echo esc_attr( $gg_muted ); ?>;font-size:13px;"><?php echo esc_html( $location_address ); ?></span>
+						<?php endif; ?>
 					</td>
 				</tr>
 				<?php endif; ?>

@@ -26,7 +26,6 @@ namespace GatherGrove\Booking\Services;
 defined( 'ABSPATH' ) || exit;
 
 use GatherGrove\Booking\Admin\Settings\SettingsManager;
-use GatherGrove\Booking\REST\Controllers\PackagesController;
 use GatherGrove\Booking\Models\Booking;
 use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\Utilities\DateTimeHelper;

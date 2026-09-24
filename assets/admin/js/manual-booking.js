@@ -7,8 +7,15 @@
  *   - Client detail Bookings tab button (.gg-booking-open-manual-book[data-client-id])
  *     → client-first flow
  *
- * Exposes window.ggOpenManualBookModal() for the session-first entry.
+ * Exposes window.gatherGroveBooking.admin.openManualBookModal() for the
+ * session-first entry (window.ggOpenManualBookModal stays as an alias).
  */
+// Admin-side globals live under window.gatherGroveBooking.admin (the same
+// namespace the front end localises). The old window.gg* names stay as
+// aliases: inline PHP callers and the other admin IIFEs read them.
+window.gatherGroveBooking = window.gatherGroveBooking || {};
+window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
+
 ( function ( $ ) {
 	'use strict';
 
@@ -135,16 +142,36 @@
 	function populateCompPackageDropdown() {
 		var html = '<option value="">— select package —</option>';
 		( cfg.allPackages || [] ).forEach( function ( p ) {
-			html += '<option value="' + p.id + '">' + escapeHtml( p.title ) + '</option>';
+			html += '<option value="' + p.id + '" data-variable-qty="' + ( p.variable_qty ? '1' : '0' ) + '" data-qty-min="' + ( p.qty_min || 1 ) + '" data-qty-max="' + ( p.qty_max || 1 ) + '">' + escapeHtml( p.title ) + '</option>';
 		} );
 		$compPkg.html( html );
+		syncCompQtyField();
+	}
+
+	// Variable-quantity service packs (1.150.0): the quantity field only
+	// shows for a pack that lets buyers choose, prefilled with its minimum.
+	function syncCompQtyField() {
+		var $wrap = $( '#gg-booking-mb-comp-qty-wrap' );
+		var $qty  = $( '#gg-booking-mb-comp-qty' );
+		var $opt  = $compPkg.find( 'option:selected' );
+		if ( ! $wrap.length || ! $qty.length ) {
+			return;
+		}
+		if ( $compPkg.is( ':visible' ) && $opt.data( 'variableQty' ) === 1 ) {
+			var min = parseInt( $opt.data( 'qtyMin' ), 10 ) || 1;
+			var max = parseInt( $opt.data( 'qtyMax' ), 10 ) || min;
+			$qty.attr( { min: min, max: max } ).val( min );
+			$wrap.show();
+		} else {
+			$wrap.hide();
+		}
 	}
 
 	// -------------------------------------------------------------------------
 	// Entry points
 	// -------------------------------------------------------------------------
 
-	window.ggOpenManualBookModal = function ( opts ) {
+	window.ggOpenManualBookModal = window.gatherGroveBooking.admin.openManualBookModal = function ( opts ) {
 		cacheEls();
 		resetModal();
 
@@ -175,7 +202,7 @@
 	// Blank entry point — no preset client or session (e.g. the Bookings
 	// admin page "Book Client" button). Shows both the client search and the
 	// class/session selects so the studio picks everything from scratch.
-	window.ggOpenManualBookBlank = function () {
+	window.ggOpenManualBookBlank = window.gatherGroveBooking.admin.openManualBookBlank = function () {
 		cacheEls();
 		resetModal();
 
@@ -450,11 +477,13 @@
 		$existingPkg.hide();
 		$compPkg.hide();
 		$amountRow.hide();
+		$( '#gg-booking-mb-comp-qty-wrap' ).hide();
 
 		if ( 'existing_package' === pm ) {
 			$existingPkg.show();
 		} else if ( 'assign_comp_package' === pm ) {
 			$compPkg.show();
+			syncCompQtyField();
 		} else if ( 'cash' === pm || 'check' === pm || 'admin_override' === pm ) {
 			$amountRow.show();
 		} else if ( 'balance' === pm || 'invoice' === pm ) {
@@ -571,6 +600,10 @@
 				return;
 			}
 			payload.comp_package_id = compId;
+			var $compQtyWrap = $( '#gg-booking-mb-comp-qty-wrap' );
+			if ( $compQtyWrap.length && $compQtyWrap.is( ':visible' ) ) {
+				payload.comp_quantity = parseInt( $( '#gg-booking-mb-comp-qty' ).val(), 10 ) || 0;
+			}
 		} else if ( 'cash' === pm || 'check' === pm || 'admin_override' === pm || 'balance' === pm || 'invoice' === pm ) {
 			payload.amount_paid = parseFloat( $amount.val() ) || 0;
 		}
@@ -756,6 +789,7 @@
 		$includePast.on( 'change', onClassChange );
 
 		$( document ).on( 'change', 'input[name="gg_mb_payment"]', updatePaymentRowVisibility );
+		$compPkg.on( 'change', syncCompQtyField );
 
 		$invoiceToggle.on( 'click', function () {
 			state.invoiceMode = ! state.invoiceMode;

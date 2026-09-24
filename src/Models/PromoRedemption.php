@@ -15,6 +15,8 @@ namespace GatherGrove\Booking\Models;
 
 defined( 'ABSPATH' ) || exit;
 
+use GatherGrove\Booking\Utilities\DateTimeHelper;
+
 final class PromoRedemption {
 
 	/**
@@ -58,7 +60,7 @@ final class PromoRedemption {
 	 * @param string $email
 	 * @return int
 	 */
-	public static function count_by_code_and_email( int $promo_code_id, string $email ): int {
+	public static function count_by_code_and_email( int $promo_code_id, string $email, string $since_utc = '' ): int {
 		global $wpdb;
 
 		$normalized = strtolower( trim( $email ) );
@@ -66,15 +68,55 @@ final class PromoRedemption {
 			return 0;
 		}
 
+		// $since_utc ('Y-m-d H:i:s', UTC) limits the count to redemptions on or
+		// after that instant — the "per calendar year" per-client limit (1.178.0).
+		// '' counts every redemption ever, as before. The bound is always a real
+		// DATETIME (db_lower_bound() maps '' to the floor), never a ( %s = '' OR
+		// … ) flag: MySQL 8 rejects comparing a DATETIME column with '' even
+		// behind a true flag (see DatetimeBoundFlagTest, 1.158.3).
 		$table = DbTables::promo_redemptions();
 		return (int) $wpdb->get_var(
 			$wpdb->prepare(
 				"SELECT COUNT(*) FROM %i
-				 WHERE promo_code_id = %d AND email = %s",
+				 WHERE promo_code_id = %d AND email = %s
+				   AND redeemed_at >= %s",
 				$table,
 				$promo_code_id,
-				$normalized
+				$normalized,
+				DateTimeHelper::db_lower_bound( $since_utc )
 			)
 		);
+	}
+
+	/**
+	 * Deletes every redemption recorded against a booking and returns the
+	 * promo_code_id of each deleted row (so the caller can hand the uses
+	 * back). Empty array when the booking carried no redemption.
+	 *
+	 * @param int $booking_id
+	 * @return int[]
+	 */
+	public static function delete_by_booking( int $booking_id ): array {
+		global $wpdb;
+
+		if ( $booking_id <= 0 ) {
+			return [];
+		}
+
+		$table     = DbTables::promo_redemptions();
+		$promo_ids = array_map(
+			'intval',
+			(array) $wpdb->get_col(
+				$wpdb->prepare( "SELECT promo_code_id FROM %i WHERE booking_id = %d", $table, $booking_id )
+			)
+		);
+
+		if ( empty( $promo_ids ) ) {
+			return [];
+		}
+
+		$wpdb->delete( $table, [ 'booking_id' => $booking_id ], [ '%d' ] );
+
+		return $promo_ids;
 	}
 }

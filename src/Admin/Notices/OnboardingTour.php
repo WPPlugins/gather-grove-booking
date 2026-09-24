@@ -30,7 +30,7 @@
  * doesn't need i18n more than the .pot scanner would catch from PHP.
  *
  * Tour steps point at admin menu items via stable wp-admin selectors
- * (`#toplevel_page_gg-dashboard` etc.). Step transitions navigate the
+ * (`#toplevel_page_gg-booking-dashboard` etc.). Step transitions navigate the
  * studio between admin pages; the JS re-resumes the tour on page load
  * by reading the `gg_tour_step` URL param.
  */
@@ -111,16 +111,6 @@ final class OnboardingTour {
 			return;
 		}
 		update_user_meta( $user_id, self::USER_META_KEY, $state );
-	}
-
-	/**
-	 * Convenience — returns true when the tour CTA should still be
-	 * surfaced for the current admin (i.e., they haven't completed or
-	 * dismissed it). Per-user, so different admins on the same site
-	 * see the CTA independently.
-	 */
-	public static function should_show_cta(): bool {
-		return self::STATE_PENDING === self::get_state();
 	}
 
 	/**

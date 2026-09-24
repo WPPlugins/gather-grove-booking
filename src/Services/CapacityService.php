@@ -53,34 +53,6 @@ final class CapacityService {
 	}
 
 	/**
-	 * Returns the number of seats still available for display purposes.
-	 *
-	 * Returns 0 if the session does not exist or its status is not 'scheduled'.
-	 * Returns PHP_INT_MAX for unlimited (capacity 0) sessions — callers that
-	 * display seat counts should check {@see self::is_unlimited()} first.
-	 * Non-locking read — do NOT use this to gate booking logic.
-	 *
-	 * @param int $session_id  Row ID in gg_sessions.
-	 *
-	 * @return int
-	 */
-	public static function get_available_seats( int $session_id ): int {
-		$session = self::fetch_session( $session_id );
-
-		if ( null === $session || 'scheduled' !== $session->status ) {
-			return 0;
-		}
-
-		if ( self::is_unlimited( (int) $session->capacity ) ) {
-			return PHP_INT_MAX;
-		}
-
-		$available = (int) $session->capacity - (int) $session->seats_taken;
-
-		return max( 0, $available );
-	}
-
-	/**
 	 * Returns true if the session exists, is scheduled, starts in the future,
 	 * and still has at least one seat available.
 	 *

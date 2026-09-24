@@ -2,8 +2,11 @@
 /**
  * Gather Grove Bookings admin page.
  *
- * Renders a WP_List_Table for all bookings with status/date/search filters
- * and bulk actions (Mark Attended, Cancel Selected).
+ * Renders the bookings list — status / date / search filters, sortable
+ * columns, pagination and bulk actions (Mark Attended, Approve, Reject,
+ * Cancel) — and the single-booking detail view. Since 1.159.0 every surface
+ * renders through Admin\Ui (cards, badges, purpose-built rows); the bulk
+ * handler, the AJAX handlers and every query are unchanged.
  *
  * Slug: gg-booking-bookings
  */
@@ -15,6 +18,7 @@ namespace GatherGrove\Booking\Admin\Pages;
 defined( 'ABSPATH' ) || exit;
 
 use GatherGrove\Booking\Admin\Settings\SettingsManager;
+use GatherGrove\Booking\Admin\Ui;
 use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\Services\DemoMode;
 use GatherGrove\Booking\Services\TransactionService;
@@ -24,32 +28,10 @@ use GatherGrove\Booking\Utilities\DateTimeHelper;
 use GatherGrove\Booking\Utilities\Logger;
 use GatherGrove\Booking\Utilities\MailAddress;
 
-if ( ! class_exists( 'WP_List_Table' ) ) {
-	require_once ABSPATH . 'wp-admin/includes/class-wp-list-table.php';
-}
+final class BookingsPage {
 
-// =============================================================================
-// List Table
-// =============================================================================
-
-/**
- * WP_List_Table implementation for the bookings list.
- *
- * @internal Used only by BookingsPage.
- */
-final class Bookings_List_Table extends \WP_List_Table {
-
-	/** @var string Site timezone identifier. */
-	private string $timezone;
-
-	/** @var string Date format from settings. */
-	private string $date_format;
-
-	/** @var string Time format from settings. */
-	private string $time_format;
-
-	/** @var string Currency code. */
-	private string $currency;
+	/** Allowed bulk action values (whitelist). */
+	private const ALLOWED_BULK_ACTIONS = [ 'mark_attended', 'approve', 'reject', 'cancel' ];
 
 	/** Allowed booking status values (whitelist for SQL). */
 	private const ALLOWED_STATUSES = [
@@ -74,312 +56,254 @@ final class Bookings_List_Table extends \WP_List_Table {
 		'payment_status' => [ 'b', 'payment_status' ],
 	];
 
-	public function __construct() {
-		parent::__construct( [
-			'singular' => 'booking',
-			'plural'   => 'bookings',
-			'ajax'     => false,
-		] );
+	/** Rows per page on the list screen. */
+	private const PER_PAGE = 25;
 
+	/** Element id of the list table — the select-all script hangs off it. */
+	private const TABLE_ID = 'gg-booking-bookings-table';
+
+	/** Tags the pre-escaped Amount-cell fragments from BookingAmountDisplay may carry. */
+	private const AMOUNT_CELL_KSES = [
+		'span' => [
+			'class' => [],
+			'style' => [],
+			'title' => [],
+		],
+	];
+
+	/** @var string Site timezone identifier. */
+	private string $timezone = 'UTC';
+
+	/** @var string Date format from settings. */
+	private string $date_format = 'F j, Y';
+
+	/** @var string Time format from settings. */
+	private string $time_format = 'g:i a';
+
+	/** @var string Currency code. */
+	private string $currency = 'USD';
+
+	/**
+	 * Renders the Bookings admin page.
+	 * Processes bulk actions before any output to allow redirects.
+	 */
+	public function render(): void {
+		if ( ! current_user_can( 'gg_manage_bookings' ) ) {
+			wp_die( esc_html__( 'You do not have permission to access this page.', 'gather-grove-booking' ) );
+		}
+
+		$this->load_formats();
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$view       = sanitize_text_field( wp_unslash( $_GET['view'] ?? '' ) );
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$booking_id = absint( $_GET['booking'] ?? 0 );
+
+		if ( 'detail' === $view && $booking_id > 0 ) {
+			$this->render_booking_detail( $booking_id );
+			return;
+		}
+
+		// Bulk actions are processed on admin_init (see maybe_process_bulk_actions),
+		// BEFORE the admin header is sent, so their post-action wp_safe_redirect()
+		// succeeds. Processing them here in render() ran after output had already
+		// started, so the redirect was dropped and the page rendered blank.
+
+		$this->render_list();
+	}
+
+	/**
+	 * Reads the site's display formats once per request.
+	 */
+	private function load_formats(): void {
 		$this->timezone    = DateTimeHelper::get_site_timezone();
 		$this->date_format = SettingsManager::get( 'general.date_format', get_option( 'date_format', 'F j, Y' ) );
 		$this->time_format = SettingsManager::get( 'general.time_format', get_option( 'time_format', 'g:i a' ) );
 		$this->currency    = SettingsManager::get( 'general.currency', 'USD' );
 	}
 
-	public function get_columns(): array {
-		return [
-			'cb'             => '<input type="checkbox">',
-			'id'             => esc_html__( 'ID', 'gather-grove-booking' ),
-			'client'         => esc_html__( 'Client', 'gather-grove-booking' ),
-			'class_session'  => esc_html__( 'Class & Session', 'gather-grove-booking' ),
-			'booking_type'   => esc_html__( 'Type', 'gather-grove-booking' ),
-			'amount_paid'    => esc_html__( 'Amount', 'gather-grove-booking' ),
-			'payment_status' => esc_html__( 'Payment', 'gather-grove-booking' ),
-			'status'         => esc_html__( 'Status', 'gather-grove-booking' ),
-			'created_at'     => esc_html__( 'Date Booked', 'gather-grove-booking' ),
-			'actions'        => esc_html__( 'Actions', 'gather-grove-booking' ),
-		];
-	}
-
-	public function get_sortable_columns(): array {
-		return [
-			'id'             => [ 'id', false ],
-			'amount_paid'    => [ 'amount_paid', false ],
-			'payment_status' => [ 'payment_status', false ],
-			'status'         => [ 'status', false ],
-			'created_at'     => [ 'created_at', true ], // default sort
-		];
-	}
-
-	public function get_bulk_actions(): array {
-		$actions = [
-			'approve' => esc_html__( 'Approve Selected', 'gather-grove-booking' ),
-			'reject'  => esc_html__( 'Reject Selected (Refund)', 'gather-grove-booking' ),
-			'cancel'  => esc_html__( 'Cancel Selected', 'gather-grove-booking' ),
-		];
-
-		$actions = array_merge(
-			[ 'mark_attended' => esc_html__( 'Mark as Attended', 'gather-grove-booking' ) ],
-			$actions
-		);
-
-		return $actions;
-	}
-
-	/** @param object $item */
-	protected function column_cb( $item ): string {
-		return sprintf(
-			'<input type="checkbox" name="booking[]" value="%d">',
-			absint( $item->id )
-		);
-	}
+	// ── List view ────────────────────────────────────────────────────────────
 
 	/**
-	 * @param object $item
-	 * @param string $column_name
+	 * Renders the bookings list: header, filters, rows, bulk bar and pager.
 	 */
-	protected function column_default( $item, $column_name ): string {
-		switch ( $column_name ) {
-			case 'id':
-				return '#' . absint( $item->id );
-
-			case 'client':
-				return $this->render_client_cell( $item );
-
-			case 'class_session':
-				return $this->render_class_session_cell( $item );
-
-			case 'booking_type':
-				return wp_kses(
-					$this->render_badge( $item->booking_type ?? '', 'booking_type' ),
-					[ 'span' => [ 'class' => [], 'style' => [] ] ]
-				);
-
-			case 'amount_paid':
-				// Enrollment session rows store $0 here (payment is on the
-				// parent enrollment); render "Included" + the course total.
-				$enrollment_cell = BookingAmountDisplay::enrollment_cell( $item, $this->currency );
-				if ( null !== $enrollment_cell ) {
-					return $enrollment_cell;
-				}
-				// Named guest seats (Me + Guests) also store $0 — the payment
-				// lives on the buyer's parent booking.
-				$guest_cell = BookingAmountDisplay::guest_seat_cell( $item );
-				if ( null !== $guest_cell ) {
-					return $guest_cell;
-				}
-				// Membership / class-pack covered rows also store $0 (the
-				// prepaid package absorbed the cost); label them rather than
-				// showing a misleading "$0.00".
-				$coverage_cell = BookingAmountDisplay::coverage_cell( $item );
-				if ( null !== $coverage_cell ) {
-					return $coverage_cell;
-				}
-				$paid  = (float) ( $item->amount_paid ?? 0 );
-				$total = isset( $item->total_amount ) && null !== $item->total_amount
-					? (float) $item->total_amount
-					: null;
-				$paid_str = esc_html( CurrencyHelper::format( $paid, $this->currency ) );
-				if ( null !== $total && $total > $paid ) {
-					// Deposit booking — surface the outstanding balance inline.
-					$balance_due = $total - $paid;
-					return sprintf(
-						'%s <span class="gg-booking-balance-due" style="display:block;font-size:11px;color:#854d0e;">%s</span>',
-						$paid_str,
-						esc_html( sprintf(
-							/* translators: 1: balance owed, 2: full total */
-							__( '%1$s due (of %2$s)', 'gather-grove-booking' ),
-							CurrencyHelper::format( $balance_due, $this->currency ),
-							CurrencyHelper::format( $total, $this->currency )
-						) )
-					);
-				}
-				return $paid_str;
-
-			case 'payment_status':
-				return wp_kses(
-					$this->render_badge( BookingAmountDisplay::payment_badge_value( $item ), 'payment_status' ),
-					[ 'span' => [ 'class' => [], 'style' => [] ] ]
-				);
-
-			case 'status':
-				return wp_kses(
-					$this->render_badge( $item->status ?? '' ),
-					[ 'span' => [ 'class' => [], 'style' => [] ] ]
-				);
-
-			case 'created_at':
-				return $this->render_datetime( $item->created_at ?? '' );
-
-			case 'actions':
-				return $this->render_actions_cell( $item );
-
-			default:
-				return '';
-		}
-	}
-
-	public function prepare_items(): void {
-		$this->_column_headers = [
-			$this->get_columns(),
-			[],
-			$this->get_sortable_columns(),
-		];
-
-		$per_page     = 25;
-		$current_page = $this->get_pagenum();
-		$offset       = ( $current_page - 1 ) * $per_page;
-
-		[ $status, $from, $to, $like ] = $this->filter_values();
-
+	private function render_list(): void {
 		global $wpdb;
 
-		// ORDER BY — whitelisted column name, bound as %i.%i.
+		$list_url = add_query_arg( 'page', 'gg-booking-bookings', admin_url( 'admin.php' ) );
+
+		// The header button opens the shared manual-booking modal
+		// (assets/admin/js/manual-booking.js binds .gg-booking-open-manual-book-blank).
+		$book_client_html = sprintf(
+			'<button type="button" class="page-title-action gg-booking-open-manual-book-blank">%s</button>',
+			esc_html__( 'Book Client', 'gather-grove-booking' )
+		);
+
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$raw_orderby                 = sanitize_key( wp_unslash( $_GET['orderby'] ?? 'created_at' ) );
-		[ $order_alias, $order_col ] = self::ALLOWED_ORDERBY[ $raw_orderby ] ?? [ 'b', 'created_at' ];
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$raw_order = strtoupper( sanitize_key( wp_unslash( $_GET['order'] ?? 'desc' ) ) );
-		$desc      = 'ASC' !== $raw_order;
+		$updated = absint( $_GET['updated'] ?? 0 );
 
-		// Every filter is folded into ONE fixed statement via bindable flags:
-		// an empty value disables its clause ( %s = '' OR … ). The argument
-		// lists are spelled out in full so the placeholder count is auditable.
+		// Total bookings ever (any status, no filter) — drives the welcome
+		// empty-state card. Cheap COUNT(*) on an indexed table.
+		$total_bookings_ever = (int) $wpdb->get_var( $wpdb->prepare(
+			"SELECT COUNT(*) FROM %i", DbTables::bookings() ));
 
-		// COUNT query for pagination.
-		$total_items = (int) $wpdb->get_var( $wpdb->prepare(
-			"SELECT COUNT(*) FROM %i b
-			 LEFT JOIN %i s ON s.id = b.session_id
-			 LEFT JOIN {$wpdb->posts} p_class ON p_class.ID = s.class_id
-			 LEFT JOIN %i gc ON gc.id = b.client_id
-			 LEFT JOIN {$wpdb->users} u ON u.ID = gc.user_id
-			 WHERE ( %s = '' OR b.status = %s )
-			   AND ( %s = '' OR b.created_at >= %s )
-			   AND ( %s = '' OR b.created_at < %s )
-			   AND ( %s = '' OR ( u.display_name LIKE %s OR gc.name LIKE %s OR b.guest_name LIKE %s OR b.guest_email LIKE %s ) )",
-			[
-				DbTables::bookings(),
-				DbTables::sessions(),
-				DbTables::clients(),
-				$status, $status,
-				$from, $from,
-				$to, $to,
-				$like, $like, $like, $like, $like,
-			]
-		) );
+		// Welcome empty state — no bookings exist at all. Shown instead of
+		// empty chrome so new studios see a clear CTA.
+		if ( 0 === $total_bookings_ever ) {
+			Ui::page_open( __( 'Bookings', 'gather-grove-booking' ), $book_client_html );
+			Ui::empty_state(
+				__( 'No bookings yet.', 'gather-grove-booking' ),
+				__( 'Once clients start booking — through the public schedule, a Book Now button, or an admin-created booking — they will appear here. You can also create a booking manually for a walk-in.', 'gather-grove-booking' ),
+				sprintf(
+					'<a href="%s" class="button button-primary">%s</a>',
+					esc_url( admin_url( 'admin.php?page=gg-booking-sessions' ) ),
+					esc_html__( 'Go to Sessions', 'gather-grove-booking' )
+				),
+				'📅'
+			);
+			Ui::page_close();
 
-		// Data query. The sort direction cannot be bound, so the two
-		// directions are two complete literal statements.
-		if ( $desc ) {
-			$this->items = $wpdb->get_results( $wpdb->prepare(
-				"SELECT b.id, b.client_id, b.guest_name, b.guest_email,
-				        b.booking_type, b.amount_paid, b.total_amount, b.payment_status,
-				        b.payment_method, b.client_package_id, b.parent_booking_id,
-				        b.status, b.created_at, b.session_id, b.group_size,
-				        s.start_datetime, s.service_id,
-				        COALESCE(p_class.post_title, p_service.post_title) AS class_name,
-				        u.display_name,
-				        gc.name AS gg_client_name,
-				        gc.user_id AS wp_user_id,
-				        e.purchase_price AS enrollment_price,
-				        e.total_sessions AS enrollment_sessions
-				 FROM %i b
-				 LEFT JOIN %i s ON s.id = b.session_id
-				 LEFT JOIN {$wpdb->posts} p_class   ON p_class.ID   = s.class_id
-				 LEFT JOIN {$wpdb->posts} p_service ON p_service.ID = s.service_id
-				 LEFT JOIN %i gc ON gc.id = b.client_id
-				 LEFT JOIN {$wpdb->users} u ON u.ID = gc.user_id
-				 LEFT JOIN %i e ON e.id = b.enrollment_id
-				 WHERE ( %s = '' OR b.status = %s )
-				   AND ( %s = '' OR b.created_at >= %s )
-				   AND ( %s = '' OR b.created_at < %s )
-				   AND ( %s = '' OR ( u.display_name LIKE %s OR gc.name LIKE %s OR b.guest_name LIKE %s OR b.guest_email LIKE %s ) )
-				 ORDER BY %i.%i DESC
-				 LIMIT %d OFFSET %d",
-				[
-					DbTables::bookings(),
-					DbTables::sessions(),
-					DbTables::clients(),
-					DbTables::enrollments(),
-					$status, $status,
-					$from, $from,
-					$to, $to,
-					$like, $like, $like, $like, $like,
-					$order_alias, $order_col,
-					$per_page, $offset,
-				]
-			) );
-		} else {
-			$this->items = $wpdb->get_results( $wpdb->prepare(
-				"SELECT b.id, b.client_id, b.guest_name, b.guest_email,
-				        b.booking_type, b.amount_paid, b.total_amount, b.payment_status,
-				        b.payment_method, b.client_package_id, b.parent_booking_id,
-				        b.status, b.created_at, b.session_id, b.group_size,
-				        s.start_datetime, s.service_id,
-				        COALESCE(p_class.post_title, p_service.post_title) AS class_name,
-				        u.display_name,
-				        gc.name AS gg_client_name,
-				        gc.user_id AS wp_user_id,
-				        e.purchase_price AS enrollment_price,
-				        e.total_sessions AS enrollment_sessions
-				 FROM %i b
-				 LEFT JOIN %i s ON s.id = b.session_id
-				 LEFT JOIN {$wpdb->posts} p_class   ON p_class.ID   = s.class_id
-				 LEFT JOIN {$wpdb->posts} p_service ON p_service.ID = s.service_id
-				 LEFT JOIN %i gc ON gc.id = b.client_id
-				 LEFT JOIN {$wpdb->users} u ON u.ID = gc.user_id
-				 LEFT JOIN %i e ON e.id = b.enrollment_id
-				 WHERE ( %s = '' OR b.status = %s )
-				   AND ( %s = '' OR b.created_at >= %s )
-				   AND ( %s = '' OR b.created_at < %s )
-				   AND ( %s = '' OR ( u.display_name LIKE %s OR gc.name LIKE %s OR b.guest_name LIKE %s OR b.guest_email LIKE %s ) )
-				 ORDER BY %i.%i ASC
-				 LIMIT %d OFFSET %d",
-				[
-					DbTables::bookings(),
-					DbTables::sessions(),
-					DbTables::clients(),
-					DbTables::enrollments(),
-					$status, $status,
-					$from, $from,
-					$to, $to,
-					$like, $like, $like, $like, $like,
-					$order_alias, $order_col,
-					$per_page, $offset,
-				]
-			) );
-		}
-
-		if ( ! is_array( $this->items ) ) {
-			$this->items = [];
-		}
-
-		$this->set_pagination_args( [
-			'total_items' => $total_items,
-			'per_page'    => $per_page,
-		] );
-	}
-
-	// ── Extra tab nav (filter dropdowns) ────────────────────────────────────
-
-	protected function extra_tablenav( $which ): void {
-		if ( 'top' !== $which ) {
 			return;
 		}
 
-		// phpcs:disable WordPress.Security.NonceVerification.Recommended
-		$current_status = sanitize_text_field( wp_unslash( $_GET['status'] ?? '' ) );
-		$current_range  = sanitize_text_field( wp_unslash( $_GET['date_range'] ?? 'all' ) );
-		// phpcs:enable WordPress.Security.NonceVerification.Recommended
+		[ $status, $from, $to, $like, $date_range, $search ] = $this->filter_values();
 
-		if ( ! in_array( $current_status, self::ALLOWED_STATUSES, true ) ) {
-			$current_status = '';
+		// Every current filter rides on the base URL so a sort or a page
+		// change keeps the list the studio was looking at.
+		$base_url = $list_url;
+		if ( '' !== $status ) {
+			$base_url = add_query_arg( 'status', $status, $base_url );
 		}
-		if ( ! in_array( $current_range, self::ALLOWED_DATE_RANGES, true ) ) {
-			$current_range = 'all';
+		if ( 'all' !== $date_range ) {
+			$base_url = add_query_arg( 'date_range', $date_range, $base_url );
+		}
+		if ( '' !== $search ) {
+			$base_url = add_query_arg( 's', $search, $base_url );
 		}
 
+		$sort = Ui::sort_state( array_keys( self::ALLOWED_ORDERBY ), 'created_at', 'desc', $base_url );
+		$page = Ui::page_number();
+
+		$pager_url = add_query_arg(
+			[
+				'orderby' => $sort['orderby'],
+				'order'   => $sort['order'],
+			],
+			$base_url
+		);
+
+		[ $total_items, $items ] = $this->query_bookings( $status, $from, $to, $like, $sort['orderby'], 'desc' === $sort['order'], $page );
+
+		Ui::page_open(
+			__( 'Bookings', 'gather-grove-booking' ),
+			$book_client_html,
+			$total_bookings_ever,
+			__( 'View, manage, and refund individual bookings. Click View on any row to open its detail page, or use the bulk actions to update multiple bookings at once.', 'gather-grove-booking' )
+		);
+
+		// Post-redirect notice from a bulk action (rule 17: stays a WP notice).
+		if ( $updated > 0 ) {
+			printf(
+				'<div class="notice notice-success is-dismissible gg-booking-notice"><p>%s</p></div>',
+				esc_html( sprintf(
+					/* translators: %d: number of bookings updated */
+					_n( '%d booking updated.', '%d bookings updated.', $updated, 'gather-grove-booking' ),
+					$updated
+				) )
+			);
+		}
+
+		Ui::card_open( '', '', '', 'gg-booking-card--table' );
+
+		// Single GET form: search, status/date filters, sorting, pagination,
+		// and bulk actions all submit via GET so the bulk handler and the
+		// query read every value from the request in one consistent place.
+		printf( '<form id="gg-booking-bookings-filter" method="get" action="%s">', esc_url( admin_url( 'admin.php' ) ) );
+		echo '<input type="hidden" name="page" value="gg-booking-bookings">';
+
+		// Keep the current sort across a filter submit, as the list table did.
+		printf( '<input type="hidden" name="orderby" value="%s">', esc_attr( $sort['orderby'] ) );
+		printf( '<input type="hidden" name="order" value="%s">', esc_attr( $sort['order'] ) );
+
+		$this->render_toolbar( $status, $date_range, $search );
+
+		$headings = [
+			[ 'check' => true ],
+			[
+				'label' => __( 'ID', 'gather-grove-booking' ),
+				'sort'  => 'id',
+			],
+			__( 'Client', 'gather-grove-booking' ),
+			__( 'Class & Session', 'gather-grove-booking' ),
+			__( 'Type', 'gather-grove-booking' ),
+			[
+				'label' => __( 'Amount', 'gather-grove-booking' ),
+				'sort'  => 'amount_paid',
+			],
+			[
+				'label' => __( 'Payment', 'gather-grove-booking' ),
+				'sort'  => 'payment_status',
+			],
+			[
+				'label' => __( 'Status', 'gather-grove-booking' ),
+				'sort'  => 'status',
+			],
+			[
+				'label' => __( 'Date Booked', 'gather-grove-booking' ),
+				'sort'  => 'created_at',
+			],
+			__( 'Actions', 'gather-grove-booking' ),
+		];
+
+		Ui::table_open( $headings, $sort, self::TABLE_ID );
+
+		if ( empty( $items ) ) {
+			Ui::empty_row( __( 'No bookings match the current filters.', 'gather-grove-booking' ), count( $headings ) );
+		}
+
+		// One package lookup for the page instead of one per distinct pack.
+		BookingAmountDisplay::prime_rows( $items );
+
+		foreach ( $items as $item ) {
+			$this->render_row( $item );
+		}
+
+		Ui::table_close();
+
+		// Bulk actions — the same field names and nonce maybe_process_bulk_actions()
+		// reads: booking[] ids, an `action` select, `_wpnonce` for 'bulk-bookings'.
+		wp_nonce_field( 'bulk-bookings' );
+		Ui::bulk_bar(
+			[
+				'mark_attended' => __( 'Mark as Attended', 'gather-grove-booking' ),
+				'approve'       => __( 'Approve Selected', 'gather-grove-booking' ),
+				'reject'        => __( 'Reject Selected (Refund)', 'gather-grove-booking' ),
+				'cancel'        => __( 'Cancel Selected', 'gather-grove-booking' ),
+			],
+			'action'
+		);
+
+		Ui::pager( $total_items, self::PER_PAGE, $page, $pager_url );
+
+		echo '</form>';
+		Ui::card_close();
+		Ui::page_close();
+
+		// Select-all for the bulk checkboxes — scoped to this table's id.
+		$js  = '(function(){';
+		$js .= "var t=document.getElementById('" . self::TABLE_ID . "');if(!t){return;}";
+		$js .= "var all=t.querySelector('.gg-booking-table__select-all');if(!all){return;}";
+		$js .= "all.addEventListener('change',function(){";
+		$js .= "t.querySelectorAll('.gg-booking-table__select').forEach(function(cb){cb.checked=all.checked;});";
+		$js .= '});})();';
+
+		wp_add_inline_script( 'gather-grove-admin', $js );
+	}
+
+	/**
+	 * The filter toolbar: status + date-range selects, search, Filter button.
+	 */
+	private function render_toolbar( string $current_status, string $current_range, string $search ): void {
 		$status_labels = [
 			''                 => __( 'All Statuses', 'gather-grove-booking' ),
 			'pending_approval' => __( 'Pending Approval', 'gather-grove-booking' ),
@@ -396,10 +320,10 @@ final class Bookings_List_Table extends \WP_List_Table {
 			'this_month' => __( 'This Month', 'gather-grove-booking' ),
 		];
 
-		echo '<div class="alignleft actions">';
+		Ui::toolbar_open();
 
-		// Status dropdown.
-		echo '<select name="status">';
+		printf( '<label class="screen-reader-text" for="gg-booking-filter-status">%s</label>', esc_html__( 'Filter by status', 'gather-grove-booking' ) );
+		echo '<select name="status" id="gg-booking-filter-status">';
 		foreach ( $status_labels as $val => $label ) {
 			printf(
 				'<option value="%s"%s>%s</option>',
@@ -410,8 +334,8 @@ final class Bookings_List_Table extends \WP_List_Table {
 		}
 		echo '</select>';
 
-		// Date range dropdown.
-		echo '<select name="date_range">';
+		printf( '<label class="screen-reader-text" for="gg-booking-filter-date-range">%s</label>', esc_html__( 'Filter by date booked', 'gather-grove-booking' ) );
+		echo '<select name="date_range" id="gg-booking-filter-date-range">';
 		foreach ( $range_labels as $val => $label ) {
 			printf(
 				'<option value="%s"%s>%s</option>',
@@ -422,20 +346,166 @@ final class Bookings_List_Table extends \WP_List_Table {
 		}
 		echo '</select>';
 
-		submit_button( esc_html__( 'Filter', 'gather-grove-booking' ), 'button', 'filter_action', false );
+		printf( '<label class="screen-reader-text" for="booking-search-input">%s</label>', esc_html__( 'Search Bookings', 'gather-grove-booking' ) );
+		printf(
+			'<input type="search" id="booking-search-input" name="s" value="%s" placeholder="%s">',
+			esc_attr( $search ),
+			esc_attr__( 'Search by client name or email…', 'gather-grove-booking' )
+		);
 
-		echo '</div>';
+		printf( '<button type="submit" class="button" name="filter_action" value="filter">%s</button>', esc_html__( 'Filter', 'gather-grove-booking' ) );
+
+		Ui::toolbar_close();
 	}
 
-	// ── Private helpers ──────────────────────────────────────────────────────
+	/**
+	 * Runs the count + data queries for one page of the list.
+	 *
+	 * @param string $status  Status filter ('' = all).
+	 * @param string $from    Bound created_at lower bound.
+	 * @param string $to      Bound created_at upper bound.
+	 * @param string $like    Search LIKE pattern ('' = no search).
+	 * @param string $orderby Whitelisted orderby key.
+	 * @param bool   $desc    Sort direction.
+	 * @param int    $page    1-based page.
+	 * @return array{0: int, 1: array<int, object>} [ total rows, this page's rows ].
+	 */
+	private function query_bookings( string $status, string $from, string $to, string $like, string $orderby, bool $desc, int $page ): array {
+		global $wpdb;
+
+		$per_page = self::PER_PAGE;
+		$offset   = ( $page - 1 ) * $per_page;
+
+		[ $order_alias, $order_col ] = self::ALLOWED_ORDERBY[ $orderby ] ?? [ 'b', 'created_at' ];
+
+		// Every filter is folded into ONE fixed statement via bindable flags:
+		// an empty value disables its clause ( %s = '' OR … ). The date bounds
+		// are the exception — MySQL 8 will not compare a DATETIME with '' even
+		// behind a true flag — so filter_values() binds a real datetime at each
+		// end and created_at is compared directly. The argument
+		// lists are spelled out in full so the placeholder count is auditable.
+
+		// COUNT query for pagination.
+		$total_items = (int) $wpdb->get_var( $wpdb->prepare(
+			"SELECT COUNT(*) FROM %i b
+			 LEFT JOIN %i s ON s.id = b.session_id
+			 LEFT JOIN {$wpdb->posts} p_class ON p_class.ID = s.class_id
+			 LEFT JOIN %i gc ON gc.id = b.client_id
+			 LEFT JOIN {$wpdb->users} u ON u.ID = gc.user_id
+			 WHERE ( %s = '' OR b.status = %s )
+			   AND b.created_at >= %s
+			   AND b.created_at < %s
+			   AND ( %s = '' OR ( u.display_name LIKE %s OR gc.name LIKE %s OR b.guest_name LIKE %s OR b.guest_email LIKE %s ) )",
+			[
+				DbTables::bookings(),
+				DbTables::sessions(),
+				DbTables::clients(),
+				$status, $status,
+				$from,
+				$to,
+				$like, $like, $like, $like, $like,
+			]
+		) );
+
+		// Data query. The sort direction cannot be bound, so the two
+		// directions are two complete literal statements.
+		if ( $desc ) {
+			$items = $wpdb->get_results( $wpdb->prepare(
+				"SELECT b.id, b.client_id, b.guest_name, b.guest_email,
+				        b.booking_type, b.amount_paid, b.total_amount, b.payment_status,
+				        b.payment_method, b.client_package_id, b.parent_booking_id,
+				        b.status, b.created_at, b.session_id, b.group_size,
+				        s.start_datetime, s.service_id,
+				        COALESCE(p_class.post_title, p_service.post_title) AS class_name,
+				        u.display_name,
+				        gc.name AS gg_client_name,
+				        gc.user_id AS wp_user_id,
+				        e.purchase_price AS enrollment_price,
+				        e.total_sessions AS enrollment_sessions
+				 FROM %i b
+				 LEFT JOIN %i s ON s.id = b.session_id
+				 LEFT JOIN {$wpdb->posts} p_class   ON p_class.ID   = s.class_id
+				 LEFT JOIN {$wpdb->posts} p_service ON p_service.ID = s.service_id
+				 LEFT JOIN %i gc ON gc.id = b.client_id
+				 LEFT JOIN {$wpdb->users} u ON u.ID = gc.user_id
+				 LEFT JOIN %i e ON e.id = b.enrollment_id
+				 WHERE ( %s = '' OR b.status = %s )
+				   AND b.created_at >= %s
+				   AND b.created_at < %s
+				   AND ( %s = '' OR ( u.display_name LIKE %s OR gc.name LIKE %s OR b.guest_name LIKE %s OR b.guest_email LIKE %s ) )
+				 ORDER BY %i.%i DESC
+				 LIMIT %d OFFSET %d",
+				[
+					DbTables::bookings(),
+					DbTables::sessions(),
+					DbTables::clients(),
+					DbTables::enrollments(),
+					$status, $status,
+					$from,
+					$to,
+					$like, $like, $like, $like, $like,
+					$order_alias, $order_col,
+					$per_page, $offset,
+				]
+			) );
+		} else {
+			$items = $wpdb->get_results( $wpdb->prepare(
+				"SELECT b.id, b.client_id, b.guest_name, b.guest_email,
+				        b.booking_type, b.amount_paid, b.total_amount, b.payment_status,
+				        b.payment_method, b.client_package_id, b.parent_booking_id,
+				        b.status, b.created_at, b.session_id, b.group_size,
+				        s.start_datetime, s.service_id,
+				        COALESCE(p_class.post_title, p_service.post_title) AS class_name,
+				        u.display_name,
+				        gc.name AS gg_client_name,
+				        gc.user_id AS wp_user_id,
+				        e.purchase_price AS enrollment_price,
+				        e.total_sessions AS enrollment_sessions
+				 FROM %i b
+				 LEFT JOIN %i s ON s.id = b.session_id
+				 LEFT JOIN {$wpdb->posts} p_class   ON p_class.ID   = s.class_id
+				 LEFT JOIN {$wpdb->posts} p_service ON p_service.ID = s.service_id
+				 LEFT JOIN %i gc ON gc.id = b.client_id
+				 LEFT JOIN {$wpdb->users} u ON u.ID = gc.user_id
+				 LEFT JOIN %i e ON e.id = b.enrollment_id
+				 WHERE ( %s = '' OR b.status = %s )
+				   AND b.created_at >= %s
+				   AND b.created_at < %s
+				   AND ( %s = '' OR ( u.display_name LIKE %s OR gc.name LIKE %s OR b.guest_name LIKE %s OR b.guest_email LIKE %s ) )
+				 ORDER BY %i.%i ASC
+				 LIMIT %d OFFSET %d",
+				[
+					DbTables::bookings(),
+					DbTables::sessions(),
+					DbTables::clients(),
+					DbTables::enrollments(),
+					$status, $status,
+					$from,
+					$to,
+					$like, $like, $like, $like, $like,
+					$order_alias, $order_col,
+					$per_page, $offset,
+				]
+			) );
+		}
+
+		if ( ! is_array( $items ) ) {
+			$items = [];
+		}
+
+		return [ $total_items, $items ];
+	}
 
 	/**
 	 * Resolves the list filters into flat, bindable values.
 	 *
 	 * Each value is '' when its filter is off, which disables the matching
-	 * ( %s = '' OR … ) clause in the fixed statements in prepare_items().
+	 * ( %s = '' OR … ) clause in the fixed statements in query_bookings().
+	 * The raw date-range key and search term ride along for the toolbar
+	 * and the filter-carrying URLs.
 	 *
-	 * @return array{0: string, 1: string, 2: string, 3: string} [ status, created_from, created_to, search LIKE ].
+	 * @return array{0: string, 1: string, 2: string, 3: string, 4: string, 5: string}
+	 *         [ status, created_from, created_to, search LIKE, date_range, search ].
 	 */
 	private function filter_values(): array {
 		global $wpdb;
@@ -479,11 +549,73 @@ final class Bookings_List_Table extends \WP_List_Table {
 		$search = sanitize_text_field( wp_unslash( $_GET['s'] ?? '' ) );
 		$like   = '' !== $search ? '%' . $wpdb->esc_like( $search ) . '%' : '';
 
-		return [ $status, $from, $to, $like ];
+		return [ $status, DateTimeHelper::db_lower_bound( $from ), DateTimeHelper::db_upper_bound( $to ), $like, $date_range, $search ];
 	}
 
-	/** @param object $item */
-	private function render_client_cell( object $item ): string {
+	// ── List cells ───────────────────────────────────────────────────────────
+
+	/**
+	 * One booking row.
+	 *
+	 * @param object $item Booking row from query_bookings().
+	 */
+	private function render_row( object $item ): void {
+		$id = absint( $item->id );
+
+		echo '<tr>';
+
+		Ui::row_check(
+			'booking[]',
+			$id,
+			sprintf(
+				/* translators: %d: booking ID */
+				__( 'Select booking #%d', 'gather-grove-booking' ),
+				$id
+			)
+		);
+
+		echo '<td class="gg-booking-table__primary">' . esc_html( '#' . $id ) . '</td>';
+
+		echo '<td>';
+		$this->client_cell( $item );
+		echo '</td>';
+
+		echo '<td>';
+		$this->class_session_cell( $item );
+		echo '</td>';
+
+		echo '<td>';
+		$this->badge( $item->booking_type ?? '', 'booking_type' );
+		echo '</td>';
+
+		echo '<td>';
+		$this->amount_cell( $item );
+		echo '</td>';
+
+		echo '<td>';
+		$this->badge( BookingAmountDisplay::payment_badge_value( $item ), 'payment_status' );
+		echo '</td>';
+
+		// .column-status is what onCancelBooking() in gather-grove-admin.js
+		// targets to flip the pill after an inline cancel.
+		echo '<td class="column-status">';
+		$this->badge( $item->status ?? '' );
+		echo '</td>';
+
+		echo '<td>' . esc_html( $this->date_cell( (string) ( $item->created_at ?? '' ) ) ) . '</td>';
+
+		echo '<td>';
+		$this->actions_cell( $item );
+		echo '</td>';
+
+		echo '</tr>';
+	}
+
+	/**
+	 * Client name (linked when a WP user backs the row) with the guest email
+	 * muted beneath it.
+	 */
+	private function client_cell( object $item ): void {
 		if ( ! empty( $item->client_id ) ) {
 			// Prefer the WP display name, fall back to the gg_clients name
 			// (login-less household dependents have no WP user), then a stub.
@@ -507,23 +639,53 @@ final class Bookings_List_Table extends \WP_List_Table {
 					],
 					admin_url( 'admin.php' )
 				);
-				return '<a href="' . esc_url( $url ) . '">' . esc_html( $name ) . '</a>';
+				printf( '<a href="%s">%s</a>', esc_url( $url ), esc_html( $name ) );
+
+				return;
 			}
 
-			return esc_html( $name );
+			echo esc_html( $name );
+
+			return;
 		}
 
 		// Guest.
-		$guest = esc_html( $item->guest_name ?: __( 'Guest', 'gather-grove-booking' ) );
+		echo '<div class="gg-booking-table__stack">';
+		echo '<span>' . esc_html( $item->guest_name ?: __( 'Guest', 'gather-grove-booking' ) ) . '</span>';
 		if ( ! empty( $item->guest_email ) ) {
-			$guest .= '<br><span style="color:#646970">' . esc_html( $item->guest_email ) . '</span>';
+			Ui::muted( (string) $item->guest_email );
 		}
-		return $guest;
+		echo '</div>';
 	}
 
-	/** @param object $item */
-	private function render_class_session_cell( object $item ): string {
-		$class = esc_html( $item->class_name ?? '—' );
+	/**
+	 * Class name (linked to the session's attendance screen), the group-size
+	 * pill, and the session's local start beneath.
+	 */
+	private function class_session_cell( object $item ): void {
+		$class      = (string) ( $item->class_name ?? '—' );
+		$session_id = absint( $item->session_id ?? 0 );
+
+		echo '<div class="gg-booking-table__stack">';
+		echo '<span>';
+
+		if ( $session_id > 0 ) {
+			$attendance_url = add_query_arg(
+				[
+					'page'       => 'gg-booking-attendance',
+					'session_id' => $session_id,
+				],
+				admin_url( 'admin.php' )
+			);
+			printf(
+				'<a href="%s" title="%s">%s</a>',
+				esc_url( $attendance_url ),
+				esc_attr__( 'View attendance for this session', 'gather-grove-booking' ),
+				esc_html( $class )
+			);
+		} else {
+			echo esc_html( $class );
+		}
 
 		// Group booking marker (v0.7.65, rule 130). Surfaces "× N" next to
 		// the class name when this booking covers more than one seat so
@@ -531,75 +693,119 @@ final class Bookings_List_Table extends \WP_List_Table {
 		// bookings render unchanged.
 		$group_size = (int) ( $item->group_size ?? 1 );
 		if ( $group_size > 1 ) {
-			$class .= ' <span class="gg-badge gg-badge--group" title="' .
-				esc_attr( sprintf(
+			echo ' ';
+			Ui::badge(
+				'× ' . $group_size,
+				'group',
+				sprintf(
 					/* translators: %d: number of seats this booking covers */
 					_n( '%d-seat group booking', '%d-seat group booking', $group_size, 'gather-grove-booking' ),
 					$group_size
-				) ) .
-				'">× ' . esc_html( (string) $group_size ) . '</span>';
+				)
+			);
 		}
 
-		if ( empty( $item->start_datetime ) ) {
-			$cell = $class;
-		} else {
+		echo '</span>';
+
+		if ( ! empty( $item->start_datetime ) ) {
 			try {
-				$local_dt = DateTimeHelper::to_local(
+				$local_dt  = DateTimeHelper::to_local(
 					DateTimeHelper::from_db( $item->start_datetime ),
 					$this->timezone
 				);
-				$formatted = esc_html( $local_dt->format( $this->date_format . ' ' . $this->time_format ) );
+				$formatted = $local_dt->format( $this->date_format . ' ' . $this->time_format );
 			} catch ( \Exception $e ) {
-				$formatted = esc_html( $item->start_datetime );
+				$formatted = (string) $item->start_datetime;
 			}
-
-			$cell = $class . '<br><span style="color:#646970">' . $formatted . '</span>';
+			Ui::muted( $formatted );
 		}
 
-		$session_id = absint( $item->session_id ?? 0 );
-		if ( $session_id <= 0 ) {
-			return $cell;
-		}
-
-		$attendance_url = add_query_arg(
-			[
-				'page'       => 'gg-booking-attendance',
-				'session_id' => $session_id,
-			],
-			admin_url( 'admin.php' )
-		);
-
-		return '<a href="' . esc_url( $attendance_url ) . '" title="'
-			. esc_attr__( 'View attendance for this session', 'gather-grove-booking' )
-			. '">' . $cell . '</a>';
+		echo '</div>';
 	}
 
-	/** @param object $item */
-	private function render_actions_cell( object $item ): string {
+	/**
+	 * The Amount column. Enrollment children, named guest seats and
+	 * pack/membership-covered rows all store $0 here — BookingAmountDisplay
+	 * labels those; everything else is the amount plus any deposit balance.
+	 */
+	private function amount_cell( object $item ): void {
+		// Enrollment session rows store $0 here (payment is on the
+		// parent enrollment); render "Included" + the course total.
+		$enrollment_cell = BookingAmountDisplay::enrollment_cell( $item, $this->currency );
+		if ( null !== $enrollment_cell ) {
+			echo wp_kses( $enrollment_cell, self::AMOUNT_CELL_KSES );
+
+			return;
+		}
+
+		// Named guest seats (Me + Guests) also store $0 — the payment
+		// lives on the buyer's parent booking.
+		$guest_cell = BookingAmountDisplay::guest_seat_cell( $item );
+		if ( null !== $guest_cell ) {
+			echo wp_kses( $guest_cell, self::AMOUNT_CELL_KSES );
+
+			return;
+		}
+
+		// Membership / class-pack covered rows also store $0 (the
+		// prepaid package absorbed the cost); label them rather than
+		// showing a misleading "$0.00".
+		$coverage_cell = BookingAmountDisplay::coverage_cell( $item );
+		if ( null !== $coverage_cell ) {
+			echo wp_kses( $coverage_cell, self::AMOUNT_CELL_KSES );
+
+			return;
+		}
+
+		$paid  = (float) ( $item->amount_paid ?? 0 );
+		$total = isset( $item->total_amount ) && null !== $item->total_amount
+			? (float) $item->total_amount
+			: null;
+
+		echo esc_html( CurrencyHelper::format( $paid, $this->currency ) );
+
+		if ( null !== $total && $total > $paid ) {
+			// Deposit booking — surface the outstanding balance inline.
+			// .gg-booking-balance-due is removed by onSettleBalance() in
+			// gather-grove-admin.js once the balance is marked settled.
+			$balance_due = $total - $paid;
+			printf(
+				'<span class="gg-booking-balance-due">%s</span>',
+				esc_html( sprintf(
+					/* translators: 1: balance owed, 2: full total */
+					__( '%1$s due (of %2$s)', 'gather-grove-booking' ),
+					CurrencyHelper::format( $balance_due, $this->currency ),
+					CurrencyHelper::format( $total, $this->currency )
+				) )
+			);
+		}
+	}
+
+	/**
+	 * View / Cancel / Mark Settled. Cancel and Mark Settled stay <button>
+	 * elements (they trigger JS-driven state changes, not navigation);
+	 * .button-link strips the chrome so they read as links.
+	 */
+	private function actions_cell( object $item ): void {
+		$id       = absint( $item->id );
 		$view_url = add_query_arg(
 			[
 				'page'    => 'gg-booking-bookings',
 				'view'    => 'detail',
-				'booking' => absint( $item->id ),
+				'booking' => $id,
 			],
 			admin_url( 'admin.php' )
 		);
 
-		// Row actions: plain text links + button-styled-as-link buttons so the
-		// View / Cancel / Mark Settled trio renders as a tidy `View | Cancel`
-		// row instead of mixing a bare <a> with a chunky .button. Cancel and
-		// Mark Settled stay <button> elements for semantic correctness (they
-		// trigger JS-driven destructive / state-changing actions, not
-		// navigation); .button-link strips the chrome so they LOOK like links.
-		$actions = '<a href="' . esc_url( $view_url ) . '">' . esc_html__( 'View', 'gather-grove-booking' ) . '</a>';
+		$links = sprintf( '<a href="%s">%s</a>', esc_url( $view_url ), esc_html__( 'View', 'gather-grove-booking' ) );
 
 		if ( 'confirmed' === ( $item->status ?? '' ) ) {
-			$actions .= ' | <button type="button"'
-				. ' class="button-link button-link-delete gg-booking-cancel-booking"'
-				. ' data-booking-id="' . absint( $item->id ) . '"'
-				. ' data-nonce="' . esc_attr( wp_create_nonce( 'gather_grove_admin_booking_action' ) ) . '">'
-				. esc_html__( 'Cancel', 'gather-grove-booking' )
-				. '</button>';
+			$links .= sprintf(
+				'<button type="button" class="button-link button-link-delete gg-booking-cancel-booking" data-booking-id="%d" data-nonce="%s">%s</button>',
+				$id,
+				esc_attr( wp_create_nonce( 'gather_grove_admin_booking_action' ) ),
+				esc_html__( 'Cancel', 'gather-grove-booking' )
+			);
 
 			// Deposit booking with outstanding balance — offer Mark Settled.
 			$paid  = (float) ( $item->amount_paid ?? 0 );
@@ -607,21 +813,25 @@ final class Bookings_List_Table extends \WP_List_Table {
 				? (float) $item->total_amount
 				: null;
 			if ( null !== $total && $total > $paid ) {
-				$actions .= ' | <button type="button"'
-					. ' class="button-link gg-booking-settle-balance"'
-					. ' data-booking-id="' . absint( $item->id ) . '"'
-					. ' data-balance-due="' . esc_attr( number_format( $total - $paid, 2, '.', '' ) ) . '"'
-					. ' data-nonce="' . esc_attr( wp_create_nonce( 'gather_grove_settle_balance' ) ) . '">'
-					. esc_html__( 'Mark Settled', 'gather-grove-booking' )
-					. '</button>';
+				$links .= sprintf(
+					'<button type="button" class="button-link gg-booking-settle-balance" data-booking-id="%d" data-balance-due="%s" data-nonce="%s">%s</button>',
+					$id,
+					esc_attr( number_format( $total - $paid, 2, '.', '' ) ),
+					esc_attr( wp_create_nonce( 'gather_grove_settle_balance' ) ),
+					esc_html__( 'Mark Settled', 'gather-grove-booking' )
+				);
 			}
 		}
 
-		return $actions;
+		Ui::row_actions( $links );
 	}
 
-	private function render_datetime( string $utc_datetime ): string {
-		if ( empty( $utc_datetime ) ) {
+	/**
+	 * A UTC DB datetime as a site-local date, or a dash. Plain text; the
+	 * caller escapes.
+	 */
+	private function date_cell( string $utc_datetime ): string {
+		if ( '' === $utc_datetime ) {
 			return '—';
 		}
 		try {
@@ -629,20 +839,22 @@ final class Bookings_List_Table extends \WP_List_Table {
 				DateTimeHelper::from_db( $utc_datetime ),
 				$this->timezone
 			);
-			return esc_html( $local_dt->format( $this->date_format ) );
+			return $local_dt->format( $this->date_format );
 		} catch ( \Exception $e ) {
-			return esc_html( $utc_datetime );
+			return $utc_datetime;
 		}
 	}
 
-	private function render_badge( string $value, string $type = 'status' ): string {
+	/**
+	 * Echoes the status pill for a value of the given type.
+	 *
+	 * @param string $value Status/method slug, e.g. 'confirmed', 'stripe'.
+	 * @param string $type  One of 'status', 'payment_status', 'payment_method', 'booking_type'.
+	 */
+	private function badge( string $value, string $type = 'status' ): void {
 		$badge = self::get_badge_config( $value, $type );
 
-		return sprintf(
-			'<span class="gg-badge gg-badge--%s">%s</span>',
-			esc_attr( $badge['class'] ),
-			esc_html( $badge['label'] )
-		);
+		Ui::badge( $badge['label'], $badge['class'] );
 	}
 
 	/**
@@ -655,7 +867,7 @@ final class Bookings_List_Table extends \WP_List_Table {
 	 * @param string $type   One of 'status', 'payment_status', 'payment_method', 'booking_type'.
 	 * @return array{label: string, class: string}
 	 */
-	public static function get_badge_config( string $value, string $type ): array {
+	private static function get_badge_config( string $value, string $type ): array {
 		$badges = [
 			'status'         => [
 				'confirmed'        => [ 'label' => __( 'Confirmed', 'gather-grove-booking' ),        'class' => 'confirmed' ],
@@ -663,6 +875,10 @@ final class Bookings_List_Table extends \WP_List_Table {
 				'cancelled'        => [ 'label' => __( 'Cancelled', 'gather-grove-booking' ),        'class' => 'cancelled' ],
 				'completed'        => [ 'label' => __( 'Completed', 'gather-grove-booking' ),        'class' => 'completed' ],
 				'no_show'          => [ 'label' => __( 'No Show', 'gather-grove-booking' ),          'class' => 'no-show' ],
+				'late_cancel'      => [ 'label' => __( 'Late Cancel', 'gather-grove-booking' ),      'class' => 'late-cancel' ],
+				'attended'         => [ 'label' => __( 'Attended', 'gather-grove-booking' ),         'class' => 'attended' ],
+				'waitlisted'       => [ 'label' => __( 'Waitlisted', 'gather-grove-booking' ),       'class' => 'waitlisted' ],
+				'scheduled'        => [ 'label' => __( 'Scheduled', 'gather-grove-booking' ),        'class' => 'scheduled' ],
 			],
 			'payment_status' => [
 				'completed'  => [ 'label' => __( 'Paid', 'gather-grove-booking' ),       'class' => 'paid' ],
@@ -670,6 +886,7 @@ final class Bookings_List_Table extends \WP_List_Table {
 				'free'       => [ 'label' => __( 'Free', 'gather-grove-booking' ),       'class' => 'free' ],
 				'pending'    => [ 'label' => __( 'Pending', 'gather-grove-booking' ),    'class' => 'pending' ],
 				'refunded'   => [ 'label' => __( 'Refunded', 'gather-grove-booking' ),   'class' => 'refunded' ],
+				'partially_refunded' => [ 'label' => __( 'Partly refunded', 'gather-grove-booking' ), 'class' => 'refunded' ],
 				'comp'       => [ 'label' => __( 'Comp', 'gather-grove-booking' ),       'class' => 'comp' ],
 				// Funding-source tokens (BookingAmountDisplay::payment_badge_value):
 				// covered by a prepaid instrument — deliberately not "Free"/"Paid".
@@ -699,121 +916,6 @@ final class Bookings_List_Table extends \WP_List_Table {
 			'label' => $fallback_label,
 			'class' => 'free', // Generic neutral fallback.
 		];
-	}
-}
-
-// =============================================================================
-// Page class
-// =============================================================================
-
-final class BookingsPage {
-
-	/** Allowed bulk action values (whitelist). */
-	private const ALLOWED_BULK_ACTIONS = [ 'mark_attended', 'approve', 'reject', 'cancel' ];
-
-	/**
-	 * Renders the Bookings admin page.
-	 * Processes bulk actions before any output to allow redirects.
-	 */
-	public function render(): void {
-		if ( ! current_user_can( 'gg_manage_bookings' ) ) {
-			wp_die( esc_html__( 'You do not have permission to access this page.', 'gather-grove-booking' ) );
-		}
-
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$view       = sanitize_text_field( wp_unslash( $_GET['view'] ?? '' ) );
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$booking_id = absint( $_GET['booking'] ?? 0 );
-
-		if ( 'detail' === $view && $booking_id > 0 ) {
-			$this->render_booking_detail( $booking_id );
-			return;
-		}
-
-		// Bulk actions are processed on admin_init (see maybe_process_bulk_actions),
-		// BEFORE the admin header is sent, so their post-action wp_safe_redirect()
-		// succeeds. Processing them here in render() ran after output had already
-		// started, so the redirect was dropped and the page rendered blank.
-
-		$list_table = new Bookings_List_Table();
-		$list_table->prepare_items();
-
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$search = sanitize_text_field( wp_unslash( $_GET['s'] ?? '' ) );
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$updated = absint( $_GET['updated'] ?? 0 );
-
-		// Total bookings ever (any status, no filter) — drives the welcome
-		// empty-state card. Cheap COUNT(*) on an indexed table.
-		global $wpdb;
-		$total_bookings_ever = (int) $wpdb->get_var( $wpdb->prepare(
-			"SELECT COUNT(*) FROM %i", DbTables::bookings() ));
-
-		?>
-		<div class="wrap">
-			<h1 class="wp-heading-inline">
-				<?php esc_html_e( 'Bookings', 'gather-grove-booking' ); ?>
-				<?php if ( $total_bookings_ever > 0 ) : ?>
-					<span class="gg-page-count" title="<?php esc_attr_e( 'Total bookings on file', 'gather-grove-booking' ); ?>">
-						<?php echo esc_html( number_format_i18n( $total_bookings_ever ) ); ?>
-					</span>
-				<?php endif; ?>
-			</h1>
-			<button type="button" class="page-title-action gg-booking-open-manual-book-blank">
-				<?php esc_html_e( 'Book Client', 'gather-grove-booking' ); ?>
-			</button>
-			<hr class="wp-header-end">
-
-			<?php if ( $total_bookings_ever > 0 ) : ?>
-				<p class="gg-page-intro">
-					<?php esc_html_e( 'View, manage, and refund individual bookings. Click View on any row to open its detail page, or use the bulk actions to update multiple bookings at once.', 'gather-grove-booking' ); ?>
-				</p>
-			<?php endif; ?>
-
-			<?php if ( $updated > 0 ) : ?>
-				<div class="notice notice-success is-dismissible gg-booking-notice">
-					<p>
-						<?php
-						echo esc_html(
-							sprintf(
-								/* translators: %d: number of bookings updated */
-								_n( '%d booking updated.', '%d bookings updated.', $updated, 'gather-grove-booking' ),
-								$updated
-							)
-						);
-						?>
-					</p>
-				</div>
-			<?php endif; ?>
-
-			<?php if ( 0 === $total_bookings_ever ) : ?>
-				<div class="gg-empty-state">
-					<span class="gg-empty-state__icon" aria-hidden="true">📅</span>
-					<h3 class="gg-empty-state__title"><?php esc_html_e( 'No bookings yet.', 'gather-grove-booking' ); ?></h3>
-					<p class="gg-empty-state__description">
-						<?php esc_html_e( 'Once clients start booking — through the public schedule, a Book Now button, or an admin-created booking — they will appear here. You can also create a booking manually for a walk-in.', 'gather-grove-booking' ); ?>
-					</p>
-					<?php
-					$session_url = admin_url( 'admin.php?page=gg-booking-sessions' );
-					?>
-					<a href="<?php echo esc_url( $session_url ); ?>" class="button button-primary">
-						<?php esc_html_e( 'Go to Sessions', 'gather-grove-booking' ); ?>
-					</a>
-				</div>
-			<?php endif; ?>
-
-			<!--
-				Single GET form: search, status/date filters, sorting, pagination,
-				and bulk actions all submit via GET so prepare_items() can read
-				every value from $_GET in one consistent place.
-			-->
-			<form id="gg-booking-bookings-filter" method="get" action="<?php echo esc_url( admin_url( 'admin.php' ) ); ?>">
-				<input type="hidden" name="page" value="gg-booking-bookings">
-				<?php $list_table->search_box( esc_html__( 'Search Bookings', 'gather-grove-booking' ), 'booking-search' ); ?>
-				<?php $list_table->display(); ?>
-			</form>
-		</div>
-		<?php
 	}
 
 	// ── Private helpers ──────────────────────────────────────────────────────
@@ -882,6 +984,15 @@ final class BookingsPage {
 		$attend_t   = DbTables::attendance();
 
 		foreach ( $booking_ids as $id ) {
+			// Rule 156 — must run BEFORE the status write below: reinstating a
+			// late cancel keys off `status = 'late_cancel'`, and overwriting it
+			// with 'attended' first would strand the released seat.
+			\GatherGrove\Booking\Services\AttendanceService::sync_booking_lifecycle(
+				(int) $id,
+				'attended',
+				get_current_user_id()
+			);
+
 			// Update booking status to attended.
 			$wpdb->update(
 				$bookings_t,
@@ -1025,7 +1136,7 @@ final class BookingsPage {
 			return;
 		}
 
-		// Verify nonce generated by WP_List_Table::display_tablenav(), then
+		// Verify the bulk-bookings nonce rendered beside the bulk bar, then
 		// the capability. Both precede every remaining request read.
 		check_admin_referer( 'bulk-bookings' );
 
@@ -1265,6 +1376,19 @@ final class BookingsPage {
 
 		$refund_amount = $transaction ? (float) $transaction->amount : 0.0;
 
+		// A booking settled from studio credit has no card to refund to (audit
+		// B12): with the default 'stripe' destination nothing would move and
+		// the client would still be told they were refunded. The credit goes
+		// back where it came from.
+		if ( 'balance' === (string) $booking->payment_method ) {
+			$refund_destination = 'balance';
+		}
+
+		// Whether any value actually moved — a card refund, a balance credit,
+		// or a pack seat returned. Nothing moved means nothing to record and
+		// nobody to email (audit B12).
+		$money_moved = false;
+
 		// A split booking has TWO completed transactions — the non-revenue
 		// balance_debit and the card booking_payment — so "most recent" is
 		// nondeterministic. Pin the refund to the CARD booking_payment row so the
@@ -1311,7 +1435,8 @@ final class BookingsPage {
 						wp_send_json_error( [ 'message' => $result['error'] ] );
 					}
 
-					$refund_id = $result['refund_id'];
+					$refund_id   = $result['refund_id'];
+					$money_moved = true;
 				}
 
 				if ( $balance_portion > 0 && ! empty( $booking->client_id ) ) {
@@ -1328,6 +1453,7 @@ final class BookingsPage {
 					if ( 'ok' === ( $credit_result['status'] ?? '' ) ) {
 						$balance_credit_id     = (int) $credit_result['transaction_id'];
 						$balance_credit_amount = $balance_portion;
+						$money_moved           = true;
 					}
 				}
 			} elseif ( 'balance' === $refund_destination ) {
@@ -1355,6 +1481,7 @@ final class BookingsPage {
 				}
 				$balance_credit_id     = (int) $credit_result['transaction_id'];
 				$balance_credit_amount = $refund_amount;
+				$money_moved           = true;
 			} elseif ( ! empty( $stripe_id ) ) {
 				$gateway = new \GatherGrove\Booking\Payments\Gateways\StripeGateway();
 				$result  = $gateway->refund( $stripe_id, null, $reason );
@@ -1363,8 +1490,31 @@ final class BookingsPage {
 					wp_send_json_error( [ 'message' => $result['error'] ] );
 				}
 
-				$refund_id = $result['refund_id'];
+				$refund_id   = $result['refund_id'];
+				$money_moved = true;
 			}
+		}
+
+		// Pack credit restore (audit B14): the seats this booking consumed go
+		// back to the pack — ALL of them, not a hard-coded 1. When the booking
+		// is also being cancelled below, run_cancellation() restores them
+		// itself; only the keep-in-class path restores here.
+		$is_pack_booking = ! empty( $booking->client_package_id ) && 'package' === $booking->payment_method;
+		$will_cancel     = ! $keep_in_class && 'confirmed' === ( $booking->status ?? '' );
+		if ( $is_pack_booking && ! $will_cancel ) {
+			$money_moved = \GatherGrove\Booking\Services\PackageService::restore_session(
+				(int) $booking->client_package_id,
+				$booking_id,
+				max( 1, (int) ( $booking->group_size ?? 1 ) )
+			) || $money_moved;
+		} elseif ( $is_pack_booking ) {
+			$money_moved = true; // The cancellation below returns the seats.
+		}
+
+		if ( ! $money_moved ) {
+			wp_send_json_error( [
+				'message' => __( 'Nothing was refunded: this booking has no card charge, balance debit or pack credit to return.', 'gather-grove-booking' ),
+			] );
 		}
 
 		$wpdb->update(
@@ -1374,6 +1524,11 @@ final class BookingsPage {
 			[ '%s' ],
 			[ '%d' ]
 		);
+
+		// A refunded booking hands its promo redemption back (#181) — the
+		// code's use is released and the per-client count drops, so the
+		// customer can use it again on a rebooking.
+		\GatherGrove\Booking\Services\PromoCodeService::release_for_booking( $booking_id );
 
 		if ( $transaction ) {
 			$wpdb->update(
@@ -1402,34 +1557,6 @@ final class BookingsPage {
 			]
 		);
 
-		if ( ! empty( $booking->client_package_id ) && 'package' === $booking->payment_method ) {
-			$wpdb->query(
-				$wpdb->prepare(
-					"UPDATE %i
-					 SET sessions_remaining = CASE
-					         WHEN sessions_remaining IS NOT NULL
-					         THEN sessions_remaining + 1
-					         ELSE NULL
-					     END,
-					     sessions_used = GREATEST( 0, sessions_used - 1 ),
-					     sessions_used_this_period = CASE
-					         WHEN sessions_monthly_allowance IS NOT NULL
-					              AND sessions_used_this_period IS NOT NULL
-					              AND sessions_used_this_period > 0
-					         THEN sessions_used_this_period - 1
-					         ELSE sessions_used_this_period
-					     END
-					 WHERE id = %d",
-					DbTables::client_packages(),
-					(int) $booking->client_package_id
-				)
-			);
-
-			Logger::info( 'Session returned to package after refund', [
-				'booking_id'        => $booking_id,
-				'client_package_id' => $booking->client_package_id,
-			] );
-		}
 
 		// Default behavior: also cancel the booking so the seat is released
 		// and the waitlist advances. Admin can opt out by ticking "Keep client
@@ -1538,6 +1665,7 @@ final class BookingsPage {
 		wp_send_json_success( [ 'message' => $response_message ] );
 	}
 
+
 	// ── Detail view ──────────────────────────────────────────────────────────
 
 	/**
@@ -1553,14 +1681,16 @@ final class BookingsPage {
 		$clients_t    = DbTables::clients();
 		$attendance_t = DbTables::attendance();
 
+		$back_url = admin_url( 'admin.php?page=gg-booking-bookings' );
+
 		$booking = $wpdb->get_row(
 			$wpdb->prepare( "SELECT * FROM %i WHERE id = %d", $bookings_t, $booking_id )
 		);
 
 		if ( ! $booking ) {
-			echo '<div class="wrap"><div class="notice notice-error"><p>'
-				. esc_html__( 'Booking not found.', 'gather-grove-booking' )
-				. '</p></div></div>';
+			Ui::page_open( __( 'Booking Detail', 'gather-grove-booking' ), Ui::page_action( __( 'Back to Bookings', 'gather-grove-booking' ), $back_url ) );
+			Ui::banner( __( 'Booking not found.', 'gather-grove-booking' ), 'error' );
+			Ui::page_close();
 			return;
 		}
 
@@ -1610,10 +1740,10 @@ final class BookingsPage {
 			}
 		}
 
-		$timezone    = DateTimeHelper::get_site_timezone();
-		$date_format = SettingsManager::get( 'general.date_format', get_option( 'date_format', 'F j, Y' ) );
-		$time_format = SettingsManager::get( 'general.time_format', get_option( 'time_format', 'g:i a' ) );
-		$currency    = SettingsManager::get( 'general.currency', 'USD' );
+		$timezone    = $this->timezone;
+		$date_format = $this->date_format;
+		$time_format = $this->time_format;
+		$currency    = $this->currency;
 
 		// Session start datetime in local timezone.
 		$session_display = '—';
@@ -1624,7 +1754,7 @@ final class BookingsPage {
 					$timezone
 				)->format( $date_format . ' ' . $time_format );
 			} catch ( \Exception $e ) {
-				$session_display = esc_html( $session->start_datetime );
+				$session_display = (string) $session->start_datetime;
 			}
 		}
 
@@ -1637,313 +1767,245 @@ final class BookingsPage {
 					$timezone
 				)->format( $date_format . ' ' . $time_format );
 			} catch ( \Exception $e ) {
-				$created_display = esc_html( $booking->created_at );
+				$created_display = (string) $booking->created_at;
 			}
 		}
 
-		$back_url   = admin_url( 'admin.php?page=gg-booking-bookings' );
 		$att_status = $attendance->status ?? 'registered';
 		$att_nonce  = wp_create_nonce( 'gather_grove_admin_attendance_action' );
 
-		?>
-		<div class="wrap">
-			<h1><?php esc_html_e( 'Booking Detail', 'gather-grove-booking' ); ?></h1>
-			<hr class="wp-header-end">
+		Ui::page_open(
+			sprintf(
+				/* translators: %d: booking ID */
+				__( 'Booking #%d', 'gather-grove-booking' ),
+				absint( $booking->id )
+			),
+			Ui::page_action( '← ' . __( 'Back to Bookings', 'gather-grove-booking' ), $back_url, 'gg-booking-back-link' )
+		);
 
-			<a href="<?php echo esc_url( $back_url ); ?>" class="gg-booking-back-link">
-				&larr; <?php esc_html_e( 'Back to Bookings', 'gather-grove-booking' ); ?>
-			</a>
+		// Two-column grid: Booking + Session details. Layout lives in CSS
+		// (.gg-booking-detail-grid) so studios who restyle space/gap tokens
+		// see the cascade.
+		echo '<div class="gg-booking-detail-grid">';
 
-			<!-- Two-column grid: Booking + Session details. Layout lives in CSS
-				 (.gg-booking-detail-grid) so studios who restyle space/gap tokens
-				 see the cascade. Each card uses the shared .gg-card component
-				 vendored from -core (rule E6 / Session E). -->
-			<div class="gg-booking-detail-grid">
+		// Left: Booking Details.
+		Ui::card_open( __( 'Booking Details', 'gather-grove-booking' ) );
+		echo '<table class="form-table">';
 
-				<!-- Left: Booking Details -->
-				<div class="gg-card">
-					<h2 class="gg-card__title">
-						<span class="gg-card__title-icon" aria-hidden="true">📋</span>
-						<?php esc_html_e( 'Booking Details', 'gather-grove-booking' ); ?>
-					</h2>
-					<div class="gg-card__body">
-					<table class="form-table">
-						<tr>
-							<th scope="row"><?php esc_html_e( 'Booking ID', 'gather-grove-booking' ); ?></th>
-							<td><?php echo esc_html( '#' . absint( $booking->id ) ); ?></td>
-						</tr>
-						<tr>
-							<th scope="row"><?php esc_html_e( 'Status', 'gather-grove-booking' ); ?></th>
-							<td><?php echo wp_kses_post( $this->render_badge( $booking->status ?? '' ) ); ?></td>
-						</tr>
-						<tr>
-							<th scope="row"><?php esc_html_e( 'Booking Type', 'gather-grove-booking' ); ?></th>
-							<td><?php echo wp_kses_post( $this->render_badge( $booking->booking_type ?? '', 'booking_type' ) ); ?></td>
-						</tr>
-						<?php
-						// Group booking row (v0.7.65, rule 130) — only shown
-						// when this booking covers more than one seat so
-						// single-seat bookings keep their tidy layout.
-						$detail_group_size = (int) ( $booking->group_size ?? 1 );
-						if ( $detail_group_size > 1 ) :
-						?>
-						<tr>
-							<th scope="row"><?php esc_html_e( 'Seats', 'gather-grove-booking' ); ?></th>
-							<td>
-								<?php
-								printf(
-									/* translators: %d: number of seats this booking covers */
-									esc_html( _n( '%d seat in one booking', '%d seats in one booking', $detail_group_size, 'gather-grove-booking' ) ),
-									(int) $detail_group_size
-								);
-								?>
-							</td>
-						</tr>
-						<?php endif; ?>
-						<tr>
-							<th scope="row"><?php esc_html_e( 'Amount Paid', 'gather-grove-booking' ); ?></th>
-							<td>
-								<?php echo esc_html( CurrencyHelper::format( (float) ( $booking->amount_paid ?? 0 ), $currency ) ); ?>
-								&nbsp;<?php echo wp_kses_post( $this->render_badge( BookingAmountDisplay::payment_badge_value( $booking ), 'payment_status' ) ); ?>
-							</td>
-						</tr>
-						<tr>
-							<th scope="row"><?php esc_html_e( 'Payment Method', 'gather-grove-booking' ); ?></th>
-							<td><?php echo wp_kses_post( $this->render_badge( $booking->payment_method ?? '', 'payment_method' ) ); ?></td>
-						</tr>
-						<?php if ( ! empty( $booking->transaction_id ) ) : ?>
-						<tr>
-							<th scope="row"><?php esc_html_e( 'Transaction ID', 'gather-grove-booking' ); ?></th>
-							<td><?php echo esc_html( $booking->transaction_id ); ?></td>
-						</tr>
-						<?php endif; ?>
-						<?php
-						$can_refund = ! empty( $booking->id )
-							&& ! in_array( $booking->payment_status ?? '', [ 'refunded', 'free' ], true )
-							&& (
-								'stripe' === ( $booking->payment_method ?? '' )
-								|| ! empty( $booking->client_package_id )
-							);
-						?>
-						<?php if ( $can_refund ) : ?>
-						<tr>
-							<th scope="row"><?php esc_html_e( 'Refund', 'gather-grove-booking' ); ?></th>
-							<td>
-								<?php
-								// Deposit hint (rule 127 / Stage 3.D). For deposit bookings,
-								// amount_paid is the deposit; the remainder was never charged
-								// so there's nothing to refund there. Surface this in the
-								// modal so admins don't think the refund is short.
-								$booking_paid  = (float) ( $booking->amount_paid ?? 0 );
-								$booking_total = isset( $booking->total_amount ) && null !== $booking->total_amount
-									? (float) $booking->total_amount
-									: null;
-								$booking_currency = (string) ( $booking->currency ?? SettingsManager::get( 'general.currency', 'USD' ) );
-								?>
-								<button
-									type="button"
-									class="button gg-button-primary gg-booking-refund-btn"
-									data-booking-id="<?php echo esc_attr( (string) $booking->id ); ?>"
-									data-amount-paid="<?php echo esc_attr( number_format( $booking_paid, 2, '.', '' ) ); ?>"
-									data-total-amount="<?php echo null === $booking_total ? '' : esc_attr( number_format( $booking_total, 2, '.', '' ) ); ?>"
-									data-currency="<?php echo esc_attr( $booking_currency ); ?>"
-									data-nonce="<?php echo esc_attr( wp_create_nonce( 'gather_grove_process_refund' ) ); ?>">
-									<?php esc_html_e( 'Issue Refund', 'gather-grove-booking' ); ?>
-								</button>
-								<span class="gg-booking-refund-feedback"></span>
-							</td>
-						</tr>
-						<?php endif; ?>
-						<?php if ( 'refunded' === ( $booking->payment_status ?? '' ) ) : ?>
-						<tr>
-							<th scope="row"><?php esc_html_e( 'Refund', 'gather-grove-booking' ); ?></th>
-							<td>
-								<span class="gg-badge gg-badge--refunded">
-									<?php esc_html_e( 'Refunded', 'gather-grove-booking' ); ?>
-								</span>
-							</td>
-						</tr>
-						<?php endif; ?>
-						<tr>
-							<th scope="row"><?php esc_html_e( 'Date Booked', 'gather-grove-booking' ); ?></th>
-							<td><?php echo esc_html( $created_display ); ?></td>
-						</tr>
-						<?php if ( ! empty( $booking->notes ) ) : ?>
-						<tr>
-							<th scope="row"><?php esc_html_e( 'Notes', 'gather-grove-booking' ); ?></th>
-							<td><?php echo esc_html( $booking->notes ); ?></td>
-						</tr>
-						<?php endif; ?>
-						<?php if ( 'cancelled' === ( $booking->status ?? '' ) && ! empty( $booking->cancellation_reason ) ) : ?>
-						<tr>
-							<th scope="row"><?php esc_html_e( 'Cancellation Reason', 'gather-grove-booking' ); ?></th>
-							<td><?php echo esc_html( $booking->cancellation_reason ); ?></td>
-						</tr>
-						<?php endif; ?>
-					</table>
-					</div><!-- .gg-card__body -->
-				</div><!-- .gg-card (Booking Details) -->
+		$this->detail_row( __( 'Booking ID', 'gather-grove-booking' ), '#' . absint( $booking->id ) );
 
-				<!-- Right: Session Details -->
-				<div class="gg-card">
-					<h2 class="gg-card__title">
-						<span class="gg-card__title-icon" aria-hidden="true">🗓</span>
-						<?php esc_html_e( 'Session Details', 'gather-grove-booking' ); ?>
-					</h2>
-					<div class="gg-card__body">
-					<table class="form-table">
-						<tr>
-							<th scope="row"><?php esc_html_e( 'Class', 'gather-grove-booking' ); ?></th>
-							<td><?php echo esc_html( $session->class_name ?? '—' ); ?></td>
-						</tr>
-						<tr>
-							<th scope="row"><?php esc_html_e( 'Date & Time', 'gather-grove-booking' ); ?></th>
-							<td><?php echo esc_html( $session_display ); ?></td>
-						</tr>
-						<tr>
-							<th scope="row"><?php esc_html_e( 'Instructor', 'gather-grove-booking' ); ?></th>
-							<td><?php echo esc_html( $session->instructor_name ?? '—' ); ?></td>
-						</tr>
-						<tr>
-							<th scope="row"><?php esc_html_e( 'Location', 'gather-grove-booking' ); ?></th>
-							<td><?php echo esc_html( $session->location_name ?? '—' ); ?></td>
-						</tr>
-						<tr>
-							<th scope="row"><?php esc_html_e( 'Session Status', 'gather-grove-booking' ); ?></th>
-							<td>
-								<?php
-								if ( $session ) {
-									echo wp_kses( $this->render_badge( $session->status ?? '' ), \GatherGrove\Booking\Utilities\WidgetKses::allowed() ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
-								} else {
-									echo '—';
-								}
-								?>
-							</td>
-						</tr>
-					</table>
-					</div><!-- .gg-card__body -->
-				</div><!-- .gg-card (Session Details) -->
+		$this->detail_row_open( __( 'Status', 'gather-grove-booking' ) );
+		$this->badge( $booking->status ?? '' );
+		$this->detail_row_close();
 
-			</div><!-- .gg-booking-detail-grid -->
+		$this->detail_row_open( __( 'Booking Type', 'gather-grove-booking' ) );
+		$this->badge( $booking->booking_type ?? '', 'booking_type' );
+		$this->detail_row_close();
 
-			<!-- Client Details -->
-			<div class="gg-card">
-				<h2 class="gg-card__title">
-					<span class="gg-card__title-icon" aria-hidden="true">👤</span>
-					<?php esc_html_e( 'Client Details', 'gather-grove-booking' ); ?>
-				</h2>
-				<div class="gg-card__body">
-				<table class="form-table">
-					<?php if ( $client_user || $client_record ) : ?>
-					<tr>
-						<th scope="row"><?php esc_html_e( 'Name', 'gather-grove-booking' ); ?></th>
-						<td><?php echo esc_html( $client_user ? $client_user->display_name : ( $client_record->name ?: '—' ) ); ?></td>
-					</tr>
-					<tr>
-						<th scope="row"><?php esc_html_e( 'Email', 'gather-grove-booking' ); ?></th>
-						<td><?php echo esc_html( $client_user ? $client_user->user_email : ( $client_record->email ?: '—' ) ); ?></td>
-					</tr>
-					<?php if ( $client_record && ! empty( $client_record->phone ) ) : ?>
-					<tr>
-						<th scope="row"><?php esc_html_e( 'Phone', 'gather-grove-booking' ); ?></th>
-						<td><?php echo esc_html( $client_record->phone ); ?></td>
-					</tr>
-					<?php endif; ?>
-					<?php else : ?>
-					<tr>
-						<th scope="row"><?php esc_html_e( 'Name', 'gather-grove-booking' ); ?></th>
-						<td><?php echo esc_html( $booking->guest_name ?: '—' ); ?></td>
-					</tr>
-					<tr>
-						<th scope="row"><?php esc_html_e( 'Email', 'gather-grove-booking' ); ?></th>
-						<td><?php echo esc_html( $booking->guest_email ?: '—' ); ?></td>
-					</tr>
-					<?php if ( ! empty( $booking->guest_phone ) ) : ?>
-					<tr>
-						<th scope="row"><?php esc_html_e( 'Phone', 'gather-grove-booking' ); ?></th>
-						<td><?php echo esc_html( $booking->guest_phone ); ?></td>
-					</tr>
-					<?php endif; ?>
-					<?php endif; ?>
-				</table>
-				</div><!-- .gg-card__body -->
-			</div><!-- .gg-card (Client Details) -->
+		// Group booking row (v0.7.65, rule 130) — only shown when this
+		// booking covers more than one seat so single-seat bookings keep
+		// their tidy layout.
+		$detail_group_size = (int) ( $booking->group_size ?? 1 );
+		if ( $detail_group_size > 1 ) {
+			$this->detail_row(
+				__( 'Seats', 'gather-grove-booking' ),
+				sprintf(
+					/* translators: %d: number of seats this booking covers */
+					_n( '%d seat in one booking', '%d seats in one booking', $detail_group_size, 'gather-grove-booking' ),
+					$detail_group_size
+				)
+			);
+		}
 
-			<!-- Attendance -->
-			<div class="gg-card">
-				<h2 class="gg-card__title">
-					<span class="gg-card__title-icon" aria-hidden="true">✅</span>
-					<?php esc_html_e( 'Attendance', 'gather-grove-booking' ); ?>
-				</h2>
-				<div class="gg-card__body">
-				<table class="form-table">
-					<tr>
-						<th scope="row"><?php esc_html_e( 'Status', 'gather-grove-booking' ); ?></th>
-						<td>
-							<span class="gg-badge gg-booking-attendance-status gg-badge--<?php echo esc_attr( $att_status ); ?>">
-								<?php echo esc_html( ucwords( str_replace( '_', ' ', $att_status ) ) ); ?>
-							</span>
-						</td>
-					</tr>
-					<?php
-					if ( $attendance && ! empty( $attendance->checked_in_at ) ) {
-						try {
-							$checkin_display = DateTimeHelper::to_local(
-								DateTimeHelper::from_db( $attendance->checked_in_at ),
-								$timezone
-							)->format( $time_format );
-						} catch ( \Exception $e ) {
-							$checkin_display = $attendance->checked_in_at;
-						}
-						?>
-					<tr>
-						<th scope="row"><?php esc_html_e( 'Checked In At', 'gather-grove-booking' ); ?></th>
-						<td><span class="gg-booking-checkin-time"><?php echo esc_html( $checkin_display ); ?></span></td>
-					</tr>
-						<?php
-					}
-					?>
-					<tr>
-						<th scope="row"><?php esc_html_e( 'Update Status', 'gather-grove-booking' ); ?></th>
-						<td>
-							<select id="gg-booking-attendance-status-select" name="attendance_status">
-								<option value="registered"<?php selected( $att_status, 'registered' ); ?>><?php esc_html_e( 'Registered', 'gather-grove-booking' ); ?></option>
-								<option value="attended"<?php selected( $att_status, 'attended' ); ?>><?php esc_html_e( 'Attended', 'gather-grove-booking' ); ?></option>
-								<option value="no_show"<?php selected( $att_status, 'no_show' ); ?>><?php esc_html_e( 'No Show', 'gather-grove-booking' ); ?></option>
-								<option value="late_cancel"<?php selected( $att_status, 'late_cancel' ); ?>><?php esc_html_e( 'Late Cancel', 'gather-grove-booking' ); ?></option>
-								<option value="excused"<?php selected( $att_status, 'excused' ); ?>><?php esc_html_e( 'Excused', 'gather-grove-booking' ); ?></option>
-							</select>
-							<button type="button"
-								class="button gg-button-primary gg-booking-update-attendance"
-								data-booking-id="<?php echo absint( $booking_id ); ?>"
-								data-nonce="<?php echo esc_attr( $att_nonce ); ?>">
-								<?php esc_html_e( 'Update Attendance', 'gather-grove-booking' ); ?>
-							</button>
-						</td>
-					</tr>
-				</table>
-				</div><!-- .gg-card__body -->
-			</div><!-- .gg-card (Attendance) -->
+		$this->detail_row_open( __( 'Amount Paid', 'gather-grove-booking' ) );
+		echo esc_html( CurrencyHelper::format( (float) ( $booking->amount_paid ?? 0 ), $currency ) ) . ' ';
+		$this->badge( BookingAmountDisplay::payment_badge_value( $booking ), 'payment_status' );
+		$this->detail_row_close();
 
-		</div><!-- .wrap -->
-		<?php
+		$this->detail_row_open( __( 'Payment Method', 'gather-grove-booking' ) );
+		$this->badge( $booking->payment_method ?? '', 'payment_method' );
+		$this->detail_row_close();
+
+		if ( ! empty( $booking->transaction_id ) ) {
+			$this->detail_row( __( 'Transaction ID', 'gather-grove-booking' ), (string) $booking->transaction_id );
+		}
+
+		$can_refund = ! empty( $booking->id )
+			&& ! in_array( $booking->payment_status ?? '', [ 'refunded', 'free' ], true )
+			&& (
+				'stripe' === ( $booking->payment_method ?? '' )
+				|| ! empty( $booking->client_package_id )
+			);
+
+		if ( $can_refund ) {
+			// Deposit hint (rule 127 / Stage 3.D). For deposit bookings,
+			// amount_paid is the deposit; the remainder was never charged
+			// so there's nothing to refund there. Surface this in the
+			// modal so admins don't think the refund is short.
+			$booking_paid     = (float) ( $booking->amount_paid ?? 0 );
+			$booking_total    = isset( $booking->total_amount ) && null !== $booking->total_amount
+				? (float) $booking->total_amount
+				: null;
+			$booking_currency = (string) ( $booking->currency ?? SettingsManager::get( 'general.currency', 'USD' ) );
+
+			$this->detail_row_open( __( 'Refund', 'gather-grove-booking' ) );
+			printf(
+				'<button type="button" class="button gg-button-primary gg-booking-refund-btn" data-booking-id="%s" data-amount-paid="%s" data-total-amount="%s" data-currency="%s" data-nonce="%s">%s</button>',
+				esc_attr( (string) $booking->id ),
+				esc_attr( number_format( $booking_paid, 2, '.', '' ) ),
+				null === $booking_total ? '' : esc_attr( number_format( $booking_total, 2, '.', '' ) ),
+				esc_attr( $booking_currency ),
+				esc_attr( wp_create_nonce( 'gather_grove_process_refund' ) ),
+				esc_html__( 'Issue Refund', 'gather-grove-booking' )
+			);
+			echo '<span class="gg-booking-refund-feedback"></span>';
+			$this->detail_row_close();
+		}
+
+		if ( 'refunded' === ( $booking->payment_status ?? '' ) ) {
+			$this->detail_row_open( __( 'Refund', 'gather-grove-booking' ) );
+			Ui::badge( __( 'Refunded', 'gather-grove-booking' ), 'refunded' );
+			$this->detail_row_close();
+		}
+
+		$this->detail_row( __( 'Date Booked', 'gather-grove-booking' ), $created_display );
+
+		if ( ! empty( $booking->notes ) ) {
+			$this->detail_row( __( 'Notes', 'gather-grove-booking' ), (string) $booking->notes );
+		}
+
+		if ( 'cancelled' === ( $booking->status ?? '' ) && ! empty( $booking->cancellation_reason ) ) {
+			$this->detail_row( __( 'Cancellation Reason', 'gather-grove-booking' ), (string) $booking->cancellation_reason );
+		}
+
+		echo '</table>';
+		Ui::card_close();
+
+		// Right: Session Details.
+		Ui::card_open( __( 'Session Details', 'gather-grove-booking' ) );
+		echo '<table class="form-table">';
+
+		$this->detail_row( __( 'Class', 'gather-grove-booking' ), (string) ( $session->class_name ?? '—' ) );
+		$this->detail_row( __( 'Date & Time', 'gather-grove-booking' ), $session_display );
+		$this->detail_row( __( 'Instructor', 'gather-grove-booking' ), (string) ( $session->instructor_name ?? '—' ) );
+		$this->detail_row( __( 'Location', 'gather-grove-booking' ), (string) ( $session->location_name ?? '—' ) );
+
+		$this->detail_row_open( __( 'Session Status', 'gather-grove-booking' ) );
+		if ( $session ) {
+			$this->badge( $session->status ?? '' );
+		} else {
+			echo '—';
+		}
+		$this->detail_row_close();
+
+		echo '</table>';
+		Ui::card_close();
+
+		echo '</div>'; // .gg-booking-detail-grid
+
+		// Client Details.
+		Ui::card_open( __( 'Client Details', 'gather-grove-booking' ) );
+		echo '<table class="form-table">';
+
+		if ( $client_user || $client_record ) {
+			$this->detail_row( __( 'Name', 'gather-grove-booking' ), (string) ( $client_user ? $client_user->display_name : ( $client_record->name ?: '—' ) ) );
+			$this->detail_row( __( 'Email', 'gather-grove-booking' ), (string) ( $client_user ? $client_user->user_email : ( $client_record->email ?: '—' ) ) );
+			if ( $client_record && ! empty( $client_record->phone ) ) {
+				$this->detail_row( __( 'Phone', 'gather-grove-booking' ), (string) $client_record->phone );
+			}
+		} else {
+			$this->detail_row( __( 'Name', 'gather-grove-booking' ), (string) ( $booking->guest_name ?: '—' ) );
+			$this->detail_row( __( 'Email', 'gather-grove-booking' ), (string) ( $booking->guest_email ?: '—' ) );
+			if ( ! empty( $booking->guest_phone ) ) {
+				$this->detail_row( __( 'Phone', 'gather-grove-booking' ), (string) $booking->guest_phone );
+			}
+		}
+
+		echo '</table>';
+		Ui::card_close();
+
+		// Attendance. The card carries .gg-booking-detail-section because
+		// the Update Attendance handler in gather-grove-admin.js scopes its
+		// badge + check-in refresh to btn.closest('.gg-booking-detail-section').
+		Ui::card_open( __( 'Attendance', 'gather-grove-booking' ), '', '', 'gg-booking-detail-section' );
+		echo '<table class="form-table">';
+
+		$this->detail_row_open( __( 'Status', 'gather-grove-booking' ) );
+		// Hand-rendered pill: the JS handler swaps this element's className
+		// wholesale ('gg-badge gg-booking-attendance-status gg-badge--…'), so
+		// the hook class has to live on the pill itself.
+		printf(
+			'<span class="gg-badge gg-booking-attendance-status gg-badge--%s">%s</span>',
+			esc_attr( $att_status ),
+			esc_html( ucwords( str_replace( '_', ' ', $att_status ) ) )
+		);
+		$this->detail_row_close();
+
+		if ( $attendance && ! empty( $attendance->checked_in_at ) ) {
+			try {
+				$checkin_display = DateTimeHelper::to_local(
+					DateTimeHelper::from_db( $attendance->checked_in_at ),
+					$timezone
+				)->format( $time_format );
+			} catch ( \Exception $e ) {
+				$checkin_display = (string) $attendance->checked_in_at;
+			}
+
+			$this->detail_row_open( __( 'Checked In At', 'gather-grove-booking' ) );
+			printf( '<span class="gg-booking-checkin-time">%s</span>', esc_html( $checkin_display ) );
+			$this->detail_row_close();
+		}
+
+		$this->detail_row_open( __( 'Update Status', 'gather-grove-booking' ) );
+		echo '<select id="gg-booking-attendance-status-select" name="attendance_status">';
+		foreach ( [
+			'registered'  => __( 'Registered', 'gather-grove-booking' ),
+			'attended'    => __( 'Attended', 'gather-grove-booking' ),
+			'no_show'     => __( 'No Show', 'gather-grove-booking' ),
+			'late_cancel' => __( 'Late Cancel', 'gather-grove-booking' ),
+			'excused'     => __( 'Excused', 'gather-grove-booking' ),
+		] as $value => $label ) {
+			printf(
+				'<option value="%s"%s>%s</option>',
+				esc_attr( $value ),
+				selected( $att_status, $value, false ),
+				esc_html( $label )
+			);
+		}
+		echo '</select> ';
+		printf(
+			'<button type="button" class="button gg-button-primary gg-booking-update-attendance" data-booking-id="%d" data-nonce="%s">%s</button>',
+			absint( $booking_id ),
+			esc_attr( $att_nonce ),
+			esc_html__( 'Update Attendance', 'gather-grove-booking' )
+		);
+		$this->detail_row_close();
+
+		echo '</table>';
+		Ui::card_close();
+
+		Ui::page_close();
 	}
 
 	/**
-	 * Renders a styled badge span.
-	 *
-	 * @param string $value  Status/method slug, e.g. 'confirmed', 'stripe'.
-	 * @param string $type   One of 'status', 'payment_status', 'payment_method', 'booking_type'.
-	 * @return string         Safe HTML string.
+	 * One label/value row of a detail card's form-table. Plain text value.
 	 */
-	private function render_badge( string $value, string $type = 'status' ): string {
-		$badge = Bookings_List_Table::get_badge_config( $value, $type );
+	private function detail_row( string $label, string $value ): void {
+		$this->detail_row_open( $label );
+		echo esc_html( $value );
+		$this->detail_row_close();
+	}
 
-		return sprintf(
-			'<span class="gg-badge gg-badge--%s">%s</span>',
-			esc_attr( $badge['class'] ),
-			esc_html( $badge['label'] )
-		);
+	/**
+	 * Opens a detail row whose value cell the caller fills. Pair with
+	 * {@see detail_row_close()}.
+	 */
+	private function detail_row_open( string $label ): void {
+		printf( '<tr><th scope="row">%s</th><td>', esc_html( $label ) );
+	}
+
+	private function detail_row_close(): void {
+		echo '</td></tr>';
 	}
 
 	/**

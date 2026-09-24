@@ -73,6 +73,35 @@ final class EmailSettings {
 			'has_cta'      => true,
 			'placeholders' => '{client_name}, {service_name}, {session_date}, {session_time}, {location_name}, {instructor_name}, {deposit_paid}, {balance_due}, {total_amount}, {instructor_label_singular}, {instructor_label_plural}',
 		],
+		'enrollment_confirmed' => [
+			'label'        => 'Course Enrollment Confirmed',
+			'subject'      => "You're enrolled — {class_name}",
+			'heading'      => "You're enrolled, {client_name}!",
+			// One email covering the whole course (rule 157), so the body
+			// speaks about the run rather than a single date — the schedule
+			// itself is rendered below it from the child bookings.
+			'body'         => 'Your place in the course is confirmed. All {session_count} dates are listed below.',
+			'extra_info'   => '',
+			'signoff'      => '',
+			'cta_label'    => 'Add all dates to your calendar',
+			'cta_url'      => '',
+			'has_cta'      => true,
+			'placeholders' => '{client_name}, {class_name}, {session_count}, {first_session}, {location_name}, {instructor_name}, {class_label_singular}, {class_label_plural}, {class_label_singular_lower}, {class_label_plural_lower}, {instructor_label_singular}, {instructor_label_plural}',
+		],
+		'enrollment_cancelled' => [
+			'label'        => 'Course Enrollment Cancelled',
+			'subject'      => 'Your enrollment has been cancelled — {class_name}',
+			'heading'      => 'Your enrollment has been cancelled',
+			// One email for the whole course (rule 157): the released dates are
+			// listed below the body from the cancelled child bookings.
+			'body'         => 'Your place in {class_name} has been cancelled. The {session_count} remaining dates below have been released.',
+			'extra_info'   => '',
+			'signoff'      => '',
+			'cta_label'    => 'Browse our schedule',
+			'cta_url'      => '',
+			'has_cta'      => true,
+			'placeholders' => '{client_name}, {class_name}, {session_count}, {refund_amount}, {class_label_singular}, {class_label_plural}, {class_label_singular_lower}, {class_label_plural_lower}',
+		],
 		'booking_cancelled'   => [
 			'label'        => 'Booking Cancelled',
 			'subject'      => 'Your booking has been cancelled — {class_name}',
@@ -144,6 +173,18 @@ final class EmailSettings {
 			'cta_url'      => '',
 			'has_cta'      => true,
 			'placeholders' => '{instructor_name}, {class_name}, {session_date}, {client_name}, {enrolled}, {capacity}',
+		],
+		'instructor_enrollment' => [
+			'label'        => 'Instructor Course Enrollment Notification',
+			'subject'      => 'New enrollment: {client_name} joined {class_name}',
+			'heading'      => 'A new enrollment just came in',
+			'body'         => '{client_name} has enrolled in {class_name}, and is now on your roster for all {session_count} sessions below.',
+			'extra_info'   => '',
+			'signoff'      => '',
+			'cta_label'    => 'View Course Roster',
+			'cta_url'      => '',
+			'has_cta'      => true,
+			'placeholders' => '{instructor_name}, {class_name}, {client_name}, {session_count}, {first_session}',
 		],
 		'substitute_assigned' => [
 			'label'        => 'Substitute Assigned',
@@ -382,7 +423,7 @@ final class EmailSettings {
 			'cta_label'    => '',
 			'cta_url'      => '',
 			'has_cta'      => true,
-			'placeholders' => '{client_name}, {studio_name}',
+			'placeholders' => '{client_name}, {studio_name}, {birthday_month}',
 		],
 		'booking_anniversary' => [
 			'label'        => 'Booking Anniversary',
@@ -494,18 +535,66 @@ final class EmailSettings {
 			'has_cta'      => true,
 			'placeholders' => '{client_name}, {class_name}, {class_url}, {class_summary}, {studio_name}',
 		],
+
+		// ── Grace window + sliding scale (pwyw spec §6/§7a) ────────────────────
+		'membership_grace_ending' => [
+			'label'        => 'Membership Grace Ending Soon',
+			'subject'      => 'A quick heads-up about your {package_name} payment',
+			'heading'      => 'Still time to sort this out',
+			'body'         => "Hi {client_name}, your {package_name} payment still hasn't gone through — almost always a bank-side thing. Your booking access continues until {grace_date}; updating your card before then keeps everything seamless.",
+			'extra_info'   => '',
+			'signoff'      => "If anything's tricky right now, just reach out — we'll sort something out together.",
+			'cta_label'    => 'Update payment method',
+			'cta_url'      => '',
+			'has_cta'      => true,
+			'placeholders' => '{client_name}, {package_name}, {grace_date}, {studio_name}',
+		],
+		'membership_grace_expired' => [
+			'label'        => 'Membership Grace Expired',
+			'subject'      => 'Your {package_name} booking access is paused',
+			'heading'      => 'Let\'s get you back in',
+			'body'         => "Hi {client_name}, we couldn't collect your {package_name} payment, so your booking access is paused for now. The moment the payment goes through, everything comes straight back — no re-enrolling, nothing lost.",
+			'extra_info'   => '',
+			'signoff'      => "If money is the tricky part, talk to us — there's always an arrangement to be made.",
+			'cta_label'    => 'Update payment method',
+			'cta_url'      => '',
+			'has_cta'      => true,
+			'placeholders' => '{client_name}, {package_name}, {studio_name}',
+		],
+		'membership_rate_check_in' => [
+			'label'        => 'Sliding-Scale Rate Check-In',
+			'subject'      => 'A gentle check-in about your {package_name} rate',
+			'heading'      => 'How does your rate feel these days?',
+			'body'         => "Hi {client_name}, every few months we check in about your {package_name} rate — currently {current_rate}, within a range of {band}. If your situation has shifted either way, you can change it yourself any time. If it still fits, do nothing: your rate simply continues.",
+			'extra_info'   => '',
+			'signoff'      => "We'll never ask you to explain your number.",
+			'cta_label'    => 'Review your rate',
+			'cta_url'      => '',
+			'has_cta'      => true,
+			'placeholders' => '{client_name}, {package_name}, {current_rate}, {band}, {note}, {studio_name}',
+		],
 	];
 
 	/**
 	 * Font family options — web-safe stacks only.
 	 */
 	private const FONT_FAMILIES = [
-		'Georgia, "Times New Roman", serif'           => 'Georgia (Serif)',
-		'"Palatino Linotype", Palatino, serif'         => 'Palatino (Serif)',
-		'Arial, Helvetica, sans-serif'                 => 'Arial (Sans-Serif)',
-		'"Trebuchet MS", Helvetica, sans-serif'        => 'Trebuchet (Sans-Serif)',
-		'Verdana, Geneva, sans-serif'                  => 'Verdana (Sans-Serif)',
-		'"Courier New", Courier, monospace'            => 'Courier New (Monospace)',
+		'Georgia, "Times New Roman", serif'                  => 'Georgia (Serif)',
+		'"Palatino Linotype", Palatino, serif'               => 'Palatino (Serif)',
+		'Arial, Helvetica, sans-serif'                       => 'Arial (Sans-Serif)',
+		'"Trebuchet MS", Helvetica, sans-serif'              => 'Trebuchet (Sans-Serif)',
+		'Verdana, Geneva, sans-serif'                        => 'Verdana (Sans-Serif)',
+		'"Courier New", Courier, monospace'                  => 'Courier New (Monospace)',
+		// 1.171.0 — the seven Pulse added when studios asked for more. Kept
+		// identical, stack for stack, so a font chosen in either plugin is
+		// accepted by both (this sanitiser blanks a stack it does not know).
+		'"Times New Roman", Times, serif'                    => 'Times New Roman (Serif)',
+		'Garamond, "Times New Roman", serif'                 => 'Garamond (Serif)',
+		'"Book Antiqua", Palatino, serif'                    => 'Book Antiqua (Serif)',
+		'Helvetica, Arial, sans-serif'                       => 'Helvetica (Sans-Serif)',
+		'Tahoma, Geneva, sans-serif'                         => 'Tahoma (Sans-Serif)',
+		'"Century Gothic", "Apple Gothic", sans-serif'       => 'Century Gothic (Sans-Serif)',
+		'"Lucida Sans Unicode", "Lucida Grande", sans-serif' => 'Lucida (Sans-Serif)',
 	];
 
 	/**
@@ -515,7 +604,10 @@ final class EmailSettings {
 		'booking_confirmed'   => 'Booking Confirmed',
 		'booking_cancelled'   => 'Booking Cancelled',
 		'booking_reminder'    => 'Booking Reminder',
+		'enrollment_confirmed' => 'Course Enrollment Confirmed',
+		'enrollment_cancelled' => 'Course Enrollment Cancelled',
 		'instructor_booking'  => 'Instructor Booking Notification',
+		'instructor_enrollment' => 'Instructor Course Enrollment Notification',
 		'session_cancelled'   => 'Session Cancelled',
 		'waitlist_joined'     => 'Waitlist — Joined',
 		'waitlist_notified'   => 'Waitlist — Spot Available',
@@ -709,6 +801,23 @@ final class EmailSettings {
 	];
 
 	/**
+	 * get_styles() memo — every email in a batch re-resolved the same 13
+	 * (template lookup + base template). Settings cannot change within a
+	 * request, so the first resolution is the answer. See flush_styles_cache().
+	 *
+	 * @var array<string, mixed>|null
+	 */
+	private static ?array $styles_memo = null;
+
+	/**
+	 * Forgets the per-request styles memo (tests; a settings write followed by
+	 * a render in the same request).
+	 */
+	public static function flush_styles_cache(): void {
+		self::$styles_memo = null;
+	}
+
+	/**
 	 * Single source of truth for resolved email style values passed into the core
 	 * email wrapper ({@see \GatherGrove\Core\Email\Layout}) and every content
 	 * template via $styles.
@@ -732,6 +841,19 @@ final class EmailSettings {
 	 * @return array<string, mixed>
 	 */
 	public static function get_styles(): array {
+		if ( null === self::$styles_memo ) {
+			self::$styles_memo = self::resolve_styles();
+		}
+
+		return self::$styles_memo;
+	}
+
+	/**
+	 * The uncached resolution behind get_styles().
+	 *
+	 * @return array<string, mixed>
+	 */
+	private static function resolve_styles(): array {
 		$defaults = self::get_defaults();
 		$logo_id  = absint( SettingsManager::get( 'branding.studio_logo_id', 0 ) );
 
@@ -1011,7 +1133,87 @@ final class EmailSettings {
 		}
 		$clean['templates'] = $templates_clean;
 
+		// 🚨 **The shared option is SHARED, and this sanitiser was rebuilding it
+		// from Booking's key list alone.** `gather_grove_email` is core's
+		// `Styles::OPTION`, written by Pulse's Sending tab as well as by this
+		// screen — and `update_option()` runs the registered sanitiser on every
+		// write, from whichever plugin calls it. So a key Booking did not know
+		// (`card_surface_color`, and since core 0.56.0 the layout keys: width,
+		// logo height, header layout and alignment, web font) was dropped on
+		// the next save from EITHER plugin. Pulse's card colour had been
+		// silently discarded on every Booking-and-Pulse site since it shipped.
+		//
+		// 🔑 Every key core's bag names is carried: from the posted array when
+		// it is there (a write from Pulse), else from what is already stored
+		// (a save of THIS screen's form, which posts only its own fields and
+		// must not remove another plugin's). Sanitised by type, never trusted.
+		$stored = get_option( self::OPTION_NAME, [] );
+		$stored = is_array( $stored ) ? $stored : [];
+
+		foreach ( Styles::DEFAULTS as $key => $default ) {
+			if ( array_key_exists( $key, $clean ) ) {
+				continue;
+			}
+
+			$value = array_key_exists( $key, $input ) ? $input[ $key ] : ( $stored[ $key ] ?? null );
+
+			if ( null === $value || '' === $value ) {
+				continue;
+			}
+
+			$sanitized = self::sanitize_shared_key( $key, $value, $default );
+
+			if ( null !== $sanitized ) {
+				$clean[ $key ] = $sanitized;
+			}
+		}
+
 		return $clean;
+	}
+
+	/**
+	 * One of core's bag keys that another plugin wrote, sanitised by what it is.
+	 *
+	 * @param mixed      $value   The posted or stored value.
+	 * @param string|int $default Core's default, which tells the type.
+	 * @return string|int|null Null to drop it.
+	 */
+	private static function sanitize_shared_key( string $key, $value, $default ) {
+		if ( is_int( $default ) ) {
+			return is_numeric( $value ) ? absint( $value ) : null;
+		}
+
+		if ( str_ends_with( $key, '_color' ) ) {
+			$hex = sanitize_hex_color( (string) $value );
+
+			// Lower-cased, as Pulse stores it, so the two writers agree byte
+			// for byte and a memo keyed on the option does not churn.
+			return is_string( $hex ) && '' !== $hex ? strtolower( $hex ) : null;
+		}
+
+		if ( 'studio_logo_url' === $key ) {
+			$url = esc_url_raw( (string) $value );
+
+			return '' !== $url ? $url : null;
+		}
+
+		if ( 'header_layout' === $key && defined( Styles::class . '::HEADER_LAYOUTS' ) ) {
+			return in_array( (string) $value, Styles::HEADER_LAYOUTS, true ) ? (string) $value : null;
+		}
+
+		if ( 'header_align' === $key && defined( Styles::class . '::HEADER_ALIGNS' ) ) {
+			return in_array( (string) $value, Styles::HEADER_ALIGNS, true ) ? (string) $value : null;
+		}
+
+		if ( 'web_font_family' === $key && method_exists( Styles::class, 'web_font_family' ) ) {
+			$family = Styles::web_font_family( $value );
+
+			return '' !== $family ? $family : null;
+		}
+
+		$text = sanitize_text_field( (string) $value );
+
+		return '' !== $text ? $text : null;
 	}
 
 	// -------------------------------------------------------------------------

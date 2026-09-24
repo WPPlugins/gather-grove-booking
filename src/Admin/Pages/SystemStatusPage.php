@@ -19,6 +19,7 @@ namespace GatherGrove\Booking\Admin\Pages;
 
 defined( 'ABSPATH' ) || exit;
 
+use GatherGrove\Booking\Admin\Ui;
 use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\Services\EmailHealthService;
 use GatherGrove\Booking\Services\DocumentStorageHealth;
@@ -93,32 +94,31 @@ final class SystemStatusPage {
 					<?php esc_html_e( '🐛 Report a bug or request a feature', 'gather-grove-booking' ); ?>
 				</a>
 			</p>
-			<div class="gg-booking-system-status__toolbar">
-				<p class="description gg-booking-system-status__intro">
-					<?php esc_html_e( 'A read-only snapshot of your plugin installation. Click "Copy for Support" to copy everything below as plain text — useful for pasting into a support ticket.', 'gather-grove-booking' ); ?>
-				</p>
-				<button type="button" class="button" id="gg-booking-copy-status">
-					<?php esc_html_e( 'Copy for Support', 'gather-grove-booking' ); ?>
-				</button>
-				<span id="gg-booking-copy-status-feedback" class="gg-booking-system-status__feedback" hidden>
-					<?php esc_html_e( 'Copied to clipboard', 'gather-grove-booking' ); ?>
-				</span>
-			</div>
+			<?php
+			Ui::banner(
+				__( 'A read-only snapshot of your plugin installation. Click "Copy for Support" to copy everything below as plain text — useful for pasting into a support ticket.', 'gather-grove-booking' ),
+				'info',
+				'',
+				sprintf(
+					'<button type="button" class="button" id="gg-booking-copy-status">%s</button><span id="gg-booking-copy-status-feedback" class="gg-booking-system-status__feedback" hidden>%s</span>',
+					esc_html__( 'Copy for Support', 'gather-grove-booking' ),
+					esc_html__( 'Copied to clipboard', 'gather-grove-booking' )
+				)
+			);
+			?>
 
 			<div id="gg-booking-status-snapshot">
 
-				<h2><?php esc_html_e( 'Deployment Health', 'gather-grove-booking' ); ?></h2>
-				<table class="widefat striped gg-booking-status-table">
-					<tbody>
+				<?php
+				Ui::card_open( __( 'Deployment Health', 'gather-grove-booking' ), '', '', 'gg-booking-card--table' );
+				Ui::table_open( [], null, '', 'gg-booking-status-table' );
+				?>
 						<tr>
 							<th scope="row"><?php esc_html_e( 'Plugin version', 'gather-grove-booking' ); ?></th>
 							<td>
 								<code><?php echo esc_html( $plugin_version ); ?></code>
 								<?php if ( (string) $stored_version !== (string) $plugin_version && 'not set' !== $stored_version ) : ?>
-									<span class="gg-booking-status-text--warn">
-										⚠ <?php esc_html_e( 'database option reports', 'gather-grove-booking' ); ?>
-										<code><?php echo esc_html( (string) $stored_version ); ?></code>
-									</span>
+									<?php Ui::badge( __( 'database option reports', 'gather-grove-booking' ) . ' ' . (string) $stored_version, 'warning' ); ?>
 								<?php endif; ?>
 							</td>
 						</tr>
@@ -131,9 +131,7 @@ final class SystemStatusPage {
 							<td>
 								<code><?php echo esc_html( (string) $rewrite_version ); ?></code>
 								<?php if ( (string) $rewrite_version !== (string) $rewrite_current ) : ?>
-									<span class="gg-booking-status-text--warn">
-										⚠ <?php esc_html_e( 'will be flushed on next admin page load', 'gather-grove-booking' ); ?>
-									</span>
+									<?php Ui::badge( __( 'will be flushed on next admin page load', 'gather-grove-booking' ), 'warning' ); ?>
 								<?php endif; ?>
 							</td>
 						</tr>
@@ -153,9 +151,7 @@ final class SystemStatusPage {
 									$status = @opcache_get_status( false );
 									if ( is_array( $status ) && ! empty( $status['opcache_enabled'] ) ) {
 										echo '<span>' . esc_html__( 'Enabled', 'gather-grove-booking' ) . '</span> ';
-										echo '<span class="gg-booking-status-hint">— ';
-										esc_html_e( 'compiled code is cached for performance; WordPress handles invalidation during plugin updates', 'gather-grove-booking' );
-										echo '</span>';
+										Ui::muted( '— ' . __( 'compiled code is cached for performance; WordPress handles invalidation during plugin updates', 'gather-grove-booking' ) );
 									} else {
 										echo '<span>' . esc_html__( 'Disabled', 'gather-grove-booking' ) . '</span>';
 									}
@@ -165,25 +161,21 @@ final class SystemStatusPage {
 								?>
 							</td>
 						</tr>
-					</tbody>
-				</table>
+				<?php
+				Ui::table_close();
+				Ui::card_close();
 
-					<?php $this->render_email_health(); ?>
+				$this->render_email_health();
+				$this->render_document_storage_health();
 
-					<?php $this->render_document_storage_health(); ?>
-
-					<h2 class="gg-booking-status-section-h2"><?php esc_html_e( 'Migrations', 'gather-grove-booking' ); ?></h2>
-				<p class="description">
-					<?php esc_html_e( 'Each migration is a one-time database update applied when the plugin is installed or upgraded. "Completed" means the update has been applied. "Pending" is normal if the related feature was added in a release you have not yet received.', 'gather-grove-booking' ); ?>
-				</p>
-				<table class="widefat striped gg-booking-status-table gg-booking-status-table--migrations">
-					<thead>
-						<tr>
-							<th><?php esc_html_e( 'Migration', 'gather-grove-booking' ); ?></th>
-							<th><?php esc_html_e( 'Status', 'gather-grove-booking' ); ?></th>
-						</tr>
-					</thead>
-					<tbody>
+				Ui::card_open(
+					__( 'Migrations', 'gather-grove-booking' ),
+					__( 'Each migration is a one-time database update applied when the plugin is installed or upgraded. "Completed" means the update has been applied. "Pending" is normal if the related feature was added in a release you have not yet received.', 'gather-grove-booking' ),
+					'',
+					'gg-booking-card--table'
+				);
+				Ui::table_open( [ __( 'Migration', 'gather-grove-booking' ), __( 'Status', 'gather-grove-booking' ) ], null, '', 'gg-booking-status-table gg-booking-status-table--migrations' );
+				?>
 						<?php foreach ( self::MIGRATION_FLAGS as $flag => $label ) : ?>
 							<?php $set = (bool) get_option( $flag ); ?>
 							<tr>
@@ -194,25 +186,25 @@ final class SystemStatusPage {
 									</div>
 								</td>
 								<td>
-									<?php if ( $set ) : ?>
-										<span class="gg-booking-status-text--success">✓
-											<?php esc_html_e( 'Completed', 'gather-grove-booking' ); ?>
-										</span>
-									<?php else : ?>
-										<span class="gg-booking-status-text--warn">●
-											<?php esc_html_e( 'Pending', 'gather-grove-booking' ); ?>
-										</span>
-									<?php endif; ?>
+									<?php
+									if ( $set ) {
+										Ui::badge( __( 'Completed', 'gather-grove-booking' ), 'success' );
+									} else {
+										Ui::badge( __( 'Pending', 'gather-grove-booking' ), 'warning' );
+									}
+									?>
 								</td>
 							</tr>
 						<?php endforeach; ?>
-					</tbody>
-				</table>
+				<?php
+				Ui::table_close();
+				Ui::card_close();
 
-				<h2 class="gg-booking-status-section-h2"><?php esc_html_e( 'Database Schema', 'gather-grove-booking' ); ?></h2>
-				<p class="description">
-					<?php esc_html_e( 'Every custom table the plugin uses and the columns present on each. If a table is missing or a column is missing, the matching migration above should be marked Pending — if it is instead marked Completed but the column is missing, the plugin will retry automatically on the next page load.', 'gather-grove-booking' ); ?>
-				</p>
+				Ui::card_open(
+					__( 'Database Schema', 'gather-grove-booking' ),
+					__( 'Every custom table the plugin uses and the columns present on each. If a table is missing or a column is missing, the matching migration above should be marked Pending — if it is instead marked Completed but the column is missing, the plugin will retry automatically on the next page load.', 'gather-grove-booking' )
+				);
+				?>
 
 				<?php $table_map = DbTables::all(); ?>
 				<?php foreach ( self::TABLES as $key ) : ?>
@@ -224,28 +216,29 @@ final class SystemStatusPage {
 					?>
 					<h3 class="gg-booking-status-section-h3">
 						<code><?php echo esc_html( $table ); ?></code>
-						<?php if ( ! $exists ) : ?>
-							<span class="gg-booking-status-text--error gg-booking-status-h3-note">
-								— <?php esc_html_e( 'table missing', 'gather-grove-booking' ); ?>
-							</span>
-						<?php else : ?>
-							<span class="gg-booking-status-hint gg-booking-status-h3-note">
-								(<?php echo count( (array) $columns ); ?>
-								<?php esc_html_e( 'columns', 'gather-grove-booking' ); ?>)
-							</span>
-						<?php endif; ?>
+						<?php
+						if ( ! $exists ) {
+							Ui::badge( __( 'table missing', 'gather-grove-booking' ), 'error' );
+						} else {
+							/* translators: %d: column count */
+							Ui::muted( sprintf( _n( '%d column', '%d columns', count( (array) $columns ), 'gather-grove-booking' ), count( (array) $columns ) ) );
+						}
+						?>
 					</h3>
 					<?php if ( $exists && ! empty( $columns ) ) : ?>
-						<table class="widefat striped gg-booking-status-table">
-							<thead>
-								<tr>
-									<th><?php esc_html_e( 'Column', 'gather-grove-booking' ); ?></th>
-									<th><?php esc_html_e( 'Type', 'gather-grove-booking' ); ?></th>
-									<th><?php esc_html_e( 'Null', 'gather-grove-booking' ); ?></th>
-									<th><?php esc_html_e( 'Default', 'gather-grove-booking' ); ?></th>
-								</tr>
-							</thead>
-							<tbody>
+						<?php
+						Ui::table_open(
+							[
+								__( 'Column', 'gather-grove-booking' ),
+								__( 'Type', 'gather-grove-booking' ),
+								__( 'Null', 'gather-grove-booking' ),
+								__( 'Default', 'gather-grove-booking' ),
+							],
+							null,
+							'',
+							'gg-booking-status-table'
+						);
+						?>
 								<?php foreach ( $columns as $column ) : ?>
 									<tr>
 										<td><code><?php echo esc_html( $column->Field ); ?></code></td>
@@ -254,10 +247,10 @@ final class SystemStatusPage {
 										<td><?php echo esc_html( (string) $column->Default ); ?></td>
 									</tr>
 								<?php endforeach; ?>
-							</tbody>
-						</table>
+						<?php Ui::table_close(); ?>
 					<?php endif; ?>
 				<?php endforeach; ?>
+				<?php Ui::card_close(); ?>
 
 			</div><!-- /#gg-booking-status-snapshot -->
 		</div>
@@ -354,21 +347,14 @@ final class SystemStatusPage {
 		$exposed = DocumentStorageHealth::VERDICT_EXPOSED === $health['verdict'];
 		$unknown = DocumentStorageHealth::VERDICT_UNKNOWN === $health['verdict'];
 
-		if ( $exposed ) {
-			$mark = '<span class="gg-booking-status-text--warn">⚠ ' . esc_html__( 'Publicly readable', 'gather-grove-booking' ) . '</span>';
-		} elseif ( $unknown ) {
-			$mark = '<span class="gg-booking-status-text--warn">? ' . esc_html__( 'Could not be checked', 'gather-grove-booking' ) . '</span>';
-		} else {
-			$mark = '<span class="gg-booking-status-text--success">✓ ' . esc_html__( 'Not reachable from the web', 'gather-grove-booking' ) . '</span>';
-		}
-
+		Ui::card_open(
+			__( 'Document Storage', 'gather-grove-booking' ),
+			__( 'Files you upload to a client — handbooks, agreements, health information — are stored outside the Media Library and are meant to be readable only through Gather Grove. This checks whether your web server agrees, by trying to fetch a test file the same way a stranger would.', 'gather-grove-booking' ),
+			'',
+			'gg-booking-card--table'
+		);
+		Ui::table_open( [], null, '', 'gg-booking-status-table' );
 		?>
-		<h2 class="gg-booking-status-section-h2"><?php esc_html_e( 'Document Storage', 'gather-grove-booking' ); ?></h2>
-		<p class="description">
-			<?php esc_html_e( 'Files you upload to a client — handbooks, agreements, health information — are stored outside the Media Library and are meant to be readable only through Gather Grove. This checks whether your web server agrees, by trying to fetch a test file the same way a stranger would.', 'gather-grove-booking' ); ?>
-		</p>
-		<table class="widefat striped gg-booking-status-table">
-			<tbody>
 				<tr>
 					<th scope="row"><?php esc_html_e( 'Storage location', 'gather-grove-booking' ); ?></th>
 					<td><code><?php echo esc_html( $health['root'] ); ?></code></td>
@@ -382,11 +368,11 @@ final class SystemStatusPage {
 					<td>
 						<?php
 						$gg_encrypts = \GatherGrove\Booking\Services\DocumentCipher::is_available();
-						$gg_enc_mark = $gg_encrypts
-							? '<span class="gg-booking-status-text--success">✓ ' . esc_html__( 'Yes (AES-256-GCM)', 'gather-grove-booking' ) . '</span>'
-							: '<span class="gg-booking-status-text--warn">⚠ ' . esc_html__( 'No — OpenSSL unavailable on this server', 'gather-grove-booking' ) . '</span>';
-						// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static markup built above.
-						echo wp_kses( $gg_enc_mark, \GatherGrove\Booking\Utilities\WidgetKses::allowed() );
+						if ( $gg_encrypts ) {
+							Ui::badge( __( 'Yes (AES-256-GCM)', 'gather-grove-booking' ), 'success' );
+						} else {
+							Ui::badge( __( 'No — OpenSSL unavailable on this server', 'gather-grove-booking' ), 'warning' );
+						}
 						?>
 					</td>
 				</tr>
@@ -395,9 +381,7 @@ final class SystemStatusPage {
 					<th scope="row"><?php esc_html_e( 'Encryption key', 'gather-grove-booking' ); ?></th>
 					<td>
 						<?php echo esc_html( \GatherGrove\Booking\Services\DocumentCipher::key_location() ); ?>
-						<span class="gg-booking-status-hint">
-							<?php esc_html_e( '— back this up with your database. Without it, stored documents cannot be opened.', 'gather-grove-booking' ); ?>
-						</span>
+						<?php Ui::muted( __( '— back this up with your database. Without it, stored documents cannot be opened.', 'gather-grove-booking' ) ); ?>
 					</td>
 				</tr>
 				<?php endif; ?>
@@ -405,32 +389,32 @@ final class SystemStatusPage {
 					<th scope="row"><?php esc_html_e( 'Reachable from the web', 'gather-grove-booking' ); ?></th>
 					<td>
 						<?php
-						// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static markup built above.
-						echo wp_kses( $mark, \GatherGrove\Booking\Utilities\WidgetKses::allowed() );
+						if ( $exposed ) {
+							Ui::badge( __( 'Publicly readable', 'gather-grove-booking' ), 'warning' );
+						} elseif ( $unknown ) {
+							Ui::badge( __( 'Could not be checked', 'gather-grove-booking' ), 'warning' );
+						} else {
+							Ui::badge( __( 'Not reachable from the web', 'gather-grove-booking' ), 'success' );
+						}
+						if ( $health['http_code'] > 0 ) {
+							/* translators: %d: HTTP status code returned by the test fetch */
+							Ui::muted( sprintf( __( '(test fetch returned HTTP %d)', 'gather-grove-booking' ), (int) $health['http_code'] ) );
+						}
 						?>
-						<?php if ( $health['http_code'] > 0 ) : ?>
-							<span class="gg-booking-status-hint">
-								<?php
-								/* translators: %d: HTTP status code returned by the test fetch */
-								printf( esc_html__( '(test fetch returned HTTP %d)', 'gather-grove-booking' ), (int) $health['http_code'] );
-								?>
-							</span>
-						<?php endif; ?>
 					</td>
 				</tr>
-			</tbody>
-		</table>
+		<?php
+		Ui::table_close();
 
-		<?php if ( $exposed ) : ?>
+		if ( $exposed ) :
+			Ui::banner(
+				__( 'The folder contains an .htaccess rule that blocks direct access, but nginx — which most managed WordPress hosting uses — ignores that file. Filenames are long random strings, so nobody can guess or browse to one, but a link that leaks (in a backup, a server log, or browser history) would work for anyone who opened it.', 'gather-grove-booking' ),
+				'warning',
+				__( 'Your client documents can be downloaded by anyone who has the link.', 'gather-grove-booking' )
+			);
+			?>
 			<div class="gg-booking-email-health__issues">
 				<div class="gg-booking-email-health__issue">
-					<p class="gg-booking-email-health__issue-label">
-						<span class="gg-booking-status-text--warn">⚠</span>
-						<?php esc_html_e( 'Your client documents can be downloaded by anyone who has the link.', 'gather-grove-booking' ); ?>
-					</p>
-					<p class="description">
-						<?php esc_html_e( 'The folder contains an .htaccess rule that blocks direct access, but nginx — which most managed WordPress hosting uses — ignores that file. Filenames are long random strings, so nobody can guess or browse to one, but a link that leaks (in a backup, a server log, or browser history) would work for anyone who opened it.', 'gather-grove-booking' ); ?>
-					</p>
 					<p class="description">
 						<strong><?php esc_html_e( 'How to fix it:', 'gather-grove-booking' ); ?></strong>
 						<?php esc_html_e( 'Ask your host for a folder outside the website directory, then add this to wp-config.php:', 'gather-grove-booking' ); ?>
@@ -443,29 +427,33 @@ final class SystemStatusPage {
 			</div>
 		<?php endif; ?>
 		<?php
+		Ui::card_close();
 	}
 
 	private function render_email_health(): void {
 		$health = EmailHealthService::check();
 
-		$ok_mark   = '<span class="gg-booking-status-text--success">✓ ' . esc_html__( 'OK', 'gather-grove-booking' ) . '</span>';
-		$warn_mark = '<span class="gg-booking-status-text--warn">⚠ ' . esc_html__( 'Needs attention', 'gather-grove-booking' ) . '</span>';
+		$mark = static function ( bool $ok ): void {
+			if ( $ok ) {
+				Ui::badge( __( 'OK', 'gather-grove-booking' ), 'success' );
+			} else {
+				Ui::badge( __( 'Needs attention', 'gather-grove-booking' ), 'warning' );
+			}
+		};
 
+		Ui::card_open(
+			__( 'Email Deliverability', 'gather-grove-booking' ),
+			__( 'Whether your studio\'s emails (booking confirmations, password resets, welcome emails) are set up to reach inboxes rather than spam folders. The sender name is already branded to your studio; this section checks the delivery side.', 'gather-grove-booking' ),
+			'',
+			'gg-booking-card--table'
+		);
+		Ui::table_open( [], null, '', 'gg-booking-status-table' );
 		?>
-		<h2 class="gg-booking-status-section-h2"><?php esc_html_e( 'Email Deliverability', 'gather-grove-booking' ); ?></h2>
-		<p class="description">
-			<?php esc_html_e( 'Whether your studio\'s emails (booking confirmations, password resets, welcome emails) are set up to reach inboxes rather than spam folders. The sender name is already branded to your studio; this section checks the delivery side.', 'gather-grove-booking' ); ?>
-		</p>
-		<table class="widefat striped gg-booking-status-table">
-			<tbody>
 				<tr>
 					<th scope="row"><?php esc_html_e( 'Sender name', 'gather-grove-booking' ); ?></th>
 					<td>
 						<code><?php echo esc_html( $health['sender_name'] ); ?></code>
-						<?php
-						// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static markup built above.
-						echo wp_kses( ' ' . ( $health['sender_branded'] ? $ok_mark : $warn_mark ), \GatherGrove\Booking\Utilities\WidgetKses::allowed() );
-						?>
+						<?php $mark( (bool) $health['sender_branded'] ); ?>
 					</td>
 				</tr>
 				<tr>
@@ -476,49 +464,33 @@ final class SystemStatusPage {
 					<th scope="row"><?php esc_html_e( 'Delivery method', 'gather-grove-booking' ); ?></th>
 					<td>
 						<?php echo esc_html( $health['transport'] ); ?>
-						<?php
-						// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static markup built above.
-						echo wp_kses( ' ' . ( $health['transport_ok'] ? $ok_mark : $warn_mark ), \GatherGrove\Booking\Utilities\WidgetKses::allowed() );
-						?>
+						<?php $mark( (bool) $health['transport_ok'] ); ?>
 					</td>
 				</tr>
 				<tr>
 					<th scope="row"><?php esc_html_e( 'Sender domain matches site', 'gather-grove-booking' ); ?></th>
 					<td>
 						<code><?php echo esc_html( $health['sender_domain'] !== '' ? $health['sender_domain'] : '—' ); ?></code>
-						<span class="gg-booking-status-hint">
-							<?php
-							/* translators: %s: site domain */
-							printf( esc_html__( '(site: %s)', 'gather-grove-booking' ), esc_html( $health['site_domain'] !== '' ? $health['site_domain'] : '—' ) );
-							?>
-						</span>
 						<?php
-						// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static markup built above.
-						echo wp_kses( ' ' . ( $health['domain_aligned'] ? $ok_mark : $warn_mark ), \GatherGrove\Booking\Utilities\WidgetKses::allowed() );
+						/* translators: %s: site domain */
+						Ui::muted( sprintf( __( '(site: %s)', 'gather-grove-booking' ), $health['site_domain'] !== '' ? $health['site_domain'] : '—' ) );
+						$mark( (bool) $health['domain_aligned'] );
 						?>
 					</td>
 				</tr>
-			</tbody>
-		</table>
+		<?php
+		Ui::table_close();
 
-		<?php if ( ! empty( $health['issues'] ) ) : ?>
-			<div class="gg-booking-email-health__issues">
-				<?php foreach ( $health['issues'] as $issue ) : ?>
-					<div class="gg-booking-email-health__issue">
-						<p class="gg-booking-email-health__issue-label">
-							<span class="gg-booking-status-text--warn">⚠</span>
-							<strong><?php echo esc_html( $issue['label'] ); ?></strong>
-						</p>
-						<p class="description"><?php echo esc_html( $issue['detail'] ); ?></p>
-					</div>
-				<?php endforeach; ?>
-			</div>
-		<?php else : ?>
-			<p class="description gg-booking-email-health__all-clear">
-				<span class="gg-booking-status-text--success">✓</span>
-				<?php esc_html_e( 'Your email setup looks good. Send a test below to confirm.', 'gather-grove-booking' ); ?>
-			</p>
-		<?php endif; ?>
+		echo '<div class="gg-booking-email-health__issues">';
+		if ( ! empty( $health['issues'] ) ) {
+			foreach ( $health['issues'] as $issue ) {
+				Ui::banner( (string) $issue['detail'], 'warning', (string) $issue['label'] );
+			}
+		} else {
+			Ui::banner( __( 'Your email setup looks good. Send a test below to confirm.', 'gather-grove-booking' ), 'success' );
+		}
+		echo '</div>';
+		?>
 
 		<div class="gg-booking-email-health__test">
 			<button type="button" class="button" id="gg-booking-send-test-email"
@@ -536,6 +508,7 @@ final class SystemStatusPage {
 			<div id="gg-booking-test-email-result" class="gg-booking-email-health__test-result" hidden></div>
 		</div>
 		<?php
+		Ui::card_close();
 
 		$i18n = [
 			'sending' => __( 'Sending…', 'gather-grove-booking' ),

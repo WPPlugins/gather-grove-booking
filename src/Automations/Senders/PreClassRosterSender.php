@@ -2,8 +2,12 @@
 /**
  * Sender for pre_class_roster automations.
  *
- * Audience: instructor (the active instructor for the session — sub if
- * is_substitute=1, else the class instructor).
+ * Audience: one instructor teaching the session. AutomationDailySweepJob
+ * queues a row per member of the teaching team — the active instructor (sub
+ * if is_substitute=1, else the class instructor) plus every co-instructor —
+ * and names the target in the payload as `instructor_id`. A row without that
+ * payload key predates Team Teaching fan-out and addresses the active
+ * instructor, as before.
  *
  * Scheduled by AutomationDailySweepJob for upcoming sessions in the next
  * 26 hours that don't already have a pending roster row. Schedule time:
@@ -11,7 +15,9 @@
  *
  * Skipped at dispatch when:
  *   - the session has been deleted or moved out of 'scheduled' status
- *   - no active instructor can be resolved (no email on file, no linked WP user)
+ *   - the payload's instructor is no longer teaching it (subbed out, or
+ *     dropped from the team after the row was queued)
+ *   - no instructor can be resolved (no email on file, no linked WP user)
  *
  * The roster itself is queried at dispatch time (not at schedule time),
  * so late bookings or last-minute cancellations are reflected.
@@ -24,6 +30,7 @@ namespace GatherGrove\Booking\Automations\Senders;
 defined( 'ABSPATH' ) || exit;
 
 use GatherGrove\Booking\Models\DbTables;
+use GatherGrove\Booking\Services\SessionInstructors;
 use GatherGrove\Booking\Admin\Settings\SettingsManager;
 use GatherGrove\Booking\Utilities\DateTimeHelper;
 
@@ -73,9 +80,28 @@ final class PreClassRosterSender extends AutomationSender {
 			return false;
 		}
 
-		$active_instructor_id = (int) $session->is_substitute === 1 && ! empty( $session->sub_instructor_id )
-			? (int) $session->sub_instructor_id
-			: (int) $session->instructor_id;
+		// Team Teaching: the sweep queues one row per teaching instructor and
+		// names the target in the payload. Older rows (queued before that, or
+		// for a session with no resolvable team) carry no payload and fall
+		// back to the active instructor of record.
+		$target_instructor_id = (int) ( $this->payload['instructor_id'] ?? 0 );
+
+		if ( $target_instructor_id > 0 ) {
+			// for_session() is the actively-teaching set, so a lead who has
+			// since been subbed out — or a co who has been removed from the
+			// team — no longer matches and the row skips rather than sending
+			// someone the roster for a class they are not teaching.
+			$team = SessionInstructors::for_session( $session_id );
+			if ( ! in_array( $target_instructor_id, $team, true ) ) {
+				return false;
+			}
+
+			$active_instructor_id = $target_instructor_id;
+		} else {
+			$active_instructor_id = (int) $session->is_substitute === 1 && ! empty( $session->sub_instructor_id )
+				? (int) $session->sub_instructor_id
+				: (int) $session->instructor_id;
+		}
 
 		$instructor = $this->resolve_instructor( $active_instructor_id );
 		if ( null === $instructor ) {

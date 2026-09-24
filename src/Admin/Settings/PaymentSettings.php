@@ -83,6 +83,14 @@ final class PaymentSettings {
 			self::SECTION_ID
 		);
 
+		add_settings_field(
+			'bank_payments_enabled',
+			esc_html__( 'Bank Payments (ACH)', 'gather-grove-booking' ),
+			[ $this, 'render_bank_payments_field' ],
+			self::PAGE_SLUG,
+			self::SECTION_ID
+		);
+
 	}
 
 	// ---------------------------------------------------------------------------
@@ -199,10 +207,13 @@ final class PaymentSettings {
 		// re-echoed into the page source.
 		$saved   = ! empty( $options['stripe_secret_key'] );
 
+		// value="" always (audit B17): the sanitiser keeps the stored key when
+		// the submitted field is empty, so the live sk_… never has to round-trip
+		// through the DOM where view-source or any extension could read it.
 		printf(
-			'<input type="password" id="gg_stripe_secret_key" name="%s" value="%s" class="regular-text" autocomplete="new-password" />',
+			'<input type="password" id="gg_stripe_secret_key" name="%s" value="" placeholder="%s" class="regular-text" autocomplete="new-password" />',
 			esc_attr( self::OPTION_NAME . '[stripe_secret_key]' ),
-			esc_attr( $saved ? $options['stripe_secret_key'] : '' )
+			esc_attr( $saved ? __( '•••••••• saved — enter a new key to replace it', 'gather-grove-booking' ) : '' )
 		);
 
 		echo '<p class="description">'
@@ -213,14 +224,44 @@ final class PaymentSettings {
 	/**
 	 * Renders the Stripe webhook signing secret password input.
 	 */
+	/**
+	 * Whether members may save a US bank account for automatic payments.
+	 *
+	 * This is a declaration, not a detection. Stripe decides whether the
+	 * account can actually take ACH, and asking it costs an API call on a
+	 * screen that renders constantly — so the studio tells us once, after
+	 * turning ACH on at Stripe's end. Left off, nothing about the member
+	 * portal changes, which is the point: a studio that never enables ACH
+	 * should not be able to tell this feature shipped.
+	 */
+	public function render_bank_payments_field(): void {
+		$options = $this->get_options();
+		$enabled = ! empty( $options['bank_payments_enabled'] );
+
+		printf(
+			'<label><input type="checkbox" id="gg_bank_payments_enabled" name="%s" value="1" %s /> %s</label>',
+			esc_attr( self::OPTION_NAME . '[bank_payments_enabled]' ),
+			checked( $enabled, true, false ),
+			esc_html__( 'Let members save a bank account for automatic payments', 'gather-grove-booking' )
+		);
+
+		echo '<p class="description">'
+			. esc_html__( 'Turn this on only after enabling ACH Direct Debit in your Stripe dashboard — Stripe will refuse to save a bank account otherwise. Bank transfers cost far less than cards on larger amounts, so members who switch save you money on every payment.', 'gather-grove-booking' )
+			. '</p>';
+
+		echo '<p class="description">'
+			. esc_html__( 'Members who connect through their online banking are ready immediately. Members who type their account numbers by hand are verified by two small deposits, which take one to two business days — Stripe emails them directly to finish that.', 'gather-grove-booking' )
+			. '</p>';
+	}
+
 	public function render_webhook_secret_field(): void {
 		$options = $this->get_options();
 		$saved   = ! empty( $options['stripe_webhook_secret'] );
 
 		printf(
-			'<input type="password" id="gg_stripe_webhook_secret" name="%s" value="%s" class="regular-text" autocomplete="new-password" />',
+			'<input type="password" id="gg_stripe_webhook_secret" name="%s" value="" placeholder="%s" class="regular-text" autocomplete="new-password" />',
 			esc_attr( self::OPTION_NAME . '[stripe_webhook_secret]' ),
-			esc_attr( $saved ? $options['stripe_webhook_secret'] : '' )
+			esc_attr( $saved ? __( '•••••••• saved — enter a new secret to replace it', 'gather-grove-booking' ) : '' )
 		);
 
 		echo '<p class="description">'
@@ -305,6 +346,7 @@ final class PaymentSettings {
 			'stripe_webhook_secret'   => '' !== ( $input['stripe_webhook_secret'] ?? '' )
 				? sanitize_text_field( $input['stripe_webhook_secret'] )
 				: ( $existing['stripe_webhook_secret'] ?? '' ),
+			'bank_payments_enabled'   => ! empty( $input['bank_payments_enabled'] ) ? '1' : '0',
 		];
 
 		// Invalidate PaymentManager's cached active gateway after a settings save.

@@ -36,6 +36,13 @@ final class DeadLetterLog {
 	public const TABLE = 'gg_core_dead_letters';
 
 	/**
+	 * The most rows the table keeps. "Bounded" was in the docblock from the
+	 * start, but nothing enforced it: a job failing every minute grew the
+	 * table forever. After each insert the oldest rows past this count go.
+	 */
+	public const MAX_ROWS = 1000;
+
+	/**
 	 * Fully-qualified, prefixed table name for the current site.
 	 *
 	 * @return string
@@ -116,6 +123,33 @@ final class DeadLetterLog {
 			),
 			array( '%s', '%s', '%s', '%d', '%s', '%s', '%s' )
 		);
+
+		self::trim();
+	}
+
+	/**
+	 * Drop the oldest rows beyond {@see MAX_ROWS}. Called after every insert
+	 * so the table can never grow past the bound by more than one row.
+	 *
+	 * @return int Rows removed.
+	 */
+	public static function trim(): int {
+		global $wpdb;
+		$table = self::table();
+
+		// The id of the oldest row we KEEP; everything below it goes. A
+		// derived-table subquery would do it in one statement, but two plain
+		// indexed queries are clearer and are what every MySQL flavour runs.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+		$cutoff = $wpdb->get_var( $wpdb->prepare( "SELECT id FROM %i ORDER BY id DESC LIMIT 1 OFFSET %d", $table, self::MAX_ROWS ) );
+		if ( null === $cutoff || '' === $cutoff ) {
+			return 0;
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+		$deleted = $wpdb->query( $wpdb->prepare( "DELETE FROM %i WHERE id <= %d", $table, (int) $cutoff ) );
+
+		return is_numeric( $deleted ) ? (int) $deleted : 0;
 	}
 
 	/**

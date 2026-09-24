@@ -218,23 +218,27 @@ final class AttendanceListener {
 			return;
 		}
 
-		// `delay` carries the after-Nth-class trigger count. Default 3.
-		$resolved   = AutomationConfig::resolve( $type );
-		$after_n    = is_int( $resolved['delay'] ?? null ) && $resolved['delay'] > 0
-			? (int) $resolved['delay']
-			: 3;
-		// `extras.after_count` is the alternate spelling kept in defaults.
-		if ( isset( $resolved['extras']['after_count'] ) ) {
-			$after_n = (int) $resolved['extras']['after_count'];
+		// `extras.after_count` is the Nth attended class that triggers the
+		// ask (default 3); `delay` is what the Settings page labels "Trigger
+		// after (hours)" and is the send offset from the session end. They
+		// used to be conflated — the count always won and the hours were a
+		// hard-coded 4, so the studio's setting changed nothing.
+		$resolved    = AutomationConfig::resolve( $type );
+		$after_n     = (int) ( $resolved['extras']['after_count'] ?? 0 );
+		if ( $after_n <= 0 ) {
+			$after_n = 3;
 		}
+		$delay_hours = is_int( $resolved['delay'] ?? null ) && $resolved['delay'] >= 0
+			? (int) $resolved['delay']
+			: 4;
 
 		if ( $count !== $after_n ) {
 			return;
 		}
 
-		// Schedule for session.end + a few hours (configurable on the
-		// type extras, default 4) so the email lands while the experience
-		// is fresh but not the moment they walk out the door.
+		// Schedule for session.end + the configured hours so the email
+		// lands while the experience is fresh but not the moment they
+		// walk out the door.
 		try {
 			global $wpdb;
 			$session = $wpdb->get_row(
@@ -248,7 +252,6 @@ final class AttendanceListener {
 			if ( '' === $end_utc ) {
 				$end_utc = gmdate( 'Y-m-d H:i:s' );
 			}
-			$delay_hours = 4;
 			$end         = new \DateTimeImmutable( $end_utc, new \DateTimeZone( 'UTC' ) );
 			$when        = $end->modify( '+' . $delay_hours . ' hours' );
 		} catch ( \Throwable $e ) {

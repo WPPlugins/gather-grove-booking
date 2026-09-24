@@ -254,6 +254,87 @@
 	}
 
 	// -----------------------------------------------------------------------
+	// Dashboard "Change your rate" — sliding-scale memberships (1.98.0)
+	// -----------------------------------------------------------------------
+
+	function bindRateChangeButtons() {
+		var buttons = document.querySelectorAll( '.gg-booking-save-rate' );
+
+		buttons.forEach( function ( btn ) {
+			btn.addEventListener( 'click', function () {
+				var id   = parseInt( btn.dataset.id, 10 );
+				var fold = btn.closest( '.gg-booking-rate-change' );
+				if ( ! id || ! fold ) {
+					return;
+				}
+
+				var feedback = fold.querySelector( '.gg-booking-billing-options__feedback' );
+				var input    = fold.querySelector( '.gg-booking-rate-change__amount' );
+				var amount   = input ? parseFloat( input.value ) : NaN;
+
+				if ( isNaN( amount ) || amount <= 0 ) {
+					if ( feedback ) {
+						feedback.textContent = config.i18n.rateChangeInvalid || 'Please enter an amount.';
+						feedback.className   = 'gg-booking-billing-options__feedback is-error';
+					}
+					return;
+				}
+
+				var originalLabel = btn.textContent;
+				btn.disabled    = true;
+				btn.textContent = config.i18n.saving || 'Saving…';
+				if ( feedback ) {
+					feedback.textContent = '';
+					feedback.className   = 'gg-booking-billing-options__feedback';
+				}
+
+				fetch( config.restUrl + 'memberships/rate', {
+					method: 'POST',
+					credentials: 'same-origin',
+					headers: {
+						'Content-Type': 'application/json',
+						'X-WP-Nonce': config.nonce
+					},
+					body: JSON.stringify( {
+						client_package_id: id,
+						chosen_amount:     amount
+					} )
+				} )
+					.then( function ( r ) { return r.json(); } )
+					.then( function ( data ) {
+						btn.disabled    = false;
+						btn.textContent = originalLabel;
+
+						// A refusal names the band ("the minimum for this
+						// membership is …"), so show the server's own words.
+						var ok  = data && ( data.status === 'ok' || data.status === 'unchanged' );
+						var msg = ( data && data.message ) || ( config.i18n.rateChangeError || 'We could not save that. Please try again.' );
+
+						if ( feedback ) {
+							feedback.textContent = msg;
+							feedback.className   = 'gg-booking-billing-options__feedback'
+								+ ( ok ? ' is-ok' : ' is-error' );
+						}
+
+						// Reload on a real change so the card announces the
+						// pending rate from the server rather than from here.
+						if ( data && data.status === 'ok' ) {
+							setTimeout( function () { window.location.reload(); }, 1600 );
+						}
+					} )
+					.catch( function () {
+						btn.disabled    = false;
+						btn.textContent = originalLabel;
+						if ( feedback ) {
+							feedback.textContent = config.i18n.rateChangeError || 'We could not save that. Please try again.';
+							feedback.className   = 'gg-booking-billing-options__feedback is-error';
+						}
+					} );
+			} );
+		} );
+	}
+
+	// -----------------------------------------------------------------------
 	// Dashboard payment methods — add / choose / remove a card (1.77.0)
 	// -----------------------------------------------------------------------
 
@@ -268,6 +349,7 @@
 		var cardErr  = root.querySelector( '.gg-booking-payment-methods__card-errors' );
 		var feedback = root.querySelector( '.gg-booking-payment-methods__feedback' );
 		var addBtn   = root.querySelector( '.gg-booking-pm-add' );
+		var bankBtn  = root.querySelector( '.gg-booking-pm-add-bank' );
 		var saveBtn  = root.querySelector( '.gg-booking-pm-save' );
 		var cancelBtn = root.querySelector( '.gg-booking-pm-cancel' );
 
@@ -332,6 +414,9 @@
 				}
 				form.hidden      = false;
 				addBtn.hidden    = true;
+				if ( bankBtn ) {
+					bankBtn.hidden = true;
+				}
 			} );
 		}
 
@@ -339,10 +424,138 @@
 			cancelBtn.addEventListener( 'click', function () {
 				form.hidden   = true;
 				addBtn.hidden = false;
+				if ( bankBtn ) {
+					bankBtn.hidden = false;
+				}
 				if ( cardErr ) {
 					cardErr.textContent = '';
 				}
 				say( '' );
+			} );
+		}
+
+		// Adding a bank account never mounts an Element. Stripe collects the
+		// account itself — either through the member's online banking, or by
+		// hand — so there is no field of ours to render and no Save step: the
+		// whole exchange happens inside Stripe's own dialog.
+		if ( bankBtn ) {
+			bankBtn.addEventListener( 'click', function () {
+				var key = config.stripePublishableKey
+					|| ( window.gatherGroveBooking && window.gatherGroveBooking.stripePublishableKey );
+
+				if ( ! key || typeof window.Stripe !== 'function' ) {
+					say( config.i18n.stripeUnavailable || 'Payments are not available right now.', true );
+					return;
+				}
+
+				if ( ! stripe ) {
+					stripe = window.Stripe( key );
+				}
+
+				if ( typeof stripe.collectBankAccountForSetup !== 'function' ) {
+					say(
+						config.i18n.bankUnavailable
+							|| 'Adding a bank account is not available in this browser.',
+						true
+					);
+					return;
+				}
+
+				var original = bankBtn.textContent;
+				var outcome  = 'saved'; // 'saved' | 'cancelled' | 'pending'
+
+				bankBtn.disabled    = true;
+				bankBtn.textContent = config.i18n.saving || 'Saving…';
+				say( '' );
+
+				function restore() {
+					bankBtn.disabled    = false;
+					bankBtn.textContent = original;
+				}
+
+				post( 'payment-methods/setup-intent', { type: 'us_bank_account' } )
+					.then( function ( res ) {
+						if ( ! res.ok || ! res.data.client_secret ) {
+							throw new Error( res.data.message || 'Could not start adding a bank account.' );
+						}
+
+						var billing = res.data.billing_details || {};
+
+						return stripe.collectBankAccountForSetup( {
+							clientSecret: res.data.client_secret,
+							params: {
+								payment_method_type: 'us_bank_account',
+								payment_method_data: {
+									billing_details: {
+										name: billing.name || '',
+										email: billing.email || ''
+									}
+								}
+							},
+							expand: [ 'payment_method' ]
+						} );
+					} )
+					.then( function ( result ) {
+						if ( result.error ) {
+							throw new Error( result.error.message );
+						}
+
+						// Closing Stripe's dialog without choosing an account
+						// is a cancel, not a failure — say nothing and put the
+						// button back.
+						if ( ! result.setupIntent
+							|| 'requires_payment_method' === result.setupIntent.status ) {
+							outcome = 'cancelled';
+							return null;
+						}
+
+						// The member has picked an account; confirming it is
+						// what records their authorisation for us to debit it.
+						return stripe.confirmUsBankAccountSetup( result.setupIntent.client_secret );
+					} )
+					.then( function ( confirmed ) {
+						if ( 'cancelled' === outcome ) {
+							return null;
+						}
+
+						if ( confirmed.error ) {
+							throw new Error( confirmed.error.message );
+						}
+
+						var intent = confirmed.setupIntent || {};
+
+						// Typed-by-hand accounts land here: verified by two
+						// small deposits over the next day or two. The account
+						// is NOT chargeable yet, so making it the default now
+						// would point every membership at something that
+						// cannot pay — the exact silent breakage the removal
+						// guard exists to prevent.
+						if ( 'requires_action' === intent.status ) {
+							outcome = 'pending';
+							return null;
+						}
+
+						return post( 'payment-methods/default', {
+							payment_method_id: intent.payment_method
+						} );
+					} )
+					.then( function () {
+						// Closing Stripe's dialog is a cancel, not a failure:
+						// put the button back and say nothing.
+						if ( 'cancelled' === outcome ) {
+							restore();
+							return;
+						}
+
+						// Both 'saved' and 'pending' re-render from the server
+						// — pending needs the "awaiting verification" row, and
+						// only the server knows it is there.
+						window.location.reload();
+					} )
+					.catch( function ( err ) {
+						restore();
+						say( err.message || ( config.i18n.genericError || 'Something went wrong.' ), true );
+					} );
 			} );
 		}
 
@@ -525,11 +738,15 @@
 			if ( ! waiverId ) {
 				return;
 			}
-			openWaiverModal( waiverId, version, btn );
+			// Who the signature is FOR. Present on the dashboard's household rows
+			// (a guardian signing for a dependent); absent on the booking /
+			// appointment gate buttons, where the signer is always the booker.
+			// The server re-authorises it via can_manage() regardless.
+			openWaiverModal( waiverId, version, btn, btn.getAttribute( 'data-client-id' ) );
 		} );
 	}
 
-	function openWaiverModal( waiverId, fallbackVersion, triggerBtn ) {
+	function openWaiverModal( waiverId, fallbackVersion, triggerBtn, forClientId ) {
 		var i18n = config.i18n || {};
 
 		fetch( config.restUrl + 'waivers/' + encodeURIComponent( waiverId ), {
@@ -594,7 +811,17 @@
 							'Content-Type': 'application/json',
 							'X-WP-Nonce': config.nonce
 						},
-						body: JSON.stringify( { version: version } )
+						body: JSON.stringify( ( function () {
+							var payload = { version: version };
+							// Only sent when the row names someone other than the
+							// viewer. Omitted entirely otherwise, so the guest and
+							// booking-gate paths post exactly what they always did.
+							var forId = parseInt( forClientId, 10 );
+							if ( forId > 0 ) {
+								payload.book_for_client_id = forId;
+							}
+							return payload;
+						} )() )
 					} )
 						.then( function ( r ) {
 							return r.json().then( function ( j ) { return { ok: r.ok, body: j }; } );
@@ -808,6 +1035,16 @@
 			var dobBtn = e.target.closest ? e.target.closest( '.gg-booking-household__dob' ) : null;
 			if ( dobBtn ) {
 				householdSetDob( dobBtn );
+				return;
+			}
+			var managerBtn = e.target.closest ? e.target.closest( '.gg-booking-household__manager' ) : null;
+			if ( managerBtn ) {
+				householdSetManager( managerBtn );
+				return;
+			}
+			var supportBtn = e.target.closest ? e.target.closest( '.gg-booking-household__support-toggle' ) : null;
+			if ( supportBtn ) {
+				householdSetOwnSupport( supportBtn );
 				return;
 			}
 			var removeBtn = e.target.closest ? e.target.closest( '.gg-booking-household__remove' ) : null;
@@ -1060,6 +1297,14 @@
 			? '<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-household__dob" data-member-id="' + parseInt( member.client_id, 10 ) + '" data-dob="' + dobValue + '">' + ( dobValue ? 'Born ' + dobValue : 'Add date of birth' ) + '</button>'
 			: '';
 
+		// Co-Parent Flow: same reasoning as the DOB button above — emit the
+		// control the server-rendered rows carry, or it only appears after a
+		// reload. A freshly linked adult is never a manager (attach_member
+		// writes the flag off), so this always starts in the grant state.
+		var managerBtn = isDep
+			? ''
+			: '<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-household__manager" data-member-id="' + parseInt( member.client_id, 10 ) + '" data-member-name="" data-can-manage="0" aria-pressed="false">Let them manage children</button>';
+
 		card.innerHTML =
 			'<div class="gg-booking-household__member-head">' +
 				'<div class="gg-booking-household__member-id">' +
@@ -1069,6 +1314,7 @@
 				'<div class="gg-booking-household__member-actions">' +
 					renameBtn +
 					dobBtn +
+					managerBtn +
 					'<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-household__remove" data-member-id="' + parseInt( member.client_id, 10 ) + '" data-member-name="">Remove</button>' +
 				'</div>' +
 			'</div>' +
@@ -1080,6 +1326,11 @@
 		// names with markup can't inject.
 		card.querySelector( '.gg-booking-household__member-name' ).textContent = name;
 		card.querySelector( '.gg-booking-household__remove' ).setAttribute( 'data-member-name', name );
+
+		var managerEl = card.querySelector( '.gg-booking-household__manager' );
+		if ( managerEl ) {
+			managerEl.setAttribute( 'data-member-name', name );
+		}
 
 		roster.appendChild( card );
 	}
@@ -1185,6 +1436,154 @@
 			.catch( function () {
 				btn.disabled = false;
 				window.alert( 'Connection error. Please try again.' );
+			} );
+	}
+
+	/**
+	 * Grant or revoke "can manage the children" for a linked adult
+	 * (Co-Parent Flow). Payer-only — the server refuses anyone else, so this
+	 * is convenience, never the control.
+	 *
+	 * Confirms on GRANT only. Granting hands another adult access to every
+	 * child in the household and deserves a beat of thought; revoking is the
+	 * cautious direction and should not be made tedious.
+	 */
+	function householdSetManager( btn ) {
+		var card = btn.closest( '.gg-booking-household__member' );
+		if ( ! card ) {
+			return;
+		}
+
+		var memberId = parseInt( btn.dataset.memberId, 10 );
+		var name     = btn.dataset.memberName || 'this person';
+		var granting = btn.dataset.canManage !== '1';
+
+		if ( granting && ! window.confirm(
+			'Let ' + name + ' book, cancel and sign for the children in your household? '
+			+ 'They will not see or change what you pay.'
+		) ) {
+			return;
+		}
+
+		btn.disabled = true;
+		fetch( config.restUrl + 'household/members/' + memberId + '/manager', {
+			method: 'POST',
+			credentials: 'same-origin',
+			headers: {
+				'X-WP-Nonce': config.nonce,
+				'Content-Type': 'application/json'
+			},
+			body: JSON.stringify( { can_manage: granting } )
+		} )
+			.then( function ( r ) { return r.json().then( function ( b ) { return { ok: r.ok, body: b }; } ); } )
+			.then( function ( res ) {
+				btn.disabled = false;
+				if ( ! res.ok ) {
+					window.alert( ( res.body && res.body.message ) || 'Could not change that permission.' );
+					return;
+				}
+
+				// Repaint from the SERVER's answer, never from what we asked
+				// for — a silent refusal must not leave the button lying.
+				var now = !! ( res.body && res.body.can_manage );
+				btn.dataset.canManage = now ? '1' : '0';
+				btn.setAttribute( 'aria-pressed', now ? 'true' : 'false' );
+				btn.textContent = now ? 'Remove child access' : 'Let them manage children';
+
+				var badge = card.querySelector( '.gg-booking-household__member-manager' );
+				if ( now && ! badge ) {
+					badge = document.createElement( 'span' );
+					badge.className = 'gg-badge gg-badge--success gg-booking-household__member-manager';
+					badge.textContent = 'Can manage children';
+					var idBlock = card.querySelector( '.gg-booking-household__member-id' );
+					if ( idBlock ) {
+						idBlock.appendChild( badge );
+					}
+				} else if ( ! now && badge ) {
+					badge.parentNode.removeChild( badge );
+				}
+			} )
+			.catch( function () {
+				btn.disabled = false;
+				window.alert( 'Connection error. Please try again.' );
+			} );
+	}
+
+	/**
+	 * The supported-adult toggle on a member's OWN Household panel (1.168.0).
+	 *
+	 * Posts to /household/support, which takes no member id — the subject is
+	 * always the caller. Confirms on GRANT only, for the same reason as the
+	 * manager toggle: letting other people act for you deserves a beat of
+	 * thought, and withdrawing it must never be made tedious.
+	 *
+	 * The page is NOT reloaded on success, so the "who can book for you" line
+	 * would go stale. It is replaced with a neutral acknowledgement rather than
+	 * a guessed list of names — the server owns that list, and a client-side
+	 * guess at who can now act for you is exactly the wrong thing to invent.
+	 */
+	function householdSetOwnSupport( btn ) {
+		var wrap    = btn.closest( '.gg-booking-household__support' );
+		var granting = btn.dataset.supported !== '1';
+
+		if ( granting && ! window.confirm(
+			'Let the adults in your household book classes and appointments for you? '
+			+ 'You can turn this off again at any time.'
+		) ) {
+			return;
+		}
+
+		var feedback = wrap ? wrap.querySelector( '.gg-booking-household__support-feedback' ) : null;
+
+		btn.disabled = true;
+		fetch( config.restUrl + 'household/support', {
+			method: 'POST',
+			credentials: 'same-origin',
+			headers: {
+				'X-WP-Nonce': config.nonce,
+				'Content-Type': 'application/json'
+			},
+			body: JSON.stringify( { supported: granting } )
+		} )
+			.then( function ( r ) { return r.json().then( function ( b ) { return { ok: r.ok, body: b }; } ); } )
+			.then( function ( res ) {
+				btn.disabled = false;
+				if ( ! res.ok ) {
+					if ( feedback ) {
+						feedback.textContent = ( res.body && res.body.message ) || 'Could not save that change.';
+					} else {
+						window.alert( ( res.body && res.body.message ) || 'Could not save that change.' );
+					}
+					return;
+				}
+
+				// Repaint from the SERVER's answer, never from what we asked
+				// for — a silent refusal must not leave the button lying.
+				var now = !! ( res.body && res.body.supported );
+				btn.dataset.supported = now ? '1' : '0';
+				btn.setAttribute( 'aria-pressed', now ? 'true' : 'false' );
+				btn.textContent = now ? 'Stop letting them book for me' : 'Let my household book for me';
+
+				if ( wrap ) {
+					wrap.dataset.supported = now ? '1' : '0';
+					var state = wrap.querySelector( '.gg-booking-household__support-state' );
+					if ( state ) {
+						state.textContent = now
+							? 'The adults in your household can book classes and appointments for you.'
+							: 'Right now you book for yourself. If you would like the adults in your household to be able to book for you, you can turn that on here — and turn it off again whenever you want.';
+					}
+				}
+				if ( feedback ) {
+					feedback.textContent = now ? 'Saved.' : 'Turned off.';
+				}
+			} )
+			.catch( function () {
+				btn.disabled = false;
+				if ( feedback ) {
+					feedback.textContent = 'Connection error. Please try again.';
+				} else {
+					window.alert( 'Connection error. Please try again.' );
+				}
 			} );
 	}
 
@@ -1297,11 +1696,21 @@
 				first_name:              val( 'gg-booking-profile-first-name' ),
 				last_name:               val( 'gg-booking-profile-last-name' ),
 				phone:                   val( 'gg-booking-profile-phone' ),
-				birthday:                rawVal( 'gg-booking-profile-birthday' ),
 				bio:                     val( 'gg-booking-profile-bio' ),
 				emergency_contact_name:  val( 'gg-booking-profile-emergency-name' ),
 				emergency_contact_phone: val( 'gg-booking-profile-emergency-phone' )
 			};
+
+			// Birthday is a date OR a month select depending on the studio's
+			// setting (1.178.0). Send only the one on the page: the endpoint
+			// writes only the keys it receives, so a field that is not here
+			// must not arrive as '' and wipe what is on file.
+			if ( document.getElementById( 'gg-booking-profile-birthday' ) ) {
+				payload.birthday = rawVal( 'gg-booking-profile-birthday' );
+			}
+			if ( document.getElementById( 'gg-booking-profile-birth-month' ) ) {
+				payload.birth_month = rawVal( 'gg-booking-profile-birth-month' );
+			}
 
 			fetch( config.restUrl + 'profile', {
 				method: 'POST',
@@ -1900,6 +2309,116 @@
 	}
 
 	// -----------------------------------------------------------------------
+	// Instructor Dashboard — Find a Sub
+	// -----------------------------------------------------------------------
+
+	/**
+	 * Asking the team for cover, and taking the ask back.
+	 *
+	 * Delegated from the container rather than bound per button, because the
+	 * control redraws itself after every action — binding the buttons directly
+	 * would mean re-binding each freshly-created one, and a missed re-bind is a
+	 * button that silently does nothing.
+	 */
+	function bindInstructorFindASub() {
+		document.querySelectorAll( '.gg-booking-find-a-sub' ).forEach( function ( box ) {
+			box.addEventListener( 'click', function ( event ) {
+				var btn = event.target.closest( '[data-find-a-sub]' );
+				if ( ! btn || ! box.contains( btn ) ) {
+					return;
+				}
+				submitFindASub( box, btn );
+			} );
+		} );
+	}
+
+	function submitFindASub( box, btn ) {
+		var mode      = btn.dataset.findASub;
+		var sessionId = box.dataset.sessionId;
+		var feedback  = box.querySelector( '.gg-booking-find-a-sub__feedback' );
+
+		if ( mode === 'request' ) {
+			var confirmMsg = ( config.i18n && config.i18n.findSubConfirm )
+				|| 'Ask the teaching team to cover this class?';
+			if ( ! window.confirm( confirmMsg ) ) {
+				return;
+			}
+		}
+
+		var original = btn.textContent;
+		btn.disabled    = true;
+		btn.textContent = ( config.i18n && config.i18n.saving ) || 'Saving…';
+		clearFeedback( feedback );
+
+		fetch( config.restUrl + 'instructor/sessions/' + encodeURIComponent( sessionId ) + '/sub-request', {
+			method: mode === 'request' ? 'POST' : 'DELETE',
+			credentials: 'same-origin',
+			headers: {
+				'Content-Type': 'application/json',
+				'X-WP-Nonce': config.nonce
+			}
+		} )
+			.then( function ( r ) { return r.json().then( function ( data ) { return { ok: r.ok, data: data }; } ); } )
+			.then( function ( res ) {
+				if ( res.ok && res.data && res.data.success ) {
+					// Swap the control in place rather than reloading — an
+					// instructor doing this on a phone between classes should
+					// not lose their scroll position.
+					renderFindASubState( box, mode === 'request' );
+					showFeedback(
+						box.querySelector( '.gg-booking-find-a-sub__feedback' ),
+						res.data.message || '',
+						'success'
+					);
+					return;
+				}
+				btn.disabled    = false;
+				btn.textContent = original;
+				showFeedback( feedback, ( res.data && res.data.message ) || 'Something went wrong.', 'error' );
+			} )
+			.catch( function () {
+				btn.disabled    = false;
+				btn.textContent = original;
+				showFeedback( feedback, 'Network error. Please try again.', 'error' );
+			} );
+	}
+
+	/**
+	 * Redraws the box for the requested / not-requested state. The delegated
+	 * listener lives on the container, so replacing its children needs no
+	 * re-binding.
+	 */
+	function renderFindASubState( box, isOpen ) {
+		var feedback = box.querySelector( '.gg-booking-find-a-sub__feedback' );
+		box.innerHTML = '';
+
+		if ( isOpen ) {
+			var pending = document.createElement( 'span' );
+			pending.className   = 'gg-booking-find-a-sub__pending';
+			pending.textContent = ( config.i18n && config.i18n.subRequested ) || 'Sub requested — waiting for a taker';
+			box.appendChild( pending );
+		}
+
+		var btn = document.createElement( 'button' );
+		btn.type      = 'button';
+		btn.className = 'gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm '
+			+ ( isOpen ? 'gg-booking-find-a-sub__withdraw' : 'gg-booking-find-a-sub__request' );
+		btn.setAttribute( 'data-find-a-sub', isOpen ? 'withdraw' : 'request' );
+		btn.textContent = isOpen
+			? ( ( config.i18n && config.i18n.withdraw ) || 'Withdraw' )
+			: ( ( config.i18n && config.i18n.findASub ) || 'Find a Sub' );
+		box.appendChild( btn );
+
+		if ( ! feedback ) {
+			feedback = document.createElement( 'span' );
+			feedback.className = 'gg-booking-find-a-sub__feedback';
+			feedback.setAttribute( 'role', 'status' );
+			feedback.setAttribute( 'aria-live', 'polite' );
+		}
+		box.appendChild( feedback );
+	}
+
+	// -----------------------------------------------------------------------
 	// Instructor Dashboard — walk-in form
 	// -----------------------------------------------------------------------
 
@@ -2408,7 +2927,41 @@
 					.catch( function () {
 						readAllBtn.disabled = false;
 					} );
+				return;
 			}
+
+			// Opening a notification reads it. Anywhere on the row counts —
+			// including a row with no link, where "I have seen this" was
+			// previously only expressible by throwing the notification away.
+			var item = event.target.closest( '[data-gg-notif]' );
+			if ( ! item || ! item.classList.contains( 'gg-booking-inbox__item--unread' ) ) {
+				return;
+			}
+
+			var notifId = item.getAttribute( 'data-id' );
+			if ( ! notifId ) {
+				return;
+			}
+
+			// No preventDefault: when the row is a link, the browser navigates
+			// while this is in flight. `keepalive` is what lets the request
+			// survive the page unload — without it the stamp is cancelled on
+			// exactly the rows people actually open, and the count never drops.
+			item.classList.remove( 'gg-booking-inbox__item--unread' );
+			inboxSyncTabLabels( inboxUnreadCountFromDom() );
+
+			fetch( config.restUrl + 'notifications/' + notifId + '/read', {
+				method: 'POST',
+				credentials: 'same-origin',
+				keepalive: true,
+				headers: { 'X-WP-Nonce': config.nonce }
+			} ).catch( function () {
+				// The class is already off and the row is on its way out of
+				// view. Restoring the unread state here would flash it back at
+				// someone mid-navigation to say a stamp failed, which they can
+				// do nothing about; the next render reads the truth from the
+				// database either way.
+			} );
 		} );
 	}
 
@@ -2422,6 +2975,7 @@
 		bindShowMoreButtons();
 		bindMembershipCancelButtons();
 		bindBillingOptionButtons();
+		bindRateChangeButtons();
 		bindPaymentMethods();
 		bindWaitlistLeaveButtons();
 		bindWaiverSignButtons();
@@ -2439,6 +2993,7 @@
 		bindInstructorProfileSave();
 		bindInstructorRosterCheckIn();
 		bindInstructorCancelSession();
+		bindInstructorFindASub();
 		bindInstructorWalkInForm();
 		bindInstructorMessageClass();
 	}
@@ -2965,12 +3520,23 @@
 		var hint = R.passwordHint
 			? '<span class="gg-booking-login-form__hint">' + esc( R.passwordHint ) + '</span>'
 			: '';
+		// Phone row, rendered only when the studio has booking.require_phone on
+		// (the server default). AuthController::register() rejects a phone-less
+		// registration, so omitting the field here made the modal a dead end —
+		// "Please enter a phone number." with nothing to type it into. The
+		// LoginWidget's own renderer has always drawn this row; rule 148 keeps
+		// the two renderers separate, so it had to be taught here too.
+		var phoneRow = R.requirePhone
+			? '<label class="gg-booking-login-form__label" for="gg-register-phone">' + esc( R.phoneLabel || 'Phone' ) + '</label>'
+				+ '<input class="gg-booking-login-form__input" type="tel" id="gg-register-phone" name="phone" autocomplete="tel" required>'
+			: '';
 		return '<form class="gg-booking-login-form gg-booking-login-form--modal gg-booking-register-form" novalidate>'
 			+ '<div class="gg-booking-login-form__error" role="alert" aria-live="polite"></div>'
 			+ '<label class="gg-booking-login-form__label" for="gg-register-name">' + esc( R.nameLabel || 'Full Name' ) + '</label>'
 			+ '<input class="gg-booking-login-form__input" type="text" id="gg-register-name" name="name" autocomplete="name" placeholder="' + esc( R.namePlaceholder || '' ) + '">'
 			+ '<label class="gg-booking-login-form__label" for="gg-register-email">' + esc( R.emailLabel || 'Email' ) + '</label>'
 			+ '<input class="gg-booking-login-form__input" type="email" id="gg-register-email" name="email" autocomplete="email" placeholder="' + esc( R.emailPlaceholder || '' ) + '" required>'
+			+ phoneRow
 			+ '<label class="gg-booking-login-form__label" for="gg-register-password">' + esc( R.passwordLabel || 'Password' ) + '</label>'
 			+ '<input class="gg-booking-login-form__input" type="password" id="gg-register-password" name="password" autocomplete="new-password" minlength="8" required>'
 			+ hint
@@ -3050,12 +3616,23 @@
 					showErr( regErr, R.shortPassword || 'Password must be at least 8 characters.' );
 					return;
 				}
+				// Phone is required only when the studio renders the field
+				// (booking.require_phone). Mirrors gg-booking-login.js — the
+				// server re-enforces either way; this just names the empty
+				// field instead of bouncing off a 400.
+				var phoneEl = regForm.querySelector( '[name="phone"]' );
+				if ( phoneEl && phoneEl.hasAttribute( 'required' ) && '' === phoneEl.value.trim() ) {
+					showErr( regErr, R.phoneRequired || 'Please enter a phone number.' );
+					phoneEl.focus();
+					return;
+				}
 				postAuth(
 					cfg, 'auth/register',
 					{
 						name:     ( regForm.querySelector( '[name="name"]' )  || {} ).value || '',
 						email:    ( regForm.querySelector( '[name="email"]' ) || {} ).value || '',
-						password: password
+						password: password,
+						phone:    phoneEl ? phoneEl.value : ''
 					},
 					regErr, regSubmit,
 					R.genericError || 'Sign-up failed. Please try again.',

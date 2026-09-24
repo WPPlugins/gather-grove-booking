@@ -29,6 +29,8 @@ namespace GatherGrove\Booking\Services;
 defined( 'ABSPATH' ) || exit;
 
 use GatherGrove\Booking\Models\DbTables;
+use GatherGrove\Booking\Models\WaiverSignature;
+use GatherGrove\Booking\PostTypes\WaiverPostType;
 use GatherGrove\Booking\Utilities\Logger;
 
 final class WaiverComplianceService {
@@ -64,6 +66,13 @@ final class WaiverComplianceService {
 	 */
 	private const MAX_ROSTER = 20000;
 
+	/**
+	 * active_waivers() memo — null until first read. See flush_caches().
+	 *
+	 * @var \WP_Post[]|null
+	 */
+	private static ?array $active_waivers_memo = null;
+
 	/** Booking states that make somebody a person the studio actually sees. */
 	private const ACTIVE_BOOKING_STATES = [ 'confirmed', 'attended', 'pending' ];
 
@@ -74,7 +83,14 @@ final class WaiverComplianceService {
 	 * @return \WP_Post[]
 	 */
 	public static function active_waivers(): array {
-		return get_posts(
+		// Memoised per request: an attendance roster asks per attendee and the
+		// portal asks per household member, and the list cannot change
+		// mid-request (a waiver is published / retired from its own screen).
+		if ( null !== self::$active_waivers_memo ) {
+			return self::$active_waivers_memo;
+		}
+
+		$posts = get_posts(
 			[
 				'post_type'        => 'ggrove_waiver',
 				'post_status'      => 'publish',
@@ -90,6 +106,19 @@ final class WaiverComplianceService {
 				],
 			]
 		);
+
+		self::$active_waivers_memo = is_array( $posts ) ? $posts : [];
+
+		return self::$active_waivers_memo;
+	}
+
+	/**
+	 * Forgets the per-request active-waiver memo (tests; anything that
+	 * publishes or retires a waiver and re-reads compliance in the same
+	 * request).
+	 */
+	public static function flush_caches(): void {
+		self::$active_waivers_memo = null;
 	}
 
 	/**
@@ -185,24 +214,253 @@ final class WaiverComplianceService {
 			return [];
 		}
 
-		$owed = [];
+		return self::waivers_owed_by_many( [ $client_id ] )[ $client_id ] ?? [];
+	}
+
+	/**
+	 * {@see waivers_owed_by()} for a whole roster at once.
+	 *
+	 * The attendance roster used to ask per attendee, and each ask was one
+	 * signature query per active waiver plus a booking probe — 30 attendees
+	 * × 2 waivers came to ~150 statements on one screen. Here every step is
+	 * one statement per waiver for the whole set: the latest signatures in
+	 * one read, then ONE subject probe for exactly the clients still unsigned.
+	 * waivers_owed_by() delegates here, so a single client's answer and a
+	 * roster's answer cannot drift.
+	 *
+	 * @param int[] $client_ids
+	 * @return array<int, int[]> client_id => waiver post IDs owed, in
+	 *                           active_waivers() order. Every requested
+	 *                           positive id is present (possibly empty).
+	 */
+	public static function waivers_owed_by_many( array $client_ids ): array {
+		$client_ids = self::clean_ids( $client_ids );
+		if ( [] === $client_ids ) {
+			return [];
+		}
+
+		$owed = array_fill_keys( $client_ids, [] );
 
 		foreach ( self::active_waivers() as $waiver ) {
 			$waiver_id = (int) $waiver->ID;
 
-			if ( WaiverService::has_valid_signature( $client_id, $waiver_id ) ) {
+			$signatures = WaiverSignature::find_latest_many( $client_ids, $waiver_id );
+			$unsigned   = [];
+			foreach ( $client_ids as $client_id ) {
+				if ( WaiverService::has_valid_signature_row( $signatures[ $client_id ] ?? null, $waiver_id ) ) {
+					continue;
+				}
+				$unsigned[] = $client_id;
+			}
+
+			if ( [] === $unsigned ) {
 				continue;
 			}
 
-			$subject_ids = self::subject_scope( $waiver_id );
-			if ( is_array( $subject_ids ) && ! self::client_booked_subject( $client_id, $subject_ids ) ) {
-				continue;
+			foreach ( self::applies_by_subject_many( $waiver_id, $unsigned ) as $client_id ) {
+				$owed[ $client_id ][] = $waiver_id;
 			}
-
-			$owed[] = $waiver_id;
 		}
 
 		return $owed;
+	}
+
+	/**
+	 * @param array<int, mixed> $ids
+	 * @return int[] Unique positive ints, input order preserved.
+	 */
+	private static function clean_ids( array $ids ): array {
+		$clean = [];
+		foreach ( $ids as $id ) {
+			$id = (int) $id;
+			if ( $id > 0 ) {
+				$clean[ $id ] = $id;
+			}
+		}
+
+		return array_values( $clean );
+	}
+
+	/**
+	 * Which active waivers are worth SHOWING a client — the display counterpart
+	 * of {@see waivers_owed_by()}, which answers what they still have to do.
+	 *
+	 * The portal's Waivers tab used to list every active waiver on the site,
+	 * which meant a class-bound waiver was shown to people who had never booked
+	 * that class and would never be asked for it — inventing an obligation the
+	 * booking gate itself would never raise. `waivers_owed_by()` already knew
+	 * better; the portal had simply never asked it. Both now build on the same
+	 * `applies_by_subject()` rule, so the screen and the gate cannot drift.
+	 *
+	 * Two deliberate differences from `waivers_owed_by()`:
+	 *
+	 *  - Signed waivers are KEPT. This tab is a record, not a to-do list; a
+	 *    family should be able to see what they have already agreed to and when.
+	 *  - A waiver the client has ANY signature on is included even if it no
+	 *    longer applies to them. Otherwise detaching a waiver from a class would
+	 *    silently erase the visible proof that someone signed it — hiding an
+	 *    existing record is a worse failure than showing a stale one.
+	 *
+	 * @return int[] Waiver post IDs, in `active_waivers()` order.
+	 */
+	public static function waivers_relevant_to( int $client_id ): array {
+		if ( $client_id <= 0 ) {
+			return [];
+		}
+
+		$relevant = [];
+
+		foreach ( self::active_waivers() as $waiver ) {
+			$waiver_id = (int) $waiver->ID;
+
+			if ( self::applies_by_subject( $waiver_id, $client_id )
+				|| null !== WaiverSignature::find_latest( $client_id, $waiver_id )
+			) {
+				$relevant[] = $waiver_id;
+			}
+		}
+
+		return $relevant;
+	}
+
+	/**
+	 * Does this waiver apply to this client at all — studio-wide, or bound to a
+	 * class/service they actually hold a live booking on?
+	 *
+	 * The single reader behind both `waivers_owed_by()` (the gate/reminder
+	 * question) and `waivers_relevant_to()` (the display question), so the two
+	 * can never disagree about who a waiver concerns.
+	 */
+	private static function applies_by_subject( int $waiver_id, int $client_id ): bool {
+		return in_array( $client_id, self::applies_by_subject_many( $waiver_id, [ $client_id ] ), true );
+	}
+
+	/**
+	 * {@see applies_by_subject()} for a set of clients: which of them does
+	 * this waiver concern? One statement per rule for the whole set.
+	 *
+	 * @param int[] $client_ids Positive, unique.
+	 * @return int[] The subset the waiver applies to, input order preserved.
+	 */
+	private static function applies_by_subject_many( int $waiver_id, array $client_ids ): array {
+		$client_ids = self::clean_ids( $client_ids );
+		if ( [] === $client_ids ) {
+			return [];
+		}
+
+		$subject_ids = self::subject_scope( $waiver_id );
+
+		// null = studio-wide: in scope for everyone the waiver is written for.
+		if ( ! is_array( $subject_ids ) ) {
+			if ( WaiverPostType::APPLIES_PARTICIPANTS !== WaiverPostType::applies_to( $waiver_id ) ) {
+				return $client_ids;
+			}
+
+			return self::participants_among( $client_ids );
+		}
+
+		return self::clients_who_booked_subject( $client_ids, $subject_ids );
+	}
+
+	/**
+	 * Is this client somebody who attends, or purely the account holder who
+	 * books for other people?
+	 *
+	 * Only consulted for a studio-wide waiver scoped to participants. On a
+	 * family site the guardian is a client row like any other, so a studio-wide
+	 * waiver has always been reported against them as well as their children —
+	 * and for a per-child agreement that row is noise the guardian cannot act
+	 * on meaningfully, since what they actually do is sign on each child's
+	 * behalf. It reads as an outstanding obligation on the portal and as an
+	 * unsigned family on the compliance screen, neither of which is true.
+	 *
+	 * ⚠ This narrows REPORTING, never the booking gate. `BookingService` asks
+	 * `WaiverService` about the person the seat is for, and a guardian booking a
+	 * place for themselves IS that person — so the moment they attend, the gate
+	 * asks for this waiver at checkout exactly as before, and the row appears
+	 * here too. Nothing can be attended without signing; the narrowing only
+	 * stops us naming somebody who has not attended and is not going to.
+	 *
+	 * Three ways to be a participant, in cost order:
+	 *  - a dependent (their row hangs off a guardian's) — they are the attendee;
+	 *  - anyone holding a booking of their own, whatever its state;
+	 *  - a client with no dependents at all, i.e. an ordinary solo account,
+	 *    which is every client on a site that does not use family accounts.
+	 */
+	private static function client_is_participant( int $client_id ): bool {
+		if ( $client_id <= 0 ) {
+			return false;
+		}
+
+		return in_array( $client_id, self::participants_among( [ $client_id ] ), true );
+	}
+
+	/**
+	 * The batch form of {@see client_is_participant()}: the same three rules,
+	 * each ONE statement for the whole set instead of one per client.
+	 *
+	 * @param int[] $client_ids Positive, unique.
+	 * @return int[] The participants, input order preserved.
+	 */
+	private static function participants_among( array $client_ids ): array {
+		if ( [] === $client_ids ) {
+			return [];
+		}
+
+		global $wpdb;
+
+		$clients_t  = DbTables::clients();
+		$bookings_t = DbTables::bookings();
+		$csv        = implode( ',', $client_ids );
+
+		// 1. Dependents — their row hangs off a guardian's.
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name is a class constant; ids are bound.
+		$dependents = $wpdb->get_col(
+			$wpdb->prepare(
+				"SELECT id FROM %i WHERE FIND_IN_SET( id, %s ) AND household_parent_id IS NOT NULL",
+				$clients_t,
+				$csv
+			)
+		);
+		$participants = array_fill_keys( array_map( 'intval', (array) $dependents ), true );
+
+		// 2. Anyone holding a booking of their own. Deliberately every booking
+		// state, cancelled included: someone who booked and cancelled is
+		// still a person who attends, and reading it any narrower would make
+		// a waiver flicker in and out of the portal as bookings come and go.
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name is a class constant; ids are bound.
+		$bookers = $wpdb->get_col(
+			$wpdb->prepare(
+				"SELECT DISTINCT client_id FROM %i WHERE FIND_IN_SET( client_id, %s )",
+				$bookings_t,
+				$csv
+			)
+		);
+		foreach ( (array) $bookers as $id ) {
+			$participants[ (int) $id ] = true;
+		}
+
+		// 3. Everyone else is a participant by elimination UNLESS they have
+		// dependents — no dependents means there is nobody they could be
+		// booking on behalf of.
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name is a class constant; ids are bound.
+		$guardians = $wpdb->get_col(
+			$wpdb->prepare(
+				"SELECT DISTINCT household_parent_id FROM %i WHERE FIND_IN_SET( household_parent_id, %s )",
+				$clients_t,
+				$csv
+			)
+		);
+		$has_dependents = array_fill_keys( array_map( 'intval', (array) $guardians ), true );
+
+		$out = [];
+		foreach ( $client_ids as $id ) {
+			if ( isset( $participants[ $id ] ) || ! isset( $has_dependents[ $id ] ) ) {
+				$out[] = $id;
+			}
+		}
+
+		return $out;
 	}
 
 	/**
@@ -212,8 +470,20 @@ final class WaiverComplianceService {
 	 * @param int[] $subject_ids
 	 */
 	private static function client_booked_subject( int $client_id, array $subject_ids ): bool {
-		if ( empty( $subject_ids ) ) {
-			return false;
+		return in_array( $client_id, self::clients_who_booked_subject( [ $client_id ], $subject_ids ), true );
+	}
+
+	/**
+	 * The batch form of {@see client_booked_subject()}: which of these clients
+	 * hold a live booking on any of the subject posts — one statement.
+	 *
+	 * @param int[] $client_ids  Positive, unique.
+	 * @param int[] $subject_ids Class / service post ids.
+	 * @return int[] Input order preserved.
+	 */
+	private static function clients_who_booked_subject( array $client_ids, array $subject_ids ): array {
+		if ( empty( $subject_ids ) || [] === $client_ids ) {
+			return [];
 		}
 
 		global $wpdb;
@@ -223,25 +493,25 @@ final class WaiverComplianceService {
 		$states     = implode( ',', self::ACTIVE_BOOKING_STATES );
 		$subjects   = implode( ',', array_map( 'intval', $subject_ids ) );
 
-		$found = $wpdb->get_var(
+		$found = $wpdb->get_col(
 			$wpdb->prepare(
-				"SELECT b.id
+				"SELECT DISTINCT b.client_id
 				 FROM %i b
 				 INNER JOIN %i sess ON sess.id = b.session_id
-				 WHERE b.client_id = %d
+				 WHERE FIND_IN_SET( b.client_id, %s )
 				   AND FIND_IN_SET( b.status, %s )
-				   AND ( FIND_IN_SET( sess.class_id, %s ) OR FIND_IN_SET( sess.service_id, %s ) )
-				 LIMIT 1",
+				   AND ( FIND_IN_SET( sess.class_id, %s ) OR FIND_IN_SET( sess.service_id, %s ) )",
 				$bookings_t,
 				$sessions_t,
-				$client_id,
+				implode( ',', $client_ids ),
 				$states,
 				$subjects,
 				$subjects
 			)
 		);
+		$booked = array_fill_keys( array_map( 'intval', (array) $found ), true );
 
-		return null !== $found;
+		return array_values( array_filter( $client_ids, static fn( int $id ): bool => isset( $booked[ $id ] ) ) );
 	}
 
 	/**
@@ -396,10 +666,11 @@ final class WaiverComplianceService {
 			$client_id = (int) $client->id;
 			$signature = $signatures[ $client_id ] ?? null;
 
-			// The verdict itself comes from the same method the booking gate
-			// calls, so a row reading "Signed" here is exactly a row that
-			// won't be stopped at checkout.
-			$is_valid = WaiverService::has_valid_signature( $client_id, $waiver_id );
+			// The verdict itself is the booking gate's rule (has_valid_signature
+			// delegates to this same overload), so a row reading "Signed" here
+			// is exactly a row that won't be stopped at checkout — evaluated on
+			// the signature already fetched above, not refetched per client.
+			$is_valid = WaiverService::has_valid_signature_row( $signature, $waiver_id );
 
 			[ $status, $reason ] = self::classify(
 				$is_valid,
@@ -494,8 +765,10 @@ final class WaiverComplianceService {
 	 * @return int[]|null Subject post IDs, or null for studio-wide.
 	 */
 	private static function subject_scope( int $waiver_id ): ?array {
-		$studio_waiver_id = (int) \GatherGrove\Booking\Admin\Settings\SettingsManager::get( 'general.studio_waiver_id', 0 );
-		if ( $waiver_id === $studio_waiver_id ) {
+		// Shared reader, so the compliance screen and the booking gate cannot
+		// disagree about which waivers are studio-wide (a studio may name more
+		// than one).
+		if ( WaiverService::is_studio_wide( $waiver_id ) ) {
 			return null;
 		}
 

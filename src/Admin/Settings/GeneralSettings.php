@@ -185,6 +185,33 @@ final class GeneralSettings {
 			self::SECTION_ID
 		);
 
+		// Audit B23: these three were read by senders, dynamic tags and the
+		// review-request email but had no field and were dropped by the
+		// allowlist sanitiser — so they could never be set.
+		add_settings_field(
+			'schedule_page_id',
+			esc_html__( 'Schedule Page', 'gather-grove-booking' ),
+			[ $this, 'render_schedule_page_id_field' ],
+			self::PAGE_SLUG,
+			self::SECTION_ID
+		);
+
+		add_settings_field(
+			'packages_page_id',
+			esc_html__( 'Memberships & Packages Page', 'gather-grove-booking' ),
+			[ $this, 'render_packages_page_id_field' ],
+			self::PAGE_SLUG,
+			self::SECTION_ID
+		);
+
+		add_settings_field(
+			'google_review_url',
+			esc_html__( 'Google Review URL', 'gather-grove-booking' ),
+			[ $this, 'render_google_review_url_field' ],
+			self::PAGE_SLUG,
+			self::SECTION_ID
+		);
+
 		add_settings_field(
 			'booking_page_url',
 			esc_html__( 'Booking Page URL', 'gather-grove-booking' ),
@@ -213,6 +240,14 @@ final class GeneralSettings {
 			'password_reset_page_url',
 			esc_html__( 'Password Reset Page URL', 'gather-grove-booking' ),
 			[ $this, 'render_password_reset_page_url_field' ],
+			self::PAGE_SLUG,
+			self::SECTION_ID
+		);
+
+		add_settings_field(
+			'magic_login',
+			esc_html__( 'Magic-Link Sign-In', 'gather-grove-booking' ),
+			[ $this, 'render_magic_login_field' ],
 			self::PAGE_SLUG,
 			self::SECTION_ID
 		);
@@ -856,6 +891,26 @@ final class GeneralSettings {
 	}
 
 	/**
+	 * Magic-Link Sign-In policy select (ADR 0013). Server truth — the Login
+	 * widget's "Sign-in method" control only presents what this allows.
+	 */
+	public function render_magic_login_field(): void {
+		$options = $this->get_options();
+		$value   = (string) ( $options['magic_login'] ?? 'members' );
+		if ( ! in_array( $value, [ 'members', 'anyone', 'off' ], true ) ) {
+			$value = 'members';
+		}
+
+		echo '<select id="gg_magic_login" name="' . esc_attr( self::OPTION_NAME . '[magic_login]' ) . '">';
+		echo '<option value="members"' . selected( $value, 'members', false ) . '>' . esc_html__( 'Existing members only', 'gather-grove-booking' ) . '</option>';
+		echo '<option value="anyone"' . selected( $value, 'anyone', false ) . '>' . esc_html__( 'Anyone (creates an account when the link is clicked)', 'gather-grove-booking' ) . '</option>';
+		echo '<option value="off"' . selected( $value, 'off', false ) . '>' . esc_html__( 'Off', 'gather-grove-booking' ) . '</option>';
+		echo '</select>';
+
+		echo '<p class="description">' . esc_html__( 'Passwordless sign-in: members enter their email and receive a one-click link — no password to remember. "Existing members only" behaves like the password-reset flow (unknown emails are quietly ignored). "Anyone" is an open-registration policy: an unknown email gets a link too, and the account is created only when it\'s clicked. The link works once, within 24 hours. Show it to visitors via the Login widget\'s "Sign-in method" control.', 'gather-grove-booking' ) . '</p>';
+	}
+
+	/**
 	 * Instructor Dashboard Page URL field.
 	 */
 	public function render_instructor_dashboard_page_url_field(): void {
@@ -993,6 +1048,51 @@ final class GeneralSettings {
 	/**
 	 * T&C URL field.
 	 */
+	/**
+	 * Page picker for the schedule page — the fallback the automation senders
+	 * and the Site Schedule URL tag use when no Schedule Page URL is set.
+	 */
+	public function render_schedule_page_id_field(): void {
+		$this->render_page_dropdown( 'schedule_page_id', __( 'Fallback for automation emails and the Site Schedule URL tag when no Schedule Page URL is set above.', 'gather-grove-booking' ) );
+	}
+
+	/**
+	 * Page picker for the memberships/packages page (Site Memberships URL tag fallback).
+	 */
+	public function render_packages_page_id_field(): void {
+		$this->render_page_dropdown( 'packages_page_id', __( 'Fallback for the Site Memberships URL tag when no Memberships Page URL is set.', 'gather-grove-booking' ) );
+	}
+
+	/**
+	 * Where the review-request automation sends happy clients.
+	 */
+	public function render_google_review_url_field(): void {
+		$options = $this->get_options();
+		$value   = esc_url( $options['google_review_url'] ?? '' );
+
+		printf(
+			'<input type="url" id="gg_google_review_url" name="%s" value="%s" class="gg-booking-setting-input gg-booking-setting-input--url" placeholder="https://g.page/r/…/review" />',
+			esc_attr( self::OPTION_NAME . '[google_review_url]' ),
+			esc_attr( $value )
+		);
+		echo '<p class="description">' . esc_html__( 'The link the review-request automation sends. Leave empty to send members to your site instead.', 'gather-grove-booking' ) . '</p>';
+	}
+
+	/**
+	 * Shared page-picker renderer for the *_page_id settings.
+	 */
+	private function render_page_dropdown( string $key, string $description ): void {
+		$options = $this->get_options();
+		wp_dropdown_pages( [
+			'name'              => esc_attr( self::OPTION_NAME . '[' . $key . ']' ),
+			'id'                => esc_attr( 'gg_' . $key ),
+			'selected'          => absint( $options[ $key ] ?? 0 ),
+			'show_option_none'  => esc_html__( '— None —', 'gather-grove-booking' ),
+			'option_none_value' => '0',
+		] );
+		echo '<p class="description">' . esc_html( $description ) . '</p>';
+	}
+
 	public function render_tnc_url_field(): void {
 		$options = $this->get_options();
 		$value   = esc_url( $options['tnc_url'] ?? '' );
@@ -1006,11 +1106,30 @@ final class GeneralSettings {
 	}
 
 	/**
-	 * Studio-wide waiver select field.
+	 * Normalises the studio-wide waiver setting to a list of post ids.
+	 *
+	 * Accepts the legacy scalar as well as the list, because the setting shipped
+	 * as a single id and an upgraded site keeps that value until this field is
+	 * next saved. `0` — the old "— None —" sentinel — filters out rather than
+	 * becoming a waiver id nobody has.
+	 *
+	 * @param mixed $input
+	 * @return int[]
+	 */
+	private static function sanitize_studio_waiver_ids( $input ): array {
+		$ids = array_map( 'absint', is_array( $input ) ? $input : [ $input ] );
+
+		return array_values( array_unique( array_filter( $ids ) ) );
+	}
+
+	/**
+	 * Studio-wide waiver field — the waivers everyone must sign.
 	 */
 	public function render_studio_waiver_field(): void {
-		$options          = $this->get_options();
-		$studio_waiver_id = absint( $options['studio_waiver_id'] ?? 0 );
+		// Reads through the shared resolver so this screen and the booking gate
+		// agree, and so a site still storing the legacy single id renders
+		// correctly without a migration.
+		$selected = \GatherGrove\Booking\Services\WaiverService::studio_waiver_ids();
 
 		$waivers = get_posts( [
 			'post_type'      => 'ggrove_waiver',
@@ -1027,18 +1146,26 @@ final class GeneralSettings {
 			],
 		] );
 
-		echo '<select id="gg_studio_waiver_id" name="' . esc_attr( self::OPTION_NAME . '[studio_waiver_id]' ) . '">';
-		echo '<option value="0">' . esc_html__( '— None —', 'gather-grove-booking' ) . '</option>';
+		if ( empty( $waivers ) ) {
+			echo '<p class="description">' . esc_html__( 'No active waivers yet. Add one under Booking → Waivers.', 'gather-grove-booking' ) . '</p>';
+			return;
+		}
+
+		// Checkboxes rather than a multi-select: a studio names one or two of
+		// these, and a multi-select that silently clears an unseen selection on
+		// a mis-click is a poor control for something that gates every booking.
+		echo '<fieldset>';
 		foreach ( $waivers as $waiver ) {
 			printf(
-				'<option value="%s"%s>%s</option>',
+				'<label style="display:block;margin-bottom:4px"><input type="checkbox" name="%1$s[]" value="%2$s"%3$s /> %4$s</label>',
+				esc_attr( self::OPTION_NAME . '[studio_waiver_id]' ),
 				esc_attr( (string) $waiver->ID ),
-				selected( $studio_waiver_id, $waiver->ID, false ),
+				checked( in_array( (int) $waiver->ID, $selected, true ), true, false ),
 				esc_html( $waiver->post_title )
 			);
 		}
-		echo '</select>';
-		echo '<p class="description">' . esc_html__( 'Clients must sign this waiver before booking any class.', 'gather-grove-booking' ) . '</p>';
+		echo '</fieldset>';
+		echo '<p class="description">' . esc_html__( 'Everyone must sign these before booking anything, whatever they book. Tick more than one when a studio asks for several — a liability waiver and a photo-permission consent, say. Waivers attached to a particular class are set on that class instead.', 'gather-grove-booking' ) . '</p>';
 	}
 
 	// ---------------------------------------------------------------------------
@@ -1112,6 +1239,9 @@ final class GeneralSettings {
 			'login_page_url'           => esc_url_raw( $input['login_page_url'] ?? '' ),
 			'register_page_url'        => esc_url_raw( $input['register_page_url'] ?? '' ),
 			'password_reset_page_url'  => esc_url_raw( $input['password_reset_page_url'] ?? '' ),
+			'magic_login'              => in_array( (string) ( $input['magic_login'] ?? 'members' ), [ 'members', 'anyone', 'off' ], true )
+				? (string) ( $input['magic_login'] ?? 'members' )
+				: 'members',
 			'memberships_page_url'     => esc_url_raw( $input['memberships_page_url'] ?? '' ),
 			'services_page_url'        => esc_url_raw( $input['services_page_url'] ?? '' ),
 			// Home page URL is written by the (opt-in) starter-page importer and
@@ -1125,7 +1255,13 @@ final class GeneralSettings {
 			'tnc_required'         => ! empty( $input['tnc_required'] ) ? '1' : '0',
 			'tnc_text'             => wp_kses_post( $input['tnc_text'] ?? '' ),
 			'tnc_url'              => esc_url_raw( $input['tnc_url'] ?? '' ),
-			'studio_waiver_id'     => absint( $input['studio_waiver_id'] ?? 0 ),
+			'schedule_page_id'     => absint( $input['schedule_page_id'] ?? 0 ),
+			'packages_page_id'     => absint( $input['packages_page_id'] ?? 0 ),
+			'google_review_url'    => esc_url_raw( $input['google_review_url'] ?? '' ),
+			// A list since 1.113.0 — a studio may require more than one waiver of
+			// everybody. A bare int is still accepted so a value stored by an
+			// earlier release survives a save that never touched this field.
+			'studio_waiver_id'     => self::sanitize_studio_waiver_ids( $input['studio_waiver_id'] ?? [] ),
 			'invoice_expiry_days'  => max( 1, min( 365, absint( $input['invoice_expiry_days'] ?? 30 ) ) ),
 			'email_verification_enabled' => ! empty( $input['email_verification_enabled'] ) ? '1' : '0',
 			'show_membership_suggestions' => ! empty( $input['show_membership_suggestions'] ) ? '1' : '0',

@@ -54,6 +54,11 @@ final class AutomationConfig {
 		AutomationType::CLASS_UNDER_ENROLLED_ALERT  => [ 'delay' => 24, 'unit' => 'hours', 'min_bookings' => 3 ],
 		AutomationType::COMEBACK_WELCOME            => [ 'delay' => 60, 'unit' => 'days'  ],
 		AutomationType::REVIEW_REQUEST              => [ 'delay' => 4,  'unit' => 'hours', 'after_count' => 3 ],
+		// Days BEFORE grace_until the ending-soon warning fires (spec §7a).
+		// grace_expired and rate_check_in carry no delay: expiry fires AT
+		// grace_until, and the check-in cadence is per-package meta
+		// (gg_package_pwyw_review_months), not a global delay.
+		AutomationType::MEMBERSHIP_GRACE_ENDING     => [ 'delay' => 3,  'unit' => 'days'  ],
 	];
 
 	/**
@@ -108,6 +113,16 @@ final class AutomationConfig {
 		if ( null !== $global_delay && '' !== $global_delay ) {
 			$delay           = (int) $global_delay;
 			$source['delay'] = 'global';
+		}
+
+		// Type-specific extras (after_count, min_bookings, …) are saved under
+		// the same group by AutomationSettings; read them here so a stored
+		// value outranks the hard-coded default instead of being ignored.
+		foreach ( array_keys( $extras ) as $extra_key ) {
+			$global_extra = SettingsManager::get( 'automations.' . $type . '.' . $extra_key, null );
+			if ( null !== $global_extra && '' !== $global_extra && is_numeric( $global_extra ) ) {
+				$extras[ $extra_key ] = (int) $global_extra;
+			}
 		}
 
 		// Layer 1 — per-class meta override (only for per_class-eligible

@@ -15,7 +15,10 @@ defined( 'ABSPATH' ) || exit;
 
 use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\Utilities\DateTimeHelper;
+use GatherGrove\Booking\Utilities\BookingAmountDisplay;
+use GatherGrove\Booking\Utilities\RowCachePrimer;
 use GatherGrove\Booking\Admin\Settings\SettingsManager;
+use GatherGrove\Booking\Services\Zoom\ZoomHostStartLink;
 use GatherGrove\Core\Elementor\Kit\ButtonControls;
 use GatherGrove\Core\Elementor\Kit\LayoutControls;
 use GatherGrove\Core\Elementor\Kit\TabControls;
@@ -48,6 +51,22 @@ final class InstructorDashboardWidget extends \Elementor\Widget_Base {
 	}
 
 	public function get_categories(): array {
+		return [ 'gather-grove-booking' ];
+	}
+
+	/**
+	 * Rule 4 — the shared stylesheet / core script load only when a Booking
+	 * widget is actually on the page: declared here, enqueued by Elementor at
+	 * render, the way Stripe.js already rides on get_script_depends().
+	 *
+	 * @return string[]
+	 */
+	public function get_script_depends(): array {
+		return [ 'gather-grove-booking-core' ];
+	}
+
+	/** @return string[] */
+	public function get_style_depends(): array {
 		return [ 'gather-grove-booking' ];
 	}
 
@@ -144,6 +163,43 @@ final class InstructorDashboardWidget extends \Elementor\Widget_Base {
 				'return_value' => 'yes',
 				'default'      => 'yes',
 				'description'  => esc_html__( 'Show each attendee\'s email and phone on the roster so the instructor can reach them about changes.', 'gather-grove-booking' ),
+				'condition'    => [ 'show_roster' => 'yes' ],
+			]
+		);
+
+		$this->add_control(
+			'show_cancel_class',
+			[
+				'label'        => esc_html__( 'Show "Cancel Class" Button', 'gather-grove-booking' ),
+				'type'         => \Elementor\Controls_Manager::SWITCHER,
+				'return_value' => 'yes',
+				// ON by default: this button has always been present, and a
+				// studio upgrading into this control must not silently lose it.
+				'default'      => 'yes',
+				'description'  => esc_html__( 'Lets an instructor cancel one of their own upcoming classes from the dashboard. Booked clients are notified. Turn it off to keep cancellations with the front desk.', 'gather-grove-booking' ),
+			]
+		);
+
+		$this->add_control(
+			'show_find_a_sub',
+			[
+				'label'        => esc_html__( 'Show "Find a Sub" Button', 'gather-grove-booking' ),
+				'type'         => \Elementor\Controls_Manager::SWITCHER,
+				'return_value' => 'yes',
+				'default'      => '',
+				'description'  => esc_html__( 'Lets an instructor ask the whole teaching team to cover a class, and lets any other instructor claim it. Off by default so a studio can announce it before it appears.', 'gather-grove-booking' ),
+				'condition'    => [ 'show_roster' => 'yes' ],
+			]
+		);
+
+		$this->add_control(
+			'show_roster_payment',
+			[
+				'label'        => esc_html__( 'Show How They Paid', 'gather-grove-booking' ),
+				'type'         => \Elementor\Controls_Manager::SWITCHER,
+				'return_value' => 'yes',
+				'default'      => '',
+				'description'  => esc_html__( 'Show how each attendee is covered for this class — Pack, Membership, Credit, Paid or Unpaid — and, on a class pack, how many sessions they had left after it. Off by default: it puts a client\'s balance in front of whoever is teaching.', 'gather-grove-booking' ),
 				'condition'    => [ 'show_roster' => 'yes' ],
 			]
 		);
@@ -1137,6 +1193,9 @@ final class InstructorDashboardWidget extends \Elementor\Widget_Base {
 		$show_walk_in        = 'yes' === ( $settings['show_walk_in'] ?? 'yes' );
 		$show_contact        = 'yes' === ( $settings['show_roster_contact'] ?? 'yes' );
 		$show_message_class  = 'yes' === ( $settings['show_message_class'] ?? 'yes' );
+		$show_funding        = 'yes' === ( $settings['show_roster_payment'] ?? '' );
+		$show_find_a_sub     = 'yes' === ( $settings['show_find_a_sub'] ?? '' );
+		$show_cancel_class   = 'yes' === ( $settings['show_cancel_class'] ?? 'yes' );
 		$show_profile_tab    = 'yes' === ( $settings['show_profile_tab'] ?? 'yes' );
 		$show_location       = 'yes' === ( $settings['show_location'] ?? 'yes' );
 		$show_enrolled_count = 'yes' === ( $settings['show_enrolled_count'] ?? 'yes' );
@@ -1163,42 +1222,34 @@ final class InstructorDashboardWidget extends \Elementor\Widget_Base {
 		// passes null so the horizon clause is dropped entirely. LIMIT 250 is a
 		// generous safety cap for a very busy instructor on the unbounded view.
 		// Team Teaching: include co-taught sessions (active lead / sub / co).
-		// The WHERE below is the literal form of the shared "assigned"
-		// predicate — lead-when-not-subbed OR active substitute OR junction
-		// co-instructor — written identically in InstructorDigestDispatcher,
-		// InstructorClassesTab, InstructorCalendarFeed and next_session_after()
-		// below; the id is bound once per branch.
-		$iid = (int) $instructor_post_id;
-
-		// "Show Cancelled Classes" toggle — widen the status filter to include
-		// cancelled sessions (rendered with a Cancelled badge) alongside the
-		// upcoming schedule when enabled, bound as ( %d = 1 OR s.status <>
-		// 'cancelled' ) against the always-present scheduled/completed/cancelled
-		// list. 'completed' is always included: it keeps a class earlier today
-		// on the dashboard after the completion cron runs, and it's what makes
-		// past rosters reachable through the range filter (a custom/past range
-		// is mostly completed sessions).
+		// The id is int-cast + baked into the fragment, so no %d placeholders.
+		// One literal statement. The assignment test is SessionInstructors::
+		// assigned_clause() written out with placeholders (lead / sub / co);
+		// "Show Cancelled Classes" and the optional upper bound are %d flags
+		// that switch their clause off. 'completed' is always included: it
+		// keeps a class earlier today on the dashboard after the completion
+		// cron runs, and it's what makes past rosters reachable through the
+		// range filter.
+		$iid            = (int) $instructor_post_id;
 		$show_cancelled = ( 'yes' === ( $settings['show_cancelled'] ?? '' ) ) ? 1 : 0;
-
-		// The optional upper bound rides on a flag: ( %d = 0 OR s.start_datetime <= %s ).
-		$has_upper = null === $end_utc ? 0 : 1;
-		$upper_db  = null === $end_utc ? '' : DateTimeHelper::format_for_db( $end_utc );
+		$has_upper      = null === $end_utc ? 0 : 1;
+		$upper_value    = null === $end_utc ? '' : DateTimeHelper::format_for_db( $end_utc );
 
 		$sessions = $wpdb->get_results(
 			$wpdb->prepare(
 				"SELECT s.id, s.class_id, s.start_datetime, s.end_datetime,
 						s.capacity, s.seats_taken, s.status, s.location_id,
 						s.is_substitute, s.sub_instructor_id, s.instructor_id,
+						s.virtual_url, s.zoom_meeting_id,
 						p.post_title AS class_name,
 						lp.post_title AS location_name
 				 FROM %i s
 				 INNER JOIN {$wpdb->prefix}posts p ON p.ID = s.class_id AND p.post_status = 'publish'
 				 LEFT JOIN {$wpdb->prefix}posts lp ON lp.ID = s.location_id
 				 WHERE ( ( s.is_substitute = 0 AND s.instructor_id = %d )
-				   OR ( s.is_substitute = 1 AND s.sub_instructor_id = %d )
-				   OR EXISTS ( SELECT 1 FROM %i si WHERE si.session_id = s.id AND si.instructor_id = %d ) )
-				   AND s.status IN ( 'scheduled', 'completed', 'cancelled' )
-				   AND ( %d = 1 OR s.status <> 'cancelled' )
+				      OR ( s.is_substitute = 1 AND s.sub_instructor_id = %d )
+				      OR EXISTS ( SELECT 1 FROM %i si WHERE si.session_id = s.id AND si.instructor_id = %d ) )
+				   AND ( s.status IN ( 'scheduled', 'completed' ) OR ( %d = 1 AND s.status = 'cancelled' ) )
 				   AND s.start_datetime >= %s
 				   AND ( %d = 0 OR s.start_datetime <= %s )
 				 ORDER BY s.start_datetime ASC
@@ -1211,7 +1262,7 @@ final class InstructorDashboardWidget extends \Elementor\Widget_Base {
 				$show_cancelled,
 				DateTimeHelper::format_for_db( $now_utc ),
 				$has_upper,
-				$upper_db
+				$upper_value
 			)
 		);
 
@@ -1331,6 +1382,10 @@ final class InstructorDashboardWidget extends \Elementor\Widget_Base {
 		// live on past rosters so an instructor can correct a missed check-in.
 		$today_local = DateTimeHelper::to_local( DateTimeHelper::now_utc(), $timezone )->format( 'Y-m-d' );
 
+		// get_permalink() per session card below — prime the class / location
+		// posts once (up to 250 rows) instead of one post query per distinct id.
+		RowCachePrimer::prime_session_rows( $sessions );
+
 		foreach ( $sessions as $session ) {
 			$local_dt       = DateTimeHelper::to_local( DateTimeHelper::from_db( $session->start_datetime ), $timezone );
 			$formatted_date = $local_dt->format( 'l, F j' );
@@ -1381,16 +1436,40 @@ final class InstructorDashboardWidget extends \Elementor\Widget_Base {
 			}
 			echo '</div>';
 
+			// Virtual session: the host's Start link (plugin-created Zoom
+			// meeting — resolves Zoom's short-lived start_url at click time via
+			// ZoomHostStartLink) and the attendee join link. Same-day-or-future
+			// scheduled sessions only; a past or cancelled session has nothing
+			// to start.
+			$virtual_url = (string) ( $session->virtual_url ?? '' );
+			if ( '' !== $virtual_url && ! $is_cancelled && ! $is_completed && ! $is_past_day ) {
+				echo '<div class="gg-booking-instructor-dashboard__virtual-actions">';
+				if ( ZoomHostStartLink::has_meeting( $session ) ) {
+					echo '<a class="gg-booking-btn gg-booking-btn--primary gg-booking-btn--sm gg-booking-instructor-dashboard__start-meeting-btn" target="_blank" rel="noopener" href="' . esc_url( ZoomHostStartLink::url( (int) $session->id ) ) . '">'
+						. esc_html__( 'Start Zoom Meeting', 'gather-grove-booking' ) . '</a>';
+				}
+				echo '<a class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-instructor-dashboard__join-btn" target="_blank" rel="noopener" href="' . esc_url( $virtual_url ) . '">'
+					. esc_html__( 'Join Link', 'gather-grove-booking' ) . '</a>';
+				echo '</div>';
+			}
+
 			// Instructor self-cancel — only for still-scheduled sessions that
 			// haven't already run (cancelling a class that happened makes no
 			// sense from the portal). Hits POST /instructor/sessions/{id}/cancel
 			// (wired in gather-grove-booking-core.js), which notifies clients.
-			if ( ! $is_cancelled && ! $is_completed && ! $is_past_day ) {
+			if ( $show_cancel_class && ! $is_cancelled && ! $is_completed && ! $is_past_day ) {
 				printf(
 					'<div class="gg-booking-instructor-dashboard__session-actions"><button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-instructor-dashboard__cancel-btn" data-cancel-session data-session-id="%d">%s</button></div>',
 					(int) $session->id,
 					esc_html__( 'Cancel Class', 'gather-grove-booking' )
 				);
+			}
+
+			// Find a Sub — only for a future, non-cancelled session the viewer is
+			// actually down to teach. Rendered after Cancel Class so the
+			// destructive option is not the first one reached.
+			if ( $show_find_a_sub && ! $is_past_day && ! $is_cancelled && ! $is_completed ) {
+				$this->render_find_a_sub( (int) $session->id );
 			}
 
 			// Roster. Walk-in is same-day-or-future only (the walk-in service
@@ -1406,6 +1485,7 @@ final class InstructorDashboardWidget extends \Elementor\Widget_Base {
 						'show_walk_in' => $show_walk_in && ! $is_past_day && ! $is_cancelled,
 						'show_contact' => $show_contact,
 						'show_message' => $show_message_class && ! $is_past_day && ! $is_cancelled,
+						'show_funding' => $show_funding,
 					]
 				);
 			}
@@ -1560,8 +1640,9 @@ final class InstructorDashboardWidget extends \Elementor\Widget_Base {
 	 * before a term opens: the sessions exist, they are simply past the
 	 * default 30-day horizon, and the message reads as a broken dashboard.
 	 *
-	 * Uses the same assigned predicate (rule 51 + Team Teaching) as the main
-	 * query, so it can never disagree with the list it is explaining.
+	 * Uses the same assignment test (rule 51 + Team Teaching: active lead /
+	 * sub / co-instructor) as the main query, written out literally with
+	 * placeholders, so it can never disagree with the list it is explaining.
 	 */
 	private function next_session_after( int $instructor_post_id, string $after_utc ): ?string {
 		if ( $instructor_post_id <= 0 || '' === $after_utc ) {
@@ -1906,9 +1987,13 @@ final class InstructorDashboardWidget extends \Elementor\Widget_Base {
 				'location' => __( 'Studio A', 'gather-grove-booking' ),
 				'capacity' => 12,
 				'enrolled' => 8,
+				// One attendee per attendance state. There are four status COLOUR
+				// controls (attended / no-show / late cancel / pending) and the
+				// mock previously covered only three, so Late Cancel Colour acted
+				// on a row the canvas never drew.
 				'roster'   => [
 					[ 'name' => __( 'Sarah Chen', 'gather-grove-booking' ),    'status' => 'attended' ],
-					[ 'name' => __( 'Miguel Torres', 'gather-grove-booking' ), 'status' => 'attended' ],
+					[ 'name' => __( 'Miguel Torres', 'gather-grove-booking' ), 'status' => 'late_cancel' ],
 					[ 'name' => __( 'Priya Patel', 'gather-grove-booking' ),   'status' => '' ],
 					[ 'name' => __( 'Jordan Kim', 'gather-grove-booking' ),    'status' => 'no_show' ],
 				],
@@ -1932,6 +2017,26 @@ final class InstructorDashboardWidget extends \Elementor\Widget_Base {
 				],
 			],
 		];
+
+		// Show Cancelled gates a SQL clause on the live query — which the mock,
+		// being static sample data, has nothing to filter. Without a cancelled
+		// sample the toggle changes nothing on the canvas and the cancelled
+		// badge and dimmed row cannot be styled at all. Same reasoning as the
+		// at-capacity session above, and as the Find-a-Sub states (1.143.2).
+		if ( 'yes' === ( $settings['show_cancelled'] ?? '' ) ) {
+			$sample_sessions[] = [
+				'class'     => __( 'Candlelight Yin', 'gather-grove-booking' ),
+				'date'      => __( 'Wednesday, May 7', 'gather-grove-booking' ),
+				'time'      => __( '7:00 PM', 'gather-grove-booking' ),
+				'location'  => __( 'Studio A', 'gather-grove-booking' ),
+				'capacity'  => 12,
+				'enrolled'  => 3,
+				'cancelled' => true,
+				'roster'    => [
+					[ 'name' => __( 'Rosa Delgado', 'gather-grove-booking' ), 'status' => '' ],
+				],
+			];
+		}
 
 		// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- seam builds an escaped <div …> open tag.
 		echo wp_kses( $this->gg_widget_wrapper_open(
@@ -1975,8 +2080,14 @@ final class InstructorDashboardWidget extends \Elementor\Widget_Base {
 		}
 		echo '</div>';
 
+		$sample_session_i = 0;
+
+		$virtual_sample_shown = false;
 		foreach ( $sample_sessions as $session ) {
-			echo '<div class="gg-booking-instructor-dashboard__session">';
+			$sample_cancelled = ! empty( $session['cancelled'] );
+
+			echo '<div class="gg-booking-instructor-dashboard__session'
+				. ( $sample_cancelled ? ' gg-booking-instructor-dashboard__session--cancelled' : '' ) . '">';
 
 			echo '<div class="gg-booking-instructor-dashboard__session-header">';
 			echo '<h3 class="gg-booking-instructor-dashboard__class-name"><a href="#">' . esc_html( $session['class'] ) . '</a></h3>';
@@ -1986,6 +2097,10 @@ final class InstructorDashboardWidget extends \Elementor\Widget_Base {
 					(int) $session['enrolled'],
 					(int) $session['capacity']
 				);
+			}
+			if ( $sample_cancelled ) {
+				echo '<span class="gg-badge gg-badge--cancelled gg-booking-instructor-dashboard__cancelled-badge">'
+					. esc_html__( 'Cancelled', 'gather-grove-booking' ) . '</span>';
 			}
 			echo '</div>';
 
@@ -1997,11 +2112,47 @@ final class InstructorDashboardWidget extends \Elementor\Widget_Base {
 			}
 			echo '</div>';
 
+			// Virtual-session links — inert in the editor mock, shown on the
+			// first sample so studios can style the host + join buttons.
+			if ( ! $virtual_sample_shown && ! $sample_cancelled ) {
+				$virtual_sample_shown = true;
+				echo '<div class="gg-booking-instructor-dashboard__virtual-actions">'
+					. '<a class="gg-booking-btn gg-booking-btn--primary gg-booking-btn--sm gg-booking-instructor-dashboard__start-meeting-btn" href="#" onclick="return false;">'
+					. esc_html__( 'Start Zoom Meeting', 'gather-grove-booking' ) . '</a>'
+					. '<a class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-instructor-dashboard__join-btn" href="#" onclick="return false;">'
+					. esc_html__( 'Join Link', 'gather-grove-booking' ) . '</a>'
+					. '</div>';
+			}
+
 			// Self-cancel button — inert in the editor mock (live: hits the
 			// instructor cancel endpoint). Mirrors the live schedule render so
 			// studios can style it in-canvas.
-			echo '<div class="gg-booking-instructor-dashboard__session-actions"><button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-instructor-dashboard__cancel-btn" disabled>'
-				. esc_html__( 'Cancel Class', 'gather-grove-booking' ) . '</button></div>';
+			if ( ! $sample_cancelled && 'yes' === ( $settings['show_cancel_class'] ?? 'yes' ) ) {
+				echo '<div class="gg-booking-instructor-dashboard__session-actions"><button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-instructor-dashboard__cancel-btn" disabled>'
+					. esc_html__( 'Cancel Class', 'gather-grove-booking' ) . '</button></div>';
+			}
+
+			// Find a Sub — inert in the editor mock. Both states are shown
+			// across the sample sessions (ask on the first, already-asked on
+			// the rest) because the pending pill has its own styling and a
+			// studio cannot style what the canvas never draws. Omitting this
+			// was why the button appeared to be missing entirely: the live
+			// render had it, the editor preview did not.
+			if ( ! $sample_cancelled && 'yes' === ( $settings['show_find_a_sub'] ?? '' ) ) {
+				echo '<div class="gg-booking-find-a-sub">';
+				if ( 0 === $sample_session_i ) {
+					echo '<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-find-a-sub__request" disabled>'
+						. esc_html__( 'Find a Sub', 'gather-grove-booking' ) . '</button>';
+				} else {
+					echo '<span class="gg-booking-find-a-sub__pending">'
+						. esc_html__( 'Sub requested — waiting for a taker', 'gather-grove-booking' )
+						. '</span>';
+					echo '<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-find-a-sub__withdraw" disabled>'
+						. esc_html__( 'Withdraw', 'gather-grove-booking' ) . '</button>';
+				}
+				echo '</div>';
+			}
+			++$sample_session_i;
 
 			if ( $show_roster ) {
 				$is_full = (int) $session['enrolled'] >= (int) $session['capacity'];
@@ -2012,6 +2163,7 @@ final class InstructorDashboardWidget extends \Elementor\Widget_Base {
 					count( $session['roster'] )
 				);
 				echo '<ul class="gg-booking-instructor-dashboard__roster-list">';
+				$sample_i = 0;
 				foreach ( $session['roster'] as $attendee ) {
 					$status       = (string) $attendee['status'];
 					$status_class = '' !== $status ? $status : 'pending';
@@ -2024,6 +2176,25 @@ final class InstructorDashboardWidget extends \Elementor\Widget_Base {
 						echo '<a class="gg-booking-roster-row__contact-email" href="#">' . esc_html( $sample_email ) . '</a>';
 						echo '<a class="gg-booking-roster-row__contact-phone" href="#">' . esc_html( '(555) 010-4477' ) . '</a>';
 						echo '</span>';
+					}
+					if ( 'yes' === ( $settings['show_roster_payment'] ?? '' ) ) {
+						// Editor mock: cycle the funding states so a studio can
+						// style every chip without hunting for a real roster
+						// that happens to contain all of them.
+						$sample = [
+							[ 'pack', __( 'Pack 3/8', 'gather-grove-booking' ) ],
+							[ 'paid', __( 'Paid', 'gather-grove-booking' ) ],
+							[ 'membership', __( 'Membership', 'gather-grove-booking' ) ],
+							[ 'pending', __( 'Unpaid', 'gather-grove-booking' ) ],
+							[ 'credit', __( 'Credit', 'gather-grove-booking' ) ],
+						];
+						list( $tok, $lbl ) = $sample[ $sample_i % count( $sample ) ];
+						++$sample_i;
+						printf(
+							'<span class="gg-booking-roster-row__funding"><span class="gg-booking-roster-row__funding-badge gg-booking-roster-row__funding-badge--%1$s">%2$s</span></span>',
+							esc_attr( $tok ),
+							esc_html( $lbl )
+						);
 					}
 					echo '</span>';
 					echo '<span class="gg-booking-roster-row__status gg-booking-roster-row__status--' . esc_attr( $status_class ) . '">'
@@ -2346,6 +2517,59 @@ final class InstructorDashboardWidget extends \Elementor\Widget_Base {
 	}
 
 	/**
+	 * The Find-a-Sub control for one session.
+	 *
+	 * Two states, decided by whether a request is already open: ask for cover,
+	 * or show that cover has been asked for with a way to take it back. The
+	 * open state deliberately names nobody — a request is a request until
+	 * somebody claims it, and claiming happens from the notification, not here.
+	 */
+	private function render_find_a_sub( int $session_id ): void {
+		$open = \GatherGrove\Booking\Services\SubRequestService::open_for_session( $session_id );
+
+		echo '<div class="gg-booking-find-a-sub" data-session-id="' . esc_attr( (string) $session_id ) . '">';
+
+		if ( null === $open ) {
+			echo '<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-find-a-sub__request" data-find-a-sub="request">'
+				. esc_html__( 'Find a Sub', 'gather-grove-booking' )
+				. '</button>';
+		} else {
+			echo '<span class="gg-booking-find-a-sub__pending">'
+				. esc_html__( 'Sub requested — waiting for a taker', 'gather-grove-booking' )
+				. '</span>';
+			echo '<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-find-a-sub__withdraw" data-find-a-sub="withdraw">'
+				. esc_html__( 'Withdraw', 'gather-grove-booking' )
+				. '</button>';
+		}
+
+		echo '<span class="gg-booking-find-a-sub__feedback" role="status" aria-live="polite"></span>';
+		echo '</div>';
+	}
+
+	/**
+	 * One roster row's funding line — "how is this person covered for today?".
+	 *
+	 * Rendered inside the name/contact stack rather than as its own grid
+	 * column so it inherits the existing responsive behaviour untouched.
+	 *
+	 * @param object $row Roster row from render_session_roster()'s query.
+	 */
+	private static function render_funding_line( object $row ): void {
+		$funding = BookingAmountDisplay::funding_summary( $row );
+
+		if ( null === $funding ) {
+			return;
+		}
+
+		printf(
+			'<span class="gg-booking-roster-row__funding"><span class="gg-booking-roster-row__funding-badge gg-booking-roster-row__funding-badge--%1$s"%2$s>%3$s</span></span>',
+			esc_attr( $funding['token'] ),
+			'' !== $funding['detail'] ? ' title="' . esc_attr( $funding['detail'] ) . '"' : '',
+			esc_html( $funding['label'] )
+		);
+	}
+
+	/**
 	 * Render a collapsible roster for one session with check-in controls.
 	 * Uses native <details>/<summary> for the toggle so we don't need JS just
 	 * to expand — JS only handles the AJAX mutation.
@@ -2356,28 +2580,67 @@ final class InstructorDashboardWidget extends \Elementor\Widget_Base {
 		$show_walk_in = (bool) ( $opts['show_walk_in'] ?? true );
 		$show_contact = (bool) ( $opts['show_contact'] ?? true );
 		$show_message = (bool) ( $opts['show_message'] ?? true );
+		$show_funding = (bool) ( $opts['show_funding'] ?? false );
 
+		// package_later_count = how many further SEATS the client has taken off
+		// the SAME pack since this booking. The row's balance is then
+		// reconstructed backwards from the pack's live `sessions_remaining`,
+		// which keeps each row true for its own date instead of parroting
+		// today's number onto history.
+		//
+		// 🚨 SEATS, NOT BOOKINGS. `PackageService::deduct_session()` debits by
+		// the booking's `group_size` (rule 130) — one booking for a member plus
+		// a guest takes TWO sessions off the pack. Counting rows here instead
+		// of seats reports a rosier balance than the client actually has, and
+		// only on the group bookings, so it looks right almost everywhere.
+		//
+		// Counting BACK from the live balance rather than forward from
+		// sessions_total is the other deliberate half: `adjust_sessions()`
+		// moves `sessions_remaining` WITHOUT touching `sessions_used` or
+		// leaving a booking behind, so an admin correction desynchronises the
+		// two. Anchoring on the authoritative live figure means the most recent
+		// row always matches what the client will be told at the desk, and any
+		// divergence is pushed into the distant past rather than into the
+		// number that matters. Ordered by created_at with id as the tiebreak so
+		// two bookings made in the same second stay deterministic.
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
 				"SELECT b.id AS booking_id,
 				        b.client_id,
 				        b.guest_name,
 				        b.guest_email,
+				        b.payment_status,
+				        b.payment_method,
+				        b.client_package_id,
 				        COALESCE( u.display_name, c.name, b.guest_name, %s ) AS display_name,
 				        COALESCE( NULLIF( c.email, '' ), u.user_email, NULLIF( b.guest_email, '' ) ) AS contact_email,
 				        c.phone AS contact_phone,
-				        a.status AS attendance_status
+				        a.status AS attendance_status,
+				        cp.sessions_total AS package_sessions_total,
+				        cp.sessions_remaining AS package_sessions_remaining,
+				        GREATEST( 1, b.group_size ) AS package_seats,
+				        CASE WHEN b.client_package_id IS NULL OR b.client_package_id = 0 THEN NULL ELSE (
+				            SELECT COALESCE( SUM( GREATEST( 1, b2.group_size ) ), 0 )
+				              FROM %i b2
+				             WHERE b2.client_package_id = b.client_package_id
+				               AND b2.status <> 'cancelled'
+				               AND ( b2.created_at > b.created_at
+				                     OR ( b2.created_at = b.created_at AND b2.id > b.id ) )
+				        ) END AS package_later_count
 				 FROM %i b
 				 LEFT JOIN %i c ON c.id = b.client_id
 				 LEFT JOIN {$wpdb->users} u ON u.ID = c.user_id
 				 LEFT JOIN %i a ON a.booking_id = b.id
+				 LEFT JOIN %i cp ON cp.id = b.client_package_id
 				 WHERE b.session_id = %d
 				   AND b.status = 'confirmed'
 				 ORDER BY COALESCE( u.display_name, c.name, b.guest_name ) ASC",
 				__( 'Guest', 'gather-grove-booking' ),
 				DbTables::bookings(),
+				DbTables::bookings(),
 				DbTables::clients(),
 				DbTables::attendance(),
+				DbTables::client_packages(),
 				$session_id
 			)
 		);
@@ -2400,6 +2663,9 @@ final class InstructorDashboardWidget extends \Elementor\Widget_Base {
 		} else {
 			echo '<ul class="gg-booking-instructor-dashboard__roster-list">';
 
+			// One package lookup for the roster (the funding line reads it).
+			BookingAmountDisplay::prime_rows( $rows );
+
 			foreach ( $rows as $row ) {
 				$attendance = (string) ( $row->attendance_status ?? '' );
 				echo '<li class="gg-booking-roster-row" data-booking-id="' . esc_attr( (string) $row->booking_id ) . '">';
@@ -2419,6 +2685,9 @@ final class InstructorDashboardWidget extends \Elementor\Widget_Base {
 						}
 						echo '</span>';
 					}
+				}
+				if ( $show_funding ) {
+					self::render_funding_line( $row );
 				}
 				echo '</span>';
 

@@ -22,7 +22,7 @@
 			method: 'POST',
 			credentials: 'same-origin',
 			headers: { 'Content-Type': 'application/json', 'X-WP-Nonce': cfg.nonce || '' },
-			body: JSON.stringify( { code: btn.getAttribute( 'data-code' ) } )
+			body: JSON.stringify( { card: btn.getAttribute( 'data-card' ) } )
 		} )
 			.then( function ( r ) { return r.json().then( function ( b ) { return { ok: r.ok, body: b }; } ); } )
 			.then( function ( res ) {

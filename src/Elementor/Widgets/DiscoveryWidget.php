@@ -78,6 +78,16 @@ final class DiscoveryWidget extends \Elementor\Widget_Base {
 		return [ 'gather-grove-booking-core', 'gather-grove-discovery' ];
 	}
 
+	/**
+	 * Rule 4 — the shared stylesheet loads only when a Booking widget is on
+	 * the page: declared here, enqueued by Elementor at render.
+	 *
+	 * @return string[]
+	 */
+	public function get_style_depends(): array {
+		return [ 'gather-grove-booking' ];
+	}
+
 	protected function register_controls(): void {
 		$this->register_content_controls();
 		$this->register_style_controls();
@@ -666,12 +676,32 @@ final class DiscoveryWidget extends \Elementor\Widget_Base {
 	 * @param array<string, mixed> $settings
 	 */
 	/**
+	 * The current request path, query string stripped — the base every facet
+	 * link and the filter form's action is built from.
+	 *
+	 * 🚨 `strtok()` returns **false** for an empty subject, and both
+	 * render_cloud() and render_facet_pills() take `string $base_url` under
+	 * strict_types. So with no REQUEST_URI — WP-CLI, cron, or any render
+	 * outside an HTTP request — the widget threw a TypeError instead of
+	 * degrading to a relative link. Cast the result; never trust strtok() to
+	 * hand back a string.
+	 *
+	 * Extracted from render_filter_bar() so the empty case is testable without
+	 * a full Elementor render stack.
+	 */
+	private static function current_base_url(): string {
+		$request_uri = sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ?? '' ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+
+		return (string) strtok( $request_uri, '?' );
+	}
+
+	/**
 	 * @param array<string,mixed>        $settings
 	 * @param array<string,array<int,int>> $active Active term-id arrays per facet param.
 	 */
 	private function render_filter_bar( array $settings, string $widget_uid, array $active, string $search ): void {
 		$display  = (string) ( $settings['facet_display'] ?? 'pills' );
-		$base_url = strtok( sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ?? '' ) ), '?' ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$base_url = self::current_base_url();
 
 		echo '<form class="gg-booking-discovery-filters gg-booking-discovery-filters--' . esc_attr( $display ) . '" method="get" action="' . esc_url( $base_url ) . '" data-gg-discovery-filter="true" data-gg-discovery-target="' . esc_attr( $widget_uid ) . '">';
 
@@ -1051,7 +1081,15 @@ final class DiscoveryWidget extends \Elementor\Widget_Base {
 			}
 
 			if ( 'yes' === ( $settings['show_title'] ?? 'yes' ) ) {
-				echo '<h3 class="gg-booking-class-card__title">' . esc_html__( 'Sample Class', 'gather-grove-booking' ) . '</h3>';
+				// Link Name to Class Page changes the title into an anchor on the
+				// live card, and the Title style controls have separate link
+				// colours — so the preview has to draw the anchor or those
+				// controls have nothing to act on. Mirrors ClassCardWidget.
+				$dw_title = esc_html__( 'Sample Class', 'gather-grove-booking' );
+				if ( 'yes' === ( $settings['link_title'] ?? 'yes' ) ) {
+					$dw_title = '<a href="#">' . $dw_title . '</a>';
+				}
+				echo '<h3 class="gg-booking-class-card__title">' . wp_kses( $dw_title, [ 'a' => [ 'href' => [] ] ] ) . '</h3>';
 			}
 			if ( 'yes' === ( $settings['show_description'] ?? 'yes' ) ) {
 				echo '<div class="gg-booking-class-card__description"><p>' . esc_html__( 'A short class description previews here.', 'gather-grove-booking' ) . '</p></div>';

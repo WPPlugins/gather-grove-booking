@@ -30,6 +30,7 @@ namespace GatherGrove\Booking\Admin;
 defined( 'ABSPATH' ) || exit;
 
 use GatherGrove\Booking\Admin\Settings\SettingsManager;
+use GatherGrove\Booking\Utilities\Logger;
 
 final class StarterPageImporter {
 
@@ -67,17 +68,30 @@ final class StarterPageImporter {
 		}
 
 		$manager = $module->get_conditions_manager();
-		if ( method_exists( $manager, 'register_conditions' ) ) {
-			$manager->register_conditions();
-		}
-		if ( method_exists( $manager, 'get_cache' ) ) {
-			$manager->get_cache()->regenerate();
-		}
-		// Drop the in-memory per-location memo so THIS request's later template
-		// resolution re-reads the freshly-rebuilt cache (otherwise the heal only
-		// takes effect on the following request).
-		if ( method_exists( $manager, 'clear_location_cache' ) ) {
-			$manager->clear_location_cache();
+
+		// This runs on the first request after an import — which may well be a
+		// visitor's, not an admin's. regenerate() walks every theme-builder
+		// document on the site, so a malformed `_elementor_conditions` on a
+		// template we did not create would throw here and white-screen that
+		// request. The flag is already cleared above, so a failure costs the
+		// cache rebuild, not the page.
+		try {
+			if ( method_exists( $manager, 'register_conditions' ) ) {
+				$manager->register_conditions();
+			}
+			if ( method_exists( $manager, 'get_cache' ) ) {
+				$manager->get_cache()->regenerate();
+			}
+			// Drop the in-memory per-location memo so THIS request's later
+			// template resolution re-reads the freshly-rebuilt cache (otherwise
+			// the heal only takes effect on the following request).
+			if ( method_exists( $manager, 'clear_location_cache' ) ) {
+				$manager->clear_location_cache();
+			}
+		} catch ( \Throwable $e ) {
+			Logger::error( 'Starter import: Theme Builder conditions cache rebuild failed.', [
+				'error' => $e->getMessage(),
+			] );
 		}
 	}
 
@@ -306,6 +320,7 @@ final class StarterPageImporter {
 
 		$created_template_conditions = [];
 		$template_ids_by_key         = [];
+		$condition_failures          = [];
 
 		foreach ( $templates as $t ) {
 			// Theme Builder templates (incl. loop items + archives) require
@@ -346,7 +361,14 @@ final class StarterPageImporter {
 				continue;
 			}
 
-			if ( $result['created'] ) {
+			// Newly created templates always need their condition written.
+			// So do templates that already exist but carry no usable one —
+			// otherwise a run that failed part-way through the conditions
+			// block below could never be repaired by re-importing: the second
+			// run resolves every template as `created => false` and skips the
+			// write, leaving them on disk but bound to nothing. Re-asserting a
+			// condition that is already correct is idempotent.
+			if ( $result['created'] || ! self::template_has_conditions( $result['id'] ) ) {
 				$created_template_conditions[] = [
 					'id'   => $result['id'],
 					'cpt'  => $t['cpt'],
@@ -395,7 +417,31 @@ final class StarterPageImporter {
 					$condition = 'archive' === $entry['type']
 						? [ 'include', 'archive', $entry['cpt'] . '_archive' ]
 						: [ 'include', 'singular', $entry['cpt'] ];
-					$manager->save_conditions( $entry['id'], [ $condition ] );
+
+					// Elementor's save_conditions() regenerates the conditions
+					// cache, and that walks EVERY theme-builder document on the
+					// site — including ones we did not create. A single
+					// malformed `_elementor_conditions` anywhere (a
+					// double-serialized value reads back as a string where
+					// Conditions_Cache::add() type-hints an array) throws a
+					// TypeError that took down the whole import: pages and
+					// templates were already on disk, but the nav menu step
+					// never ran and the remaining templates never got their
+					// conditions. A studio's own hand-built header is not
+					// something we control, so one bad document must not cost
+					// them the import. Record and carry on; the next run heals
+					// the skipped ones via template_has_conditions() above.
+					try {
+						$manager->save_conditions( $entry['id'], [ $condition ] );
+					} catch ( \Throwable $e ) {
+						$condition_failures[] = $entry['id'];
+						Logger::error( 'Starter import: could not save Theme Builder conditions.', [
+							'template_id' => $entry['id'],
+							'cpt'         => $entry['cpt'],
+							'type'        => $entry['type'],
+							'error'       => $e->getMessage(),
+						] );
+					}
 				}
 
 				// Defer the authoritative cache rebuild to the NEXT request.
@@ -446,6 +492,23 @@ final class StarterPageImporter {
 			);
 		}
 
+		// Conditions that could not be saved leave a template on disk bound to
+		// nothing, which looks like "the template does not work" rather than
+		// "another template on this site is corrupt". Say so plainly — and say
+		// that re-running fixes it, because now it does.
+		if ( ! empty( $condition_failures ) ) {
+			$message .= ' ' . sprintf(
+				/* translators: %d: number of templates whose display conditions could not be saved */
+				_n(
+					'%d template was created but its display conditions could not be saved — another Elementor template on this site has corrupt condition data. Check the error log, then run the import again.',
+					'%d templates were created but their display conditions could not be saved — another Elementor template on this site has corrupt condition data. Check the error log, then run the import again.',
+					count( $condition_failures ),
+					'gather-grove-booking'
+				),
+				count( $condition_failures )
+			);
+		}
+
 		return [
 			'success' => true,
 			'message' => $message,
@@ -460,14 +523,14 @@ final class StarterPageImporter {
 	 */
 	private static function find_starter_page_by_key( string $key ): ?\WP_Post {
 		$pages = get_posts( [
-			'post_type'   => 'page',
-			'post_status' => [ 'publish', 'draft', 'pending', 'private', 'future' ],
-			'meta_key'    => '_gg_starter_page_key',
-			'meta_value'  => $key,
-			'numberposts' => 1,
-			'orderby'     => 'ID',
-			'order'       => 'ASC',
-		] ); // An exact meta lookup — no need to suppress query filters.
+			'post_type'        => 'page',
+			'post_status'      => [ 'publish', 'draft', 'pending', 'private', 'future' ],
+			'meta_key'         => '_gg_starter_page_key',
+			'meta_value'       => $key,
+			'numberposts'      => 1,
+			'orderby'          => 'ID',
+			'order'            => 'ASC',
+		] );
 
 		return $pages[0] ?? null;
 	}
@@ -487,16 +550,32 @@ final class StarterPageImporter {
 	 */
 	private static function find_starter_template_by_key( string $key ): ?\WP_Post {
 		$templates = get_posts( [
-			'post_type'   => 'elementor_library',
-			'post_status' => [ 'publish', 'draft', 'pending', 'private', 'future' ],
-			'meta_key'    => '_gg_starter_template_key',
-			'meta_value'  => $key,
-			'numberposts' => 1,
-			'orderby'     => 'ID',
-			'order'       => 'ASC',
-		] ); // An exact meta lookup — no need to suppress query filters.
+			'post_type'        => 'elementor_library',
+			'post_status'      => [ 'publish', 'draft', 'pending', 'private', 'future' ],
+			'meta_key'         => '_gg_starter_template_key',
+			'meta_value'       => $key,
+			'numberposts'      => 1,
+			'orderby'          => 'ID',
+			'order'            => 'ASC',
+		] );
 
 		return $templates[0] ?? null;
+	}
+
+	/**
+	 * Whether a Theme Builder template already carries a usable display
+	 * condition. "Usable" means a non-empty ARRAY: Elementor stores conditions
+	 * as an array of `include/...` strings, and a value that reads back as a
+	 * string is the double-serialization corruption that breaks the conditions
+	 * cache — treat it as absent so the import rewrites it cleanly.
+	 */
+	private static function template_has_conditions( int $template_id ): bool {
+		if ( $template_id <= 0 ) {
+			return false;
+		}
+		$conditions = get_post_meta( $template_id, '_elementor_conditions', true );
+
+		return is_array( $conditions ) && ! empty( $conditions );
 	}
 
 	/**

@@ -14,9 +14,7 @@ namespace GatherGrove\Booking\Elementor\Widgets;
 defined( 'ABSPATH' ) || exit;
 
 use GatherGrove\Booking\Elementor\Render\ClassCardRenderer;
-use GatherGrove\Booking\Utilities\ClassColorHelper;
 use GatherGrove\Booking\Utilities\ClassMedia;
-use GatherGrove\Booking\Utilities\ClassPrice;
 
 final class ClassCardWidget extends \Elementor\Widget_Base {
 
@@ -46,6 +44,22 @@ final class ClassCardWidget extends \Elementor\Widget_Base {
 	}
 
 	public function get_categories(): array {
+		return [ 'gather-grove-booking' ];
+	}
+
+	/**
+	 * Rule 4 — the shared stylesheet / core script load only when a Booking
+	 * widget is actually on the page: declared here, enqueued by Elementor at
+	 * render, the way Stripe.js already rides on get_script_depends().
+	 *
+	 * @return string[]
+	 */
+	public function get_script_depends(): array {
+		return [ 'gather-grove-booking-core' ];
+	}
+
+	/** @return string[] */
+	public function get_style_depends(): array {
 		return [ 'gather-grove-booking' ];
 	}
 
@@ -1101,8 +1115,12 @@ final class ClassCardWidget extends \Elementor\Widget_Base {
 		$show_type     = ( $settings['show_type'] ?? 'yes' ) === 'yes';
 		$show_level    = ( $settings['show_level'] ?? 'yes' ) === 'yes';
 		$show_category = ( $settings['show_category'] ?? 'yes' ) === 'yes';
+		// The live card renders an age badge via ClassCardRenderer; the preview
+		// drew type/level/category but never age, so Show Age Range did nothing
+		// on the canvas.
+		$show_age_badge = ( $settings['show_age'] ?? 'yes' ) === 'yes';
 
-		if ( $show_type || $show_level || $show_category ) {
+		if ( $show_type || $show_level || $show_category || $show_age_badge ) {
 			echo '<div class="gg-booking-class-card__badges">';
 			if ( $show_type ) {
 				echo '<span class="gg-badge gg-badge--type">' . esc_html__( 'Class', 'gather-grove-booking' ) . '</span>';
@@ -1112,6 +1130,9 @@ final class ClassCardWidget extends \Elementor\Widget_Base {
 			}
 			if ( $show_category ) {
 				echo '<span class="gg-badge gg-badge--category">' . esc_html__( 'Yoga', 'gather-grove-booking' ) . '</span>';
+			}
+			if ( $show_age_badge ) {
+				echo '<span class="gg-badge gg-badge--age">' . esc_html__( '18+', 'gather-grove-booking' ) . '</span>';
 			}
 			echo '</div>';
 		}

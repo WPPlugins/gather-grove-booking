@@ -389,6 +389,32 @@ abstract class EmailNotification {
 	}
 
 	/**
+	 * A subject line with the studio's own vocabulary substituted in.
+	 *
+	 * 🚨 **Subjects were the hole.** `template_heading_for()` and
+	 * `template_signoff_for()` have always run {@see replace_template_tokens()}
+	 * over their *defaults*, so a heading saying `{class_label_singular}`
+	 * follows a rename. `get_subject()` never did: its stored branch runs the
+	 * per-email `replace_placeholders()` (a different token set — names, dates,
+	 * amounts) and its hardcoded branch ran nothing at all. So a studio that
+	 * renamed Class → Gathering got "Gathering" inside the email and **"Class
+	 * Cancelled" in their member's inbox list** — the one string everybody
+	 * reads and the only one that never followed the rename.
+	 *
+	 * `vocabulary-spec-draft.md` §3.3 reported this as *"zero email templates
+	 * read any label"*. That was overstated — twelve of them resolve label
+	 * tokens today — but the conclusion was right for the surface that matters.
+	 *
+	 * @param string                $default The shipped subject, which may carry
+	 *                                       `{class_label_*}` / `{instructor_label_*}`
+	 *                                       / `{service_label_*}` tokens.
+	 * @param array<string, string> $tokens  Usually {@see label_tokens()}.
+	 */
+	protected function subject_with_labels( string $default, array $tokens ): string {
+		return $this->replace_template_tokens( $default, $tokens );
+	}
+
+	/**
 	 * Replaces {token} placeholders in a string. No-op when $tokens is empty.
 	 *
 	 * @param array<string, string> $tokens
@@ -511,10 +537,42 @@ abstract class EmailNotification {
 		$from_name   = (string) SettingsManager::get( 'notifications.from_name', $studio_name );
 		$from_email  = (string) SettingsManager::get( 'notifications.from_email', (string) get_bloginfo( 'admin_email' ) );
 
-		return [
+		$headers = [
 			'Content-Type: text/html; charset=UTF-8',
 			sprintf( 'From: %s <%s>', $from_name, $from_email ),
 		];
+
+		foreach ( $this->get_cc_recipients() as $cc ) {
+			$cc = trim( (string) $cc );
+			if ( '' !== $cc && is_email( $cc ) && strtolower( $cc ) !== strtolower( $this->get_recipient() ) ) {
+				$headers[] = 'Cc: ' . $cc;
+			}
+		}
+
+		return $headers;
+	}
+
+	/**
+	 * Additional addresses to copy on this notification.
+	 *
+	 * Empty for every notification unless a subclass says otherwise. Added for
+	 * the Co-Parent Flow (1.121.0), where a booking made for a dependent must
+	 * reach BOTH adults who can act for that child — the one who clicked and
+	 * the one whose account carries it.
+	 *
+	 * ⚠️ Cc, not a second send. Two separate emails about one booking read as a
+	 * duplicate-send bug to the family, and each would write its own
+	 * `gg_notifications_log` row, making one booking look like two
+	 * notifications in the studio's own audit trail. One message, visibly
+	 * addressed to both, is also the honest description of what happened.
+	 *
+	 * Invalid addresses and any address equal to the primary recipient are
+	 * dropped by `build_headers()`, so implementations need not de-duplicate.
+	 *
+	 * @return string[]
+	 */
+	protected function get_cc_recipients(): array {
+		return [];
 	}
 
 	/**

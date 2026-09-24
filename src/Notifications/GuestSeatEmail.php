@@ -21,21 +21,23 @@ use GatherGrove\Booking\Admin\Settings\SettingsManager;
 use GatherGrove\Booking\Models\Booking;
 use GatherGrove\Booking\REST\Controllers\GuestWaiverController;
 use GatherGrove\Booking\Services\WaiverService;
+use GatherGrove\Booking\Utilities\LocationAddress;
 use GatherGrove\Booking\Utilities\DateTimeHelper;
 use GatherGrove\Booking\Utilities\Logger;
 
 final class GuestSeatEmail extends EmailNotification {
 
-	private string $recipient_email = '';
-	private string $guest_name      = '';
-	private string $buyer_name      = '';
-	private string $class_name      = '';
-	private int    $class_id        = 0;
-	private int    $instructor_id   = 0;
-	private string $session_date    = '';
-	private string $session_time    = '';
-	private string $location_name   = '';
-	private string $waiver_url      = '';
+	private string $recipient_email  = '';
+	private string $guest_name       = '';
+	private string $buyer_name       = '';
+	private string $class_name       = '';
+	private int    $class_id         = 0;
+	private int    $instructor_id    = 0;
+	private string $session_date     = '';
+	private string $session_time     = '';
+	private string $location_name    = '';
+	private string $location_address = '';
+	private string $waiver_url       = '';
 
 	public function __construct( private readonly int $booking_id ) {
 		$this->load();
@@ -71,16 +73,17 @@ final class GuestSeatEmail extends EmailNotification {
 		return $this->get_template(
 			'guest-seat.php',
 			[
-				'guest_name'    => $this->guest_name,
-				'buyer_name'    => $this->buyer_name,
-				'class_name'    => $this->class_name,
-				'session_date'  => $this->session_date,
-				'session_time'  => $this->session_time,
-				'location_name' => $this->location_name,
-				'waiver_url'    => $this->waiver_url,
-				'studio_name'   => $studio_name,
-				'heading'       => $this->template_heading_for( 'guest_seat', __( 'You\'re on the list!', 'gather-grove-booking' ), $tokens ),
-				'signoff'       => $this->template_signoff_for( 'guest_seat', '', $tokens ),
+				'guest_name'       => $this->guest_name,
+				'buyer_name'       => $this->buyer_name,
+				'class_name'       => $this->class_name,
+				'session_date'     => $this->session_date,
+				'session_time'     => $this->session_time,
+				'location_name'    => $this->location_name,
+				'location_address' => $this->location_address,
+				'waiver_url'       => $this->waiver_url,
+				'studio_name'      => $studio_name,
+				'heading'          => $this->template_heading_for( 'guest_seat', __( 'You\'re on the list!', 'gather-grove-booking' ), $tokens ),
+				'signoff'          => $this->template_signoff_for( 'guest_seat', '', $tokens ),
 			]
 		);
 	}
@@ -150,6 +153,7 @@ final class GuestSeatEmail extends EmailNotification {
 			$this->instructor_id = (int) $session->instructor_id;
 			$this->class_name    = (string) ( $session->class_name ?? '' );
 			$this->location_name = (string) ( $session->location_name ?? '' );
+			$this->location_address = LocationAddress::single_line( (int) ( $session->location_id ?? 0 ) );
 
 			$tz_string = (string) get_post_meta( (int) $session->location_id, 'gg_location_timezone', true );
 			if ( '' === $tz_string ) {

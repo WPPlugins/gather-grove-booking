@@ -51,7 +51,19 @@ $details    = is_array( $details ?? null ) ? $details : [];
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
 	style="background-color:<?php echo esc_attr( $gg_card_bg ); ?>;border-radius:6px;margin:0 0 24px;">
 	<tr>
-		<td style="padding:18px 22px;">
+		<td class="gg-card-pad" style="padding:18px 22px;">
+			<?php
+			// 🚨 **`gg-stack` is why this reads on a phone.** The widths here
+			// compound with the shell's: on a 390px screen the body left 278px,
+			// these 22px gutters took it to 234, cellpadding to 224 — and then
+			// `width:36%` left the VALUE about 134px, so "Mindful Movement / Qi
+			// Gong" wrapped onto three lines in a two-word field.
+			//
+			// 🔑 Shrinking padding cannot fix a fixed-percentage column. Below
+			// 600px the class (defined in core's `email-layout.php`, the one
+			// `<style>` block a Gather Grove email has) stacks label above
+			// value, each full width. Desktop is untouched.
+			?>
 			<table role="presentation" width="100%" cellpadding="5" cellspacing="0" border="0">
 				<?php foreach ( $details as $row ) :
 					if ( ! is_array( $row ) ) { continue; }
@@ -59,8 +71,8 @@ $details    = is_array( $details ?? null ) ? $details : [];
 					$value = (string) ( $row['value'] ?? '' );
 					if ( '' === $label || '' === $value ) { continue; }
 				?>
-				<tr>
-					<td style="color:<?php echo esc_attr( $gg_muted ); ?>;font-size:13px;width:36%;vertical-align:top;text-transform:uppercase;letter-spacing:0.5px;">
+				<tr class="gg-stack">
+					<td class="gg-key" style="color:<?php echo esc_attr( $gg_muted ); ?>;font-size:13px;width:36%;vertical-align:top;text-transform:uppercase;letter-spacing:0.5px;">
 						<?php echo esc_html( $label ); ?>
 					</td>
 					<td style="color:<?php echo esc_attr( $gg_body_text ); ?>;font-size:<?php echo (int) $gg_font_size; ?>px;vertical-align:top;">

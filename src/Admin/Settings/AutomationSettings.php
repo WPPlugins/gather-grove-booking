@@ -8,6 +8,7 @@
  * SettingsManager keys (rule 3 — never read get_option directly):
  *   automations.{type}.enabled
  *   automations.{type}.delay
+ *   automations.birthday_greeting.timing   ('day' | 'month', 1.178.0)
  *
  * The Automated sub-tab in SettingsPage renders the form against this
  * option. Subject and body still live in `gather_grove_email.templates.{type}`
@@ -110,6 +111,13 @@ final class AutomationSettings {
 				if ( isset( $entry[ $extra_key ] ) && '' !== $entry[ $extra_key ] && is_numeric( $entry[ $extra_key ] ) ) {
 					$row[ $extra_key ] = (int) $entry[ $extra_key ];
 				}
+			}
+
+			// Birthday greeting timing (1.178.0): on the day, or at the start
+			// of the birthday month. Whitelisted; anything else is dropped so
+			// BirthdayMonth::mode() falls back to the default.
+			if ( isset( $entry['timing'] ) && in_array( $entry['timing'], [ 'day', 'month' ], true ) ) {
+				$row['timing'] = (string) $entry['timing'];
 			}
 
 			if ( ! empty( $row ) ) {

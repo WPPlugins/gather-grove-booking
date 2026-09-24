@@ -58,4 +58,18 @@ interface ZoomClientInterface {
 	 * @return true|\WP_Error True on success or 404, WP_Error otherwise.
 	 */
 	public function delete_meeting( string $meeting_id ): bool|\WP_Error;
+
+	/**
+	 * Fetches a meeting. Used for the host's start link: Zoom's `start_url`
+	 * embeds a short-lived host token (ZAK), so it is read fresh at click
+	 * time rather than stored.
+	 *
+	 * GET /v2/meetings/{id}
+	 *
+	 * @param string $meeting_id Zoom meeting id.
+	 *
+	 * @return array<string, mixed>|\WP_Error Decoded Zoom meeting object
+	 *                                        (id, start_url, join_url, …) or WP_Error.
+	 */
+	public function get_meeting( string $meeting_id ): array|\WP_Error;
 }

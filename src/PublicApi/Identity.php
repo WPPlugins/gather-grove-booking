@@ -83,11 +83,95 @@ final class Identity {
 	}
 
 	/**
-	 * Forget the memo — for long-running processes (WP-CLI, cron) and tests
-	 * that change a photo mid-request.
+	 * Is this WP user a facilitator right now?
+	 *
+	 * 🚨 **PUBLISHED and LINKED — never the WP role.** A `ggrove_instructor`
+	 * role holder with no published, linked post is not a facilitator, and
+	 * that is exactly the state a departed teacher is left in when a studio
+	 * deletes their bio page. `audience-rosters-spec.md` §6 records that keying
+	 * off the seated role put **drafted people on staff** once already; this
+	 * answers the question the role cannot.
+	 *
+	 * ⚠ Deliberately stricter than {@see self::photo_attachment_id()}, which
+	 * accepts drafts on purpose — a draft instructor is a real person with a
+	 * real face, but they are not on staff yet. The two questions are different
+	 * and the answers must be allowed to differ.
+	 *
+	 * Consumed by Communities' roster review (member-departure-spec §4.1),
+	 * which turns a `false` into a **queue entry**, never into a removal.
 	 */
-	public static function flush_memo(): void {
-		self::$memo = array();
+	public static function is_facilitator( int $user_id ): bool {
+		if ( $user_id <= 0 ) {
+			return false;
+		}
+
+		return array() !== self::published_instructor_ids( $user_id );
+	}
+
+	/**
+	 * Every WP user id holding a published, linked facilitator record.
+	 *
+	 * For a consumer reconciling a whole roster in one pass rather than asking
+	 * per person — the hourly sweep on the Communities side does exactly that,
+	 * and N queries for N instructors is the shape this method exists to avoid.
+	 *
+	 * @return list<int> Unique WP user ids, unordered.
+	 */
+	public static function facilitator_user_ids(): array {
+		$posts = get_posts(
+			[
+				'post_type'        => 'ggrove_instructor',
+				'post_status'      => 'publish',
+				'numberposts'      => -1,
+				'fields'           => 'ids',
+				'meta_key'         => 'gg_instructor_user_id', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+				'suppress_filters' => false,
+				'no_found_rows'    => true,
+			]
+		);
+
+		$user_ids = [];
+		foreach ( $posts as $post_id ) {
+			$linked = (int) get_post_meta( (int) $post_id, 'gg_instructor_user_id', true );
+			if ( $linked > 0 ) {
+				$user_ids[ $linked ] = $linked;
+			}
+		}
+
+		return array_values( $user_ids );
+	}
+
+	/**
+	 * Published, linked instructor posts for this user.
+	 *
+	 * ⚠ `$exclude_post_id` exists for the announcement path: a status change is
+	 * reported *as it happens*, and on a delete the row is still in the
+	 * database when the question is asked. Recomputing while pretending one
+	 * post is already gone is what lets the hook carry the state the studio
+	 * will actually be in — and it matters for the person who has two records.
+	 *
+	 * @return list<int>
+	 */
+	public static function published_instructor_ids( int $user_id, int $exclude_post_id = 0 ): array {
+		if ( $user_id <= 0 ) {
+			return [];
+		}
+
+		$posts = get_posts(
+			[
+				'post_type'        => 'ggrove_instructor',
+				'post_status'      => 'publish',
+				'numberposts'      => -1,
+				'fields'           => 'ids',
+				'exclude'          => $exclude_post_id > 0 ? [ $exclude_post_id ] : [],
+				'meta_key'         => 'gg_instructor_user_id', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+				'meta_value'       => (string) $user_id, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+				'suppress_filters' => false,
+				'no_found_rows'    => true,
+			]
+		);
+
+		return array_map( 'intval', (array) $posts );
 	}
 
 	/**

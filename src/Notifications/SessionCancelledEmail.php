@@ -62,14 +62,20 @@ final class SessionCancelledEmail extends EmailNotification {
 		}
 
 		if ( empty( $this->class_name ) ) {
-			return __( 'Class Cancelled', 'gather-grove-booking' );
+			return $this->subject_with_labels(
+				__( '{class_label_singular} Cancelled', 'gather-grove-booking' ),
+				$this->label_tokens()
+			);
 		}
 
-		return sprintf(
-			/* translators: 1: class name  2: date */
-			__( 'Class Cancelled – %1$s on %2$s', 'gather-grove-booking' ),
-			$this->class_name,
-			$this->session_date
+		return $this->subject_with_labels(
+			sprintf(
+				/* translators: 1: class name  2: date */
+				__( '{class_label_singular} Cancelled – %1$s on %2$s', 'gather-grove-booking' ),
+				$this->class_name,
+				$this->session_date
+			),
+			$this->label_tokens()
 		);
 	}
 

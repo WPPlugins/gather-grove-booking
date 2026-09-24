@@ -65,7 +65,7 @@ final class SettingsPage {
 					admin_url( 'admin.php' )
 				) ),
 				$id === $active ? ' nav-tab-active' : '',
-				esc_html( (string) ( $module['label'] ?? $id ) )
+				esc_html( Contract::resolve( $module['label'] ?? $id ) )
 			);
 		}
 		echo '</nav>';

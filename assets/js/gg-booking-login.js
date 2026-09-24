@@ -22,10 +22,11 @@
 ( function () {
 	'use strict';
 
-	const config      = window.gatherGroveLoginConfig || {};
-	const i18n        = config.i18n || {};
-	const loginUrl    = config.restUrl || '';
-	const registerUrl = config.registerUrl || '';
+	const config          = window.gatherGroveLoginConfig || {};
+	const i18n            = config.i18n || {};
+	const loginUrl        = config.restUrl || '';
+	const registerUrl     = config.registerUrl || '';
+	const magicRequestUrl = config.magicRequestUrl || '';
 
 	document.addEventListener( 'DOMContentLoaded', function () {
 		// Wire every inline form on the page (login + register panels of every
@@ -144,15 +145,21 @@
 		if ( ! scope ) return; // not one of ours — let the link behave normally (no-JS fallback URL)
 
 		e.preventDefault();
-		showView( scope, switchLink.getAttribute( 'data-gg-auth-switch' ) === 'register' ? 'register' : 'login', true );
+		showView( scope, normalizeView( switchLink.getAttribute( 'data-gg-auth-switch' ) ), true );
 	} );
 
 	// -------------------------------------------------------------------------
-	// Login / Register panel switching
+	// Login / Register / Magic panel switching
 	// -------------------------------------------------------------------------
 
-	// Shows the requested panel ('login' | 'register') within a scope (an auth
-	// container or a modal) and hides the other. `focus` is opt-in: a
+	// Unknown view names collapse to 'login' — a stale attribute can never
+	// hide every panel at once.
+	function normalizeView( view ) {
+		return ( view === 'register' || view === 'magic' ) ? view : 'login';
+	}
+
+	// Shows the requested panel ('login' | 'register' | 'magic') within a scope
+	// (an auth container or a modal) and hides the others. `focus` is opt-in: a
 	// user-initiated switch moves focus to the new panel (a11y), but the initial
 	// page-load view must NOT steal focus (it would scroll the page to an inline
 	// widget below the fold — a regression from the pre-register behaviour).
@@ -173,8 +180,7 @@
 	// Applies the server-set default view (data-gg-default-view) on load — no
 	// focus (see showView).
 	function applyInitialView( scope ) {
-		const def = scope.getAttribute( 'data-gg-default-view' ) || 'login';
-		showView( scope, def === 'register' ? 'register' : 'login', false );
+		showView( scope, normalizeView( scope.getAttribute( 'data-gg-default-view' ) ), false );
 	}
 
 	// -------------------------------------------------------------------------
@@ -194,6 +200,13 @@
 	}
 
 	function submitForm( form ) {
+		// The magic-link panel has no password field, so it forks before the
+		// email+password guard below.
+		if ( form.dataset.ggAuth === 'magic' ) {
+			submitMagicForm( form );
+			return;
+		}
+
 		const isRegister = form.dataset.ggAuth === 'register';
 		const emailEl    = form.querySelector( '[name="email"]' );
 		const passwordEl = form.querySelector( '[name="password"]' );
@@ -229,18 +242,26 @@
 			submitBtn.disabled = true;
 		}
 
+		// The page this sign-in was FOR, when the link carried one — e.g. a
+		// Communities invite sends an existing account to
+		// /sign-in/?redirect_to=<room>. Passed through untouched; the server
+		// decides whether it is safe to honour (same-site frontend only).
+		const redirectTo = new URLSearchParams( window.location.search ).get( 'redirect_to' ) || '';
+
 		const endpoint = isRegister ? registerUrl : loginUrl;
 		const payload  = isRegister
 			? {
-				name:     nameEl ? nameEl.value : '',
-				email:    emailEl.value,
-				password: passwordEl.value,
-				phone:    phoneEl ? phoneEl.value : ''
+				name:        nameEl ? nameEl.value : '',
+				email:       emailEl.value,
+				password:    passwordEl.value,
+				phone:       phoneEl ? phoneEl.value : '',
+				redirect_to: redirectTo
 			}
 			: {
-				email:    emailEl.value,
-				password: passwordEl.value,
-				remember: rememberEl ? rememberEl.checked : false
+				email:       emailEl.value,
+				password:    passwordEl.value,
+				remember:    rememberEl ? rememberEl.checked : false,
+				redirect_to: redirectTo
 			};
 
 		fetch( endpoint, {
@@ -270,6 +291,80 @@
 				const msg = ( res.body && res.body.message )
 					? res.body.message
 					: ( i18n.genericError || 'Login failed. Please try again.' );
+				showError( errorEl, msg );
+			} )
+			.catch( function () {
+				showError( errorEl, i18n.networkError || 'Network error. Please check your connection and try again.' );
+			} )
+			.finally( function () {
+				if ( submitBtn ) {
+					submitBtn.classList.remove( 'is-loading' );
+					submitBtn.disabled = false;
+				}
+			} );
+	}
+
+	// Magic-link panel: POST the email to /auth/magic-request, then swap the
+	// field + button for the "check your email" state (the reset widget's
+	// handleSuccess pattern). The response is deliberately generic server-side
+	// (no account-existence leak), so success copy comes from the widget's own
+	// data-gg-magic-success with the API message as fallback.
+	function submitMagicForm( form ) {
+		const emailEl   = form.querySelector( '[name="email"]' );
+		const hpEl      = form.querySelector( '[name="website"]' );
+		const submitBtn = form.querySelector( '.gg-booking-login-form__submit' );
+		const errorEl   = form.querySelector( '.gg-booking-login-form__error' );
+		const successEl = form.querySelector( '.gg-booking-login-form__success' );
+
+		if ( ! emailEl || ! magicRequestUrl ) return;
+
+		if ( errorEl ) {
+			errorEl.classList.remove( 'is-visible' );
+			errorEl.textContent = '';
+		}
+
+		if ( submitBtn ) {
+			submitBtn.classList.add( 'is-loading' );
+			submitBtn.disabled = true;
+		}
+
+		fetch( magicRequestUrl, {
+			method:      'POST',
+			credentials: 'same-origin',
+			headers: {
+				'Content-Type': 'application/json',
+				'X-WP-Nonce':   config.nonce || ''
+			},
+			body: JSON.stringify( {
+				email:   emailEl.value,
+				website: hpEl ? hpEl.value : ''
+			} )
+		} )
+			.then( function ( r ) {
+				return r.json().then( function ( data ) {
+					return { status: r.status, body: data };
+				} );
+			} )
+			.then( function ( res ) {
+				if ( res.status >= 200 && res.status < 300 && res.body && res.body.success ) {
+					// Hide the input + button; the success slot takes over.
+					form.querySelectorAll( '.gg-booking-login-form__field' ).forEach( function ( field ) {
+						field.hidden = true;
+					} );
+					if ( submitBtn ) submitBtn.hidden = true;
+
+					if ( successEl ) {
+						successEl.textContent = form.dataset.ggMagicSuccess || ( res.body.message || '' );
+						successEl.classList.add( 'is-visible' );
+						successEl.setAttribute( 'tabindex', '-1' );
+						successEl.focus();
+					}
+					return;
+				}
+
+				const msg = ( res.body && res.body.message )
+					? res.body.message
+					: ( i18n.genericError || 'Something went wrong. Please try again.' );
 				showError( errorEl, msg );
 			} )
 			.catch( function () {

@@ -59,6 +59,7 @@ final class ManualBookingAjax {
 		$payment_method    = sanitize_key( wp_unslash( $_POST['payment_method'] ?? '' ) );
 		$client_package_id = absint( $_POST['client_package_id'] ?? 0 );
 		$comp_package_id   = absint( $_POST['comp_package_id']   ?? 0 );
+		$comp_quantity     = absint( $_POST['comp_quantity']     ?? 0 ); // Variable-quantity packs (1.150.0); 0 = pack default.
 		$amount_paid       = isset( $_POST['amount_paid'] ) ? (float) $_POST['amount_paid'] : 0.00;
 		$send_confirmation = isset( $_POST['send_confirmation'] ) && '1' === sanitize_text_field( wp_unslash( $_POST['send_confirmation'] ) );
 

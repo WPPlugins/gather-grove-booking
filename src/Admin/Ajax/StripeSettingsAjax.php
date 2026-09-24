@@ -48,7 +48,8 @@ final class StripeSettingsAjax {
 			wp_send_json_error( [ 'message' => __( 'Stripe secret key is not configured.', 'gather-grove-booking' ) ], 400 );
 		}
 
-		\Stripe\Stripe::setApiKey( $secret_key );
+		// A client per call, never the process-global key (audit B25).
+		$stripe = new \Stripe\StripeClient( (string) $secret_key );
 
 		$webhook_url = rest_url( 'gather-grove/booking/v1/webhooks/stripe' );
 
@@ -97,11 +98,23 @@ final class StripeSettingsAjax {
 			}
 		}
 
+		// Must stay in lockstep with the `case` arms of
+		// WebhookController::process_webhook_event(). An event the handler
+		// dispatches but this list omits is silently never delivered — the
+		// endpoint is created exactly as asked, so nothing anywhere looks
+		// broken. That is how the two async_payment events below went missing
+		// on every install that ever clicked Connect Webhooks.
 		$required_events = [
 			'payment_intent.succeeded',
 			'payment_intent.payment_failed',
 			'charge.refunded',
 			'checkout.session.completed',
+			// Delayed-notification methods (ACH, SEPA, Bacs, some redirects)
+			// return checkout.session.completed with payment_status='unpaid';
+			// settlement lands later on these two. Without them a bank-debit
+			// booking would wait forever for a confirmation that never comes.
+			'checkout.session.async_payment_succeeded',
+			'checkout.session.async_payment_failed',
 			'invoice.payment_succeeded',
 			'invoice.payment_failed',
 			'customer.subscription.deleted',
@@ -110,29 +123,66 @@ final class StripeSettingsAjax {
 
 		try {
 			// Check for an existing endpoint with the same URL.
-			$endpoints      = \Stripe\WebhookEndpoint::all( [ 'limit' => 100 ] );
-			$already_exists = false;
+			$endpoints = $stripe->webhookEndpoints->all( [ 'limit' => 100 ] );
+			$existing  = null;
 
 			foreach ( $endpoints->data as $ep ) {
 				if ( $ep->url === $webhook_url && 'enabled' === $ep->status ) {
-					$already_exists = true;
+					$existing = $ep;
 					break;
 				}
 			}
 
-			if ( $already_exists ) {
-				Logger::info( 'Stripe webhook auto-connect: endpoint already exists', [
+			if ( null !== $existing ) {
+				// Bring an endpoint created by an OLDER version up to the
+				// current event list. Without this, a site that connected
+				// once keeps whatever list shipped that day forever — and
+				// the only advertised remedy (delete it and re-click) throws
+				// away a working signing secret to fix a missing event.
+				// Updating enabled_events does NOT rotate the secret, so the
+				// existing configuration keeps working untouched.
+				$missing = array_values( array_diff( $required_events, (array) $existing->enabled_events ) );
+
+				if ( $missing ) {
+					$stripe->webhookEndpoints->update(
+						$existing->id,
+						[ 'enabled_events' => $required_events ]
+					);
+
+					Logger::info( 'Stripe webhook auto-connect: synced events on existing endpoint', [
+						'url'         => $webhook_url,
+						'endpoint_id' => $existing->id,
+						'added'       => $missing,
+					] );
+
+					wp_send_json_success( [
+						'already_exists' => true,
+						'synced_events'  => $missing,
+						'message'        => sprintf(
+							/* translators: %d: number of Stripe event types added to the existing endpoint. */
+							_n(
+								'A webhook endpoint for this URL already existed. Added %d missing event type to it — its signing secret is unchanged and still valid.',
+								'A webhook endpoint for this URL already existed. Added %d missing event types to it — its signing secret is unchanged and still valid.',
+								count( $missing ),
+								'gather-grove-booking'
+							),
+							count( $missing )
+						),
+					] );
+				}
+
+				Logger::info( 'Stripe webhook auto-connect: endpoint already exists and is current', [
 					'url' => $webhook_url,
 				] );
 
 				wp_send_json_success( [
 					'already_exists' => true,
-					'message'        => __( 'A webhook endpoint for this URL already exists in Stripe. To auto-save the signing secret, delete the existing endpoint in your Stripe Dashboard and click this button again.', 'gather-grove-booking' ),
+					'message'        => __( 'A webhook endpoint for this URL already exists in Stripe and is subscribed to every event Gather Grove needs. If payments are not being recorded, delete it in your Stripe Dashboard and click this button again to re-save the signing secret.', 'gather-grove-booking' ),
 				] );
 			}
 
 			// Create new endpoint.
-			$endpoint = \Stripe\WebhookEndpoint::create( [
+			$endpoint = $stripe->webhookEndpoints->create( [
 				'url'            => $webhook_url,
 				'enabled_events' => $required_events,
 				'description'    => 'Gather Grove — auto-configured',

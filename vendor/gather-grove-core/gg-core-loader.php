@@ -35,6 +35,8 @@
  * @package GatherGrove\Core
  */
 
+defined( 'ABSPATH' ) || exit;
+
 if ( ! class_exists( 'GG_Core_Loader', false ) ) {
 
 	/**
@@ -86,6 +88,17 @@ if ( ! class_exists( 'GG_Core_Loader', false ) ) {
 			// are identical code, so the path choice is immaterial.
 			if ( ! isset( self::$offers[ (string) $version ] ) ) {
 				self::$offers[ (string) $version ] = (string) $bootstrap;
+			}
+
+			// An offer made AFTER plugins_loaded has fired — a sibling's
+			// activation hook including its copy during activate_plugin(),
+			// say — would register a hook that never runs, and core would
+			// never boot in that request. Boot now instead; boot() is
+			// idempotent, so an offer arriving after the winner booted is
+			// simply recorded.
+			if ( function_exists( 'did_action' ) && did_action( 'plugins_loaded' ) ) {
+				self::boot();
+				return;
 			}
 
 			if ( ! self::$hooked && function_exists( 'add_action' ) ) {

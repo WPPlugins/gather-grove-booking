@@ -67,6 +67,16 @@ final class PasswordResetWidget extends \Elementor\Widget_Base {
 		return [ 'gather-grove-booking-core', 'gather-grove-reset' ];
 	}
 
+	/**
+	 * Rule 4 — the shared stylesheet loads only when a Booking widget is on
+	 * the page: declared here, enqueued by Elementor at render.
+	 *
+	 * @return string[]
+	 */
+	public function get_style_depends(): array {
+		return [ 'gather-grove-booking' ];
+	}
+
 	// ---------------------------------------------------------------------------
 	// Controls
 	// ---------------------------------------------------------------------------

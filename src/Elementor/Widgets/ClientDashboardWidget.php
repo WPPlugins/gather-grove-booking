@@ -14,12 +14,15 @@ namespace GatherGrove\Booking\Elementor\Widgets;
 defined( 'ABSPATH' ) || exit;
 
 use GatherGrove\Core\REST\Nonce;
+use GatherGrove\Booking\Services\BirthdayMonth;
 use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\Admin\Settings\SettingsManager;
 use GatherGrove\Booking\Services\BillingOptions;
 use GatherGrove\Booking\Services\ClientService;
 use GatherGrove\Booking\Services\PackageService;
 use GatherGrove\Booking\Services\PaymentMethods;
+use GatherGrove\Booking\Services\SlidingScale;
+use GatherGrove\Booking\Services\WaiverComplianceService;
 use GatherGrove\Booking\Services\WaiverService;
 use GatherGrove\Booking\Models\WaiverSignature;
 use GatherGrove\Booking\Services\BalanceService;
@@ -42,6 +45,13 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 	use FieldControls;
 	use PaletteControls;
 
+	/**
+	 * Per-render memo of which waivers concern which household member.
+	 *
+	 * @var array<int, int[]>
+	 */
+	private array $relevant_waivers_cache = [];
+
 	// ---------------------------------------------------------------------------
 	// Widget identity
 	// ---------------------------------------------------------------------------
@@ -59,6 +69,22 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 	}
 
 	public function get_categories(): array {
+		return [ 'gather-grove-booking' ];
+	}
+
+	/**
+	 * Rule 4 — the shared stylesheet / core script load only when a Booking
+	 * widget is actually on the page: declared here, enqueued by Elementor at
+	 * render, the way Stripe.js already rides on get_script_depends().
+	 *
+	 * @return string[]
+	 */
+	public function get_script_depends(): array {
+		return [ 'gather-grove-booking-core' ];
+	}
+
+	/** @return string[] */
+	public function get_style_depends(): array {
 		return [ 'gather-grove-booking' ];
 	}
 
@@ -1092,10 +1118,53 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 		// Waivers are their own tab (a distinct account/compliance concern, not a
 		// booking). The tab only appears when enabled AND the studio actually has
 		// an active waiver — fetched once here and reused by the panel renderer.
+		// ...AND at least one of them actually concerns this household. Since the
+		// panel became relevance-scoped, "the studio has a waiver" no longer
+		// implies "this family has a row to show" — a studio whose only waiver
+		// is bound to a class nobody here booked would otherwise get a tab that
+		// opens onto nothing, the same clutter the Documents fold avoids by
+		// rendering nothing at all when there is nothing to render.
 		$active_waivers   = ( ( $settings['show_waivers'] ?? 'yes' ) === 'yes' && $gg_client_id > 0 )
 			? $this->get_active_waivers()
 			: [];
-		$show_waivers_tab = ! empty( $active_waivers );
+		$show_waivers_tab = ! empty( $active_waivers ) && $this->household_has_relevant_waiver( $gg_client_id );
+
+		/**
+		 * Documents earns its own tab once a household has enough of them.
+		 *
+		 * 🔑 **Promotion by volume, not a setting.** Rob, looking at a studio
+		 * with a real filing cabinet: *"the Documents section is pretty hidden
+		 * at the bottom of their Profile tab."* True there — and false for the
+		 * studio that has filed two waivers ever, who would get a near-empty
+		 * tab. A site-level toggle cannot tell those apart, because the volume
+		 * that matters is **per household**, not per site: one family may have
+		 * twelve documents on a site where most have none.
+		 *
+		 * So the software observes instead of asking. That is not a new rule —
+		 * the rooms filter and the room search appear only past eight rooms,
+		 * for the same reason.
+		 *
+		 * ⚠ **Three, not eight.** Rooms are about *scanning a list*, where the
+		 * threshold is when a menu gets unwieldy. Documents are *retrieval* —
+		 * a member comes to the portal specifically to find one — so the cost
+		 * of burying is higher and the bar is lower. Rob's number, and the
+		 * better one. It is also flap-safe: studios file documents and
+		 * essentially never delete them, so a household crosses this once and
+		 * stays across. A tab that appeared and vanished between visits would
+		 * be worse than either state.
+		 *
+		 * @param int $threshold How many documents promote Documents to its own
+		 *                       tab. 1 promotes as soon as anything is filed;
+		 *                       PHP_INT_MAX pins it to the fold forever.
+		 * @param int $client_id The household's payer.
+		 */
+		$documents_threshold = (int) apply_filters( 'gather_grove/booking/documents_tab_threshold', 3, $gg_client_id );
+		$document_count      = $this->household_document_count( $gg_client_id );
+
+		// `max( 1, … )` so a filter returning 0 cannot promote an EMPTY tab:
+		// the panel renders nothing when there are no documents, and a tab
+		// fronting nothing is the one outcome worse than a buried fold.
+		$show_documents_tab = $document_count >= max( 1, $documents_threshold );
 
 		
 		// roster + add/remove/rename + each member's upcoming bookings. Shows for a
@@ -1125,7 +1194,7 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 		// Library. A pure hook seam: Booking renders whatever a sibling appends,
 		// resolving nothing member-specific (the callback owns its own identity).
 		$external_tabs       = $this->get_external_tabs();
-		$has_tabs            = $show_profile || $show_notif_prefs || $show_waivers_tab || $show_household_tab || $show_gift_card_tab || ! empty( $external_tabs );
+		$has_tabs            = $show_profile || $show_notif_prefs || $show_waivers_tab || $show_documents_tab || $show_household_tab || $show_gift_card_tab || ! empty( $external_tabs );
 
 		// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- seam builds an escaped <div …> open tag.
 		echo wp_kses( $this->gg_widget_wrapper_open(
@@ -1160,6 +1229,11 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 			}
 			if ( ! $show_profile && $show_household_tab ) {
 				$tab_defs[] = [ 'id' => 'household', 'label' => __( 'Household', 'gather-grove-booking' ), 'order' => 15 ];
+			}
+			if ( $show_documents_tab ) {
+				// 27 — directly after Waivers (25). Both are paperwork the
+				// studio holds about you, and they are looked for together.
+				$tab_defs[] = [ 'id' => 'documents', 'label' => __( 'Documents', 'gather-grove-booking' ), 'order' => 27 ];
 			}
 			if ( $show_gift_card_tab ) {
 				$tab_defs[] = [ 'id' => 'gift-card', 'label' => __( 'Gift Card', 'gather-grove-booking' ), 'order' => 22 ];
@@ -1222,7 +1296,7 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 		echo '</div>';
 
 		if ( $show_profile ) {
-			$this->render_profile_panel( $user_id, $gg_client_id, $show_household_tab, $show_notif_prefs );
+			$this->render_profile_panel( $user_id, $gg_client_id, $show_household_tab, $show_notif_prefs, ! $show_documents_tab );
 		} else {
 			// No Profile panel to fold into. Rather than strand the two
 			// surfaces, fall back to rendering them as their own tabs — which
@@ -1237,6 +1311,10 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 
 		if ( $show_waivers_tab ) {
 			$this->render_waivers_panel( $gg_client_id, $active_waivers );
+		}
+
+		if ( $show_documents_tab ) {
+			$this->render_documents_panel( $gg_client_id, false );
 		}
 
 		if ( $show_gift_card_tab ) {
@@ -1356,7 +1434,7 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 			$render = $entry['render'] ?? null;
 			// Reserve Booking's own panel slugs so a sibling can't shadow them.
 			if ( '' === $id || '' === $label || ! is_callable( $render )
-				|| in_array( $id, [ 'bookings', 'profile', 'notifications', 'waivers' ], true ) ) {
+				|| in_array( $id, [ 'bookings', 'profile', 'notifications', 'waivers', 'documents' ], true ) ) {
 				continue;
 			}
 			$tabs[] = [
@@ -1375,7 +1453,7 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 	/**
 	 * Renders the profile tab panel.
 	 */
-	private function render_profile_panel( int $user_id, int $client_id = 0, bool $with_household = false, bool $with_notifications = false ): void {
+	private function render_profile_panel( int $user_id, int $client_id = 0, bool $with_household = false, bool $with_notifications = false, bool $with_documents = true ): void {
 		global $wpdb;
 
 		$client = $wpdb->get_row(
@@ -1451,14 +1529,21 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 				'type'  => 'tel',
 				'value' => $client->phone ?? '',
 			],
-			[
+		];
+
+		// Birthday: a full date, or — when the studio greets by birthday
+		// month (1.178.0, docs/birthday-month-spec.md) — just the month,
+		// rendered as a select after the loop.
+		$birthday_by_month = BirthdayMonth::is_month_mode();
+		if ( ! $birthday_by_month ) {
+			$fields[] = [
 				'id'    => 'gg-booking-profile-birthday',
 				'name'  => 'birthday',
 				'label' => __( 'Birthday', 'gather-grove-booking' ),
 				'type'  => 'date',
 				'value' => $client->birthday ?? '',
-			],
-		];
+			];
+		}
 
 		foreach ( $fields as $field ) {
 			echo '<div class="gg-booking-form-row">';
@@ -1477,6 +1562,10 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 				echo '<p class="gg-booking-field-hint">' . esc_html( $field['hint'] ) . '</p>';
 			}
 			echo '</div>';
+		}
+
+		if ( $birthday_by_month ) {
+			$this->render_profile_birth_month( $client );
 		}
 
 		// Bio.
@@ -1544,7 +1633,14 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 		// Documents the studio has filed to this household. Folds in here for
 		// the same reason as the two above — it answers "about me" — and stays
 		// silent entirely when there is nothing filed.
-		$this->render_documents_panel( $client_id, true );
+		//
+		// ⚠ Unless it has been promoted to its own tab, in which case it must
+		// NOT also fold in here. Two copies of one list is worse than either
+		// placement: the member cannot tell whether they are the same thing,
+		// and the tab looks like a duplicate rather than a destination.
+		if ( $with_documents ) {
+			$this->render_documents_panel( $client_id, true );
+		}
 
 		echo '</div>'; // gg-booking-panel-profile
 	}
@@ -1583,19 +1679,19 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 	private function render_documents_panel( int $client_id, bool $as_fold ): void {
 		global $wpdb;
 
-		$rows = $wpdb->get_results(
+		$scope = $this->household_scope( $client_id );
+		$rows  = $wpdb->get_results(
 			$wpdb->prepare(
-				"SELECT d.id, d.label, d.original_name, d.file_size, d.uploaded_at,
+				'SELECT d.id, d.label, d.original_name, d.file_size, d.uploaded_at,
 					mc.name AS member_name, mc.id AS member_client_id
 				FROM %i d
 				INNER JOIN %i mc ON mc.id = d.client_id
-				WHERE ( d.client_id = %d OR mc.household_parent_id = %d )
+				WHERE FIND_IN_SET( d.client_id, %s )
 				ORDER BY d.uploaded_at DESC
-				LIMIT %d",
+				LIMIT %d',
 				DbTables::client_documents(),
 				DbTables::clients(),
-				$client_id,
-				$client_id,
+				$scope,
 				$this->household_row_ceiling( $client_id )
 			)
 		);
@@ -1837,6 +1933,7 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 	 */
 	private function render_waitlist_section( int $client_id ): void {
 		global $wpdb;
+		$scope = $this->household_scope( $client_id );
 
 		if ( $client_id <= 0 ) {
 			return;
@@ -1854,15 +1951,14 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 				 INNER JOIN {$wpdb->posts} p ON s.class_id = p.ID
 				 INNER JOIN %i mc ON mc.id = w.client_id
 				 LEFT JOIN {$wpdb->posts} lp ON s.location_id = lp.ID
-				 WHERE ( w.client_id = %d OR mc.household_parent_id = %d )
+				 WHERE FIND_IN_SET( w.client_id, %s )
 				   AND w.status IN ('waiting','notified')
 				   AND s.start_datetime > %s
 				 ORDER BY s.start_datetime ASC",
 				DbTables::waitlist(),
 				DbTables::sessions(),
 				DbTables::clients(),
-				$client_id,
-				$client_id,
+				$scope,
 				current_time( 'mysql', true )
 			)
 		);
@@ -2300,14 +2396,22 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 			. esc_html__( 'Review and sign your studio waivers. Signing ahead means a smoother checkout when you book.', 'gather-grove-booking' )
 			. '</p>';
 
+		// One row carries a member name, mirroring the household rows the live
+		// panel renders — otherwise the member badge has nothing to style in the
+		// editor canvas (rule 9: the placeholder mirrors the real render).
 		$samples = [
-			[ __( 'Liability Waiver', 'gather-grove-booking' ), 'success', __( 'Signed June 1, 2026', 'gather-grove-booking' ), __( 'View / Re-sign', 'gather-grove-booking' ) ],
-			[ __( 'Photo Release', 'gather-grove-booking' ), 'warning', __( 'Not signed', 'gather-grove-booking' ), __( 'Review & Sign', 'gather-grove-booking' ) ],
+			[ __( 'Liability Waiver', 'gather-grove-booking' ), 'success', __( 'Signed June 1, 2026', 'gather-grove-booking' ), __( 'View / Re-sign', 'gather-grove-booking' ), '' ],
+			[ __( 'Liability Waiver', 'gather-grove-booking' ), 'warning', __( 'Not signed', 'gather-grove-booking' ), __( 'Review & Sign', 'gather-grove-booking' ), __( 'Sam', 'gather-grove-booking' ) ],
+			[ __( 'Photo Release', 'gather-grove-booking' ), 'warning', __( 'Not signed', 'gather-grove-booking' ), __( 'Review & Sign', 'gather-grove-booking' ), '' ],
 		];
 		foreach ( $samples as $s ) {
 			echo '<div class="gg-booking-dashboard__booking-card gg-booking-dashboard__waiver-card">';
 			echo '<div class="gg-booking-dashboard__booking-meta">';
-			echo '<strong>' . esc_html( $s[0] ) . '</strong><br />';
+			echo '<strong>' . esc_html( $s[0] ) . '</strong>';
+			if ( '' !== $s[4] ) {
+				echo '<span class="gg-booking-dashboard__member">' . esc_html( $s[4] ) . '</span>';
+			}
+			echo '<br />';
 			echo '<span class="gg-badge gg-badge--' . esc_attr( $s[1] ) . ' gg-booking-waiver-status">' . esc_html( $s[2] ) . '</span>';
 			echo '</div>';
 			echo '<div class="gg-booking-dashboard__booking-actions">';
@@ -2324,24 +2428,72 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 	// ---------------------------------------------------------------------------
 
 	/**
-	 * SQL scoping a portal query to the viewer AND their dependents.
+	 * SQL scoping a portal query to everyone the viewer may act for.
 	 *
 	 * A portal query scoped to `client_id = <the viewer>` alone is wrong on
 	 * any site using Family Accounts: bookings, packages and enrolments hang
 	 * off the CHILD's client row (`user_id` NULL by design, §8.4) while the
-	 * PARENT is the one signed in. Scoped to the viewer, the payer sees an
+	 * GUARDIAN is the one signed in. Scoped to the viewer, the payer sees an
 	 * empty screen — which is exactly what happened to memberships before
 	 * 1.77.0, and to these sections before 1.79.0.
 	 *
-	 * Widen to the set ClientService::can_manage() allows — self plus own
-	 * dependents — which is the same set the REST endpoints already
-	 * authorise, so this grants no visibility the portal did not intend.
+	 * 🔑 **Since 1.121.0 this asks `ClientService::manageable_client_ids()` —
+	 * the SAME resolver `can_manage()` uses.** It used to hand-roll the set as
+	 * `( col = %d OR mc.household_parent_id = %d )`, which was a second,
+	 * independent statement of who-may-see-what. That worked only while both
+	 * definitions happened to agree; the moment the Co-Parent Flow widened one
+	 * of them, a managing adult would have passed every REST gate and still
+	 * landed on an EMPTY portal — the gate saying yes while the query said no.
+	 * There must stay exactly one answer. Do not reintroduce the literal.
 	 *
-	 * Callers MUST `INNER JOIN` the clients table aliased `mc` on the row's
-	 * client_id, and pass $client_id TWICE to prepare().
+	 * Binds the set as ONE `%s` — `FIND_IN_SET( col, %s )` over a
+	 * comma-separated id string — rather than a variable-length `IN ( %d,%d )`
+	 * list. A placeholder list forces every caller to splat an array into
+	 * `prepare()` and get the argument order right — the exact fiddliness that
+	 * produced the drift in the first place, and later 1.153.4's TypeError —
+	 * and it reads as unprepared SQL to the wp.org scanner (Round 12).
+	 *
+	 * Callers still `INNER JOIN` the clients table aliased `mc` for the member
+	 * name on each row; the scope itself no longer needs the join.
 	 */
-	private function household_scope( string $column ): string {
-		return "( {$column} = %d OR mc.household_parent_id = %d )";
+	/**
+	 * The household's client ids as ONE comma-separated string — `'12,34'` —
+	 * bound to a single `%s` in a `FIND_IN_SET( col, %s )` clause. One value
+	 * in one placeholder, so no caller splices a variable-length id list into
+	 * its argument array (the shape that produced 1.153.4's TypeError, and
+	 * the shape the wp.org scanner flags as unprepared SQL — Round 12). An
+	 * empty household yields `'0'` — no client row has id 0, so a viewer
+	 * with nothing to see sees nothing.
+	 */
+	private function household_scope( int $client_id ): string {
+		$ids = array_values( array_filter( array_map( 'absint', ClientService::manageable_client_ids( $client_id ) ) ) );
+		if ( empty( $ids ) ) {
+			$ids = [ 0 ];
+		}
+		return implode( ',', $ids );
+	}
+
+	/**
+	 * How many documents the studio has filed to this household.
+	 *
+	 * Cheap enough to ask on every render (one indexed COUNT), and it has to
+	 * be asked before the tab strip is built rather than at panel time —
+	 * whether Documents IS a tab is part of the strip.
+	 */
+	private function household_document_count( int $client_id ): int {
+		global $wpdb;
+
+		$scope = $this->household_scope( $client_id );
+		return (int) $wpdb->get_var(
+			$wpdb->prepare(
+				'SELECT COUNT(*) FROM %i d
+				 INNER JOIN %i mc ON mc.id = d.client_id
+				 WHERE FIND_IN_SET( d.client_id, %s )',
+				DbTables::client_documents(),
+				DbTables::clients(),
+				$scope
+			)
+		);
 	}
 
 	/**
@@ -2353,17 +2505,13 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 	 * exactly the families the widening was for. Scale it with the roster.
 	 */
 	private function household_row_ceiling( int $client_id ): int {
-		global $wpdb;
+		// Scaled off the SAME set the scope selects (1.121.0) — a managing
+		// adult sees the household's dependents, so a ceiling counted from
+		// their own (empty) dependent list would truncate the very rows the
+		// widening exists to show.
+		$people = count( ClientService::manageable_client_ids( $client_id ) );
 
-		$dependents = (int) $wpdb->get_var(
-			$wpdb->prepare(
-				'SELECT COUNT(*) FROM %i WHERE household_parent_id = %d',
-				DbTables::clients(),
-				$client_id
-			)
-		);
-
-		return 200 * ( 1 + $dependents );
+		return 200 * max( 1, $people );
 	}
 
 	/**
@@ -2385,10 +2533,11 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 
 	private function render_upcoming_section( int $client_id, int $limit, string $empty_text ): void {
 		global $wpdb;
+		$scope = $this->household_scope( $client_id );
 
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
-				"SELECT b.*, s.start_datetime, s.end_datetime, s.virtual_url,
+				"SELECT b.*, s.start_datetime, s.end_datetime, s.virtual_url, s.location_id,
 					p.post_title AS class_name,
 					ip.post_title AS instructor_name,
 					lp.post_title AS location_name,
@@ -2399,7 +2548,7 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 				INNER JOIN %i mc ON mc.id = b.client_id
 				LEFT JOIN {$wpdb->posts} ip ON s.instructor_id = ip.ID
 				LEFT JOIN {$wpdb->posts} lp ON s.location_id = lp.ID
-				WHERE ( b.client_id = %d OR mc.household_parent_id = %d )
+				WHERE FIND_IN_SET( b.client_id, %s )
 				AND b.status = %s
 				AND s.start_datetime > %s
 				ORDER BY s.start_datetime ASC
@@ -2407,8 +2556,7 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 				DbTables::bookings(),
 				DbTables::sessions(),
 				DbTables::clients(),
-				$client_id,
-				$client_id,
+				$scope,
 				'confirmed',
 				current_time( 'mysql', true ),
 				$this->household_row_ceiling( $client_id )
@@ -2465,7 +2613,8 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 	private function render_past_section( int $client_id, int $limit, string $empty_text ): void {
 		global $wpdb;
 
-		$rows = $wpdb->get_results(
+		$scope = $this->household_scope( $client_id );
+		$rows  = $wpdb->get_results(
 			$wpdb->prepare(
 				"SELECT b.*, s.start_datetime, s.end_datetime,
 					p.post_title AS class_name,
@@ -2476,7 +2625,7 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 				INNER JOIN {$wpdb->posts} p ON s.class_id = p.ID
 				INNER JOIN %i mc ON mc.id = b.client_id
 				LEFT JOIN %i a ON a.booking_id = b.id
-				WHERE ( b.client_id = %d OR mc.household_parent_id = %d )
+				WHERE FIND_IN_SET( b.client_id, %s )
 				AND s.start_datetime < %s
 				ORDER BY s.start_datetime DESC
 				LIMIT %d",
@@ -2484,8 +2633,7 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 				DbTables::sessions(),
 				DbTables::clients(),
 				DbTables::attendance(),
-				$client_id,
-				$client_id,
+				$scope,
 				current_time( 'mysql', true ),
 				$limit
 			)
@@ -2526,7 +2674,8 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 		// Active or pending enrollments only — cancelled / completed ones
 		// don't need a card on the dashboard. Includes attended-count via
 		// scalar subquery for the "X of Y attended" display.
-		$rows = $wpdb->get_results(
+		$scope = $this->household_scope( $client_id );
+		$rows  = $wpdb->get_results(
 			$wpdb->prepare(
 				"SELECT e.id, e.class_id, e.status, e.payment_status,
 				        e.enrolled_at, e.total_sessions, e.purchase_price,
@@ -2546,7 +2695,7 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 				 FROM %i e
 				 INNER JOIN %i mc ON mc.id = e.client_id
 				 LEFT JOIN {$wpdb->posts} p ON p.ID = e.class_id
-				 WHERE ( e.client_id = %d OR mc.household_parent_id = %d )
+				 WHERE FIND_IN_SET( e.client_id, %s )
 				   AND e.status IN ( 'active', 'pending' )
 				 ORDER BY e.enrolled_at DESC",
 				DbTables::attendance(),
@@ -2555,8 +2704,7 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 				DbTables::sessions(),
 				DbTables::enrollments(),
 				DbTables::clients(),
-				$client_id,
-				$client_id
+				$scope
 			)
 		);
 
@@ -2639,20 +2787,20 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 	private function render_packages_section( int $client_id ): void {
 		global $wpdb;
 
-		$rows = $wpdb->get_results(
+		$scope = $this->household_scope( $client_id );
+		$rows  = $wpdb->get_results(
 			$wpdb->prepare(
 				"SELECT cp.*, p.post_title AS package_name,
 					mc.name AS member_name, mc.id AS member_client_id
 				FROM %i cp
 				INNER JOIN %i mc ON mc.id = cp.client_id
 				LEFT JOIN {$wpdb->posts} p ON cp.package_id = p.ID
-				WHERE ( cp.client_id = %d OR mc.household_parent_id = %d )
+				WHERE FIND_IN_SET( cp.client_id, %s )
 				AND cp.status = %s
 				ORDER BY cp.purchased_at DESC",
 				DbTables::client_packages(),
 				DbTables::clients(),
-				$client_id,
-				$client_id,
+				$scope,
 				'active'
 			)
 		);
@@ -2681,6 +2829,20 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 						__( '%1$d of %2$d sessions remaining', 'gather-grove-booking' ),
 						(int) $row->sessions_remaining,
 						(int) $row->sessions_total
+					)
+				) . '</span>';
+			}
+
+			// Variable quantity (1.150.0): show how the pack was bought so
+			// "3 of 3 sessions" reads as a deliberate choice, not a fixed size.
+			$qty_details = \GatherGrove\Booking\Services\PackageService::purchase_quantity_details( (int) $row->id );
+			if ( null !== $qty_details ) {
+				echo '<br /><span class="gg-booking-dashboard__package-qty">' . esc_html(
+					sprintf(
+						/* translators: 1: quantity bought, 2: formatted unit price */
+						__( 'Bought as %1$d × %2$s', 'gather-grove-booking' ),
+						$qty_details['quantity'],
+						CurrencyHelper::format( $qty_details['unit_price'], (string) ( $row->currency ?? 'USD' ) )
 					)
 				) . '</span>';
 			}
@@ -2719,20 +2881,20 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 	private function render_payment_plans_section( int $client_id ): void {
 		global $wpdb;
 
-		$rows = $wpdb->get_results(
+		$scope = $this->household_scope( $client_id );
+		$rows  = $wpdb->get_results(
 			$wpdb->prepare(
 				"SELECT cp.*, p.post_title AS package_name,
 					mc.name AS member_name, mc.id AS member_client_id
 				FROM %i cp
 				INNER JOIN %i mc ON mc.id = cp.client_id
 				LEFT JOIN {$wpdb->posts} p ON cp.package_id = p.ID
-				WHERE ( cp.client_id = %d OR mc.household_parent_id = %d )
+				WHERE FIND_IN_SET( cp.client_id, %s )
 				AND cp.plan_status IN ( 'active', 'past_due', 'defaulted', 'completed' )
 				ORDER BY cp.purchased_at DESC",
 				DbTables::client_packages(),
 				DbTables::clients(),
-				$client_id,
-				$client_id
+				$scope
 			)
 		);
 
@@ -2815,6 +2977,11 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 		// change how they paid for it. Include the viewer's dependents, the
 		// same set ClientService::can_manage() allows, which is exactly what
 		// the billing-options endpoint already authorises.
+		// ⚠️ This clause was hand-rolled rather than routed through
+		// household_scope() — a THIRD statement of the same rule, missed by the
+		// 1.79.0 sweep because it was written in 1.77.0 and reads correctly on
+		// its own. It goes through the one resolver now (1.121.0).
+		$scope       = $this->household_scope( $client_id );
 		$memberships = $wpdb->get_results(
 			$wpdb->prepare(
 				"SELECT cp.*, p.post_title AS package_name, mc.name AS member_name, mc.id AS member_client_id
@@ -2825,13 +2992,12 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 				   ON p.ID = pm.post_id
 				   AND pm.meta_key = 'gg_package_type'
 				   AND pm.meta_value = 'membership'
-				 WHERE ( cp.client_id = %d OR mc.household_parent_id = %d )
-				   AND cp.status IN ('active', 'pending')
+				 WHERE FIND_IN_SET( cp.client_id, %s )
+				   AND cp.status IN ('active', 'pending', 'past_due')
 				 ORDER BY cp.purchased_at DESC",
 				DbTables::client_packages(),
 				DbTables::clients(),
-				$client_id,
-				$client_id
+				$scope
 			)
 		);
 
@@ -2856,6 +3022,12 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 		// once-in-a-while errand, not something to meet every time you open the
 		// portal, and it was inconsistent with the "Change how you pay" fold
 		// directly beneath it. Same `<details>` treatment, same reasoning.
+		//
+		// ⚠️ Shown to a household MANAGER too, and that is not an oversight:
+		// `PaymentMethods` resolves to the viewer's OWN Stripe customer, so a
+		// manager sees their own cards and nobody else's. They need them —
+		// a workshop or extra day booked by a manager is charged to the card
+		// entered at checkout, not to the payer's subscription method.
 		echo '<details class="gg-booking-dashboard__fold gg-booking-dashboard__fold--cards">';
 		echo '<summary class="gg-booking-dashboard__fold-summary">'
 			. esc_html__( 'Payment methods', 'gather-grove-booking' )
@@ -2868,6 +3040,19 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 		foreach ( $memberships as $m ) {
 			$interval_label = $interval_labels[ $m->billing_interval ] ?? esc_html( (string) $m->billing_interval );
 			$is_cancelling  = ! empty( $m->cancelled_at ) && 'active' === $m->status;
+
+			// 🔑 MONEY IS THE PAYER'S; MANAGEMENT IS SHARED (Co-Parent Flow,
+			// Rob's call 2026-08-16). A household manager sees WHAT each child
+			// is enrolled in — that is most of why they were given the portal
+			// — but not the rate, nor the controls that change it. On a sliding
+			// scale the rate is a number the family agreed privately with the
+			// studio, often a hardship one; the whole promise of the scale is
+			// that they never have to explain it to anyone.
+			//
+			// Asked PER MEMBERSHIP, not once per viewer: a linked adult can be
+			// a non-payer for a child's plan and the payer of their own in the
+			// same list.
+			$pays_for_this = ClientService::pays_for( $client_id, (int) $m->member_client_id );
 
 			echo '<div class="gg-booking-membership-card">';
 			echo '<div class="gg-booking-membership-card__info">';
@@ -2908,15 +3093,73 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 					. '</span>';
 			}
 
-			// How this membership is paid, and the control to change it
-			// (1.76.0). Shown only when the package actually offers an
-			// alternative — otherwise there is nothing to change and the fold
-			// would be a dead end.
-			$this->render_membership_billing_control( $m, $is_cancelling );
+			// Dunning honesty (pwyw spec §7a): a past_due membership stays on
+			// the card with a warm, factual line — either "access continues
+			// until X" (in grace) or "paused, comes straight back on payment"
+			// (grace over / no grace). Hiding the card entirely read as "your
+			// membership vanished" at the worst possible moment.
+			if ( 'past_due' === (string) $m->status ) {
+				$in_grace = ! empty( $m->grace_until ) && strtotime( (string) $m->grace_until . ' UTC' ) > time();
+				if ( $in_grace ) {
+					echo '<span class="gg-badge gg-badge--warning">' . esc_html( sprintf(
+						/* translators: %s: date the grace window ends */
+						__( 'Payment issue — access continues until %s', 'gather-grove-booking' ),
+						wp_date( (string) get_option( 'date_format', 'F j, Y' ), strtotime( (string) $m->grace_until . ' UTC' ) )
+					) ) . '</span>';
+				} else {
+					echo '<span class="gg-badge gg-badge--warning">'
+						. esc_html__( 'Payment issue — booking paused until it clears', 'gather-grove-booking' )
+						. '</span>';
+				}
+				echo '<span>' . esc_html__( 'Update your payment method below and everything comes straight back.', 'gather-grove-booking' ) . '</span>';
+			}
+
+			// Both of these state or change an amount, so both are the payer's
+			// alone (see the $pays_for_this note above). A manager still sees
+			// the plan name, the member it is for, the allowance and the
+			// renewal date — everything needed to know where a child stands.
+			if ( $pays_for_this ) {
+				// How this membership is paid, and the control to change it
+				// (1.76.0). Shown only when the package actually offers an
+				// alternative — otherwise there is nothing to change and the
+				// fold would be a dead end.
+				$this->render_membership_billing_control( $m, $is_cancelling );
+
+				// A sliding-scale membership also states its rate and offers
+				// the in-band change control (pwyw spec §9: the member's own
+				// portal always shows the number they are charged). No-op
+				// otherwise.
+				$this->render_membership_rate_control( $m, $is_cancelling );
+			}
+
+			// ⚠️ SAY WHY, rather than leaving a gap. A manager who simply finds
+			// no billing controls reads the portal as broken and emails the
+			// studio; naming the payer answers the question before it is asked.
+			if ( ! $pays_for_this ) {
+				$payer_name = ClientService::display_name(
+					ClientService::household_payer_client_id( (int) $m->member_client_id )
+				);
+
+				echo '<span class="gg-booking-membership-card__billing-note">'
+					. esc_html(
+						'' !== $payer_name
+							? sprintf(
+								/* translators: %s: the household payer's name */
+								__( 'Billing is handled by %s.', 'gather-grove-booking' ),
+								$payer_name
+							)
+							: __( 'Billing is handled by the account holder.', 'gather-grove-booking' )
+					)
+					. '</span>';
+			}
 
 			echo '</div>';
 
-			if ( ! $is_cancelling ) {
+			// Cancelling ends the payer's subscription, so it stays with the
+			// payer even though a manager may cancel a BOOKING. The line the
+			// Co-Parent Flow draws is: attendance is shared, the money
+			// arrangement is not.
+			if ( ! $is_cancelling && $pays_for_this ) {
 				echo '<button class="gg-booking-btn gg-booking-btn--secondary gg-booking-cancel-membership" data-id="' . absint( $m->id ) . '">'
 					. esc_html__( 'Cancel Membership', 'gather-grove-booking' )
 					. '</button>';
@@ -2950,32 +3193,43 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 			wp_enqueue_script( 'stripe-js' );
 		}
 
-		$cards = PaymentMethods::for_client( $client_id );
+		$cards        = PaymentMethods::for_client( $client_id );
+		$banks_on     = PaymentMethods::bank_payments_enabled();
+		$pending_bank = $banks_on ? PaymentMethods::pending_bank_setups( $client_id ) : [];
 
-		echo '<div class="gg-booking-payment-methods" data-gg-payment-methods>';
+		echo '<div class="gg-booking-payment-methods" data-gg-payment-methods'
+			. ( $banks_on ? ' data-gg-bank-payments="1"' : '' ) . '>';
 		echo '<span class="gg-booking-payment-methods__legend">' . esc_html__( 'Payment method', 'gather-grove-booking' ) . '</span>';
 
-		if ( ! $cards ) {
+		if ( ! $cards && ! $pending_bank ) {
 			echo '<p class="gg-booking-payment-methods__empty">'
-				. esc_html__( 'No card on file. Add one if you would like memberships charged automatically.', 'gather-grove-booking' )
+				. esc_html__( 'No payment method on file. Add one if you would like memberships charged automatically.', 'gather-grove-booking' )
 				. '</p>';
-		} else {
+		} elseif ( $cards ) {
 			echo '<ul class="gg-booking-payment-methods__list">';
 			foreach ( $cards as $card ) {
+				$is_bank = 'us_bank_account' === ( $card['type'] ?? 'card' );
+
 				echo '<li class="gg-booking-payment-methods__item' . ( $card['is_default'] ? ' is-default' : '' ) . '">';
 
 				echo '<span class="gg-booking-payment-methods__card">';
 				echo esc_html( sprintf(
-					/* translators: 1: card brand e.g. Visa, 2: last four digits */
+					/* translators: 1: card brand or bank name e.g. Visa, Chase, 2: last four digits */
 					__( '%1$s ending %2$s', 'gather-grove-booking' ),
 					$card['brand'],
 					$card['last4']
 				) );
 				echo '</span>';
 
-				echo '<span class="gg-booking-payment-methods__exp">';
-				echo esc_html( sprintf( '%02d/%04d', $card['exp_month'], $card['exp_year'] ) );
-				echo '</span>';
+				// A bank account has no expiry date; printing the zeroed
+				// card fields here would render a bogus "00/0000".
+				if ( ! $is_bank ) {
+					echo '<span class="gg-booking-payment-methods__exp">';
+					echo esc_html( sprintf( '%02d/%04d', $card['exp_month'], $card['exp_year'] ) );
+					echo '</span>';
+				} else {
+					echo '<span class="gg-badge">' . esc_html__( 'Bank', 'gather-grove-booking' ) . '</span>';
+				}
 
 				// Say an expired card is expired here, rather than letting the
 				// member find out when a payment fails.
@@ -2987,7 +3241,9 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 					echo '<span class="gg-badge">' . esc_html__( 'Default', 'gather-grove-booking' ) . '</span>';
 				} else {
 					echo '<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-pm-default" data-pm="' . esc_attr( $card['id'] ) . '">'
-						. esc_html__( 'Use this card', 'gather-grove-booking' )
+						. esc_html( $is_bank
+							? __( 'Use this account', 'gather-grove-booking' )
+							: __( 'Use this card', 'gather-grove-booking' ) )
 						. '</button>';
 				}
 
@@ -3000,9 +3256,50 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 			echo '</ul>';
 		}
 
-		echo '<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-pm-add">'
+		// A bank account waiting on micro-deposits is real but not yet
+		// chargeable, so it is absent from for_client(). Saying nothing here
+		// reads as "it didn't save" to the one member who most needs
+		// reassurance — they typed their account numbers by hand and are now
+		// waiting a day or two on something they cannot see.
+		if ( $pending_bank ) {
+			echo '<ul class="gg-booking-payment-methods__list gg-booking-payment-methods__list--pending">';
+			foreach ( $pending_bank as $pending ) {
+				echo '<li class="gg-booking-payment-methods__item is-pending">';
+				echo '<span class="gg-booking-payment-methods__card">';
+				echo esc_html(
+					'' !== $pending['last4']
+						? sprintf(
+							/* translators: 1: bank name, 2: last four digits */
+							__( '%1$s ending %2$s', 'gather-grove-booking' ),
+							'' !== $pending['bank'] ? $pending['bank'] : __( 'Bank account', 'gather-grove-booking' ),
+							$pending['last4']
+						)
+						: __( 'Bank account', 'gather-grove-booking' )
+				);
+				echo '</span>';
+				echo '<span class="gg-badge gg-badge--warning">' . esc_html__( 'Awaiting verification', 'gather-grove-booking' ) . '</span>';
+				echo '</li>';
+			}
+			echo '</ul>';
+
+			echo '<p class="gg-booking-payment-methods__note">'
+				. esc_html__( 'We have sent two small deposits to this account — they usually arrive within one to two business days. Stripe will email you to confirm the amounts, and the account is ready to use as soon as you do.', 'gather-grove-booking' )
+				. '</p>';
+		}
+
+		echo '<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-pm-add" data-pm-type="card">'
 			. esc_html( $cards ? __( 'Add another card', 'gather-grove-booking' ) : __( 'Add a card', 'gather-grove-booking' ) )
 			. '</button>';
+
+		if ( $banks_on ) {
+			echo '<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-pm-add-bank" data-pm-type="us_bank_account">'
+				. esc_html__( 'Add a bank account', 'gather-grove-booking' )
+				. '</button>';
+
+			echo '<p class="gg-booking-payment-methods__note">'
+				. esc_html__( 'Paying by bank transfer costs the studio far less than a card, so it is the kindest way to pay us — and it costs you nothing either way.', 'gather-grove-booking' )
+				. '</p>';
+		}
 
 		// The card field mounts here on demand — Stripe Elements is only built
 		// when someone actually chooses to add a card, so a dashboard visit
@@ -3124,6 +3421,106 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 	}
 
 	/**
+	 * Renders a sliding-scale membership's rate, any scheduled change, and
+	 * the fold to change it (pwyw spec §3/§9).
+	 *
+	 * The rate is always STATED — the member is charged this amount, so
+	 * hiding it is both untrustworthy and a support burden — and any pending
+	 * change is announced with its date, or a family who changed their rate
+	 * would see the old number until the invoice lands and reasonably
+	 * conclude the change didn't save.
+	 *
+	 * The input works in the package's BASE cadence — the same terms the
+	 * public band is expressed in — and the server converts to the member's
+	 * own billing cadence. Inside the band this needs no approval (spec §13
+	 * decision 1); below the floor stays a conversation, which is why the
+	 * input's min is the effective floor.
+	 *
+	 * @param object $m             A gg_client_packages row joined to its package.
+	 * @param bool   $is_cancelling Whether this membership is already winding down.
+	 */
+	private function render_membership_rate_control( object $m, bool $is_cancelling ): void {
+		$package_id = (int) $m->package_id;
+
+		if ( ! SlidingScale::is_enabled( $package_id ) ) {
+			return;
+		}
+
+		$currency = (string) ( $m->currency ?: SettingsManager::get( 'general.currency', 'USD' ) );
+		$cadence  = PackageService::cadence_of_row( $m );
+		$suffix   = BillingOptions::cadence_suffix( $cadence );
+
+		echo '<span class="gg-booking-membership-card__rate">' . esc_html( sprintf(
+			/* translators: 1: amount, 2: billing-cadence suffix e.g. "/month" */
+			__( 'Your rate: %1$s%2$s', 'gather-grove-booking' ),
+			CurrencyHelper::format( (float) $m->purchase_price, $currency ),
+			$suffix
+		) ) . '</span>';
+
+		$has_pending = isset( $m->pending_rate ) && null !== $m->pending_rate && '' !== (string) $m->pending_rate;
+
+		if ( $has_pending ) {
+			$when = ! empty( $m->pending_rate_effective )
+				? wp_date( (string) get_option( 'date_format', 'F j, Y' ), strtotime( (string) $m->pending_rate_effective ) )
+				: __( 'your next renewal', 'gather-grove-booking' );
+			echo '<span class="gg-booking-membership-card__rate-pending">' . esc_html( sprintf(
+				/* translators: 1: date or "your next renewal", 2: new amount, 3: current amount */
+				__( 'Renews %1$s at %2$s (you changed this from %3$s).', 'gather-grove-booking' ),
+				$when,
+				CurrencyHelper::format( (float) $m->pending_rate, $currency ),
+				CurrencyHelper::format( (float) $m->purchase_price, $currency )
+			) ) . '</span>';
+		}
+
+		if ( $is_cancelling ) {
+			return;
+		}
+
+		$config = SlidingScale::config( $package_id );
+
+		// Current rate expressed in the band's own (base-cadence) terms, so
+		// the pre-fill and the band the studio published line up.
+		$base_rate = BillingOptions::convert(
+			(float) $m->purchase_price,
+			$cadence,
+			BillingOptions::base_cadence( $package_id )
+		);
+
+		echo '<details class="gg-booking-membership-card__billing-fold gg-booking-rate-change" data-id="' . absint( $m->id ) . '">';
+		echo '<summary>' . esc_html__( 'Change your rate', 'gather-grove-booking' ) . '</summary>';
+
+		echo '<p class="gg-booking-billing-options__note">' . esc_html( SlidingScale::note( $package_id ) ) . '</p>';
+
+		echo '<div class="gg-booking-billing-options__group">';
+		echo '<span class="gg-booking-billing-options__legend">'
+			. esc_html( sprintf(
+				/* translators: %s: the band, e.g. "$500 – $800" */
+				__( 'Sliding scale: %s', 'gather-grove-booking' ),
+				SlidingScale::band_label( $package_id )
+			) )
+			. '</span>';
+		printf(
+			'<input type="number" class="gg-booking-rate-change__amount" inputmode="decimal" step="0.01" min="%1$s"%2$s value="%3$s" aria-label="%4$s">',
+			esc_attr( number_format( SlidingScale::effective_min( $package_id ), 2, '.', '' ) ),
+			$config['max'] > 0.0 ? ' max="' . esc_attr( number_format( $config['max'], 2, '.', '' ) ) . '"' : '',
+			esc_attr( number_format( $base_rate, 2, '.', '' ) ),
+			esc_attr__( 'Your rate', 'gather-grove-booking' )
+		);
+		echo '</div>';
+
+		echo '<p class="gg-booking-billing-options__note">'
+			. esc_html__( 'Your new rate starts at your next renewal. Nothing is charged today, and the period you have already paid for is not affected.', 'gather-grove-booking' )
+			. '</p>';
+
+		echo '<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-save-rate" data-id="' . absint( $m->id ) . '">'
+			. esc_html__( 'Save', 'gather-grove-booking' )
+			. '</button>';
+		echo '<div class="gg-booking-billing-options__feedback" aria-live="polite"></div>';
+
+		echo '</details>';
+	}
+
+	/**
 	 * Active, published waivers (gg_waiver_active = '1'), title-ordered. Fetched
 	 * once in render() so the tab-visibility check and the panel renderer share
 	 * one query.
@@ -3157,6 +3554,26 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 	 * gather-grove-booking-core.js). Reuses the booking-card surface so the
 	 * existing Booking Cards / Status Badges / Buttons Style controls all apply.
 	 *
+	 * ⚠ **Household-scoped, not viewer-scoped.** Waiver state is per-client
+	 * (rule 73), and on a Family Accounts site the person who must be covered is
+	 * usually a DEPENDENT — a client row with `user_id` NULL by design (§8.4) —
+	 * while the GUARDIAN is the one signed in. Asking `has_valid_signature()`
+	 * about the viewer alone showed a payer their own status and **none of their
+	 * children's**, which for a per-child agreement is the entire feature. That
+	 * is the rule-1.77.0 blind spot the Documents fold, memberships, upcoming,
+	 * enrollments and the purchase gate were each fixed for in turn; this panel
+	 * was the one portal surface still carrying it.
+	 *
+	 * Unlike those, the fix is NOT a widened WHERE clause — this panel asks a
+	 * service per waiver rather than running a query — so it loops the household
+	 * roster and asks once per member, naming anyone who is not the viewer.
+	 *
+	 * The server half needed no change: `WaiversController::sign()` has always
+	 * accepted `book_for_client_id` and authorised it through
+	 * `ClientService::can_manage()`. This is the 1.81.1 shape (server correct,
+	 * display gate wrong), not the 1.83.0 shape (both wrong) — do not reuse that
+	 * diagnosis here.
+	 *
 	 * @param \WP_Post[] $waivers Pre-fetched active waivers (see get_active_waivers()).
 	 */
 	private function render_waivers_panel( int $client_id, array $waivers ): void {
@@ -3166,62 +3583,267 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 
 		$date_format = (string) get_option( 'date_format', 'F j, Y' );
 
+		// Group by PERSON, not by waiver. The list is a household's paperwork,
+		// and a family reads it as "what does each of my children still owe" —
+		// so the person is the heading and their agreements sit under it. Read
+		// the other way round (a flat waiver x member list, which this was) the
+		// same six rows are six near-identical cards distinguished only by a
+		// small name chip, and the guardian's own rows carried no chip at all
+		// because `render_member_badge()` suppresses the viewer's own name.
+		// "No name" silently meaning "yours" is not something anyone can be
+		// expected to infer, and families duly did not.
+		$groups = [];
+		foreach ( $this->waiver_subjects( $client_id ) as $member ) {
+			$member_id = (int) $member->member_client_id;
+			$relevant  = $this->relevant_waiver_ids( $member_id );
+
+			// Only waivers that actually concern this member. A class-bound
+			// waiver shown to someone who never booked that class invents an
+			// obligation the booking gate would never raise. Same reader the
+			// gate and the compliance screen use, so they cannot disagree.
+			$rows = array_values(
+				array_filter(
+					$waivers,
+					static fn ( $waiver ): bool => in_array( (int) $waiver->ID, $relevant, true )
+				)
+			);
+
+			if ( [] !== $rows ) {
+				$groups[] = [
+					'member'  => $member,
+					'waivers' => $rows,
+				];
+			}
+		}
+
+		if ( [] === $groups ) {
+			return;
+		}
+
+		// Headings earn their place only when there is more than one person to
+		// tell apart. A solo client — every client on a site not using family
+		// accounts — gets exactly the list they got before, with no "You"
+		// heading over a list that could not be about anybody else.
+		$show_headings = count( $groups ) > 1;
+
 		echo '<div class="gg-booking-dashboard__panel gg-booking-dashboard__panel--hidden gg-booking-dashboard__waivers" id="gg-booking-panel-waivers">';
-		echo '<p class="gg-booking-dashboard__waivers-intro">'
-			. esc_html__( 'Review and sign your studio waivers. Signing ahead means a smoother checkout when you book.', 'gather-grove-booking' )
-			. '</p>';
+		echo '<p class="gg-booking-dashboard__waivers-intro">';
+		echo esc_html__( 'Review and sign your studio waivers. Signing ahead means a smoother checkout when you book.', 'gather-grove-booking' );
+		if ( $show_headings ) {
+			echo ' ' . esc_html__( 'Each person taking part has their own — sign for each of them below.', 'gather-grove-booking' );
+		}
+		echo '</p>';
 
-		foreach ( $waivers as $waiver ) {
-			$waiver_id = (int) $waiver->ID;
-			$version   = (string) get_post_meta( $waiver_id, 'gg_waiver_version', true );
-			$is_valid  = WaiverService::has_valid_signature( $client_id, $waiver_id );
-			$sig       = WaiverSignature::find_latest( $client_id, $waiver_id );
+		foreach ( $groups as $group ) {
+			$member    = $group['member'];
+			$member_id = (int) $member->member_client_id;
 
-			echo '<div class="gg-booking-dashboard__booking-card gg-booking-dashboard__waiver-card" data-waiver-id="' . esc_attr( (string) $waiver_id ) . '">';
-			echo '<div class="gg-booking-dashboard__booking-meta">';
-			echo '<strong>' . esc_html( (string) $waiver->post_title ) . '</strong><br />';
-
-			if ( $is_valid ) {
-				$signed_text = esc_html__( 'Signed', 'gather-grove-booking' );
-				if ( $sig && ! empty( $sig->signed_at ) ) {
-					try {
-						$local       = DateTimeHelper::to_local( DateTimeHelper::from_db( (string) $sig->signed_at ), DateTimeHelper::get_site_timezone() );
-						$signed_text = sprintf(
-							/* translators: %s: date the waiver was signed */
-							__( 'Signed %s', 'gather-grove-booking' ),
-							$local->format( $date_format )
-						);
-					} catch ( \Throwable $e ) {
-						// Fall back to the bare "Signed" label.
-						$signed_text = esc_html__( 'Signed', 'gather-grove-booking' );
-					}
-				}
-				echo '<span class="gg-badge gg-badge--success gg-booking-waiver-status">' . esc_html( $signed_text ) . '</span>';
-			} else {
-				// Not valid: never signed, the version changed, or it expired.
-				$needs_text = null !== $sig
-					? esc_html__( 'Update required', 'gather-grove-booking' )
-					: esc_html__( 'Not signed', 'gather-grove-booking' );
-				echo '<span class="gg-badge gg-badge--warning gg-booking-waiver-status">' . esc_html( $needs_text ) . '</span>';
+			if ( $show_headings ) {
+				echo '<h3 class="gg-booking-dashboard__waiver-group-title">'
+					. esc_html( $this->waiver_group_label( $member, $client_id ) )
+					. '</h3>';
 			}
 
-			echo '</div>';
+			foreach ( $group['waivers'] as $waiver ) {
+				$waiver_id = (int) $waiver->ID;
 
-			echo '<div class="gg-booking-dashboard__booking-actions">';
-			$btn_label = $is_valid
-				? esc_html__( 'View / Re-sign', 'gather-grove-booking' )
-				: esc_html__( 'Review & Sign', 'gather-grove-booking' );
-			echo '<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-sign-waiver-btn"'
-				. ' data-waiver-id="' . esc_attr( (string) $waiver_id ) . '"'
-				. ' data-version="' . esc_attr( $version ) . '">'
-				. esc_html( $btn_label )
-				. '</button>';
-			echo '</div>';
+				$version = (string) get_post_meta( $waiver_id, 'gg_waiver_version', true );
+				// One fetch: the row is displayed below AND judged here — the
+				// verdict used to refetch the same row through the gate helper.
+				$sig       = WaiverSignature::find_latest( $member_id, $waiver_id );
+				$is_valid  = WaiverService::has_valid_signature_row( $sig, $waiver_id );
 
-			echo '</div>';
+				echo '<div class="gg-booking-dashboard__booking-card gg-booking-dashboard__waiver-card" data-waiver-id="' . esc_attr( (string) $waiver_id ) . '">';
+				echo '<div class="gg-booking-dashboard__booking-meta">';
+				echo '<strong>' . esc_html( (string) $waiver->post_title ) . '</strong>';
+				// No per-card name chip here: the group heading above already
+				// names the person, and repeating it on every card is the
+				// clutter the grouping exists to remove. Where there is no
+				// heading there is only one person, so there is nothing to
+				// disambiguate either.
+				echo '<br />';
+
+				if ( $is_valid ) {
+					$signed_text = esc_html__( 'Signed', 'gather-grove-booking' );
+					if ( $sig && ! empty( $sig->signed_at ) ) {
+						try {
+							$local       = DateTimeHelper::to_local( DateTimeHelper::from_db( (string) $sig->signed_at ), DateTimeHelper::get_site_timezone() );
+							$signed_text = sprintf(
+								/* translators: %s: date the waiver was signed */
+								__( 'Signed %s', 'gather-grove-booking' ),
+								$local->format( $date_format )
+							);
+						} catch ( \Throwable $e ) {
+							// Fall back to the bare "Signed" label.
+							$signed_text = esc_html__( 'Signed', 'gather-grove-booking' );
+						}
+					}
+					echo '<span class="gg-badge gg-badge--success gg-booking-waiver-status">' . esc_html( $signed_text ) . '</span>';
+				} else {
+					// Not valid: never signed, the version changed, or it expired.
+					$needs_text = null !== $sig
+						? esc_html__( 'Update required', 'gather-grove-booking' )
+						: esc_html__( 'Not signed', 'gather-grove-booking' );
+					echo '<span class="gg-badge gg-badge--warning gg-booking-waiver-status">' . esc_html( $needs_text ) . '</span>';
+				}
+
+				echo '</div>';
+
+				echo '<div class="gg-booking-dashboard__booking-actions">';
+				$btn_label = $is_valid
+					? esc_html__( 'View / Re-sign', 'gather-grove-booking' )
+					: esc_html__( 'Review & Sign', 'gather-grove-booking' );
+
+				// A waiver whose content is a form is signed by completing that
+				// form, so the action is a LINK to it rather than the inline
+				// signature modal — and the link is addressed to THIS member, so
+				// the submission names the person it is about instead of relying
+				// on a typed name. This is the surface that makes per-member form
+				// links reachable by a family; without it they are a mechanism
+				// with no front door.
+				$form_url = WaiverService::signing_url_for( $waiver_id, $member_id );
+
+				if ( '' !== $form_url ) {
+					echo '<a class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-waiver-form-link"'
+						. ' href="' . esc_url( $form_url ) . '"'
+						. ' data-waiver-id="' . esc_attr( (string) $waiver_id ) . '"'
+						. ' data-client-id="' . esc_attr( (string) $member_id ) . '">'
+						. esc_html( $btn_label )
+						. '</a>';
+				} else {
+					// data-client-id names WHO this signature is for. The JS forwards it
+					// as book_for_client_id; the server re-authorises it through
+					// can_manage() and never trusts it on its own.
+					echo '<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-sign-waiver-btn"'
+						. ' data-waiver-id="' . esc_attr( (string) $waiver_id ) . '"'
+						. ' data-client-id="' . esc_attr( (string) $member_id ) . '"'
+						. ' data-version="' . esc_attr( $version ) . '">'
+						. esc_html( $btn_label )
+						. '</button>';
+				}
+				echo '</div>';
+
+				echo '</div>';
+			}
 		}
 
 		echo '</div>'; // gg-booking-dashboard__panel (waivers)
+	}
+
+	/**
+	 * The heading over one person's waivers.
+	 *
+	 * The viewer is named AND marked, rather than left unnamed as
+	 * {@see render_member_badge()} leaves them. That suppression is right on a
+	 * booking row, where an unmarked row plainly belongs to whoever is reading
+	 * it — but on a list of agreements each of which is *about* a specific
+	 * person, an unlabelled group is the one thing a reader cannot resolve, and
+	 * it is exactly the group they are least likely to guess is theirs.
+	 *
+	 * A client row with no name on it falls back to the bare marker rather than
+	 * rendering an empty heading; imported rows and dependents added in a hurry
+	 * both turn up nameless.
+	 */
+	private function waiver_group_label( object $member, int $client_id ): string {
+		$name      = trim( (string) ( $member->member_name ?? '' ) );
+		$member_id = (int) ( $member->member_client_id ?? 0 );
+
+		if ( $member_id !== $client_id ) {
+			return '' !== $name ? $name : __( 'Household member', 'gather-grove-booking' );
+		}
+
+		if ( '' === $name ) {
+			return __( 'You', 'gather-grove-booking' );
+		}
+
+		return sprintf(
+			/* translators: %s: the signed-in member's own name. Marks which group of waivers is theirs. */
+			__( '%s (you)', 'gather-grove-booking' ),
+			$name
+		);
+	}
+
+	/**
+	 * The people whose waiver status this viewer is entitled to see and act on:
+	 * themselves plus any household dependents. Shaped like the `mc.*` columns
+	 * the other household sections select so {@see render_member_badge()} works
+	 * unchanged.
+	 *
+	 * The viewer is always first and always present, so a solo client (or a site
+	 * with Family Accounts switched off) renders exactly one row per waiver —
+	 * byte-identical to the pre-household behaviour.
+	 *
+	 * Dependents are included even when household mode is disabled at the
+	 * setting level: the rows exist either way, and hiding a child's outstanding
+	 * agreement from the only person who can sign it is the failure this whole
+	 * change is about. The SIGN action is separately gated server-side by
+	 * `ClientService::household_enabled()` + `can_manage()`, which is where that
+	 * policy belongs.
+	 *
+	 * @return list<object> Rows with `member_client_id` + `member_name`.
+	 */
+	/**
+	 * Does anyone in this household have a waiver worth showing? Drives tab
+	 * visibility. Shares the same per-render memo the panel uses, so asking
+	 * here costs the panel nothing later.
+	 */
+	private function household_has_relevant_waiver( int $client_id ): bool {
+		foreach ( $this->waiver_subjects( $client_id ) as $member ) {
+			if ( [] !== $this->relevant_waiver_ids( (int) $member->member_client_id ) ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	private function relevant_waiver_ids( int $member_id ): array {
+		// Memoised per render: the panel asks once per waiver per household
+		// member, and each answer costs a subject lookup plus a booking probe.
+		// A four-waiver, three-member household would otherwise run this twelve
+		// times for three distinct answers.
+		if ( ! isset( $this->relevant_waivers_cache[ $member_id ] ) ) {
+			$this->relevant_waivers_cache[ $member_id ] = WaiverComplianceService::waivers_relevant_to( $member_id );
+		}
+
+		return $this->relevant_waivers_cache[ $member_id ];
+	}
+
+	/**
+	 * @return list<object> Rows with `member_client_id` + `member_name`.
+	 */
+	private function waiver_subjects( int $client_id ): array {
+		global $wpdb;
+
+		// Fourth reader of the household rule until 1.121.0 — the Waivers tab
+		// must list exactly the people the viewer can sign for, which is the
+		// resolver's set by definition. Viewer sorts first (1.117.0 groups by
+		// person and marks the viewer's own group "(you)").
+		$scope = $this->household_scope( $client_id );
+		$rows  = $wpdb->get_results(
+			$wpdb->prepare(
+				'SELECT id AS member_client_id, name AS member_name
+				FROM %i
+				WHERE FIND_IN_SET( id, %s )
+				ORDER BY ( id = %d ) DESC, name ASC',
+				DbTables::clients(),
+				$scope,
+				$client_id
+			)
+		);
+
+		if ( ! is_array( $rows ) || [] === $rows ) {
+			// Never render an empty panel because a lookup failed — fall back to
+			// the viewer alone, which is the pre-change behaviour.
+			return [
+				(object) [
+					'member_client_id' => $client_id,
+					'member_name'      => '',
+				],
+			];
+		}
+
+		return $rows;
 	}
 
 	// ---------------------------------------------------------------------------
@@ -3242,19 +3864,13 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 
 		$payer_id = ClientService::household_parent_of( $client_id );
 		if ( $payer_id > 0 ) {
-			// The viewer is themselves a managed member.
-			$payer_name = ClientService::display_name( $payer_id );
-			echo '<div class="gg-booking-household__managed-by">';
-			echo '<p>' . esc_html(
-				$payer_name !== ''
-					? sprintf(
-						/* translators: %s: the household payer's name */
-						__( 'Your account is managed by %s as part of their household.', 'gather-grove-booking' ),
-						$payer_name
-					)
-					: __( 'Your account is part of a household managed by someone else.', 'gather-grove-booking' )
-			) . '</p>';
-			echo '</div>';
+			// The viewer belongs to someone else's household.
+			//
+			// ⚠️ This branch used to say "Your account is managed by X" — which
+			// stopped being true in 1.121.0, when the payer's reach narrowed to
+			// the household's children. A linked adult's own bookings, waivers
+			// and documents are their own; the payer sees none of them.
+			$this->render_household_member_view( $client_id, $payer_id );
 			echo '</div>'; // panel
 			return;
 		}
@@ -3282,6 +3898,101 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 		$this->render_household_add_control();
 
 		$this->panel_close( $as_fold );
+	}
+
+	/**
+	 * What a household MEMBER sees on the Household panel (1.121.0).
+	 *
+	 * Two shapes, because there are now two kinds of member:
+	 *
+	 * - **A manager** — told plainly which children they look after, and who
+	 *   else looks after them. Rob's call: a co-parent needs to know the other
+	 *   co-parents exist, or they cannot tell whether someone already signed a
+	 *   waiver or booked Tuesday, and the coordination this feature exists to
+	 *   remove comes straight back as a phone call to the studio.
+	 * - **A linked adult with no grant** — told they are part of the household
+	 *   and nothing more, because nothing more is true of them.
+	 *
+	 * 🔑 **Names only, in both cases.** No email, no contact details, no link
+	 * through to another person. Seeing that someone exists is not the same as
+	 * seeing their record, and the whole peer model rests on that line.
+	 */
+	private function render_household_member_view( int $client_id, int $payer_id ): void {
+		$is_manager = ClientService::is_household_manager( $client_id );
+		$payer_name = ClientService::display_name( $payer_id );
+
+		echo '<div class="gg-booking-household__managed-by">';
+
+		if ( ! $is_manager ) {
+			$is_supported = ClientService::is_supported_adult( $client_id );
+
+			echo '<p>' . esc_html(
+				'' !== $payer_name
+					? sprintf(
+						/* translators: %s: the household payer's name */
+						__( 'You are part of %s\'s household. Your own classes and agreements stay private to you.', 'gather-grove-booking' ),
+						$payer_name
+					)
+					: __( 'You are part of a household. Your own classes and agreements stay private to you.', 'gather-grove-booking' )
+			) . '</p>';
+
+			$this->render_household_support_control( $client_id, $is_supported );
+
+			echo '</div>';
+			return;
+		}
+
+		// The children this manager may act for — the resolver's own answer,
+		// minus themselves, so the list can never claim more than the gate
+		// allows.
+		$children = [];
+		foreach ( ClientService::manageable_client_ids( $client_id ) as $managed_id ) {
+			if ( $managed_id === $client_id ) {
+				continue;
+			}
+			$name = ClientService::display_name( $managed_id );
+			if ( '' !== $name ) {
+				$children[] = $name;
+			}
+		}
+
+		echo '<p class="gg-booking-household__caring-for">' . esc_html(
+			$children
+				? sprintf(
+					/* translators: %s: comma-separated list of children's names */
+					__( 'You can book, cancel and sign for %s.', 'gather-grove-booking' ),
+					implode( ', ', $children )
+				)
+				: __( 'You have been added to this household, but there are no children on it yet.', 'gather-grove-booking' )
+		) . '</p>';
+
+		$caregivers = ClientService::household_caregivers( $client_id, $client_id );
+		if ( count( $caregivers ) > 1 ) {
+			echo '<p class="gg-booking-household__caregivers-title">'
+				. esc_html__( 'Also looking after them', 'gather-grove-booking' )
+				. '</p>';
+			echo '<ul class="gg-booking-household__caregivers">';
+			foreach ( $caregivers as $caregiver ) {
+				if ( $caregiver['is_you'] ) {
+					continue;
+				}
+				echo '<li class="gg-booking-household__caregiver">';
+				echo esc_html( $caregiver['name'] );
+				if ( $caregiver['is_payer'] ) {
+					echo ' <span class="gg-badge gg-booking-household__caregiver-role">'
+						. esc_html__( 'Handles billing', 'gather-grove-booking' )
+						. '</span>';
+				}
+				echo '</li>';
+			}
+			echo '</ul>';
+		}
+
+		echo '<p class="gg-booking-household__caregivers-note">'
+			. esc_html__( 'Billing and membership rates are handled by whoever pays, and are not shown here.', 'gather-grove-booking' )
+			. '</p>';
+
+		echo '</div>';
 	}
 
 	/**
@@ -3333,6 +4044,63 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 	}
 
 	/**
+	 * The supported-adult consent control, shown on a linked adult's OWN
+	 * Household panel (1.168.0, spec §12).
+	 *
+	 * 🔑 This is the only self-serve place the flag can be set, and it is
+	 * deliberately on the page belonging to the person it is about. The payer's
+	 * roster shows the same fact with no control beside it — an adult's agency
+	 * is not a setting another adult gets to toggle.
+	 *
+	 * When it is ON, the people who can act are named. "Someone can book for
+	 * you" is not a fact anybody should have to accept in the abstract, and the
+	 * list is exactly `household_caregivers()` — the same resolver the gate
+	 * uses, so the names can never overstate the access.
+	 */
+	private function render_household_support_control( int $client_id, bool $is_supported ): void {
+		echo '<div class="gg-booking-household__support" data-supported="' . ( $is_supported ? '1' : '0' ) . '">';
+
+		if ( $is_supported ) {
+			$names = [];
+			foreach ( ClientService::household_caregivers( $client_id, $client_id ) as $caregiver ) {
+				if ( ! empty( $caregiver['is_you'] ) ) {
+					continue;
+				}
+				if ( '' !== (string) $caregiver['name'] ) {
+					$names[] = (string) $caregiver['name'];
+				}
+			}
+
+			echo '<p class="gg-booking-household__support-state">' . esc_html(
+				$names
+					? sprintf(
+						/* translators: %s: comma-separated list of caregiver names */
+						__( '%s can book classes and appointments for you.', 'gather-grove-booking' ),
+						implode( ', ', $names )
+					)
+					: __( 'The adults in your household can book classes and appointments for you.', 'gather-grove-booking' )
+			) . '</p>';
+		} else {
+			echo '<p class="gg-booking-household__support-state">'
+				. esc_html__( 'Right now you book for yourself. If you would like the adults in your household to be able to book for you, you can turn that on here — and turn it off again whenever you want.', 'gather-grove-booking' )
+				. '</p>';
+		}
+
+		echo '<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-household__support-toggle"'
+			. ' data-supported="' . ( $is_supported ? '1' : '0' ) . '"'
+			. ' aria-pressed="' . ( $is_supported ? 'true' : 'false' ) . '">'
+			. esc_html(
+				$is_supported
+					? __( 'Stop letting them book for me', 'gather-grove-booking' )
+					: __( 'Let my household book for me', 'gather-grove-booking' )
+			)
+			. '</button>';
+		echo '<span class="gg-booking-household__support-feedback" role="alert" aria-live="polite"></span>';
+
+		echo '</div>';
+	}
+
+	/**
 	 * One roster row: name + type badge + rename/remove actions + the member's
 	 * upcoming bookings.
 	 *
@@ -3350,10 +4118,37 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 		echo '<div class="gg-booking-household__member-head">';
 		echo '<div class="gg-booking-household__member-id">';
 		echo '<strong class="gg-booking-household__member-name">' . esc_html( $name ) . '</strong>';
+		$is_manager  = ! $is_dependent && ! empty( $member['is_manager'] );
 		$badge_label = $is_dependent
 			? esc_html__( 'Dependent', 'gather-grove-booking' )
 			: esc_html__( 'Linked account', 'gather-grove-booking' );
 		echo wp_kses( '<span class="gg-badge gg-booking-household__member-type">' . $badge_label . '</span>', \GatherGrove\Booking\Utilities\WidgetKses::allowed() );
+
+		// Co-Parent Flow (1.121.0): a second badge, not a replacement for the
+		// first — "Linked account" says how they joined, "Can manage children"
+		// says what they may do, and they are genuinely different facts.
+		if ( $is_manager ) {
+			echo wp_kses(
+				'<span class="gg-badge gg-badge--success gg-booking-household__member-manager">'
+					. esc_html__( 'Can manage children', 'gather-grove-booking' )
+					. '</span>',
+				\GatherGrove\Booking\Utilities\WidgetKses::allowed()
+			);
+		}
+
+		// Supported adults (1.168.0): a third badge, and the one that answers
+		// "why can't I book for them?" without the payer having to discover it
+		// at the 403. Read-only here BY DESIGN — the payer never grants this,
+		// so there is no control beside it, only the fact.
+		$is_supported = ! $is_dependent && ! empty( $member['is_supported'] );
+		if ( $is_supported ) {
+			echo wp_kses(
+				'<span class="gg-badge gg-badge--success gg-booking-household__member-supported">'
+					. esc_html__( 'You book for them', 'gather-grove-booking' )
+					. '</span>',
+				\GatherGrove\Booking\Utilities\WidgetKses::allowed()
+			);
+		}
 		echo '</div>'; // member-id
 
 		echo '<div class="gg-booking-household__member-actions">';
@@ -3377,11 +4172,46 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 				)
 				. '</button>';
 		}
+		// The grant/revoke control, offered only for a linked ADULT — a
+		// dependent has no login by design (§8.4), so there is nobody for the
+		// permission to belong to. Copy names the effect rather than the flag:
+		// "Can manage children" is what the payer is deciding, and it says out
+		// loud that this does not extend to the other adults.
+		if ( ! $is_dependent ) {
+			echo '<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-household__manager"'
+				. ' data-member-id="' . esc_attr( (string) $member_id ) . '"'
+				. ' data-member-name="' . esc_attr( $name ) . '"'
+				. ' data-can-manage="' . ( $is_manager ? '1' : '0' ) . '"'
+				. ' aria-pressed="' . ( $is_manager ? 'true' : 'false' ) . '">'
+				. esc_html(
+					$is_manager
+						? __( 'Remove child access', 'gather-grove-booking' )
+						: __( 'Let them manage children', 'gather-grove-booking' )
+				)
+				. '</button>';
+		}
+
 		echo '<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-household__remove" data-member-id="' . esc_attr( (string) $member_id ) . '" data-member-name="' . esc_attr( $name ) . '">'
 			. esc_html__( 'Remove', 'gather-grove-booking' ) . '</button>';
 		echo '</div>'; // member-actions
 
 		echo '</div>'; // member-head
+
+		// The explanation the 403 used to deliver. A linked adult who has not
+		// agreed to be booked for is in the household but is not a booking
+		// target, and the payer needs to know that HERE — on the roster where
+		// they added them — rather than at the checkout that turns them down.
+		if ( ! $is_dependent && ! $is_supported && ! $is_manager ) {
+			echo '<p class="gg-booking-household__member-note">'
+				. esc_html(
+					sprintf(
+						/* translators: %s: the household member's name */
+						__( '%s has their own account, so they book for themselves. If they would like you to book for them, they can turn that on in the Household section of their account — or ask the studio to set it up.', 'gather-grove-booking' ),
+						'' !== $name ? $name : __( 'This person', 'gather-grove-booking' )
+					)
+				)
+				. '</p>';
+		}
 
 		echo '<div class="gg-booking-household__member-bookings">';
 		if ( $preview ) {
@@ -3568,7 +4398,10 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 
 		echo '<div class="gg-booking-household__roster">';
 		$this->render_household_member_card( [ 'client_id' => 1, 'name' => 'Avery', 'is_dependent' => true ], true );
-		$this->render_household_member_card( [ 'client_id' => 2, 'name' => 'Jordan', 'is_dependent' => false ], true );
+		// The linked adult previews as a MANAGER so the studio can style both
+		// the badge and the revoke button without granting anything for real
+		// (rule 9 — the placeholder must show every aspect).
+		$this->render_household_member_card( [ 'client_id' => 2, 'name' => 'Jordan', 'is_dependent' => false, 'is_manager' => true ], true );
 		echo '</div>';
 
 		$this->render_household_invites_section(
@@ -3633,7 +4466,11 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 				$gc_start,
 				$gc_end,
 				'',
-				(string) ( $row->location_name ?? '' )
+				\GatherGrove\Booking\Utilities\LocationAddress::for_calendar(
+					(int) ( $row->location_id ?? 0 ),
+					(string) ( $row->location_name ?? '' ),
+					(string) ( $row->virtual_url ?? '' )
+				)
 			);
 			echo '<a class="gg-booking-btn gg-booking-btn--secondary" target="_blank" rel="noopener" href="' . esc_url( $gcal_url ) . '">' . esc_html__( 'Add to Calendar', 'gather-grove-booking' ) . '</a> ';
 		}
@@ -3685,5 +4522,41 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 			default:
 				return 'gg-badge--neutral';
 		}
+	}
+
+	/**
+	 * The profile's Birthday month select (month mode). Pre-filled with the
+	 * client's effective month, so a full date entered earlier shows here.
+	 *
+	 * @param object|null $client gg_clients row.
+	 */
+	private function render_profile_birth_month( $client ): void {
+		$current = BirthdayMonth::sanitize( $client->birth_month ?? null )
+			?? BirthdayMonth::from_date( (string) ( $client->birthday ?? '' ) )
+			?? BirthdayMonth::from_date( (string) ( $client->date_of_birth ?? '' ) );
+
+		/**
+		 * Filters the hint under the profile's Birthday month field.
+		 *
+		 * @since 1.178.0
+		 * @param string $hint Plain text; '' hides it.
+		 */
+		$hint = (string) apply_filters(
+			'gather_grove_birthday_month_hint',
+			__( 'We’ll send you something special during your birthday month.', 'gather-grove-booking' )
+		);
+
+		echo '<div class="gg-booking-form-row">';
+		echo '<label for="gg-booking-profile-birth-month">' . esc_html__( 'Birthday month', 'gather-grove-booking' ) . '</label>';
+		echo '<select id="gg-booking-profile-birth-month" name="birth_month" class="gg-booking-input">';
+		echo '<option value="">' . esc_html__( '—', 'gather-grove-booking' ) . '</option>';
+		foreach ( BirthdayMonth::options() as $month => $label ) {
+			echo '<option value="' . esc_attr( (string) $month ) . '"' . selected( $current, $month, false ) . '>' . esc_html( $label ) . '</option>';
+		}
+		echo '</select>';
+		if ( '' !== $hint ) {
+			echo '<p class="gg-booking-field-hint">' . esc_html( $hint ) . '</p>';
+		}
+		echo '</div>';
 	}
 }

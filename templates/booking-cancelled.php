@@ -7,7 +7,9 @@
  *   string $class_name    Class post title.
  *   string $session_date  Formatted local date.
  *   string $session_time  Formatted local time.
- *   string $refund_amount Pre-formatted currency string, or '' if no refund.
+ *   string $refund_amount Pre-formatted currency string of what was PAID, or
+ *                          '' when nothing was. Not a promise of repayment —
+ *                          a plain cancel issues no refund.
  *   string $reason        Cancellation reason, or '' if none provided.
  *   string $booking_url   Link back to the studio's website / booking page.
  *   string $intro         Editable intro paragraph from SettingsManager, or ''.
@@ -112,11 +114,23 @@ $gg_font_size  = absint( $styles['base_font_size']         ?? 15 );
 	<tr>
 		<td style="padding:16px 20px;">
 			<p style="margin:0;font-size:<?php echo (int) $gg_font_size; ?>px;color:<?php echo esc_attr( $gg_body_text ); ?>;">
-				<strong><?php esc_html_e( 'Refund:', 'gather-grove-booking' ); ?></strong>
+				<strong><?php esc_html_e( 'Amount paid:', 'gather-grove-booking' ); ?></strong>
 				<?php
+				/*
+				 * ⚠️ This block used to read "A refund of %s will be returned to
+				 * your original payment method within 5–10 business days." It
+				 * fires on `gather_grove_booking_cancelled`, which is every
+				 * plain cancel including a member cancelling their own paid
+				 * booking — and a plain cancel has never moved money
+				 * (BookingService::restore_entitlements(): "a plain cancel has
+				 * never moved money (the admin refund path does)"). So the
+				 * email named an exact figure and a settlement window for a
+				 * refund nobody had issued. State what was paid; leave the
+				 * refund decision to the studio, which is where it lives.
+				 */
 				printf(
-					/* translators: %s: refund amount */
-					esc_html__( 'A refund of %s will be returned to your original payment method within 5–10 business days.', 'gather-grove-booking' ),
+					/* translators: %s: amount the member paid for the cancelled booking */
+					esc_html__( 'You paid %s for this booking. Any refund is arranged by the studio under its cancellation policy.', 'gather-grove-booking' ),
 					esc_html( $refund_amount )
 				);
 				?>

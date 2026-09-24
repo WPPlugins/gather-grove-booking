@@ -142,46 +142,14 @@ final class Booking {
 			return [];
 		}
 
-		// The optional status filter is a bound flag: '' switches it off, so the
-		// statement is one literal (wp.org Round 12).
+		// The status filter switches itself off when empty, so this is one literal.
 		$results = $wpdb->get_results(
 			$wpdb->prepare(
-				"SELECT * FROM %i
-				 WHERE client_id = %d
-				   AND ( %s = '' OR status = %s )
-				 ORDER BY created_at DESC",
+				"SELECT * FROM %i WHERE client_id = %d AND ( %s = '' OR status = %s ) ORDER BY created_at DESC",
 				DbTables::bookings(),
 				$client_id,
 				$status,
 				$status
-			)
-		);
-
-		return $results ?: [];
-	}
-
-	/**
-	 * Returns all bookings associated with a guest email address.
-	 *
-	 * @param string $email  Guest email to look up.
-	 *
-	 * @return object[]
-	 */
-	public static function find_by_guest_email( string $email ): array {
-		global $wpdb;
-
-		$email = sanitize_email( $email );
-
-		if ( '' === $email ) {
-			return [];
-		}
-
-		$table   = DbTables::bookings();
-		$results = $wpdb->get_results(
-			$wpdb->prepare(
-				"SELECT * FROM %i WHERE guest_email = %s ORDER BY created_at DESC",
-				$table,
-				$email
 			)
 		);
 
@@ -258,8 +226,12 @@ final class Booking {
 			return false;
 		}
 
-		// Exclude bookings with pending payment — these are stuck from a failed
-		// payment attempt and should not block a retry booking.
+		// Exclude CARD-pending bookings — these are stuck from a failed
+		// payment attempt and should not block a retry booking. An
+		// invoice-backed pending row is different: the invoice may sit unpaid
+		// for days by design (rule 94), and the seat is genuinely held, so it
+		// must count as "already booked" or a second walk-in / booking mints a
+		// duplicate seat and a duplicate invoice.
 		$table = DbTables::bookings();
 		$count = (int) $wpdb->get_var(
 			$wpdb->prepare(
@@ -267,7 +239,8 @@ final class Booking {
 				 WHERE session_id = %d
 				   AND client_id = %d
 				   AND status = 'confirmed'
-				   AND payment_status != 'pending'",
+				   AND NOT ( payment_status = 'pending'
+				             AND ( payment_method IS NULL OR payment_method <> 'invoice' ) )",
 				$table,
 				$session_id,
 				$client_id

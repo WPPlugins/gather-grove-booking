@@ -35,6 +35,20 @@ final class SessionListener {
 		add_action( 'gather_grove_session_completed',   [ $this, 'on_session_completed' ], 10, 2 );
 		add_action( 'gather_grove_session_edited',      [ $this, 'on_session_edited' ], 10, 3 );
 		add_action( 'gather_grove_substitute_assigned', [ $this, 'on_substitute_assigned' ], 10, 3 );
+		add_action( 'gather_grove_session_cancelled',  [ $this, 'on_session_cancelled' ], 10, 1 );
+	}
+
+	/**
+	 * A cancelled session has nothing left to prepare for: drop every pending
+	 * prep / roster / changed / substitute row bound to it so nobody is told
+	 * to bring a mat to a class that is not happening. The cancellation
+	 * email itself is NotificationService's, not an automation.
+	 */
+	public function on_session_cancelled( int $session_id ): void {
+		if ( $session_id <= 0 ) {
+			return;
+		}
+		\GatherGrove\Booking\Models\Automation::cancel_pending_for_session( $session_id );
 	}
 
 	public function on_session_completed( int $session_id, string $source = 'auto' ): void {
@@ -229,6 +243,13 @@ final class SessionListener {
 	public function on_session_edited( int $session_id, array $old, array $new ): void {
 		global $wpdb;
 
+		// A moved session drags its queued pre-class rows with it — the
+		// roster and every attendee's prep email were scheduled against the
+		// OLD start, and the scheduler refuses to re-queue a key that exists.
+		// Runs before the enabled check: the shift is bookkeeping for other
+		// automations, not part of the "your class changed" email.
+		$this->shift_pending_rows( $session_id, (string) ( $old['start_datetime'] ?? '' ), (string) ( $new['start_datetime'] ?? '' ) );
+
 		$type = AutomationType::SESSION_CHANGED;
 		if ( ! AutomationConfig::is_enabled( $type ) ) {
 			return;
@@ -288,6 +309,23 @@ final class SessionListener {
 				]
 			);
 		}
+	}
+
+	private function shift_pending_rows( int $session_id, string $old_start_utc, string $new_start_utc ): void {
+		if ( $session_id <= 0 || '' === $old_start_utc || '' === $new_start_utc || $old_start_utc === $new_start_utc ) {
+			return;
+		}
+
+		try {
+			$utc   = new \DateTimeZone( 'UTC' );
+			$delta = ( new \DateTimeImmutable( $new_start_utc, $utc ) )->getTimestamp()
+				- ( new \DateTimeImmutable( $old_start_utc, $utc ) )->getTimestamp();
+		} catch ( \Throwable $e ) {
+			Logger::error( 'SessionListener: reschedule delta build failed', [ 'error' => $e->getMessage() ] );
+			return;
+		}
+
+		\GatherGrove\Booking\Models\Automation::shift_pending_for_session( $session_id, $delta );
 	}
 
 	/**

@@ -58,6 +58,19 @@ final class PromoCode {
 		return $row ?: null;
 	}
 
+	/** Per-client limit counts every redemption ever (the default). */
+	public const PERIOD_LIFETIME = 'lifetime';
+
+	/** Per-client limit resets each calendar year, studio timezone (1.178.0). */
+	public const PERIOD_YEAR = 'year';
+
+	/**
+	 * Normalises a per_client_period value; anything unknown is 'lifetime'.
+	 */
+	public static function sanitize_period( mixed $value ): string {
+		return self::PERIOD_YEAR === $value ? self::PERIOD_YEAR : self::PERIOD_LIFETIME;
+	}
+
 	/**
 	 * Returns all promo codes ordered by creation date descending.
 	 *
@@ -99,9 +112,11 @@ final class PromoCode {
 			'new_clients_only'    => ! empty( $data['new_clients_only'] ) ? 1 : 0,
 			'min_quantity'        => max( 1, (int) ( $data['min_quantity'] ?? 1 ) ),
 			'applies_to_renewals' => ! empty( $data['applies_to_renewals'] ) ? 1 : 0,
+			'per_client_period'   => self::sanitize_period( $data['per_client_period'] ?? '' ),
+			'birthday_month_only' => ! empty( $data['birthday_month_only'] ) ? 1 : 0,
 			'active'              => (int) ( $data['active'] ?? 1 ),
 		];
-		$formats = [ '%s', '%s', '%s', '%f', '%s', '%d', '%d', '%d', '%d' ];
+		$formats = [ '%s', '%s', '%s', '%f', '%s', '%d', '%d', '%d', '%s', '%d', '%d' ];
 
 		if ( null !== $uses_limit ) {
 			$row['uses_limit'] = $uses_limit;
@@ -164,6 +179,8 @@ final class PromoCode {
 			'new_clients_only'    => array_key_exists( 'new_clients_only', $data ),
 			'min_quantity'        => array_key_exists( 'min_quantity', $data ),
 			'applies_to_renewals' => array_key_exists( 'applies_to_renewals', $data ),
+			'per_client_period'   => array_key_exists( 'per_client_period', $data ),
+			'birthday_month_only' => array_key_exists( 'birthday_month_only', $data ),
 			'expires_at'          => array_key_exists( 'expires_at', $data ),
 			'active'              => isset( $data['active'] ),
 			'restrictions'        => array_key_exists( 'restrictions', $data ),
@@ -183,6 +200,8 @@ final class PromoCode {
 		$new_clients_only    = ( $has['new_clients_only'] && ! empty( $data['new_clients_only'] ) ) ? 1 : 0;
 		$min_quantity        = $has['min_quantity'] ? max( 1, (int) $data['min_quantity'] ) : 1;
 		$applies_to_renewals = ( $has['applies_to_renewals'] && ! empty( $data['applies_to_renewals'] ) ) ? 1 : 0;
+		$per_client_period   = self::sanitize_period( $has['per_client_period'] ? $data['per_client_period'] : '' );
+		$birthday_month_only = ( $has['birthday_month_only'] && ! empty( $data['birthday_month_only'] ) ) ? 1 : 0;
 		$expires_at          = ( $has['expires_at'] && ! empty( $data['expires_at'] ) ) ? (string) $data['expires_at'] : '';
 		$active              = $has['active'] ? (int) $data['active'] : 0;
 		$restrictions        = ( $has['restrictions'] && is_array( $data['restrictions'] ) && ! empty( $data['restrictions'] ) )
@@ -204,6 +223,8 @@ final class PromoCode {
 				     new_clients_only    = IF( %d = 1, %d, new_clients_only ),
 				     min_quantity        = IF( %d = 1, %d, min_quantity ),
 				     applies_to_renewals = IF( %d = 1, %d, applies_to_renewals ),
+				     per_client_period   = IF( %d = 1, %s, per_client_period ),
+				     birthday_month_only = IF( %d = 1, %d, birthday_month_only ),
 				     expires_at          = IF( %d = 1, NULLIF( %s, '' ), expires_at ),
 				     active              = IF( %d = 1, %d, active ),
 				     restrictions        = IF( %d = 1, NULLIF( %s, '' ), restrictions ),
@@ -228,6 +249,10 @@ final class PromoCode {
 				$min_quantity,
 				(int) $has['applies_to_renewals'],
 				$applies_to_renewals,
+				(int) $has['per_client_period'],
+				$per_client_period,
+				(int) $has['birthday_month_only'],
+				$birthday_month_only,
 				(int) $has['expires_at'],
 				$expires_at,
 				(int) $has['active'],
@@ -262,20 +287,59 @@ final class PromoCode {
 	}
 
 	/**
-	 * Increments the usage counter for a promo code.
+	 * Increments the usage counter for a promo code — atomically, and only
+	 * while the code is still under its uses_limit (audit B11).
+	 *
+	 * validate() is a check; the Stripe round-trip sits between it and this
+	 * act, so N concurrent redemptions of a uses_limit=1 code all passed the
+	 * check. The limit is now enforced in the UPDATE's WHERE clause, which is
+	 * the only place MySQL can make it exact.
 	 *
 	 * @param int $id Row ID.
+	 * @return bool True when the counter moved; false when the code was
+	 *              already at its limit (or does not exist).
 	 */
-	public static function increment_uses( int $id ): void {
+	public static function increment_uses( int $id ): bool {
 		global $wpdb;
 
-		$table = DbTables::promo_codes();
-		$wpdb->query(
+		$table    = DbTables::promo_codes();
+		$affected = $wpdb->query(
 			$wpdb->prepare(
-				"UPDATE %i SET uses_count = uses_count + 1 WHERE id = %d",
+				"UPDATE %i
+				 SET uses_count = uses_count + 1
+				 WHERE id = %d
+				   AND ( uses_limit IS NULL OR uses_count < uses_limit )",
 				$table,
 				$id
 			)
 		);
+
+		return false !== $affected && $affected > 0;
+	}
+
+	/**
+	 * Hands a use back to the code — the inverse of increment_uses(), floored
+	 * at zero. Called when a redemption is released (the booking it was
+	 * recorded against was cancelled before it was ever paid, or refunded).
+	 *
+	 * @param int $id Row ID.
+	 * @return bool True when the counter moved.
+	 */
+	public static function decrement_uses( int $id ): bool {
+		global $wpdb;
+
+		$table    = DbTables::promo_codes();
+		$affected = $wpdb->query(
+			$wpdb->prepare(
+				"UPDATE %i
+				 SET uses_count = uses_count - 1
+				 WHERE id = %d
+				   AND uses_count > 0",
+				$table,
+				$id
+			)
+		);
+
+		return false !== $affected && $affected > 0;
 	}
 }

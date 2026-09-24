@@ -66,6 +66,18 @@ final class Upgrader {
 			}
 		}
 
+		// 1.143.0 added gg_sub_requests but nothing ever created it on an
+		// existing install: install_tables() only runs from activate(), and a
+		// plugin UPDATE does not re-activate. Every studio that auto-updated
+		// therefore had the Find-a-Sub code with no table behind it, and the
+		// first instructor to tap the button would have hit a DB error.
+		// install_tables() probes SHOW TABLES per table, so this creates the
+		// one that is missing and leaves the rest alone.
+		if ( ! get_option( 'gather_grove_migration_sub_requests_v1' ) ) {
+			Installer::install_tables();
+			update_option( 'gather_grove_migration_sub_requests_v1', '1' );
+		}
+
 		if ( ! get_option( 'gather_grove_migration_transactions_table_v1' ) ) {
 			Installer::install_tables();
 			update_option( 'gather_grove_migration_transactions_table_v1', '1' );
@@ -464,6 +476,39 @@ final class Upgrader {
 			}
 		}
 
+		// Co-Parent Flow — a linked adult can be designated a household
+		// MANAGER, widening can_manage() to the household's dependents so the
+		// payer stops being the only adult who can act for a child. 0 is the
+		// correct and permanent default: management is granted deliberately by
+		// the payer or the studio and is NEVER inferred from "is an adult",
+		// so there is nothing to backfill. See docs/family-accounts-spec.md §11.
+		if ( ! get_option( 'gather_grove_migration_household_manager_v1' ) ) {
+			if ( self::add_household_manager_column() ) {
+				update_option( 'gather_grove_migration_household_manager_v1', '1' );
+			}
+		}
+
+		// Supported adults — the mirror of the manager flag. A linked adult
+		// whose flag is 1 has consented (or the studio has recorded) that the
+		// household's caregiving adults may book and act for THEM. Same
+		// permanent default and the same reason: agency over another adult is
+		// only ever an explicit grant, never inferred from a household link.
+		// See docs/family-accounts-spec.md §12.
+		if ( ! get_option( 'gather_grove_migration_household_supported_v1' ) ) {
+			if ( self::add_household_supported_column() ) {
+				update_option( 'gather_grove_migration_household_supported_v1', '1' );
+			}
+		}
+
+		// Membership requests learn who ASKED, separately from who the access
+		// is for (1.169.0). NULL on every existing row is correct and final —
+		// see the helper's docblock for why there is nothing to backfill.
+		if ( ! get_option( 'gather_grove_migration_membership_request_requester_v1' ) ) {
+			if ( self::add_membership_request_requester_column() ) {
+				update_option( 'gather_grove_migration_membership_request_requester_v1', '1' );
+			}
+		}
+
 		// Family Accounts Phase 4 — adult invite/accept consent flow.
 		// Creates the gg_household_invites table on existing installs. dbDelta
 		// is idempotent (only the missing table is created). Fresh installs land
@@ -569,6 +614,30 @@ final class Upgrader {
 			}
 		}
 
+		// Form-as-Waiver: gg_waiver_signatures.entry_uuid — WHICH Forms
+		// submission a signature was recorded from. NULL is the correct
+		// permanent state for every signature taken through the ordinary
+		// content+signature modal, which is every signature before this
+		// release, so there is nothing to backfill. Fresh installs get the
+		// column from Installer::install_tables().
+		if ( ! get_option( 'gather_grove_migration_waiver_entry_uuid_v1' ) ) {
+			if ( self::add_waiver_entry_uuid_column() ) {
+				update_option( 'gather_grove_migration_waiver_entry_uuid_v1', '1' );
+			}
+		}
+
+		// Grace window (docs/pwyw-memberships-spec.md §7a): how long a
+		// membership that failed a renewal keeps booking access before the
+		// gate closes. Stamped at dunning time from gg_package_grace_days;
+		// NULL is the correct permanent state for every membership whose
+		// package has no grace period — which is every package until a
+		// studio opts in — so there is nothing to backfill.
+		if ( ! get_option( 'gather_grove_migration_grace_window_v1' ) ) {
+			if ( self::add_grace_window_column() ) {
+				update_option( 'gather_grove_migration_grace_window_v1', '1' );
+			}
+		}
+
 		// How a membership is collected — automatically from a card, or by an
 		// invoice Stripe emails (1.76.0). NULL means the automatic behaviour
 		// every membership sold before this had, so there is nothing to
@@ -598,6 +667,46 @@ final class Upgrader {
 			}
 		}
 
+		// gg_attendance shipped with ONLY UNIQUE(session_id, booking_id), so
+		// every reader that starts from the OTHER side — the no-show follow-up
+		// (WHERE booking_id), the milestone counters (JOIN bookings … WHERE
+		// client_id AND status='attended', run on EVERY attendance mark, rule
+		// 101), the Reports 30-day attendance card (status + created_at) —
+		// was a full scan of the table. Three keys, SHOW INDEX guarded (rule
+		// 26). Fresh installs get them from Installer::install_tables(); an
+		// updated studio only reaches new indexes through here (1.143.1).
+		if ( ! get_option( 'gather_grove_migration_attendance_indexes_v1' ) ) {
+			if ( self::add_attendance_indexes() ) {
+				update_option( 'gather_grove_migration_attendance_indexes_v1', '1' );
+			}
+		}
+
+		// The twice-daily reminder sweep de-duplicates with a correlated
+		// NOT EXISTS on gg_notifications_log keyed by (related_type,
+		// related_id) — columns that had no index, so each candidate booking
+		// walked the whole 'reminder' slice of the log, which grows by one
+		// row per reminder ever sent.
+		if ( ! get_option( 'gather_grove_migration_notifications_log_related_index_v1' ) ) {
+			if ( self::add_notifications_log_related_index() ) {
+				update_option( 'gather_grove_migration_notifications_log_related_index_v1', '1' );
+			}
+		}
+
+		// Birthday month (1.178.0, docs/birthday-month-spec.md): a month-only
+		// birthday column on gg_clients, backfilled from any full date already
+		// on file, plus the two promo-code columns that make a shared birthday
+		// code safe (once per client per calendar year; birthday month only).
+		if ( ! get_option( 'gather_grove_migration_client_birth_month_v1' ) ) {
+			if ( self::add_client_birth_month_column() ) {
+				update_option( 'gather_grove_migration_client_birth_month_v1', '1' );
+			}
+		}
+		if ( ! get_option( 'gather_grove_migration_promo_birthday_v1' ) ) {
+			if ( self::add_promo_birthday_columns() ) {
+				update_option( 'gather_grove_migration_promo_birthday_v1', '1' );
+			}
+		}
+
 		// Flush rewrite rules when GATHER_GROVE_REWRITE_VERSION bumps. Runs at
 		// init priority 20, after Frontend::register_rewrite_rules() at priority
 		// 10, so new rules are registered before the flush rebuilds WP's cache.
@@ -613,6 +722,86 @@ final class Upgrader {
 		) {
 			update_option( 'gather_grove_version', GATHER_GROVE_VERSION );
 		}
+	}
+
+	/**
+	 * Adds the three secondary keys gg_attendance always needed:
+	 *   KEY booking_id (booking_id)          — the no-show follow-up probe.
+	 *   KEY client_status (client_id,status) — "how many has this client
+	 *                                          attended" (milestones, listeners).
+	 *   KEY status_created (status,created_at) — Reports' attendance windows.
+	 *
+	 * @return bool True when all three keys are present (already-present
+	 *              counts as success). False on a DB error so the migration
+	 *              retries on the next load.
+	 */
+	private static function add_attendance_indexes(): bool {
+		$table = DbTables::attendance();
+
+		return self::ensure_index( $table, 'booking_id', 'booking_id', 'attendance' )
+			&& self::ensure_index( $table, 'client_status', 'client_id,status', 'attendance' )
+			&& self::ensure_index( $table, 'status_created', 'status,created_at', 'attendance' );
+	}
+
+	/**
+	 * KEY related (related_type,related_id) on gg_notifications_log — what
+	 * the reminder sweep's NOT EXISTS probe and every "was X already notified
+	 * about Y" read filter on.
+	 */
+	private static function add_notifications_log_related_index(): bool {
+		return self::ensure_index( DbTables::notifications_log(), 'related', 'related_type,related_id', 'notifications_log' );
+	}
+
+	/**
+	 * SHOW INDEX guarded ADD KEY (rule 26's index-shaped sibling — the same
+	 * pattern add_household_schema() uses for idx_household_parent).
+	 *
+	 * @param string $table    Fully-prefixed table name.
+	 * @param string $key_name Index name to look for / create.
+	 * @param string $columns  Column list as it appears in ADD KEY (…).
+	 * @param string $context  Log label.
+	 * @return bool False on a DB error; true when the key exists afterwards.
+	 */
+	private static function ensure_index( string $table, string $key_name, string $columns, string $context ): bool {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$has_idx = $wpdb->get_results( $wpdb->prepare( 'SHOW INDEX FROM %i WHERE Key_name = %s', $table, $key_name ) );
+		if ( ! empty( $has_idx ) ) {
+			return true;
+		}
+
+		// The key name and column list are plugin constants, never input;
+		// each caller above is a literal statement per index.
+		switch ( $key_name . '|' . $columns ) {
+			case 'booking_id|booking_id':
+				$wpdb->query( $wpdb->prepare( 'ALTER TABLE %i ADD KEY booking_id (booking_id)', $table ) );
+				break;
+			case 'client_status|client_id,status':
+				$wpdb->query( $wpdb->prepare( 'ALTER TABLE %i ADD KEY client_status (client_id,status)', $table ) );
+				break;
+			case 'status_created|status,created_at':
+				$wpdb->query( $wpdb->prepare( 'ALTER TABLE %i ADD KEY status_created (status,created_at)', $table ) );
+				break;
+			case 'related|related_type,related_id':
+				$wpdb->query( $wpdb->prepare( 'ALTER TABLE %i ADD KEY related (related_type,related_id)', $table ) );
+				break;
+			default:
+				Logger::error( 'Index migration: unknown index requested', [ 'table' => $table, 'key' => $key_name ] );
+				return false;
+		}
+
+		if ( $wpdb->last_error ) {
+			Logger::error(
+				'Index migration: ADD KEY failed',
+				[ 'context' => $context, 'table' => $table, 'key' => $key_name, 'error' => $wpdb->last_error ]
+			);
+			return false;
+		}
+
+		Logger::info( 'Index migration: added key', [ 'context' => $context, 'table' => $table, 'key' => $key_name ] );
+
+		return true;
 	}
 
 	/**
@@ -1156,6 +1345,70 @@ final class Upgrader {
 	}
 
 	/**
+	 * Adds `household_manager` to gg_clients (Co-Parent Flow, 1.121.0).
+	 *
+	 * A managing adult is a household MEMBER (household_parent_id = the payer)
+	 * whose flag is 1. The payer themselves is never flagged — they own the
+	 * household by having household_parent_id NULL, and flagging them would
+	 * make two different things mean "may act for this child".
+	 *
+	 * 🚨 NEVER BACKFILL. `0` is not "unknown", it is the answer: nobody has
+	 * been granted management yet. Stamping existing linked adults as managers
+	 * would silently hand every adult ever linked to a household access to
+	 * every child in it — on sites that linked adults for billing reasons
+	 * alone. Management is always an explicit grant (spec §11).
+	 */
+	private static function add_household_manager_column(): bool {
+		return self::apply_column_migration( DbTables::clients(), [
+			'household_manager' => 'TINYINT(1) NOT NULL DEFAULT 0',
+		], 'Household manager' );
+	}
+
+	/**
+	 * Adds `household_supported` to gg_clients (Supported adults, 1.168.0).
+	 *
+	 * A supported adult is a household MEMBER with their own login whose flag
+	 * is 1, meaning the household's caregiving adults (the payer and every
+	 * manager) may book and act for them. It is the exact mirror of
+	 * `household_manager`: that flag points agency outward from its holder,
+	 * this one points agency inward at them.
+	 *
+	 * 🚨 NEVER BACKFILL, and the reason is sharper here than for managers.
+	 * Stamping existing linked adults as supported would hand every payer
+	 * booking agency over every adult ever linked to their household — on
+	 * sites that linked adults for billing reasons alone, and in the one
+	 * direction the 1.121.0 asymmetry fix deliberately closed. `0` is the
+	 * answer, not a gap: nobody has consented yet. See spec §12.
+	 */
+	private static function add_household_supported_column(): bool {
+		return self::apply_column_migration( DbTables::clients(), [
+			'household_supported' => 'TINYINT(1) NOT NULL DEFAULT 0',
+		], 'Household supported adult' );
+	}
+
+	/**
+	 * Adds `requested_by_client_id` to gg_membership_requests (1.169.0).
+	 *
+	 * Splits the two questions the `client_id` column had been answering at
+	 * once: who the access is FOR, and who ASKED for it. They are the same
+	 * person right up until a payer requests on behalf of a household member,
+	 * at which point conflating them puts the approval on the wrong record —
+	 * the booking gate asks about the member, so a payer who requested for
+	 * themselves stayed blocked no matter how many times staff approved it.
+	 *
+	 * 🚨 NEVER BACKFILL — and here NULL is not an unknown, it is the answer.
+	 * Every row written before this column existed was necessarily filed by
+	 * its own holder (the endpoint had no way to name anyone else), so NULL
+	 * reads as "requester = holder" and every caller resolves it that way.
+	 * Stamping `client_id` into it would look identical and cost a write.
+	 */
+	private static function add_membership_request_requester_column(): bool {
+		return self::apply_column_migration( DbTables::membership_requests(), [
+			'requested_by_client_id' => 'BIGINT UNSIGNED NULL',
+		], 'Membership request requester' );
+	}
+
+	/**
 	 * Adds the badges JSON column to gg_clients (v0.7.69 custom client
 	 * badges feature). NULL = "no badges assigned" — degrades cleanly
 	 * to an empty array via `json_decode( ..., true ) ?: []` at the
@@ -1659,6 +1912,77 @@ final class Upgrader {
 	}
 
 	/**
+	 * Grace-window column (docs/pwyw-memberships-spec.md §7a).
+	 *
+	 * `grace_until` records when a dunning grace period ends for THIS
+	 * membership — stamped when the failed-renewal webhook flips the row to
+	 * past_due, from the package's `gg_package_grace_days` at that moment.
+	 * Storing the deadline (rather than deriving it at read time) keeps the
+	 * eligibility gates a pure SQL clause and means a studio editing the
+	 * package setting mid-grace does not retroactively move a family's
+	 * already-communicated date. Cleared on cure.
+	 */
+	/**
+	 * Adds entry_uuid to gg_waiver_signatures (Form-as-Waiver).
+	 *
+	 * When a waiver delegates its content to a Gather Grove Forms form, the
+	 * signature row stays the compliance fact — the thing `has_valid_signature()`
+	 * reads and the booking gate trusts — and this column names the submission
+	 * that produced it, so the answers a family actually gave are reachable from
+	 * the record that they signed at all.
+	 *
+	 * Deliberately a pointer rather than a copy: the entry (and, from Forms
+	 * 1.12.0, the pinned definition it was submitted against) is the authority on
+	 * what was agreed to. Duplicating any of it here would create a second,
+	 * silently-drifting account of the same event.
+	 *
+	 * Nullable with no backfill — NULL means "signed the ordinary way", which is
+	 * true of every signature taken before this release.
+	 */
+	private static function add_waiver_entry_uuid_column(): bool {
+		global $wpdb;
+
+		$table = DbTables::waiver_signatures();
+
+		if ( ! self::apply_column_migration( $table, [
+			'entry_uuid' => 'CHAR(36) NULL AFTER `method`',
+		], 'Form-as-Waiver entry pointer' ) ) {
+			return false;
+		}
+
+		// apply_column_migration adds COLUMNS only, so the index that ships in
+		// Installer's CREATE TABLE would exist on fresh installs and be absent on
+		// upgraded ones. Two installs on the same release must not disagree about
+		// their own schema — a divergence like that is invisible until something
+		// is slow on exactly one site and nobody can reproduce it.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table from DbTables; index name is a literal.
+		$has_index = $wpdb->get_var( $wpdb->prepare( "SHOW INDEX FROM %i WHERE Key_name = 'entry_uuid'", $table ));
+		if ( empty( $has_index ) ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- As above.
+			$wpdb->query( $wpdb->prepare( "ALTER TABLE %i ADD INDEX `entry_uuid` (`entry_uuid`)", $table ));
+
+			if ( $wpdb->last_error ) {
+				// The column is what correctness depends on and it is already in
+				// place; a missing index is a performance matter on a rare lookup.
+				// Log it and let the migration stand rather than re-running the
+				// whole thing forever over an index.
+				Logger::error( 'Form-as-Waiver entry pointer migration: index add failed', [
+					'table' => $table,
+					'error' => $wpdb->last_error,
+				] );
+			}
+		}
+
+		return true;
+	}
+
+	public static function add_grace_window_column(): bool {
+		return self::apply_column_migration( DbTables::client_packages(), [
+			'grace_until' => 'DATETIME NULL AFTER `pending_rate_effective`',
+		], 'Membership dunning grace window' );
+	}
+
+	/**
 	 * Adds collection_method to gg_client_packages (1.76.0).
 	 *
 	 * Records whether a membership is charged automatically from a card on
@@ -1810,6 +2134,51 @@ final class Upgrader {
 		}
 
 		return true;
+	}
+
+	/**
+	 * Adds gg_clients.birth_month (1–12) and backfills it from the month of
+	 * any full birthday already on file, so the month-mode sweep and the
+	 * profile's month field agree with dates entered before 1.178.0.
+	 * SHOW COLUMNS pattern (rule 26); returns false to retry next load.
+	 */
+	public static function add_client_birth_month_column(): bool {
+		global $wpdb;
+
+		$ok = self::apply_column_migration( DbTables::clients(), [
+			'birth_month' => 'TINYINT UNSIGNED NULL AFTER `date_of_birth`',
+		], 'Client birth_month' );
+		if ( ! $ok ) {
+			return false;
+		}
+
+		$wpdb->query(
+			$wpdb->prepare(
+				'UPDATE %i
+				 SET birth_month = MONTH( COALESCE( birthday, date_of_birth ) )
+				 WHERE birth_month IS NULL
+				   AND COALESCE( birthday, date_of_birth ) IS NOT NULL',
+				DbTables::clients()
+			)
+		);
+		if ( $wpdb->last_error ) {
+			Logger::error( 'Client birth_month backfill failed', [ 'error' => $wpdb->last_error ] );
+			return false;
+		}
+
+		return true;
+	}
+
+	/**
+	 * Adds the birthday-code columns to gg_promo_codes: per_client_period
+	 * ('lifetime' | 'year') and birthday_month_only. Defaults keep every
+	 * existing code's behaviour.
+	 */
+	private static function add_promo_birthday_columns(): bool {
+		return self::apply_column_migration( DbTables::promo_codes(), [
+			'per_client_period'   => "VARCHAR(10) NOT NULL DEFAULT 'lifetime' AFTER `applies_to_renewals`",
+			'birthday_month_only' => 'TINYINT(1) NOT NULL DEFAULT 0 AFTER `per_client_period`',
+		], 'Promo birthday columns' );
 	}
 
 	/**
@@ -2125,7 +2494,7 @@ final class Upgrader {
 				],
 			];
 
-			update_post_meta( $class_id, 'gg_class_schedule_blocks', wp_json_encode( $blocks ) );
+			update_post_meta( $class_id, 'gg_class_schedule_blocks', wp_json_encode( $blocks, JSON_UNESCAPED_UNICODE ) );
 			++$class_count;
 
 			// Tag every still-untagged session for this class.
@@ -2560,7 +2929,7 @@ final class Upgrader {
 				update_post_meta(
 					$class_id,
 					'gg_class_recurrence_rule',
-					wp_json_encode( $rule )
+					wp_json_encode( $rule, JSON_UNESCAPED_UNICODE )
 				);
 				Logger::info( 'Fixed recurrence rule format', [
 					'class_id' => $class_id,

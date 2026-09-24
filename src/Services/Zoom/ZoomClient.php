@@ -176,6 +176,39 @@ final class ZoomClient implements ZoomClientInterface {
 		);
 	}
 
+	/**
+	 * Fetches a meeting (id, start_url, join_url, …).
+	 *
+	 * @param string $meeting_id Zoom meeting id.
+	 *
+	 * @return array<string, mixed>|\WP_Error
+	 */
+	public function get_meeting( string $meeting_id ): array|\WP_Error {
+		$result = $this->request(
+			'GET',
+			'/meetings/' . rawurlencode( $meeting_id )
+		);
+
+		if ( is_wp_error( $result ) ) {
+			return $result;
+		}
+
+		if ( 200 !== $result['code'] || ! is_array( $result['body'] ) ) {
+			Logger::error( 'ZoomClient::get_meeting — unexpected response', [
+				'code'       => $result['code'],
+				'meeting_id' => $meeting_id,
+			] );
+
+			return new \WP_Error(
+				'gg_zoom_get_failed',
+				__( 'Zoom meeting lookup failed.', 'gather-grove-booking' ),
+				[ 'status' => $result['code'] ]
+			);
+		}
+
+		return $result['body'];
+	}
+
 	// ---------------------------------------------------------------------------
 	// Internals
 	// ---------------------------------------------------------------------------

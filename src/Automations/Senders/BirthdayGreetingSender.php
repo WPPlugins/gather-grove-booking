@@ -2,13 +2,13 @@
 /**
  * Sender for birthday_greeting automations.
  *
- * Scheduled by AutomationDailySweepJob for clients whose date_of_birth
- * matches today's month/day. Idempotency key includes the year so the
+ * Scheduled by AutomationDailySweepJob for clients whose birthday (either
+ * column) matches today's month/day. Idempotency key includes the year so the
  * same client gets a fresh greeting every year, but never two in the
  * same year.
  *
- * Skipped at dispatch when the client's date_of_birth has been cleared
- * between schedule and dispatch (rare race; defensive only).
+ * Skipped at dispatch when the client's birthday has been cleared between
+ * schedule and dispatch (rare race; defensive only).
  */
 
 declare( strict_types=1 );
@@ -17,8 +17,8 @@ namespace GatherGrove\Booking\Automations\Senders;
 
 defined( 'ABSPATH' ) || exit;
 
-use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\Admin\Settings\SettingsManager;
+use GatherGrove\Booking\Services\BirthdayMonth;
 
 final class BirthdayGreetingSender extends AutomationSender {
 
@@ -26,24 +26,21 @@ final class BirthdayGreetingSender extends AutomationSender {
 	private string $client_name     = '';
 	private ?int   $user_id         = null;
 	private string $studio_name     = '';
+	private ?int   $birth_month     = null;
 
 	protected function load_context(): bool {
-		global $wpdb;
-
 		$client_id = (int) ( $this->row->client_id ?? 0 );
 		if ( $client_id <= 0 ) {
 			return false;
 		}
 
-		// Guard: the date_of_birth must still be set and still match today.
-		$dob = (string) $wpdb->get_var(
-			$wpdb->prepare(
-				"SELECT date_of_birth FROM %i WHERE id = %d",
-				DbTables::clients(),
-				$client_id
-			)
-		);
-		if ( '' === $dob ) {
+		// Guard: a birthday must still be on file — a full date OR, since
+		// 1.178.0, just a month (BirthdayMonth::for_client() reads birth_month,
+		// birthday and date_of_birth). Requiring a full date here would drop
+		// every month-only client the month-mode sweep queued, and the
+		// year-keyed row would then block a retry until next year.
+		$this->birth_month = BirthdayMonth::for_client( $client_id );
+		if ( null === $this->birth_month ) {
 			return false;
 		}
 
@@ -110,8 +107,9 @@ final class BirthdayGreetingSender extends AutomationSender {
 	 */
 	private function tokens(): array {
 		return [
-			'{client_name}' => $this->client_name,
-			'{studio_name}' => $this->studio_name,
+			'{client_name}'    => $this->client_name,
+			'{studio_name}'    => $this->studio_name,
+			'{birthday_month}' => null !== $this->birth_month ? BirthdayMonth::name( $this->birth_month ) : '',
 		];
 	}
 }

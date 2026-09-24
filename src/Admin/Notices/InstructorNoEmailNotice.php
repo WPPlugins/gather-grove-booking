@@ -27,6 +27,7 @@ namespace GatherGrove\Booking\Admin\Notices;
 defined( 'ABSPATH' ) || exit;
 
 use GatherGrove\Booking\Notifications\InstructorBookingEmail;
+use GatherGrove\Booking\Services\DemoMode;
 
 final class InstructorNoEmailNotice {
 
@@ -74,7 +75,7 @@ final class InstructorNoEmailNotice {
 				// Showroom seed data must not drive a real warning.
 				'meta_query'       => [
 					[
-						'key'     => '_gg_demo_seed',
+						'key'     => DemoMode::SEED_POST_META,
 						'compare' => 'NOT EXISTS',
 					],
 				],

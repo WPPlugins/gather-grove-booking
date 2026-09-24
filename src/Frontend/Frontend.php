@@ -21,6 +21,7 @@ defined( 'ABSPATH' ) || exit;
 use GatherGrove\Booking\Models\Invoice;
 use GatherGrove\Booking\PostTypes\InvoicePostType;
 use GatherGrove\Booking\Services\Calendar\BookingInvite;
+use GatherGrove\Booking\Services\Calendar\EnrollmentInvite;
 use GatherGrove\Booking\Services\Calendar\InstructorCalendarFeed;
 use GatherGrove\Booking\Services\InstructorSetupService;
 use GatherGrove\Booking\Services\InvoiceService;
@@ -37,6 +38,12 @@ final class Frontend {
 	 * `wp_enqueue_scripts` and Elementor's `after_enqueue_styles`).
 	 */
 	private bool $studio_style_injected = false;
+
+	/**
+	 * Same once-guard for {@see inject_elementor_globals()}, which now also
+	 * retries from wp_footer (see init()).
+	 */
+	private bool $elementor_globals_injected = false;
 
 	/**
 	 * Registers hooks. Called by Plugin::init().
@@ -58,6 +65,13 @@ final class Frontend {
 		// priority), guarantees the override reaches the canvas too. The
 		// $studio_style_injected guard keeps it to a single emit per request.
 		add_action( 'elementor/frontend/after_enqueue_styles', [ $this, 'inject_style_defaults' ], 20 );
+		// The stylesheet is no longer enqueued page-wide (rule 4): a widget in
+		// a Theme Builder template or a nested template enqueues it at RENDER
+		// via get_style_depends(), after every hook above has run. WordPress
+		// prints late-enqueued styles from the footer, so both injectors get
+		// one more chance here — the once-guards keep each to a single emit.
+		add_action( 'wp_footer', [ $this, 'inject_elementor_globals' ], 1 );
+		add_action( 'wp_footer', [ $this, 'inject_style_defaults' ], 2 );
 
 		// Same cascade injected into admin so GG admin pages (and GG
 		// CPT edit screens) pick up the studio's brand + Style overrides
@@ -87,6 +101,7 @@ final class Frontend {
 		// with the redirect since 1.61 — Google follows it, so it went unseen.)
 		add_action( 'template_redirect',  [ $this, 'maybe_render_calendar_feed' ], 5 );
 		add_action( 'template_redirect',  [ $this, 'maybe_render_booking_invite' ], 5 );
+		add_action( 'template_redirect',  [ $this, 'maybe_render_enrollment_invite' ], 5 );
 		add_action( 'admin_post_nopriv_gather_grove_instructor_setup', [ $this, 'handle_instructor_setup_submit' ] );
 		add_action( 'admin_post_gather_grove_instructor_setup',        [ $this, 'handle_instructor_setup_submit' ] );
 		add_filter( 'query_vars',         [ $this, 'add_query_vars' ] );
@@ -415,6 +430,17 @@ final class Frontend {
 			'top'
 		);
 
+		// Per-enrollment calendar invite — every date of a course in one
+		// document, linked from the enrollment confirmation (rule 157). A
+		// distinct path segment from the per-booking invite above so the two
+		// rules cannot shadow each other; see
+		// Services\Calendar\EnrollmentInvite.
+		add_rewrite_rule(
+			'^gather-grove-booking/course-invite/([0-9]+)/([a-f0-9]{32})\.ics$',
+			'index.php?gg_invite_enrollment=$matches[1]&gg_invite_token=$matches[2]',
+			'top'
+		);
+
 		// --- Legacy (pre-1.0) → 301-redirected to the canonical form ----------
 		// The `gg_legacy_url` flag tells maybe_redirect_legacy_public_urls()
 		// which canonical URL to send the visitor to (preserving the token).
@@ -443,6 +469,7 @@ final class Frontend {
 		$vars[] = 'gg_legacy_url';
 		$vars[] = 'gg_calendar_token';
 		$vars[] = 'gg_invite_booking';
+		$vars[] = 'gg_invite_enrollment';
 		$vars[] = 'gg_invite_token';
 		return $vars;
 	}
@@ -528,6 +555,46 @@ final class Frontend {
 	}
 
 	/**
+	 * Serves the per-enrollment calendar invite
+	 * (/gather-grove-booking/course-invite/{enrollment_id}/{token}.ics).
+	 *
+	 * One document carrying every date of a course, linked from the
+	 * enrollment confirmation email (rule 157). Same public-by-design posture
+	 * and same failure shape as the per-booking invite above: a wrong token,
+	 * an unknown enrollment, and an enrollment whose children have all been
+	 * cancelled 404 identically, so the endpoint is not an oracle for which
+	 * enrollment ids exist.
+	 */
+	public function maybe_render_enrollment_invite(): void {
+		$enrollment_id = (int) get_query_var( 'gg_invite_enrollment', 0 );
+		$token         = (string) get_query_var( 'gg_invite_token', '' );
+
+		if ( $enrollment_id <= 0 || '' === $token ) {
+			return;
+		}
+
+		$ics = EnrollmentInvite::verify_token( $enrollment_id, $token )
+			? EnrollmentInvite::ics_for( $enrollment_id )
+			: '';
+
+		if ( '' === $ics ) {
+			wp_die(
+				esc_html__( 'Calendar invite not found.', 'gather-grove-booking' ),
+				esc_html__( 'Not Found', 'gather-grove-booking' ),
+				[ 'response' => 404 ]
+			);
+		}
+
+		header( 'Content-Type: text/calendar; charset=utf-8' );
+		header( 'Content-Disposition: attachment; filename="course-' . $enrollment_id . '.ics"' );
+		header( 'Cache-Control: private, no-store' );
+
+		// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- text/calendar payload, not HTML; content is RFC 5545-escaped by IcsBuilder.
+		echo $ics;
+		exit;
+	}
+
+	/**
 	 * Intercepts requests for public invoice URLs and renders the template.
 	 */
 	public function maybe_render_public_invoice(): void {
@@ -592,11 +659,17 @@ final class Frontend {
 		// In admin, our overrides hang off `gather-grove-admin`; on the
 		// public site they hang off `gather-grove-booking`. Either way
 		// the :root block is the same — only the host stylesheet differs.
+		if ( $this->elementor_globals_injected ) {
+			return;
+		}
+
 		$handle = is_admin() ? 'gather-grove-admin' : 'gather-grove-booking';
 
 		if ( ! wp_style_is( $handle, 'enqueued' ) ) {
 			return;
 		}
+
+		$this->elementor_globals_injected = true;
 
 		try {
 			// The active-kit read, the untouched-kit guard (so an uncustomized

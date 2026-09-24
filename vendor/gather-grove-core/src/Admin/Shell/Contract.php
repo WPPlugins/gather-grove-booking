@@ -73,6 +73,35 @@ final class Contract {
 	/** Default value used when a module omits the `order` key. */
 	public const DEFAULT_ORDER = 50;
 
+	/**
+	 * Resolves a module field that may be given lazily.
+	 *
+	 * `label` and `description` accept either a plain string or a callable
+	 * returning one. The callable form exists because siblings MUST register on
+	 * `plugins_loaded` priority 20 (§7) — before `init` — while a translated
+	 * string may not be produced until `init` or later. Since WordPress 6.7,
+	 * calling `__()` before `init` emits a `_load_textdomain_just_in_time`
+	 * `_doing_it_wrong` notice, so a module that translated its label at
+	 * registration time warned on every page load.
+	 *
+	 * Deferring the call to render time (`admin_menu`, which runs well after
+	 * `init`) is what makes the translation legal. Plain strings pass through
+	 * untouched, so every existing registration keeps working unchanged.
+	 *
+	 * @param mixed $value Either a string, or a callable returning one.
+	 */
+	public static function resolve( $value ): string {
+		if ( is_string( $value ) ) {
+			return $value;
+		}
+
+		if ( is_callable( $value ) ) {
+			return (string) $value();
+		}
+
+		return (string) $value;
+	}
+
 	/** Suppress instantiation — constants only. */
 	private function __construct() {}
 }

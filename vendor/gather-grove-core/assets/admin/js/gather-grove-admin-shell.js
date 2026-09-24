@@ -28,14 +28,33 @@
 		return node;
 	}
 
+	/**
+	 * The feed's hrefs are already esc_url_raw()'d server-side; this is the
+	 * client half of the same rule, so a link is only ever http(s), mailto,
+	 * tel or relative. Anything else renders as plain text.
+	 */
+	function safeHref( href ) {
+		var value = String( href || '' ).trim();
+		var scheme = /^([a-z][a-z0-9+.-]*):/i.exec( value );
+
+		if ( ! value ) {
+			return '';
+		}
+		if ( scheme && [ 'http', 'https', 'mailto', 'tel' ].indexOf( scheme[ 1 ].toLowerCase() ) === -1 ) {
+			return '';
+		}
+		return value;
+	}
+
 	function renderMetric( metric ) {
 		var item = el( 'li', 'gg-admin-shell-dashboard__metric' );
-		var value = metric.href
+		var href = safeHref( metric.href );
+		var value = href
 			? el( 'a', 'gg-admin-shell-dashboard__value', metric.value )
 			: el( 'span', 'gg-admin-shell-dashboard__value', metric.value );
 
-		if ( metric.href ) {
-			value.setAttribute( 'href', metric.href );
+		if ( href ) {
+			value.setAttribute( 'href', href );
 		}
 
 		item.appendChild( value );
@@ -58,9 +77,10 @@
 			card.appendChild( list );
 		}
 
-		if ( panel.cta && panel.cta.href && panel.cta.label ) {
+		var ctaHref = panel.cta ? safeHref( panel.cta.href ) : '';
+		if ( panel.cta && ctaHref && panel.cta.label ) {
 			var cta = el( 'a', 'gg-admin-shell-dashboard__cta', panel.cta.label );
-			cta.setAttribute( 'href', panel.cta.href );
+			cta.setAttribute( 'href', ctaHref );
 			card.appendChild( cta );
 		}
 

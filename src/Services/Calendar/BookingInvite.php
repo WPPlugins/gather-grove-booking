@@ -39,6 +39,7 @@ defined( 'ABSPATH' ) || exit;
 use GatherGrove\Booking\Admin\Settings\SettingsManager;
 use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\Services\SessionInstructors;
+use GatherGrove\Booking\Utilities\LocationAddress;
 
 final class BookingInvite {
 
@@ -185,9 +186,14 @@ final class BookingInvite {
 			return null;
 		}
 
-		$location_post = get_post( (int) ( $row->location_id ?? 0 ) );
-		$location_name = $location_post ? (string) $location_post->post_title : '';
-		$virtual_url   = (string) ( $row->virtual_url ?? '' );
+		$location_post    = get_post( (int) ( $row->location_id ?? 0 ) );
+		$location_name    = $location_post ? (string) $location_post->post_title : '';
+		$virtual_url      = (string) ( $row->virtual_url ?? '' );
+		$ics_location     = LocationAddress::for_calendar(
+			(int) ( $row->location_id ?? 0 ),
+			$location_name,
+			$virtual_url
+		);
 
 		$description = $is_appointment
 			? sprintf(
@@ -228,7 +234,7 @@ final class BookingInvite {
 			'start'       => $start,
 			'end'         => $end,
 			'summary'     => $summary,
-			'location'    => '' !== $location_name ? $location_name : $virtual_url,
+			'location'    => $ics_location,
 			'description' => $description,
 			'url'         => $virtual_url,
 		];

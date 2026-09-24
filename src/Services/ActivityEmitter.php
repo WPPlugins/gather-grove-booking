@@ -25,7 +25,7 @@ use GatherGrove\Booking\Models\DbTables;
  * Member's feed fires through this class so the payload shape, kind
  * vocabulary, and missing-member fallback stay consistent.
  *
- * **Kind vocabulary.** Booking emits five canonical kinds today, all from
+ * **Kind vocabulary.** Booking emits nine canonical kinds today, all from
  * the shared-entity domain per
  * `gather-grove-core/docs/activity-events.md` §2 + §3 naming convention
  * ("No plugin prefix when emitting against a shared entity. Booking emits
@@ -33,6 +33,14 @@ use GatherGrove\Booking\Models\DbTables;
  *
  *   - `session.booked`     — fired after a Member's booking settles (paid or free)
  *   - `session.attended`   — fired from every attendance code path (CLAUDE.md rule 101)
+ *   - `session.no_show`    — fired from every path that can MARK a no-show, which
+ *                            is a strict subset of the attendance paths: the two
+ *                            that take a status argument (the Attendance page and
+ *                            the instructor REST route). The other three mark
+ *                            attendance only — a walk-in is present by definition,
+ *                            session auto-completion attends, and the Bookings
+ *                            bulk action is "mark attended". Distinct kind rather
+ *                            than a flag on `session.attended`; see the method.
  *   - `session.cancelled`  — fired from BookingService::cancel_booking (any actor;
  *                            context.actor_id distinguishes member vs admin vs system)
  *   - `product.purchased`  — fired for package + membership + enrollment purchases
@@ -43,6 +51,35 @@ use GatherGrove\Booking\Models\DbTables;
  *                            (rule 34) when a fresh gg_clients row is linked
  *                            to a WP user (core ADR 0012 payload P1;
  *                            import/backfill creations stay silent)
+ *   - `payment.cured`      — the dunning state resolved; Pulse's dunning
+ *                            sequence exits on it. Fired from both cure paths.
+ *   - `payment.failed`     — fired from both dunning paths in the Stripe
+ *                            webhook (membership renewal, payment-plan
+ *                            installment); `context.product_type` splits them
+ *                            and `context.previous_status` marks the first
+ *                            failure apart from Stripe's retries
+ *   - `waitlist.joined`    — fired from WaitlistService's insert, for member
+ *                            rows only (a guest join has no Member to be about)
+ *   - `waitlist.promoted`  — fired when a freed seat is OFFERED and held; the
+ *                            acceptance, if it comes, is `session.booked`
+ *
+ * 🚨 **There is no `membership.paused`, and that is a finding, not an
+ * omission.** `pulse-spec-draft.md` §14 pairs it with `payment.failed` as one
+ * checklist row, so it reads like the other half of the same wiring job.
+ * Booking has no such state to emit: `gg_client_packages.status` runs
+ * `active | pending | past_due | exhausted | cancelled`, and
+ * `PackageService::map_stripe_subscription_status()` deliberately returns
+ * `null` for Stripe's own `paused` — "not managed by the sweep". The only
+ * trace of the concept anywhere in the plugin is an FAQ answer in the starter
+ * page importer: *"Can I freeze a membership? Reach out and we'll help you
+ * pause."* It is a conversation with the studio, not a row transition.
+ *
+ * The state Pulse is reaching for — a member quietly drifting toward lapse —
+ * is `past_due`, which is the effect `payment.failed` already reports. A
+ * genuine pause is a product feature (a status, an access decision, a
+ * resume date, proration), not an emission, and must not be smuggled in as
+ * one. Same shape as slice 1's `wp_gg_members`: reserved in the specs,
+ * created by nobody.
  *
  * **Spec coverage.** Bundle-handshakes.md §2.8 lists the membership-lifecycle
  * events as separate kinds (`membership_started`, `membership_renewed`).
@@ -80,7 +117,7 @@ final class ActivityEmitter {
 			'session.booked',
 			$member_id,
 			[ 'type' => 'session', 'id' => $session_id ],
-			array_merge( [ 'booking_id' => $booking_id ], $extra_context )
+			array_merge( self::session_context( $session_id ), [ 'booking_id' => $booking_id ], $extra_context )
 		);
 	}
 
@@ -99,7 +136,40 @@ final class ActivityEmitter {
 			'session.attended',
 			$member_id,
 			[ 'type' => 'session', 'id' => $session_id ],
-			[ 'booking_id' => $booking_id, 'actor_id' => $actor_id ]
+			array_merge( self::session_context( $session_id ), [ 'booking_id' => $booking_id, 'actor_id' => $actor_id ] )
+		);
+	}
+
+	/**
+	 * Emits `session.no_show` for a Member marked absent from a Session they
+	 * had booked.
+	 *
+	 * 🔑 **A distinct kind, not a flag on `session.attended`.** The spec left
+	 * this open (`pulse-spec-draft.md` §14). Distinct wins because the failure
+	 * modes are not symmetric: a subscriber that forgets to read a
+	 * `context.present = false` flag counts an absence AS attendance — silently,
+	 * and in the wrong direction. It also keeps `session.attended` meaning
+	 * exactly one thing to Communities' member timeline, which renders it as
+	 * "was there"; a no-show is not a quieter version of that event, it is the
+	 * opposite one.
+	 *
+	 * ⚠ A no-show is **not** the same as a cancellation. `session.cancelled`
+	 * means the seat was given back; this means the seat was held and wasted.
+	 * Retention automations treat them very differently, which is the whole
+	 * reason Pulse asked for it.
+	 *
+	 * @param int $member_id  WP user ID.
+	 * @param int $session_id Subject session.
+	 * @param int $booking_id gg_bookings.id.
+	 * @param int $actor_id   WP user ID of the acting admin / instructor, or 0
+	 *                        for system.
+	 */
+	public static function session_no_show( int $member_id, int $session_id, int $booking_id, int $actor_id = 0 ): void {
+		self::emit(
+			'session.no_show',
+			$member_id,
+			[ 'type' => 'session', 'id' => $session_id ],
+			array_merge( self::session_context( $session_id ), [ 'booking_id' => $booking_id, 'actor_id' => $actor_id ] )
 		);
 	}
 
@@ -124,12 +194,15 @@ final class ActivityEmitter {
 			'session.cancelled',
 			$member_id,
 			[ 'type' => 'session', 'id' => $session_id ],
-			[
-				'booking_id' => $booking_id,
-				'actor_id'   => $actor_id,
-				'reason'     => $reason,
-				'refunded'   => $refunded,
-			]
+			array_merge(
+				self::session_context( $session_id ),
+				[
+					'booking_id' => $booking_id,
+					'actor_id'   => $actor_id,
+					'reason'     => $reason,
+					'refunded'   => $refunded,
+				]
+			)
 		);
 	}
 
@@ -190,6 +263,256 @@ final class ActivityEmitter {
 			[ 'type' => 'member', 'id' => $member_id ],
 			[ 'created_via' => $created_via ]
 		);
+	}
+
+	/**
+	 * Emits `payment.failed` when a recurring charge does not go through.
+	 *
+	 * 🔑 **One kind for both dunning paths, split by `context.product_type`** —
+	 * the `product.purchased` precedent, and for the same reason: a membership
+	 * renewal failing and a payment-plan installment failing are the same fact
+	 * about the same member, and a retention automation wants them in one
+	 * stream. What differs is which product is at risk, which is context.
+	 *
+	 * ⚠ **This fires on every retry, by design.** Stripe re-attempts a failed
+	 * invoice on its own dunning schedule, so a single lapse produces several
+	 * of these. `context.previous_status` is the honest discriminator: the
+	 * FIRST failure carries `active` (or `pending`) and moved the row to
+	 * `past_due`; every retry after it carries `past_due` and moved nothing.
+	 * A subscriber that wants "the moment they started slipping" reads the
+	 * first; one that wants "how hard is this failing" counts them all.
+	 * Anything that messages the member must use the first, or it mails
+	 * somebody four times about one card.
+	 *
+	 * ⚠ There is deliberately no `membership.paused` beside this, though
+	 * `pulse-spec-draft.md` §14 pairs them. Booking has no paused membership
+	 * state to emit — see the class docblock.
+	 *
+	 * @param int    $member_id          WP user ID; 0 / negative is a no-op.
+	 * @param int    $product_id         The package / membership post id.
+	 * @param string $product_type       'membership' | 'payment_plan'.
+	 * @param int    $client_package_id  gg_client_packages.id — the at-risk row.
+	 * @param string $previous_status    The row's status BEFORE this failure.
+	 * @param string $grace_until        UTC 'Y-m-d H:i:s' the grace window ends,
+	 *                                   or '' when the failure opened none.
+	 */
+	public static function payment_failed( int $member_id, int $product_id, string $product_type, int $client_package_id, string $previous_status, string $grace_until = '' ): void {
+		self::emit(
+			'payment.failed',
+			$member_id,
+			[ 'type' => 'product', 'id' => $product_id ],
+			[
+				'product_type'      => $product_type,
+				'client_package_id' => $client_package_id,
+				'previous_status'   => $previous_status,
+				'grace_until'       => $grace_until,
+			]
+		);
+	}
+
+	/**
+	 * Emits `payment.cured` when a dunning state resolves.
+	 *
+	 * 🚨 **Added because its absence made a shipped feature unsafe, not for
+	 * completeness.** Pulse's dunning sequence is exit-on-goal — §6.5 of
+	 * `pulse-spec-draft.md` makes that mandatory — and the goal is "the card
+	 * went through". Without this kind on the bus there is no event that means
+	 * recovery, so a member whose payment cured on Tuesday keeps receiving
+	 * "your payment failed" on Thursday and again on Sunday.
+	 *
+	 * `gather_grove_membership_payment_cured` has existed for the grace-window
+	 * automations since the pwyw work, but a plugin-local `do_action` is not the
+	 * activity stream: siblings cannot see it, and the timeline cannot record
+	 * it. This is the same gap `payment.failed` had before §14 caught it, one
+	 * step further along the same lifecycle.
+	 *
+	 * ⚠ Fires only for a row that was genuinely **in dunning**. An ordinary
+	 * `pending → active` first charge is a purchase, not a cure, and reporting
+	 * it as one would let a win-back exit for somebody who never lapsed.
+	 *
+	 * @param int    $member_id         WP user ID; 0 / negative is a no-op.
+	 * @param int    $product_id        The package / membership post id.
+	 * @param string $product_type      'membership' | 'payment_plan'.
+	 * @param int    $client_package_id gg_client_packages.id — the recovered row.
+	 * @param string $previous_status   The row's status BEFORE the cure; always 'past_due'.
+	 */
+	public static function payment_cured( int $member_id, int $product_id, string $product_type, int $client_package_id, string $previous_status = 'past_due' ): void {
+		self::emit(
+			'payment.cured',
+			$member_id,
+			[ 'type' => 'product', 'id' => $product_id ],
+			[
+				'product_type'      => $product_type,
+				'client_package_id' => $client_package_id,
+				'previous_status'   => $previous_status,
+			]
+		);
+	}
+
+	/**
+	 * Emits `waitlist.joined` when a Member takes a place in a session queue.
+	 *
+	 * ⚠ **Silent for guest joins, and that is not a bug to fix here.** A
+	 * waitlist row may carry `guest_email` with no `client_id`, so there is no
+	 * Member the event could be about — `emit()`'s non-positive no-op is
+	 * exactly right. It does mean waitlist demand always reads LOW against the
+	 * table; anything sizing demand must count `gg_waitlist`, not this stream.
+	 *
+	 * @param int $member_id   WP user ID; 0 / negative is a no-op.
+	 * @param int $session_id  Subject session.
+	 * @param int $waitlist_id gg_waitlist.id.
+	 * @param int $position    Place in the queue at the time of joining.
+	 */
+	public static function waitlist_joined( int $member_id, int $session_id, int $waitlist_id, int $position ): void {
+		self::emit(
+			'waitlist.joined',
+			$member_id,
+			[ 'type' => 'session', 'id' => $session_id ],
+			[ 'waitlist_id' => $waitlist_id, 'position' => $position ]
+		);
+	}
+
+	/**
+	 * Emits `waitlist.promoted` when a seat opens and is offered to a Member.
+	 *
+	 * ⚠ **Promoted is an OFFER, not a booking.** The seat is held, the member
+	 * has been emailed, and the row is at `notified` — they still have to
+	 * accept before the expiry cron passes it down the queue. A subscriber
+	 * that reads this as attendance intent will be wrong most of the time it
+	 * matters; the booking that may follow emits `session.booked` on its own.
+	 *
+	 * 🚨 **Never call this from inside `WaitlistService::promote_next`'s
+	 * listener try/catch.** That block rolls the row back to `waiting` and
+	 * releases the held seat if any listener throws — so an emission made
+	 * there puts the whole `gather_grove/activity` bus, and every subscriber
+	 * on it, in a position to cancel a member's spot. A feed-ingest error
+	 * must not be able to take away someone's seat.
+	 *
+	 * @param int $member_id   WP user ID; 0 / negative is a no-op.
+	 * @param int $session_id  Subject session.
+	 * @param int $waitlist_id gg_waitlist.id.
+	 */
+	public static function waitlist_promoted( int $member_id, int $session_id, int $waitlist_id ): void {
+		self::emit(
+			'waitlist.promoted',
+			$member_id,
+			[ 'type' => 'session', 'id' => $session_id ],
+			[ 'waitlist_id' => $waitlist_id ]
+		);
+	}
+
+	/**
+	 * Per-request memo for {@see session_context()} — a walk-in sweep or a
+	 * cron completion pass emits for many members of the SAME session.
+	 *
+	 * @var array<int, array<string, mixed>>
+	 */
+	private static array $session_context_cache = [];
+
+	/**
+	 * What every `session.*` event says about the Session it is about.
+	 *
+	 * 🔑 **Resolved here, once, not at the call sites.** `session.booked`
+	 * used to carry only `booking_id`, which meant a subscriber wanting to
+	 * act on *what kind of class* was booked — "tag Interest: Yoga when
+	 * someone books a Yoga class" — had nothing to match on. Pulse's trigger
+	 * filter matches an event's own context by scalar equality or one-of-list,
+	 * and a missing key never matches (deliberately: `TriggerFilter`). So the
+	 * class and its category have to be ON the event. Doing it in the emitter
+	 * means all eight emission paths (three for booked, five for attended,
+	 * two for no-show, one for cancelled) agree, and a ninth cannot forget.
+	 *
+	 * Keys (all absent when the session cannot be read — never half-filled):
+	 * - `class_id`      — the `ggrove_class` post
+	 * - `class_type_id` — primary `ggrove_class_type` term id (the shape
+	 *                     `activity-events.md` §2 already listed as typical)
+	 * - `category`      — primary `ggrove_class_category` term **slug**, a
+	 *                     scalar, so a filter can say `{"category": ["yoga",
+	 *                     "gentle-yoga"]}`
+	 * - `categories`    — every category slug, for consumers that want them all
+	 * - `starts_at`     — ISO 8601 UTC
+	 *
+	 * ⚠ Explicit keys passed by a caller win over these (array_merge order), so
+	 * a call site that already knew `starts_at` keeps its own value.
+	 *
+	 * ⚠ Defensive by design: a `$wpdb` without `get_row()` (the unit-test
+	 * stub), an unknown session, or a WordPress without the taxonomy functions
+	 * loaded all yield `[]`, and the event is emitted exactly as before —
+	 * enrichment never blocks an emission (rule 7 in the class docblock).
+	 *
+	 * @return array<string, mixed>
+	 */
+	public static function session_context( int $session_id ): array {
+		if ( $session_id <= 0 ) {
+			return [];
+		}
+
+		if ( isset( self::$session_context_cache[ $session_id ] ) ) {
+			return self::$session_context_cache[ $session_id ];
+		}
+
+		global $wpdb;
+
+		if ( ! is_object( $wpdb ) || ! method_exists( $wpdb, 'get_row' ) || ! method_exists( $wpdb, 'prepare' ) ) {
+			return [];
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$row = $wpdb->get_row(
+			$wpdb->prepare(
+				"SELECT class_id, start_datetime FROM %i WHERE id = %d",
+				DbTables::sessions(),
+				$session_id
+			),
+			ARRAY_A
+		);
+
+		if ( ! is_array( $row ) || (int) ( $row['class_id'] ?? 0 ) <= 0 ) {
+			self::$session_context_cache[ $session_id ] = [];
+			return [];
+		}
+
+		$class_id = (int) $row['class_id'];
+		$context  = [ 'class_id' => $class_id ];
+
+		$starts = (string) ( $row['start_datetime'] ?? '' );
+		if ( '' !== $starts ) {
+			$ts = strtotime( $starts . ' UTC' );
+			if ( false !== $ts ) {
+				$context['starts_at'] = gmdate( 'c', $ts );
+			}
+		}
+
+		if ( function_exists( 'get_the_terms' ) ) {
+			$types = get_the_terms( $class_id, 'ggrove_class_type' );
+			if ( is_array( $types ) && isset( $types[0]->term_id ) ) {
+				$context['class_type_id'] = (int) $types[0]->term_id;
+			}
+
+			$cats = get_the_terms( $class_id, 'ggrove_class_category' );
+			if ( is_array( $cats ) ) {
+				$slugs = array_values( array_filter( array_map(
+					static fn( $t ): string => (string) ( $t->slug ?? '' ),
+					$cats
+				) ) );
+				if ( $slugs ) {
+					$context['category']   = $slugs[0];
+					$context['categories'] = $slugs;
+				}
+			}
+		}
+
+		self::$session_context_cache[ $session_id ] = $context;
+
+		return $context;
+	}
+
+	/**
+	 * Drops the per-request memo — for tests, and for long-running CLI loops
+	 * that edit a class between emissions.
+	 */
+	public static function reset_session_context_cache(): void {
+		self::$session_context_cache = [];
 	}
 
 	/**

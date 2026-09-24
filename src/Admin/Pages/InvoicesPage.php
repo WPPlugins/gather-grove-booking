@@ -2,8 +2,10 @@
 /**
  * Gather Grove Invoices admin page.
  *
- * List table for all invoices with status tabs, client filter, and
- * create/detail views for managing individual invoices.
+ * Every invoice with status tabs, client filter, search and bulk void, plus
+ * create/detail views for managing individual invoices. Renders through
+ * Admin\Ui (cards, badges, purpose-built rows) since 1.159.0; the AJAX
+ * handlers and the bulk-void handler are unchanged.
  *
  * Slug: gg-booking-invoices
  */
@@ -15,26 +17,20 @@ namespace GatherGrove\Booking\Admin\Pages;
 defined( 'ABSPATH' ) || exit;
 
 use GatherGrove\Booking\Admin\Settings\SettingsManager;
+use GatherGrove\Booking\Admin\Ui;
 use GatherGrove\Booking\Models\Invoice;
 use GatherGrove\Booking\PostTypes\InvoicePostType;
 use GatherGrove\Booking\Services\InvoiceService;
 use GatherGrove\Booking\Utilities\CurrencyHelper;
 use GatherGrove\Booking\Utilities\DateTimeHelper;
+use GatherGrove\Booking\Utilities\RowCachePrimer;
 
-if ( ! class_exists( 'WP_List_Table' ) ) {
-	require_once ABSPATH . 'wp-admin/includes/class-wp-list-table.php';
-}
+final class InvoicesPage {
 
-// =============================================================================
-// List Table
-// =============================================================================
+	/** Rows per page on the list. */
+	private const PER_PAGE = 20;
 
-final class Invoices_List_Table extends \WP_List_Table {
-
-	private string $timezone;
-	private string $date_format;
-	private string $currency;
-
+	/** Status views, in tab order. `any` is every status the CPT registers. */
 	private const STATUS_TABS = [
 		'any'                               => 'All',
 		InvoicePostType::STATUS_DRAFT       => 'Draft',
@@ -45,222 +41,18 @@ final class Invoices_List_Table extends \WP_List_Table {
 		InvoicePostType::STATUS_SEND_FAILED => 'Send Failed',
 	];
 
-	public function __construct() {
-		parent::__construct( [
-			'singular' => 'invoice',
-			'plural'   => 'invoices',
-			'ajax'     => false,
-		] );
-
-		$this->timezone    = DateTimeHelper::get_site_timezone();
-		$this->date_format = SettingsManager::get( 'general.date_format', get_option( 'date_format', 'F j, Y' ) );
-		$this->currency    = SettingsManager::get( 'general.currency', 'USD' );
-	}
-
-	public function get_columns(): array {
-		return [
-			'cb'         => '<input type="checkbox">',
-			'number'     => esc_html__( 'Invoice #', 'gather-grove-booking' ),
-			'client'     => esc_html__( 'Client', 'gather-grove-booking' ),
-			'amount'     => esc_html__( 'Amount', 'gather-grove-booking' ),
-			'status'     => esc_html__( 'Status', 'gather-grove-booking' ),
-			'linked'     => esc_html__( 'Linked To', 'gather-grove-booking' ),
-			'created_at' => esc_html__( 'Created', 'gather-grove-booking' ),
-			'actions'    => esc_html__( 'Actions', 'gather-grove-booking' ),
-		];
-	}
-
-	public function get_sortable_columns(): array {
-		return [
-			'created_at' => [ 'date', true ],
-		];
-	}
-
-	public function get_bulk_actions(): array {
-		return [
-			'void' => esc_html__( 'Mark Void', 'gather-grove-booking' ),
-		];
-	}
-
-	/** @param object $item */
-	protected function column_cb( $item ): string {
-		return sprintf(
-			'<input type="checkbox" name="invoice[]" value="%d">',
-			absint( $item->id )
-		);
-	}
-
-	/** @param object $item */
-	protected function column_number( $item ): string {
-		$url = add_query_arg( [
-			'page'       => 'gg-booking-invoices',
-			'action'     => 'edit',
-			'invoice_id' => $item->id,
-		], admin_url( 'admin.php' ) );
-
-		return sprintf(
-			'<a href="%s"><strong>%s</strong></a>',
-			esc_url( $url ),
-			esc_html( $item->gg_invoice_number )
-		);
-	}
-
-	/** @param object $item */
-	protected function column_client( $item ): string {
-		$user = get_userdata( $item->gg_invoice_client_id );
-		if ( ! $user ) {
-			return '<em>' . esc_html__( 'Unknown', 'gather-grove-booking' ) . '</em>';
-		}
-		return esc_html( $user->display_name );
-	}
-
-	/** @param object $item */
-	protected function column_amount( $item ): string {
-		return '<strong>' . esc_html( CurrencyHelper::format( $item->gg_invoice_amount, $this->currency ) ) . '</strong>';
-	}
-
-	/** @param object $item */
-	protected function column_status( $item ): string {
-		$label = Invoice::status_label( $item->post_status );
-		$class = 'gg-badge gg-badge--invoice-' . str_replace( 'gg_', '', $item->post_status );
-		return '<span class="' . esc_attr( $class ) . '">' . esc_html( $label ) . '</span>';
-	}
-
-	/** @param object $item */
-	protected function column_linked( $item ): string {
-		$type = (string) $item->gg_invoice_linked_type;
-		$id   = (int) $item->gg_invoice_linked_id;
-
-		if ( '' === $type || $id <= 0 ) {
-			return '&mdash;';
-		}
-
-		if ( 'booking' === $type ) {
-			return esc_html( sprintf(
-				/* translators: %d: booking ID number */
-				__( 'Booking #%d', 'gather-grove-booking' ),
-				$id
-			) );
-		}
-
-		$post = get_post( $id );
-		if ( ! $post ) {
-			return esc_html( ucfirst( $type ) . ' #' . $id . ' (deleted)' );
-		}
-
-		return esc_html( ucfirst( $type ) . ': ' . html_entity_decode( get_the_title( $post ) ) );
-	}
-
-	/** @param object $item */
-	protected function column_created_at( $item ): string {
-		try {
-			$formatted = DateTimeHelper::to_local(
-				DateTimeHelper::from_db( $item->post_date ),
-				$this->timezone
-			)->format( $this->date_format );
-		} catch ( \Throwable $e ) {
-			$formatted = $item->post_date;
-		}
-		return esc_html( $formatted );
-	}
-
-	/** @param object $item */
-	protected function column_actions( $item ): string {
-		$actions = [];
-
-		$edit_url = add_query_arg( [
-			'page'       => 'gg-booking-invoices',
-			'action'     => 'edit',
-			'invoice_id' => $item->id,
-		], admin_url( 'admin.php' ) );
-
-		$actions[] = '<a href="' . esc_url( $edit_url ) . '">' . esc_html__( 'View', 'gather-grove-booking' ) . '</a>';
-
-		if ( Invoice::can_send( $item->post_status ) ) {
-			$actions[] = '<button type="button" class="button button-small gg-booking-send-invoice" data-invoice-id="' . absint( $item->id ) . '">'
-				. esc_html__( 'Send', 'gather-grove-booking' ) . '</button>';
-		}
-
-		if ( InvoicePostType::STATUS_SENT === $item->post_status || InvoicePostType::STATUS_PAID === $item->post_status ) {
-			$url = (string) $item->gg_invoice_stripe_link_url;
-			if ( '' !== $url ) {
-				$actions[] = '<button type="button" class="button button-small gg-booking-copy-url" data-url="' . esc_attr( $url ) . '">'
-					. esc_html__( 'Copy URL', 'gather-grove-booking' ) . '</button>';
-			}
-		}
-
-		return implode( ' ', $actions );
-	}
-
-	public function prepare_items(): void {
-		// phpcs:disable WordPress.Security.NonceVerification.Recommended
-		$status    = sanitize_text_field( wp_unslash( $_GET['invoice_status'] ?? 'any' ) );
-		$client_id = absint( $_GET['client_id'] ?? 0 );
-		$search    = sanitize_text_field( wp_unslash( $_GET['s'] ?? '' ) );
-		$per_page  = 20;
-		$paged     = $this->get_pagenum();
-		$orderby   = sanitize_key( $_GET['orderby'] ?? 'date' );
-		$order     = strtoupper( sanitize_key( $_GET['order'] ?? 'DESC' ) );
-		// phpcs:enable
-
-		if ( ! in_array( $order, [ 'ASC', 'DESC' ], true ) ) {
-			$order = 'DESC';
-		}
-
-		$valid_statuses = array_keys( self::STATUS_TABS );
-		if ( ! in_array( $status, $valid_statuses, true ) ) {
-			$status = 'any';
-		}
-
-		$result = Invoice::query( [
-			'status'    => $status,
-			'client_id' => $client_id,
-			'per_page'  => $per_page,
-			'paged'     => $paged,
-			'orderby'   => $orderby,
-			'order'     => $order,
-			'search'    => $search,
-		] );
-
-		$this->_column_headers = [
-			$this->get_columns(),
-			[],
-			$this->get_sortable_columns(),
-		];
-		$this->items = $result['items'];
-
-		$this->set_pagination_args( [
-			'total_items' => $result['total'],
-			'per_page'    => $per_page,
-			'total_pages' => (int) ceil( $result['total'] / $per_page ),
-		] );
-	}
-
 	/**
-	 * Renders the status filter tabs above the list table.
+	 * Invoice status → badge variant. Every value is either a semantic
+	 * variant or an alias the admin stylesheet maps to one.
 	 */
-	public function render_status_tabs(): void {
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$current = sanitize_text_field( wp_unslash( $_GET['invoice_status'] ?? 'any' ) );
-
-		echo '<ul class="subsubsub">';
-		$tabs = [];
-		foreach ( self::STATUS_TABS as $slug => $label ) {
-			$url   = add_query_arg( [ 'page' => 'gg-booking-invoices', 'invoice_status' => $slug ], admin_url( 'admin.php' ) );
-			$class = ( $current === $slug ) ? ' class="current"' : '';
-			$tabs[] = '<li><a href="' . esc_url( $url ) . '"' . $class . '>'
-				. esc_html( $label ) . '</a></li>';
-		}
-		echo wp_kses_post( implode( ' | ', $tabs ) );
-		echo '</ul>';
-	}
-}
-
-// =============================================================================
-// Page Controller
-// =============================================================================
-
-final class InvoicesPage {
+	private const STATUS_VARIANTS = [
+		InvoicePostType::STATUS_DRAFT       => 'muted',
+		InvoicePostType::STATUS_SENT        => 'info',
+		InvoicePostType::STATUS_PAID        => 'paid',
+		InvoicePostType::STATUS_EXPIRED     => 'expired',
+		InvoicePostType::STATUS_VOID        => 'void',
+		InvoicePostType::STATUS_SEND_FAILED => 'failed',
+	];
 
 	/**
 	 * Registers AJAX hooks. Called by Admin::init().
@@ -306,10 +98,9 @@ final class InvoicesPage {
 	// ---------------------------------------------------------------------------
 
 	private function render_list(): void {
-		$create_url = add_query_arg( [
-			'page'   => 'gg-booking-invoices',
-			'action' => 'create',
-		], admin_url( 'admin.php' ) );
+		$list_url   = add_query_arg( 'page', 'gg-booking-invoices', admin_url( 'admin.php' ) );
+		$create_url = add_query_arg( 'action', 'create', $list_url );
+		$action     = Ui::page_action( __( 'Create Invoice', 'gather-grove-booking' ), $create_url );
 
 		// Welcome empty state — no invoice posts exist in any status.
 		// Shown before the status tabs + search so new studios get a clear
@@ -320,55 +111,285 @@ final class InvoicesPage {
 		// exclude_from_search, which 'any' honours — so the old check kept
 		// rendering the welcome screen forever once real invoices existed.
 		$any_invoice = Invoice::query( [ 'per_page' => 1, 'paged' => 1 ] );
+		$total_ever  = (int) ( $any_invoice['total'] ?? 0 );
 
-		if ( 0 === (int) ( $any_invoice['total'] ?? 0 ) ) {
-			?>
-			<div class="wrap">
-				<h1 class="wp-heading-inline"><?php esc_html_e( 'Invoices', 'gather-grove-booking' ); ?></h1>
-				<a href="<?php echo esc_url( $create_url ); ?>" class="page-title-action">
-					<?php esc_html_e( 'Create Invoice', 'gather-grove-booking' ); ?>
-				</a>
-				<hr class="wp-header-end">
+		if ( 0 === $total_ever ) {
+			Ui::page_open( __( 'Invoices', 'gather-grove-booking' ), $action );
+			$this->maybe_show_transient_notice();
+			Ui::empty_state(
+				__( 'No invoices yet.', 'gather-grove-booking' ),
+				__( 'Create and send invoices to clients directly from their client detail page, or use the Create Invoice button above.', 'gather-grove-booking' ),
+				sprintf( '<a href="%s" class="button button-primary">%s</a>', esc_url( $create_url ), esc_html__( 'Create Your First Invoice', 'gather-grove-booking' ) ),
+				'📄'
+			);
+			Ui::page_close();
 
-				<?php $this->maybe_show_transient_notice(); ?>
-
-				<div class="gg-empty-state">
-					<span class="gg-empty-state__icon" aria-hidden="true">📄</span>
-					<h3 class="gg-empty-state__title"><?php esc_html_e( 'No invoices yet.', 'gather-grove-booking' ); ?></h3>
-					<p class="gg-empty-state__description"><?php esc_html_e( 'Create and send invoices to clients directly from their client detail page, or use the Create Invoice button above.', 'gather-grove-booking' ); ?></p>
-					<a href="<?php echo esc_url( $create_url ); ?>" class="button button-primary">
-						<?php esc_html_e( 'Create Your First Invoice', 'gather-grove-booking' ); ?>
-					</a>
-				</div>
-			</div>
-			<?php
 			return;
 		}
 
-		$list_table = new Invoices_List_Table();
-		$list_table->prepare_items();
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only filters of a list screen.
+		$status    = sanitize_text_field( wp_unslash( $_GET['invoice_status'] ?? 'any' ) );
+		$client_id = absint( $_GET['client_id'] ?? 0 );
+		$search    = sanitize_text_field( wp_unslash( $_GET['s'] ?? '' ) );
+		// phpcs:enable
 
-		?>
-		<div class="wrap">
-			<h1 class="wp-heading-inline"><?php esc_html_e( 'Invoices', 'gather-grove-booking' ); ?></h1>
-			<a href="<?php echo esc_url( $create_url ); ?>" class="page-title-action">
-				<?php esc_html_e( 'Create Invoice', 'gather-grove-booking' ); ?>
-			</a>
-			<hr class="wp-header-end">
+		if ( ! array_key_exists( $status, self::STATUS_TABS ) ) {
+			$status = 'any';
+		}
 
-			<?php $this->maybe_show_transient_notice(); ?>
+		// One URL carrying every current filter: the sort headings add
+		// orderby/order to it, the pager adds paged.
+		$filter_url = $list_url;
+		if ( 'any' !== $status ) {
+			$filter_url = add_query_arg( 'invoice_status', $status, $filter_url );
+		}
+		if ( $client_id > 0 ) {
+			$filter_url = add_query_arg( 'client_id', $client_id, $filter_url );
+		}
+		if ( '' !== $search ) {
+			$filter_url = add_query_arg( 's', $search, $filter_url );
+		}
 
-			<?php $list_table->render_status_tabs(); ?>
+		$sort      = Ui::sort_state( [ 'date' ], 'date', 'desc', $filter_url );
+		$paged     = Ui::page_number();
+		$pager_url = add_query_arg( [ 'orderby' => $sort['orderby'], 'order' => $sort['order'] ], $filter_url );
 
-			<form method="get">
-				<input type="hidden" name="page" value="gg-booking-invoices">
-				<?php
-				$list_table->search_box( esc_html__( 'Search Invoices', 'gather-grove-booking' ), 'gg-booking-invoice-search' );
-				$list_table->display();
-				?>
-			</form>
-		</div>
-		<?php
+		$result = Invoice::query( [
+			'status'    => $status,
+			'client_id' => $client_id,
+			'per_page'  => self::PER_PAGE,
+			'paged'     => $paged,
+			'orderby'   => $sort['orderby'],
+			'order'     => strtoupper( $sort['order'] ),
+			'search'    => $search,
+		] );
+
+		$items    = (array) ( $result['items'] ?? [] );
+		$total    = (int) ( $result['total'] ?? 0 );
+		$currency = (string) SettingsManager::get( 'general.currency', 'USD' );
+
+		// One user-cache fill for every client on the page and one post prime
+		// for the linked packages / enrolments — client_cell() and
+		// linked_cell() below then read the cache instead of querying per row.
+		if ( function_exists( 'cache_users' ) ) {
+			cache_users( array_map( static fn( object $i ): int => (int) ( $i->gg_invoice_client_id ?? 0 ), $items ) );
+		}
+		RowCachePrimer::prime_posts( array_map(
+			static fn( object $i ): int => 'booking' === (string) ( $i->gg_invoice_linked_type ?? '' ) ? 0 : (int) ( $i->gg_invoice_linked_id ?? 0 ),
+			$items
+		) );
+
+		Ui::page_open(
+			__( 'Invoices', 'gather-grove-booking' ),
+			$action,
+			$total_ever,
+			__( 'Every invoice the studio has raised. Send one by email, copy its payment link, or void it once it no longer applies.', 'gather-grove-booking' )
+		);
+		$this->maybe_show_transient_notice();
+		$this->render_status_tabs( $status, $list_url );
+
+		Ui::card_open( '', '', '', 'gg-booking-card--table' );
+
+		// One GET form carries the search, the bulk action and the selected
+		// rows — the bulk handler reads action/action2, invoice[] and the
+		// bulk-invoices nonce from the query string.
+		echo '<form method="get">';
+		echo '<input type="hidden" name="page" value="gg-booking-invoices">';
+		if ( 'any' !== $status ) {
+			echo '<input type="hidden" name="invoice_status" value="' . esc_attr( $status ) . '">';
+		}
+		if ( $client_id > 0 ) {
+			echo '<input type="hidden" name="client_id" value="' . esc_attr( (string) $client_id ) . '">';
+		}
+		echo '<input type="hidden" name="orderby" value="' . esc_attr( $sort['orderby'] ) . '">';
+		echo '<input type="hidden" name="order" value="' . esc_attr( $sort['order'] ) . '">';
+		wp_nonce_field( 'bulk-invoices' );
+
+		Ui::toolbar_open();
+		printf(
+			'<label class="screen-reader-text" for="gg-booking-invoice-search">%s</label><input type="search" id="gg-booking-invoice-search" name="s" value="%s" placeholder="%s">',
+			esc_html__( 'Search Invoices', 'gather-grove-booking' ),
+			esc_attr( $search ),
+			esc_attr__( 'Search invoices…', 'gather-grove-booking' )
+		);
+		printf( '<button type="submit" class="button">%s</button>', esc_html__( 'Search Invoices', 'gather-grove-booking' ) );
+		Ui::toolbar_close();
+
+		Ui::table_open(
+			[
+				[ 'check' => true ],
+				__( 'Invoice #', 'gather-grove-booking' ),
+				__( 'Client', 'gather-grove-booking' ),
+				__( 'Amount', 'gather-grove-booking' ),
+				__( 'Status', 'gather-grove-booking' ),
+				__( 'Linked To', 'gather-grove-booking' ),
+				[
+					'label' => __( 'Created', 'gather-grove-booking' ),
+					'sort'  => 'date',
+				],
+				'',
+			],
+			$sort,
+			'gg-booking-invoices-table'
+		);
+
+		if ( empty( $items ) ) {
+			Ui::empty_row( __( 'No invoices match these filters.', 'gather-grove-booking' ), 8 );
+		}
+
+		foreach ( $items as $item ) {
+			$edit_url = add_query_arg( [ 'action' => 'edit', 'invoice_id' => (int) $item->id ], $list_url );
+			$number   = (string) $item->gg_invoice_number;
+
+			echo '<tr>';
+			Ui::row_check( 'invoice[]', (int) $item->id, sprintf(
+				/* translators: %s: invoice number */
+				__( 'Select invoice %s', 'gather-grove-booking' ),
+				$number
+			) );
+
+			printf( '<td class="gg-booking-table__primary"><a href="%s">%s</a></td>', esc_url( $edit_url ), esc_html( $number ) );
+
+			echo '<td>';
+			$this->client_cell( (int) $item->gg_invoice_client_id );
+			echo '</td>';
+
+			echo '<td><strong>' . esc_html( CurrencyHelper::format( $item->gg_invoice_amount, $currency ) ) . '</strong></td>';
+
+			echo '<td>';
+			$this->status_badge( (string) $item->post_status );
+			echo '</td>';
+
+			echo '<td>' . esc_html( $this->linked_cell( (string) $item->gg_invoice_linked_type, (int) $item->gg_invoice_linked_id ) ) . '</td>';
+			echo '<td>' . esc_html( $this->format_datetime( (string) $item->post_date, false ) ) . '</td>';
+
+			echo '<td>';
+			Ui::row_actions( $this->row_actions_html( $item, $edit_url ) );
+			echo '</td>';
+			echo '</tr>';
+		}
+
+		Ui::table_close();
+		Ui::bulk_bar( [ 'void' => __( 'Mark Void', 'gather-grove-booking' ) ], 'action' );
+		Ui::pager( $total, self::PER_PAGE, $paged, $pager_url );
+		echo '</form>';
+
+		Ui::card_close();
+		Ui::page_close();
+
+		// Select-all for the bulk checkboxes: the heading's checkbox drives
+		// every row's. Scoped to this table by id.
+		echo '<script>(function(){var t=document.getElementById("gg-booking-invoices-table");if(!t){return;}var a=t.querySelector(".gg-booking-table__select-all");if(!a){return;}a.addEventListener("change",function(){t.querySelectorAll(".gg-booking-table__select").forEach(function(c){c.checked=a.checked;});});})();</script>';
+	}
+
+	/**
+	 * The status views above the list. Same query args as before — each tab
+	 * is page + invoice_status, so a tab clears the search and client filter.
+	 */
+	private function render_status_tabs( string $current, string $list_url ): void {
+		echo '<ul class="subsubsub">';
+		$tabs = [];
+		foreach ( self::STATUS_TABS as $slug => $label ) {
+			$tabs[] = sprintf(
+				'<li><a href="%s"%s>%s</a></li>',
+				esc_url( add_query_arg( 'invoice_status', $slug, $list_url ) ),
+				$current === $slug ? ' class="current"' : '',
+				esc_html( $label )
+			);
+		}
+		echo wp_kses( implode( ' | ', $tabs ), \GatherGrove\Booking\Utilities\WidgetKses::allowed() );
+		echo '</ul>';
+	}
+
+	/**
+	 * The client's display name, or a muted "Unknown" when the user is gone.
+	 */
+	private function client_cell( int $user_id ): void {
+		$user = get_userdata( $user_id );
+		if ( ! $user ) {
+			Ui::muted( __( 'Unknown', 'gather-grove-booking' ) );
+
+			return;
+		}
+		echo esc_html( $user->display_name );
+	}
+
+	/**
+	 * The invoice status pill.
+	 */
+	private function status_badge( string $post_status ): void {
+		Ui::badge( Invoice::status_label( $post_status ), self::STATUS_VARIANTS[ $post_status ] ?? 'neutral' );
+	}
+
+	/**
+	 * What the invoice is linked to. Plain text; the caller escapes.
+	 */
+	private function linked_cell( string $type, int $id ): string {
+		if ( '' === $type || $id <= 0 ) {
+			return '—';
+		}
+
+		if ( 'booking' === $type ) {
+			return sprintf(
+				/* translators: %d: booking ID number */
+				__( 'Booking #%d', 'gather-grove-booking' ),
+				$id
+			);
+		}
+
+		$post = get_post( $id );
+		if ( ! $post ) {
+			return ucfirst( $type ) . ' #' . $id . ' (deleted)';
+		}
+
+		return ucfirst( $type ) . ': ' . html_entity_decode( get_the_title( $post ) );
+	}
+
+	/**
+	 * A UTC DB datetime in the studio's timezone and format, or the raw
+	 * value when it cannot be parsed. Plain text; the caller escapes.
+	 */
+	private function format_datetime( string $utc, bool $with_time ): string {
+		$format = (string) SettingsManager::get( 'general.date_format', get_option( 'date_format', 'F j, Y' ) );
+		if ( $with_time ) {
+			$format .= ' ' . (string) SettingsManager::get( 'general.time_format', 'g:i a' );
+		}
+
+		try {
+			return DateTimeHelper::to_local(
+				DateTimeHelper::from_db( $utc ),
+				DateTimeHelper::get_site_timezone()
+			)->format( $format );
+		} catch ( \Throwable $e ) {
+			return $utc;
+		}
+	}
+
+	/**
+	 * The row's inline actions: View, Send (when sendable) and Copy URL (when
+	 * a payment link exists). Already-escaped markup for {@see Ui::row_actions()}.
+	 * The Send + Copy buttons keep the classes and data attributes
+	 * invoice-admin.js reads.
+	 */
+	private function row_actions_html( object $item, string $edit_url ): string {
+		$actions = [];
+
+		$actions[] = '<a href="' . esc_url( $edit_url ) . '">' . esc_html__( 'View', 'gather-grove-booking' ) . '</a>';
+
+		if ( Invoice::can_send( $item->post_status ) ) {
+			$actions[] = '<button type="button" class="button button-small gg-booking-send-invoice" data-invoice-id="' . absint( $item->id ) . '">'
+				. esc_html__( 'Send', 'gather-grove-booking' ) . '</button>';
+		}
+
+		if ( InvoicePostType::STATUS_SENT === $item->post_status || InvoicePostType::STATUS_PAID === $item->post_status ) {
+			$url = (string) $item->gg_invoice_stripe_link_url;
+			if ( '' !== $url ) {
+				$actions[] = '<button type="button" class="button button-small gg-booking-copy-url" data-url="' . esc_attr( $url ) . '">'
+					. esc_html__( 'Copy URL', 'gather-grove-booking' ) . '</button>';
+			}
+		}
+
+		return implode( '', $actions );
 	}
 
 	// ---------------------------------------------------------------------------
@@ -384,13 +405,10 @@ final class InvoicesPage {
 		$prefill_client_id = absint( $_GET['client_id'] ?? 0 );
 		$prefill_user      = $prefill_client_id > 0 ? get_userdata( $prefill_client_id ) : null;
 
+		Ui::page_open( __( 'Create Invoice', 'gather-grove-booking' ) );
+		echo '<a class="gg-booking-back-link" href="' . esc_url( $back ) . '">&larr; ' . esc_html__( 'Back to Invoices', 'gather-grove-booking' ) . '</a>';
+		Ui::card_open( '', '', '', 'gg-booking-form-card', 'gg-booking-invoice-create-form' );
 		?>
-		<div class="wrap">
-			<h1><?php esc_html_e( 'Create Invoice', 'gather-grove-booking' ); ?></h1>
-			<hr class="wp-header-end">
-			<a href="<?php echo esc_url( $back ); ?>">&larr; <?php esc_html_e( 'Back to Invoices', 'gather-grove-booking' ); ?></a>
-
-			<div id="gg-booking-invoice-create-form" class="gg-booking-admin-card" style="max-width:700px; margin-top:20px;">
 				<table class="form-table">
 					<tr>
 						<th scope="row"><label for="gg-booking-invoice-client"><?php esc_html_e( 'Client', 'gather-grove-booking' ); ?> <span class="required">*</span></label></th>
@@ -445,7 +463,7 @@ final class InvoicesPage {
 					</tr>
 				</table>
 
-				<div class="gg-booking-admin-card__footer" style="padding:16px 0; border-top:1px solid #e0e0e0; margin-top:16px;">
+				<div class="gg-booking-form-actions">
 					<button type="button" id="gg-booking-invoice-save-draft" class="button button-primary"
 						data-nonce="<?php echo esc_attr( $nonce ); ?>">
 						<?php esc_html_e( 'Save Draft', 'gather-grove-booking' ); ?>
@@ -454,11 +472,11 @@ final class InvoicesPage {
 						data-nonce="<?php echo esc_attr( $nonce ); ?>">
 						<?php esc_html_e( 'Save & Send', 'gather-grove-booking' ); ?>
 					</button>
-					<span id="gg-booking-invoice-create-feedback" style="margin-left:12px;"></span>
+					<span id="gg-booking-invoice-create-feedback" class="gg-booking-form-actions__feedback" aria-live="polite"></span>
 				</div>
-			</div>
-		</div>
 		<?php
+		Ui::card_close();
+		Ui::page_close();
 	}
 
 	// ---------------------------------------------------------------------------
@@ -473,47 +491,37 @@ final class InvoicesPage {
 			return;
 		}
 
-		$user      = get_userdata( $invoice->gg_invoice_client_id );
-		$nonce     = wp_create_nonce( 'gather_grove_invoice_action' );
-		$back      = add_query_arg( 'page', 'gg-booking-invoices', admin_url( 'admin.php' ) );
-		$timezone  = DateTimeHelper::get_site_timezone();
-		$date_fmt  = SettingsManager::get( 'general.date_format', 'F j, Y' );
-		$time_fmt  = SettingsManager::get( 'general.time_format', 'g:i a' );
-		$currency  = SettingsManager::get( 'general.currency', 'USD' );
+		$user     = get_userdata( $invoice->gg_invoice_client_id );
+		$nonce    = wp_create_nonce( 'gather_grove_invoice_action' );
+		$back     = add_query_arg( 'page', 'gg-booking-invoices', admin_url( 'admin.php' ) );
+		$currency = (string) SettingsManager::get( 'general.currency', 'USD' );
 
 		$payment_url = (string) $invoice->gg_invoice_stripe_link_url;
 
-		?>
-		<div class="wrap">
-			<h1>
-				<?php
-				printf(
-					/* translators: %s: invoice number */
-					esc_html__( 'Invoice %s', 'gather-grove-booking' ),
-					esc_html( $invoice->gg_invoice_number )
-				);
-				?>
-			</h1>
-			<hr class="wp-header-end">
-			<a href="<?php echo esc_url( $back ); ?>">&larr; <?php esc_html_e( 'Back to Invoices', 'gather-grove-booking' ); ?></a>
+		Ui::page_open( sprintf(
+			/* translators: %s: invoice number */
+			__( 'Invoice %s', 'gather-grove-booking' ),
+			(string) $invoice->gg_invoice_number
+		) );
+		echo '<a class="gg-booking-back-link" href="' . esc_url( $back ) . '">&larr; ' . esc_html__( 'Back to Invoices', 'gather-grove-booking' ) . '</a>';
 
-			<div class="gg-booking-admin-card" style="max-width:700px; margin-top:20px;">
+		echo '<div class="gg-booking-detail-grid">';
+
+		// ---- Details ----
+		Ui::card_open( __( 'Details', 'gather-grove-booking' ) );
+		?>
 				<table class="form-table">
 					<tr>
 						<th><?php esc_html_e( 'Status', 'gather-grove-booking' ); ?></th>
-						<td>
-							<span class="gg-badge gg-badge--invoice-<?php echo esc_attr( str_replace( 'gg_', '', $invoice->post_status ) ); ?>">
-								<?php echo esc_html( Invoice::status_label( $invoice->post_status ) ); ?>
-							</span>
-						</td>
+						<td><?php $this->status_badge( (string) $invoice->post_status ); ?></td>
 					</tr>
 					<tr>
 						<th><?php esc_html_e( 'Client', 'gather-grove-booking' ); ?></th>
 						<td>
 							<?php if ( $user ) : ?>
-								<?php echo esc_html( $user->display_name ); ?> (<?php echo esc_html( $user->user_email ); ?>)
+								<?php echo esc_html( $user->display_name ); ?> <?php Ui::muted( $user->user_email ); ?>
 							<?php else : ?>
-								<em><?php esc_html_e( 'Unknown', 'gather-grove-booking' ); ?></em>
+								<?php Ui::muted( __( 'Unknown', 'gather-grove-booking' ) ); ?>
 							<?php endif; ?>
 						</td>
 					</tr>
@@ -551,90 +559,60 @@ final class InvoicesPage {
 					</tr>
 					<?php endif; ?>
 				</table>
+		<?php
+		Ui::card_close();
 
-				<h3 style="margin-top:24px;"><?php esc_html_e( 'Timeline', 'gather-grove-booking' ); ?></h3>
+		// ---- Timeline ----
+		Ui::card_open( __( 'Timeline', 'gather-grove-booking' ) );
+		?>
 				<table class="form-table">
 					<tr>
 						<th><?php esc_html_e( 'Created', 'gather-grove-booking' ); ?></th>
-						<td>
-							<?php
-							try {
-								$created_formatted = DateTimeHelper::to_local(
-									DateTimeHelper::from_db( $invoice->post_date ),
-									$timezone
-								)->format( $date_fmt . ' ' . $time_fmt );
-							} catch ( \Throwable $e ) {
-								$created_formatted = $invoice->post_date;
-							}
-							echo esc_html( $created_formatted );
-							?>
-						</td>
+						<td><?php echo esc_html( $this->format_datetime( (string) $invoice->post_date, true ) ); ?></td>
 					</tr>
 					<?php if ( '' !== (string) $invoice->gg_invoice_sent_at ) : ?>
 					<tr>
 						<th><?php esc_html_e( 'Sent', 'gather-grove-booking' ); ?></th>
-						<td>
-							<?php
-							try {
-								$sent_formatted = DateTimeHelper::to_local(
-									DateTimeHelper::from_db( $invoice->gg_invoice_sent_at ),
-									$timezone
-								)->format( $date_fmt . ' ' . $time_fmt );
-							} catch ( \Throwable $e ) {
-								$sent_formatted = $invoice->gg_invoice_sent_at;
-							}
-							echo esc_html( $sent_formatted );
-							?>
-						</td>
+						<td><?php echo esc_html( $this->format_datetime( (string) $invoice->gg_invoice_sent_at, true ) ); ?></td>
 					</tr>
 					<?php endif; ?>
 					<?php if ( '' !== (string) $invoice->gg_invoice_paid_at ) : ?>
 					<tr>
 						<th><?php esc_html_e( 'Paid', 'gather-grove-booking' ); ?></th>
-						<td>
-							<?php
-							try {
-								$paid_formatted = DateTimeHelper::to_local(
-									DateTimeHelper::from_db( $invoice->gg_invoice_paid_at ),
-									$timezone
-								)->format( $date_fmt . ' ' . $time_fmt );
-							} catch ( \Throwable $e ) {
-								$paid_formatted = $invoice->gg_invoice_paid_at;
-							}
-							echo esc_html( $paid_formatted );
-							?>
-						</td>
+						<td><?php echo esc_html( $this->format_datetime( (string) $invoice->gg_invoice_paid_at, true ) ); ?></td>
 					</tr>
 					<?php endif; ?>
 					<tr>
 						<th><?php esc_html_e( 'Expires', 'gather-grove-booking' ); ?></th>
-						<td>
-							<?php
-							try {
-								$expires_formatted = DateTimeHelper::to_local(
-									DateTimeHelper::from_db( $invoice->gg_invoice_expires_at ),
-									$timezone
-								)->format( $date_fmt . ' ' . $time_fmt );
-							} catch ( \Throwable $e ) {
-								$expires_formatted = $invoice->gg_invoice_expires_at;
-							}
-							echo esc_html( $expires_formatted );
-							?>
-						</td>
+						<td><?php echo esc_html( $this->format_datetime( (string) $invoice->gg_invoice_expires_at, true ) ); ?></td>
 					</tr>
 				</table>
+		<?php
+		Ui::card_close();
 
-				<?php if ( '' !== $payment_url ) : ?>
-				<h3 style="margin-top:24px;"><?php esc_html_e( 'Payment Link', 'gather-grove-booking' ); ?></h3>
-				<div style="display:flex; align-items:center; gap:8px; margin-bottom:16px;">
+		echo '</div>';
+
+		// ---- Payment link ----
+		if ( '' !== $payment_url ) {
+			Ui::card_open( __( 'Payment Link', 'gather-grove-booking' ) );
+			?>
+				<div class="gg-booking-invoice-link-row">
 					<input type="text" value="<?php echo esc_attr( $payment_url ); ?>" class="regular-text gg-booking-flex-1" readonly>
 					<button type="button" class="button gg-booking-copy-url" data-url="<?php echo esc_attr( $payment_url ); ?>">
 						<?php esc_html_e( 'Copy', 'gather-grove-booking' ); ?>
 					</button>
 				</div>
-				<?php endif; ?>
+			<?php
+			Ui::card_close();
+		}
 
-				<div class="gg-booking-admin-card__footer" style="padding:16px 0; border-top:1px solid #e0e0e0; margin-top:16px; display:flex; gap:8px;">
+		// ---- Actions ----
+		// The buttons keep the ids, classes and data attributes invoice-admin.js
+		// reads (#gg-booking-invoice-gen-link, .gg-booking-send-invoice,
+		// #gg-booking-invoice-void, #gg-booking-invoice-detail-feedback).
+		Ui::card_open( __( 'Actions', 'gather-grove-booking' ) );
+		?>
+				<div class="gg-booking-form-actions gg-booking-form-actions--flush">
 					<?php if ( Invoice::can_send( $invoice->post_status ) ) : ?>
 						<?php if ( '' === $payment_url ) : ?>
 							<button type="button" id="gg-booking-invoice-gen-link" class="button"
@@ -658,12 +636,17 @@ final class InvoicesPage {
 						</button>
 					<?php endif; ?>
 
-					<span id="gg-booking-invoice-detail-feedback" style="margin-left:12px; line-height:30px;"></span>
+					<?php if ( ! Invoice::can_send( $invoice->post_status ) && ! Invoice::can_void( $invoice->post_status ) ) : ?>
+						<?php Ui::muted( __( 'No actions apply to this invoice in its current status.', 'gather-grove-booking' ) ); ?>
+					<?php endif; ?>
+
+					<span id="gg-booking-invoice-detail-feedback" class="gg-booking-form-actions__feedback" aria-live="polite"></span>
 				</div>
-			</div>
-		</div>
 		<?php
+		Ui::card_close();
+		Ui::page_close();
 	}
+
 
 	// ---------------------------------------------------------------------------
 	// Bulk actions

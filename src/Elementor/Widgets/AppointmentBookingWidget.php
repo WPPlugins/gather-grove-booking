@@ -83,7 +83,17 @@ final class AppointmentBookingWidget extends \Elementor\Widget_Base {
 	}
 
 	public function get_script_depends(): array {
-		return [ 'gather-grove-appointment-booking' ];
+		return [ 'gather-grove-booking-core', 'gather-grove-appointment-booking' ];
+	}
+
+	/**
+	 * Rule 4 — the shared stylesheet loads only when a Booking widget is on
+	 * the page: declared here, enqueued by Elementor at render.
+	 *
+	 * @return string[]
+	 */
+	public function get_style_depends(): array {
+		return [ 'gather-grove-booking' ];
 	}
 
 	// -------------------------------------------------------------------
@@ -235,6 +245,16 @@ final class AppointmentBookingWidget extends \Elementor\Widget_Base {
 			'label'   => esc_html__( 'Show Duration', 'gather-grove-booking' ),
 			'type'    => \Elementor\Controls_Manager::SWITCHER,
 			'default' => 'yes',
+		] );
+
+		// Promo codes (#181). Mirrors the booking form's show_promo_code toggle.
+		// Even when on, the row renders only if at least one active code can
+		// apply to appointments — studios without codes never see an empty field.
+		$this->add_control( 'show_promo_code', [
+			'label'       => esc_html__( 'Show Promo Code Field', 'gather-grove-booking' ),
+			'type'        => \Elementor\Controls_Manager::SWITCHER,
+			'default'     => 'yes',
+			'description' => esc_html__( 'Shown only when an active promo code applies to appointments.', 'gather-grove-booking' ),
 		] );
 
 		
@@ -1940,6 +1960,16 @@ final class AppointmentBookingWidget extends \Elementor\Widget_Base {
 		if ( $price <= 0 ) {
 			echo '<option value="free" selected>' . esc_html__( 'Free', 'gather-grove-booking' ) . '</option>';
 		} else {
+			// Service Packs (#70): one option per owned, live pack that covers
+			// this service — "Use <Pack> (N of M remaining)". Offered for the
+			// viewer (self) only in v1 and selected by default; the member
+			// selector JS drops these options while a household member is
+			// picked. Guests never see packs. memberships-and-packs
+			
+			$has_pack_opt = false;
+			$bundle_offers = [];
+			
+
 			$balance_covers   = $balance >= $price;
 			// Guests have no studio-credit account, so never offer balance to
 			// them (Phase 2.2) — they pay by card or it's free.
@@ -1967,7 +1997,7 @@ final class AppointmentBookingWidget extends \Elementor\Widget_Base {
 				printf(
 					'<option value="balance" data-balance-client-id="%d" data-balance-owner="self"%s>%s</option>',
 					(int) $client_id,
-					$has_stripe ? '' : ' selected',
+					( $has_stripe || $has_pack_opt ) ? '' : ' selected',
 					esc_html( $label )
 				);
 			}
@@ -1987,11 +2017,19 @@ final class AppointmentBookingWidget extends \Elementor\Widget_Base {
 						CurrencyHelper::format( $price, $currency )
 					);
 				}
-				printf( '<option value="stripe" selected>%s</option>', esc_html( $stripe_label ) );
+				printf( '<option value="stripe"%s>%s</option>', $has_pack_opt ? '' : ' selected', esc_html( $stripe_label ) );
+			}
+
+			foreach ( $bundle_offers as $pack ) {
+				self::render_bundle_option( (int) $pack->package_id );
 			}
 		}
 
 		echo '</select>';
+
+		if ( ! empty( $bundle_offers ) ) {
+			self::render_bundle_block( $currency );
+		}
 
 		if ( $deposit['has_deposit'] ) {
 			echo '<p class="gg-booking-appointment-deposit-note" data-payment-hint="stripe">';
@@ -2005,6 +2043,12 @@ final class AppointmentBookingWidget extends \Elementor\Widget_Base {
 		}
 
 		echo '</div>';
+
+		// Promo code row (#181) — own block, own JS wiring (wirePromo in
+		// gg-booking-appointment-booking.js). Rendered for guests and members.
+		if ( $price > 0 && 'yes' === ( $settings['show_promo_code'] ?? 'yes' ) && self::appointment_promos_available() ) {
+			self::render_promo_row( $service_id, $price, $currency, $deposit );
+		}
 
 		// Stripe card mount — present only when configured. Hidden until method=stripe.
 		if ( $has_stripe && $price > 0 ) {
@@ -2054,6 +2098,113 @@ final class AppointmentBookingWidget extends \Elementor\Widget_Base {
 		}
 
 		echo '<div class="gg-booking-appointment-feedback" role="status"></div>';
+		echo '</div>';
+	}
+
+	/**
+	 * One "Buy a session bundle (<Pack>)" payment option (1.151.0). The data-*
+	 * attributes drive the inline quantity block (wireBundlePurchase in
+	 * gg-booking-appointment-booking.js); the server recomputes every figure
+	 * from the package meta and never trusts them (rule 68).
+	 */
+	private static function render_bundle_option( int $package_id ): void {
+		$title       = html_entity_decode( get_the_title( $package_id ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+		$variable    = PackageService::is_variable_quantity( $package_id );
+		[ $min, $max ] = PackageService::quantity_bounds( $package_id );
+		$unit_price  = (float) get_post_meta( $package_id, 'gg_package_price', true );
+		$per_unit    = absint( get_post_meta( $package_id, 'gg_package_sessions', true ) );
+
+		printf(
+			'<option value="purchase_package" data-purchase-package-id="%d" data-variable-qty="%s" data-qty-min="%d" data-qty-max="%d" data-unit-price="%s" data-sessions-per-unit="%d" data-fixed-sessions="%d" data-fixed-price="%s">%s</option>',
+			absint( $package_id ),
+			$variable ? '1' : '0',
+			absint( $min ),
+			absint( $max ),
+			esc_attr( number_format( $unit_price, 2, '.', '' ) ),
+			absint( $per_unit ),
+			absint( $per_unit ),
+			esc_attr( number_format( $unit_price, 2, '.', '' ) ),
+			esc_html( sprintf(
+				/* translators: %s: pack name */
+				__( 'Buy a session bundle (%s)', 'gather-grove-booking' ),
+				$title
+			) )
+		);
+	}
+
+	/**
+	 * The inline block under the payment select for a bundle purchase: a −/+
+	 * quantity stepper (variable packs only) and the live "N sessions × $111 =
+	 * $333 · 1 used for this appointment, N−1 saved for later" line. Hidden
+	 * until a bundle option is selected.
+	 */
+	private static function render_bundle_block( string $currency ): void {
+		printf( '<div class="gg-booking-appointment-bundle" data-currency="%s" style="display:none;">', esc_attr( $currency ) );
+		echo '<div class="gg-booking-appointment-bundle-stepper gg-booking-package-card__qty-stepper">';
+		echo '<label class="gg-booking-appointment-bundle-label" for="gg-booking-appt-bundle-qty">' . esc_html__( 'Sessions', 'gather-grove-booking' ) . '</label>';
+		echo '<button type="button" class="gg-booking-package-card__qty-btn gg-booking-appointment-bundle-minus" aria-label="' . esc_attr__( 'Fewer sessions', 'gather-grove-booking' ) . '">&minus;</button>';
+		echo '<input type="number" id="gg-booking-appt-bundle-qty" class="gg-booking-package-card__qty-input gg-booking-appointment-bundle-qty" inputmode="numeric" value="1" min="1" />';
+		echo '<button type="button" class="gg-booking-package-card__qty-btn gg-booking-appointment-bundle-plus" aria-label="' . esc_attr__( 'More sessions', 'gather-grove-booking' ) . '">+</button>';
+		echo '</div>';
+		echo '<p class="gg-booking-appointment-bundle-summary" role="status"></p>';
+		echo '</div>';
+	}
+
+	/**
+	 * True when at least one active promo code can apply to appointments
+	 * (applies_to 'all' or 'appointments'). One cheap COUNT — gates the promo
+	 * row so a studio with no codes never renders an empty field.
+	 */
+	private static function appointment_promos_available(): bool {
+		global $wpdb;
+		$table = \GatherGrove\Booking\Models\DbTables::promo_codes();
+		return (int) $wpdb->get_var( $wpdb->prepare(
+			"SELECT COUNT(*) FROM %i WHERE active = 1 AND applies_to IN ('all', 'appointments')", $table )) > 0;
+	}
+
+	/**
+	 * The promo input + Apply + feedback + live Total line (#181). The data-*
+	 * attributes carry what the JS needs to recompute the total and the
+	 * deposit client-side after /promo/validate answers; the server recomputes
+	 * both from the service price regardless (rule 68).
+	 *
+	 * @param array{has_deposit:bool,deposit_amount:float,total_amount:float,balance_due:float,type:string} $deposit
+	 */
+	private static function render_promo_row( int $service_id, float $price, string $currency, array $deposit ): void {
+		$deposit_type  = (string) get_post_meta( $service_id, 'gg_service_deposit_type', true );
+		$deposit_value = (float) get_post_meta( $service_id, 'gg_service_deposit_value', true );
+
+		printf(
+			'<div class="gg-booking-promo-row gg-booking-appointment-promo" data-gg-appt-promo="1" data-service-id="%d" data-price="%s" data-currency="%s" data-deposit-type="%s" data-deposit-value="%s">',
+			absint( $service_id ),
+			esc_attr( number_format( $price, 2, '.', '' ) ),
+			esc_attr( $currency ),
+			esc_attr( in_array( $deposit_type, [ 'percent', 'fixed' ], true ) ? $deposit_type : 'none' ),
+			esc_attr( number_format( $deposit_value, 2, '.', '' ) )
+		);
+		echo '<label class="gg-booking-appointment-promo-label" for="gg-booking-appt-promo-code">' . esc_html__( 'Promo code', 'gather-grove-booking' ) . '</label>';
+		echo '<div class="gg-booking-promo-input-wrap">';
+		echo '<input type="text" id="gg-booking-appt-promo-code" class="gg-booking-input gg-booking-promo-input gg-booking-appointment-promo-input" placeholder="' . esc_attr__( 'Promo code', 'gather-grove-booking' ) . '" autocomplete="off">';
+		echo '<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-promo-apply-btn gg-booking-appointment-promo-apply">' . esc_html__( 'Apply', 'gather-grove-booking' ) . '</button>';
+		echo '</div>';
+		echo '<div class="gg-booking-promo-feedback gg-booking-appointment-promo-feedback" role="status"></div>';
+
+		// Live total. Static markup carries the undiscounted figures; the JS
+		// rewrites the amounts after a code applies (and restores on Remove).
+		echo '<div class="gg-booking-appointment-total" aria-live="polite">';
+		echo '<span class="gg-booking-appointment-total-label">' . esc_html__( 'Total', 'gather-grove-booking' ) . '</span> ';
+		echo '<span class="gg-booking-appointment-total-original" style="display:none;"></span>';
+		echo '<span class="gg-booking-appointment-total-final">' . esc_html( CurrencyHelper::format( $price, $currency ) ) . '</span>';
+		if ( $deposit['has_deposit'] ) {
+			echo '<span class="gg-booking-appointment-total-deposit"> · ';
+			echo esc_html( sprintf(
+				/* translators: %s: deposit amount */
+				__( '%s deposit now', 'gather-grove-booking' ),
+				CurrencyHelper::format( $deposit['deposit_amount'], $currency )
+			) );
+			echo '</span>';
+		}
+		echo '</div>';
 		echo '</div>';
 	}
 
@@ -2648,6 +2799,17 @@ final class AppointmentBookingWidget extends \Elementor\Widget_Base {
 			echo '<label class="gg-booking-appointment-guest-label">' . esc_html__( 'Your email', 'gather-grove-booking' );
 			echo '<input type="email" class="gg-booking-appointment-guest-email" disabled></label>';
 			echo '</div>';
+		}
+
+		// Who is this for? — above Payment Method, matching the live render order.
+		// The live path calls HouseholdSelector::render(); the preview never
+		// called anything, so Show Household Selector did nothing on the canvas
+		// and the selector could not be styled. BookingFormWidget already draws
+		// the same sample, which is why its toggle previewed and this one did
+		// not. Single-select here (an appointment is one person's slot),
+		// unlike the class form's multi-select.
+		if ( ! $is_guest && 'yes' === ( $settings['show_household_selector'] ?? 'yes' ) ) {
+			\GatherGrove\Booking\Frontend\HouseholdSelector::render_editor_sample( false );
 		}
 
 		echo '<div class="gg-booking-appointment-payment">';

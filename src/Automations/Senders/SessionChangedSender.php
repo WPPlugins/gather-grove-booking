@@ -13,7 +13,7 @@
  *
  * Skipped at dispatch when:
  *   - the booking has been cancelled in the meantime
- *   - the underlying session has been deleted
+ *   - the underlying session has been deleted or cancelled
  *   - somehow no payload was provided (cannot show what changed)
  */
 
@@ -56,7 +56,7 @@ final class SessionChangedSender extends AutomationSender {
 		$booking = $wpdb->get_row(
 			$wpdb->prepare(
 				"SELECT b.client_id, b.guest_name, b.guest_email, b.status, b.session_id,
-				        s.class_id
+				        s.class_id, s.status AS session_status
 				 FROM %i b
 				 LEFT JOIN %i s ON s.id = b.session_id
 				 WHERE b.id = %d",
@@ -70,6 +70,11 @@ final class SessionChangedSender extends AutomationSender {
 			return false;
 		}
 		if ( 'cancelled' === ( $booking->status ?? '' ) ) {
+			return false;
+		}
+		// Cancelled after the edit: the cancellation email is the news now,
+		// and an "update" about a class that is off would only confuse.
+		if ( 'scheduled' !== ( $booking->session_status ?? '' ) ) {
 			return false;
 		}
 

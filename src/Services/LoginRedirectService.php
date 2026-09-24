@@ -118,6 +118,38 @@ final class LoginRedirectService {
 	}
 
 	/**
+	 * Where a frontend (REST) login or sign-up lands: the page the visitor was
+	 * sent to sign in FOR, when there is one — otherwise the role page.
+	 *
+	 * 🚨 **The REST login used to call resolve_for_user() alone**, so rule 1 at
+	 * the top of this class held only on wp-login.php. A site whose login page
+	 * is the Login widget (wp-login.php redirects to /sign-in/) dropped every
+	 * `redirect_to`: a Communities invitee with an existing account was seated
+	 * in the room, sent to `/sign-in/?redirect_to=<room>`, signed in, and landed
+	 * on My Account with no way to find the room.
+	 *
+	 * 🔑 Same guard as filter_login_redirect() — this site's frontend only,
+	 * never wp-admin, wp-login.php or another host — plus
+	 * `wp_validate_redirect()`, because this value reaches
+	 * `window.location.href`: a path-only check alone would pass
+	 * `javascript:…`, which has no host. An open redirect straight after a
+	 * login is a phishing primitive.
+	 */
+	public static function resolve_for_request( int $user_id, string $requested ): string {
+		$requested = trim( $requested );
+
+		if ( '' !== $requested ) {
+			$safe = wp_validate_redirect( wp_sanitize_redirect( $requested ), '' );
+
+			if ( '' !== $safe && self::is_frontend_url( $safe ) ) {
+				return $safe;
+			}
+		}
+
+		return self::resolve_for_user( $user_id );
+	}
+
+	/**
 	 * True when $url is on this site's frontend (same host, not under wp-admin).
 	 */
 	private static function is_frontend_url( string $url ): bool {

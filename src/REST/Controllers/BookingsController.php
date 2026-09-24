@@ -37,6 +37,7 @@ use GatherGrove\Booking\Services\PromoCodeService;
 use GatherGrove\Booking\Services\PromoGrantService;
 use GatherGrove\Booking\Services\TransactionService;
 use GatherGrove\Booking\Services\WaitlistService;
+use GatherGrove\Booking\Utilities\ClassPrice;
 use GatherGrove\Booking\Utilities\Logger;
 use GatherGrove\Booking\Utilities\Uuid;
 
@@ -219,6 +220,15 @@ final class BookingsController {
 		$guest_name        = trim( $guest_first_name . ' ' . $guest_last_name );
 		$guest_email       = sanitize_email( (string) $request->get_param( 'guest_email' ) );
 		$guest_phone       = sanitize_text_field( (string) $request->get_param( 'guest_phone' ) );
+
+		// 🚨 An unverified email never resolves a MEMBER's account (audit B6,
+		// now on the class rail too). A returning guest row is fine; an
+		// account somebody has claimed is asked to log in — otherwise a typed
+		// address books under their name, mails them, and used to re-flag
+		// them a guest. See ClientService::email_belongs_to_member().
+		if ( ! is_user_logged_in() && '' !== $guest_email && ClientService::email_belongs_to_member( $guest_email ) ) {
+			return ClientService::login_required_for_existing_email_error();
+		}
 		$booking_type      = sanitize_key( (string) ( $request->get_param( 'booking_type' ) ?: 'dropin' ) );
 		$client_package_id = absint( $request->get_param( 'client_package_id' ) ) ?: null;
 		$group_size        = absint( $request->get_param( 'group_size' ) ) ?: 1;
@@ -256,8 +266,59 @@ final class BookingsController {
 		// client_id below when they choose to spend their own credit on a member.
 		$balance_client_id     = 0;
 
+		// The pack's verified owner, handed to BookingService so the post-commit
+		// deduction is scoped to that row AND that owner (audit B2).
+		$package_client_id     = 0;
+
+		// A gift is bought by someone we know. Anonymous for_someone minted
+		// accounts for arbitrary emails, mailed them, and booked them past the
+		// waiver + intake gates (bypass_waiver / bypass_intake are the gift
+		// contract) — on a $0 class the whole flow completed unauthenticated.
+		if ( $for_someone && ! is_user_logged_in() ) {
+			return new \WP_Error(
+				'gg_login_required_for_gift',
+				__( 'Please log in to book for someone else.', 'gather-grove-booking' ),
+				[ 'status' => 401 ]
+			);
+		}
+
 		if ( $for_someone && ! empty( $recipient_email ) ) {
 			$client_id = \GatherGrove\Booking\Services\ClientService::get_or_create_by_email( $recipient_email, $recipient_name, 'booking', true );
+
+			// Gift funding gate (audit B2). A gift is paid for by the BUYER —
+			// never by the recipient's own pack or balance, because the
+			// recipient is resolved from an unverified email and could be
+			// anyone. So the funding owner is the logged-in actor, full stop:
+			// a pack must belong to the actor (a logged-out buyer has no pack),
+			// and pay-with-balance debits the actor's balance, never the
+			// recipient's. gate_household_funding() with the actor as the
+			// "booked" client expresses exactly that ownership rule.
+			$wp_user_id      = get_current_user_id();
+			$actor_client_id = $wp_user_id > 0 ? ClientService::get_or_create( $wp_user_id ) : null;
+
+			$gate = $this->gate_household_funding(
+				$actor_client_id,
+				$actor_client_id,
+				false,
+				$client_package_id,
+				false,
+				0
+			);
+			if ( is_wp_error( $gate ) ) {
+				return $gate;
+			}
+			$package_client_id = (int) $gate['package_client_id'];
+
+			if ( $pay_with_balance || $pay_with_balance_and_card ) {
+				if ( empty( $actor_client_id ) ) {
+					return new \WP_Error(
+						'gg_balance_requires_login',
+						__( 'Pay with balance requires a logged-in account.', 'gather-grove-booking' ),
+						[ 'status' => 401 ]
+					);
+				}
+				$balance_client_id = (int) $actor_client_id;
+			}
 		} else {
 			$wp_user_id      = get_current_user_id();
 			$actor_client_id = $wp_user_id > 0 ? ClientService::get_or_create( $wp_user_id ) : null;
@@ -307,6 +368,7 @@ final class BookingsController {
 				return $gate;
 			}
 			$balance_client_id = (int) $gate['balance_client_id'];
+			$package_client_id = (int) $gate['package_client_id'];
 		}
 
 		// Memberships are non-transferable — block using a membership to book
@@ -510,21 +572,41 @@ final class BookingsController {
 					$pwyw_min = (float) get_post_meta( $resolved_class_id, 'gg_class_pwyw_min', true );
 					$pwyw_max = (float) get_post_meta( $resolved_class_id, 'gg_class_pwyw_max', true );
 
-					// Stripe minimum is $0.50 (rule 23). Studios can set
-					// any min on the class but the booking floor is 0.50
-					// for any non-zero charge.
-					$effective_min = max( 0.50, $pwyw_min );
+					// $0 IS NOT A SMALL PAYMENT — IT IS NO PAYMENT (rule 135).
+					// Stripe's floor governs money that reaches Stripe, and a
+					// free booking never gets there: `$payment_required` below
+					// is already `$amount > 0.00 && …`, the promo path already
+					// rounds a sub-50c result DOWN to 0.00 rather than
+					// rejecting it, and payment_status is already written
+					// 'free' at `$amount <= 0`. Every sibling floor check in
+					// this method reads `$amount > 0 && $amount < 0.50` — this
+					// one simply never got the guard.
+					//
+					// Opt-in per class, NEVER inferred from a zero minimum:
+					// ClassMetaBox writes gg_class_pwyw_min through
+					// number_format() on every save, so every class that left
+					// the field blank already stores "0.00". Reading that as
+					// consent would silently switch free bookings on for every
+					// studio already running PWYW.
+					if ( $chosen <= 0.0 && ClassPrice::allows_free( $resolved_class_id ) ) {
+						$chosen = 0.0;
+					} else {
+						// Stripe minimum is $0.50 (rule 23). Studios can set
+						// any min on the class but the booking floor is 0.50
+						// for any non-zero charge.
+						$effective_min = max( 0.50, $pwyw_min );
 
-					if ( $chosen < $effective_min ) {
-						return new \WP_Error(
-							'gg_pwyw_below_min',
-							sprintf(
-								/* translators: %s: minimum amount with currency */
-								__( 'Minimum amount is $%s. Please increase the amount.', 'gather-grove-booking' ),
-								number_format( $effective_min, 2 )
-							),
-							[ 'status' => 400 ]
-						);
+						if ( $chosen < $effective_min ) {
+							return new \WP_Error(
+								'gg_pwyw_below_min',
+								sprintf(
+									/* translators: %s: minimum amount with currency */
+									__( 'Minimum amount is $%s. Please increase the amount.', 'gather-grove-booking' ),
+									number_format( $effective_min, 2 )
+								),
+								[ 'status' => 400 ]
+							);
+						}
 					}
 					if ( $pwyw_max > 0 && $chosen > $pwyw_max ) {
 						return new \WP_Error(
@@ -847,6 +929,7 @@ final class BookingsController {
 			'guest_phone'       => $guest_phone,
 			'booking_type'      => $booking_type,
 			'client_package_id' => $client_package_id,
+			'package_client_id' => $package_client_id ?: null,
 			'group_size'        => $group_size,
 			// Me + Guests: named attendees for the extra group seats
 			// (validated above — count matches group_size - 1 when present).
@@ -1565,7 +1648,10 @@ final class BookingsController {
 	 * @param bool     $pay_with_balance     True when payment_method='balance'.
 	 * @param int      $submitted_balance_client_id The balance_client_id from the request (0 = default).
 	 *
-	 * @return array{balance_client_id: int}|\WP_Error
+	 * @return array{balance_client_id: int, package_client_id: int}|\WP_Error
+	 *         package_client_id is the verified owner of the submitted pack (0
+	 *         when no pack was submitted) — BookingService scopes the deduction
+	 *         to it (audit B2).
 	 */
 	private function gate_household_funding(
 		?int $booking_client_id,
@@ -1578,6 +1664,7 @@ final class BookingsController {
 		global $wpdb;
 
 		$booking_client_id = (int) $booking_client_id;
+		$package_client_id = 0;
 
 		// --- Pack ownership gate ---
 		if ( ! empty( $client_package_id ) && $client_package_id > 0 ) {
@@ -1641,6 +1728,8 @@ final class BookingsController {
 					[ 'status' => 403 ]
 				);
 			}
+
+			$package_client_id = $pkg_owner;
 		}
 
 		// --- Balance owner gate ---
@@ -1660,7 +1749,10 @@ final class BookingsController {
 			}
 		}
 
-		return [ 'balance_client_id' => $balance_client_id ];
+		return [
+			'balance_client_id' => $balance_client_id,
+			'package_client_id' => $package_client_id,
+		];
 	}
 
 	/**
@@ -1774,27 +1866,46 @@ final class BookingsController {
 		int $session_id
 	): array {
 		try {
-			$stripe = new \Stripe\StripeClient(
-				(string) \GatherGrove\Booking\Admin\Settings\SettingsManager::get( 'payments.stripe_secret_key' )
-			);
-
-			// 3DS resubmit: verify the already-confirmed intent rather than re-charge.
+			// 3DS resubmit: verify the already-confirmed intent rather than
+			// re-charge. The id is client-supplied, so it goes through the same
+			// verifier as the drop-in path (audit B9): succeeded, for at least
+			// the card portion, in the site's currency, tagged as a split for
+			// THIS session — and never one already settling another booking
+			// (a replayed $50 intent must not shrink a $60 booking's debit).
 			if ( '' !== $existing_pi_id ) {
-				$intent = $stripe->paymentIntents->retrieve( $existing_pi_id );
-				if ( 'succeeded' !== $intent->status ) {
+				$verdict = \GatherGrove\Booking\Payments\PaymentIntentVerifier::verify(
+					$existing_pi_id,
+					$card_amount,
+					$currency,
+					[
+						'gg_object_type' => 'split_booking',
+						'session_id'     => (string) $session_id,
+					]
+				);
+				if ( ! $verdict['ok'] ) {
 					return [
 						'result'   => 'error',
 						'wp_error' => new \WP_Error(
 							'gg_split_card_unconfirmed',
 							__( 'Card payment was not completed. Please try again.', 'gather-grove-booking' ),
+							[ 'status' => 402, 'reason' => $verdict['error'] ]
+						),
+					];
+				}
+				if ( \GatherGrove\Booking\Payments\PaymentIntentVerifier::already_consumed( $existing_pi_id ) ) {
+					return [
+						'result'   => 'error',
+						'wp_error' => new \WP_Error(
+							'gg_split_card_replayed',
+							__( 'That card payment has already been used for another booking.', 'gather-grove-booking' ),
 							[ 'status' => 402 ]
 						),
 					];
 				}
 				return [
 					'result'            => 'succeeded',
-					'payment_intent_id' => (string) $intent->id,
-					'card_amount'       => round( (float) $intent->amount / 100, 2 ),
+					'payment_intent_id' => $existing_pi_id,
+					'card_amount'       => (float) $verdict['amount_received'],
 				];
 			}
 
@@ -1808,6 +1919,10 @@ final class BookingsController {
 					),
 				];
 			}
+
+			$stripe = new \Stripe\StripeClient(
+				(string) \GatherGrove\Booking\Admin\Settings\SettingsManager::get( 'payments.stripe_secret_key' )
+			);
 
 			$intent = $stripe->paymentIntents->create( [
 				'amount'              => (int) round( $card_amount * 100 ),

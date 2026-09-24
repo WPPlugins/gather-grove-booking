@@ -104,22 +104,4 @@ final class Capabilities {
 			}
 		}
 	}
-
-	/**
-	 * Removes all custom roles and strips plugin caps from administrator.
-	 *
-	 * Called from uninstall.php.
-	 */
-	public static function remove_roles(): void {
-		foreach ( array_keys( self::ROLES ) as $role ) {
-			remove_role( $role );
-		}
-
-		$administrator = get_role( 'administrator' );
-		if ( $administrator ) {
-			foreach ( self::CAPS as $cap ) {
-				$administrator->remove_cap( $cap );
-			}
-		}
-	}
 }

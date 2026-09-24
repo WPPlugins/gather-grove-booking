@@ -2,8 +2,8 @@
 /**
  * Admin page for managing promo codes.
  *
- * Contains PromoCodesListTable (WP_List_Table) and PromoCodesPage (controller).
- * Follows the same pattern as InvoicesPage.
+ * The list renders through Admin\Ui (cards, badges, purpose-built rows)
+ * since 1.159.0; the create/edit form and the AJAX CRUD are unchanged.
  */
 
 declare( strict_types=1 );
@@ -12,232 +12,13 @@ namespace GatherGrove\Booking\Admin\Pages;
 
 defined( 'ABSPATH' ) || exit;
 
-use GatherGrove\Booking\Models\DbTables;
+use GatherGrove\Booking\Admin\Ui;
 use GatherGrove\Booking\Models\PromoCode;
 use GatherGrove\Booking\Services\ClassTargeting;
 use GatherGrove\Booking\Services\PromoCodeService;
+use GatherGrove\Booking\Admin\Settings\SettingsManager;
+use GatherGrove\Booking\Utilities\CurrencyHelper;
 use GatherGrove\Booking\Utilities\DateTimeHelper;
-
-// ---------------------------------------------------------------------------
-// List Table
-// ---------------------------------------------------------------------------
-
-final class PromoCodesListTable extends \WP_List_Table {
-
-	private string $timezone;
-	private string $date_format;
-
-	public function __construct() {
-		parent::__construct( [
-			'singular' => 'promo_code',
-			'plural'   => 'promo_codes',
-			'ajax'     => false,
-		] );
-
-		$this->timezone    = DateTimeHelper::get_site_timezone();
-		$this->date_format = (string) get_option( 'date_format', 'Y-m-d' );
-	}
-
-	public function get_columns(): array {
-		return [
-			'code'         => esc_html__( 'Code', 'gather-grove-booking' ),
-			'discount'     => esc_html__( 'Discount', 'gather-grove-booking' ),
-			'applies_to'   => esc_html__( 'Applies To', 'gather-grove-booking' ),
-			'restrictions' => esc_html__( 'Restrictions', 'gather-grove-booking' ),
-			'eligibility'  => esc_html__( 'Eligibility', 'gather-grove-booking' ),
-			'uses'         => esc_html__( 'Uses', 'gather-grove-booking' ),
-			'expires_at'   => esc_html__( 'Expires', 'gather-grove-booking' ),
-			'active'       => esc_html__( 'Status', 'gather-grove-booking' ),
-			'created_at'   => esc_html__( 'Created', 'gather-grove-booking' ),
-			'actions'      => esc_html__( 'Actions', 'gather-grove-booking' ),
-		];
-	}
-
-	public function get_sortable_columns(): array {
-		return [];
-	}
-
-	public function prepare_items(): void {
-		$this->_column_headers = [
-			$this->get_columns(),
-			[],
-			$this->get_sortable_columns(),
-		];
-
-		$all_items     = PromoCode::get_all();
-		$per_page      = 20;
-		$current_page  = $this->get_pagenum();
-		$total_items   = count( $all_items );
-
-		$this->items = array_slice( $all_items, ( $current_page - 1 ) * $per_page, $per_page );
-
-		$this->set_pagination_args( [
-			'total_items' => $total_items,
-			'per_page'    => $per_page,
-			'total_pages' => (int) ceil( $total_items / $per_page ),
-		] );
-	}
-
-	/**
-	 * @param object $item
-	 * @param string $column_name
-	 * @return string
-	 */
-	protected function column_default( $item, $column_name ): string {
-		switch ( $column_name ) {
-			case 'code':
-				return '<code>' . esc_html( strtoupper( $item->code ) ) . '</code>';
-
-			case 'discount':
-				if ( 'tiered' === $item->type ) {
-					$bands = PromoCodeService::parse_tiers( $item );
-					if ( empty( $bands ) ) {
-						return esc_html__( 'Tiered', 'gather-grove-booking' );
-					}
-					$parts = [];
-					foreach ( $bands as $band ) {
-						$disc    = 'percent' === $band['type']
-							? rtrim( rtrim( number_format( $band['amount'], 2 ), '0' ), '.' ) . '%'
-							: '$' . number_format( $band['amount'], 2 );
-						/* translators: 1: minimum quantity, 2: discount (e.g. "10%" or "$5.00"). */
-						$parts[] = sprintf( __( '%1$d+ → %2$s', 'gather-grove-booking' ), $band['min_qty'], $disc );
-					}
-					return esc_html( implode( ', ', $parts ) );
-				}
-				if ( 'percent' === $item->type ) {
-					return esc_html( rtrim( rtrim( number_format( (float) $item->amount, 2 ), '0' ), '.' ) . '%' );
-				}
-				return esc_html( '$' . number_format( (float) $item->amount, 2 ) );
-
-			case 'applies_to':
-				$map = [
-					'all'         => __( 'All', 'gather-grove-booking' ),
-					'packages'    => __( 'Packages', 'gather-grove-booking' ),
-					'dropin'      => __( 'Drop-in', 'gather-grove-booking' ),
-					'memberships' => __( 'Memberships', 'gather-grove-booking' ),
-				];
-				$label = esc_html( $map[ $item->applies_to ] ?? $item->applies_to );
-				if ( ! empty( $item->applies_to_renewals ) ) {
-					$label .= '<br><span style="color:#6b7280;font-size:12px;">' . esc_html__( 'incl. every renewal', 'gather-grove-booking' ) . '</span>';
-				}
-				return $label;
-
-			case 'restrictions':
-				if ( empty( $item->restrictions ) ) {
-					return '&mdash;';
-				}
-				$r = json_decode( $item->restrictions, true );
-				if ( ! is_array( $r ) || empty( $r ) ) {
-					return '&mdash;';
-				}
-				// Unified include/exclude model — human-readable summary.
-				if ( ClassTargeting::is_unified_shape( $r ) ) {
-					return esc_html( ClassTargeting::from_array( $r )->summary() );
-				}
-				// Legacy {class_ids, term_ids, taxonomy} shape.
-				$parts = [];
-				if ( ! empty( $r['class_ids'] ) && is_array( $r['class_ids'] ) ) {
-					$parts[] = sprintf(
-						/* translators: %d: number of restricted classes */
-						_n( '%d class', '%d classes', count( $r['class_ids'] ), 'gather-grove-booking' ),
-						count( $r['class_ids'] )
-					);
-				}
-				if ( ! empty( $r['term_ids'] ) && is_array( $r['term_ids'] ) && ! empty( $r['taxonomy'] ) ) {
-					$tax_labels = [
-						'ggrove_class_type'     => __( 'Type', 'gather-grove-booking' ),
-						'ggrove_class_category' => __( 'Category', 'gather-grove-booking' ),
-						'ggrove_class_level'    => __( 'Level', 'gather-grove-booking' ),
-					];
-					$tax_label = $tax_labels[ $r['taxonomy'] ] ?? $r['taxonomy'];
-					$parts[] = esc_html( $tax_label ) . ' / ' . sprintf(
-						/* translators: %d: number of restricted taxonomy terms */
-						_n( '%d term', '%d terms', count( $r['term_ids'] ), 'gather-grove-booking' ),
-						count( $r['term_ids'] )
-					);
-				}
-				return ! empty( $parts ) ? implode( ' + ', $parts ) : '&mdash;';
-
-			case 'eligibility':
-				$bits = [];
-				if ( ! empty( $item->new_clients_only ) ) {
-					$bits[] = '<span style="color:#7c2d12;font-weight:600;">' . esc_html__( 'New clients only', 'gather-grove-booking' ) . '</span>';
-				} else {
-					$bits[] = '<span class="gg-booking-muted">' . esc_html__( 'All clients', 'gather-grove-booking' ) . '</span>';
-				}
-				if ( isset( $item->per_client_limit ) && null !== $item->per_client_limit && (int) $item->per_client_limit > 0 ) {
-					$bits[] = '<span style="color:#6b7280;font-size:12px;">' . sprintf(
-						/* translators: %d: maximum redemptions per client */
-						esc_html( _n( '%d use per client', '%d uses per client', (int) $item->per_client_limit, 'gather-grove-booking' ) ),
-						(int) $item->per_client_limit
-					) . '</span>';
-				}
-				return implode( '<br>', $bits );
-
-			case 'uses':
-				$limit = null !== $item->uses_limit ? (int) $item->uses_limit : '&infin;';
-				return esc_html( (string) $item->uses_count ) . ' / ' . $limit;
-
-			case 'expires_at':
-				if ( empty( $item->expires_at ) ) {
-					return '&mdash;';
-				}
-				$local = DateTimeHelper::to_local(
-					DateTimeHelper::from_db( $item->expires_at ),
-					$this->timezone
-				);
-				return esc_html( $local->format( $this->date_format ) );
-
-			case 'created_at':
-				if ( empty( $item->created_at ) ) {
-					return '&mdash;';
-				}
-				$local = DateTimeHelper::to_local(
-					DateTimeHelper::from_db( $item->created_at ),
-					$this->timezone
-				);
-				return esc_html( $local->format( $this->date_format ) );
-
-			case 'active':
-				// Computed status: Inactive > Expired > Exhausted > Active.
-				if ( 0 === (int) $item->active ) {
-					return '<span class="gg-booking-muted">' . esc_html__( 'Inactive', 'gather-grove-booking' ) . '</span>';
-				}
-				if ( ! empty( $item->expires_at ) && $item->expires_at < current_time( 'mysql', true ) ) {
-					return '<span style="color:#b91c1c;font-weight:600;">' . esc_html__( 'Expired', 'gather-grove-booking' ) . '</span>';
-				}
-				if ( null !== $item->uses_limit && (int) $item->uses_count >= (int) $item->uses_limit ) {
-					return '<span style="color:#b45309;font-weight:600;">' . esc_html__( 'Exhausted', 'gather-grove-booking' ) . '</span>';
-				}
-				return '<span style="color:#166534;font-weight:600;">' . esc_html__( 'Active', 'gather-grove-booking' ) . '</span>';
-
-			case 'actions':
-				$edit_url = add_query_arg( [
-					'page'     => 'gg-booking-promo-codes',
-					'action'   => 'edit',
-					'promo_id' => (int) $item->id,
-				], admin_url( 'admin.php' ) );
-
-				$delete_nonce = wp_create_nonce( 'gather_grove_delete_promo_' . (int) $item->id );
-
-				return sprintf(
-					'<a href="%s">%s</a> | <a href="#" class="gg-booking-delete-promo gg-booking-action-link--danger" data-id="%d" data-nonce="%s">%s</a>',
-					esc_url( $edit_url ),
-					esc_html__( 'Edit', 'gather-grove-booking' ),
-					(int) $item->id,
-					esc_attr( $delete_nonce ),
-					esc_html__( 'Delete', 'gather-grove-booking' )
-				);
-
-			default:
-				return '';
-		}
-	}
-}
-
-// ---------------------------------------------------------------------------
-// Page Controller
-// ---------------------------------------------------------------------------
 
 final class PromoCodesPage {
 
@@ -273,58 +54,101 @@ final class PromoCodesPage {
 	}
 
 	/**
-	 * Renders the promo codes list table.
+	 * Renders the promo codes list.
 	 */
 	private function render_list(): void {
-		$create_url = add_query_arg( [
-			'page'   => 'gg-booking-promo-codes',
-			'action' => 'create',
-		], admin_url( 'admin.php' ) );
+		$list_url   = add_query_arg( 'page', 'gg-booking-promo-codes', admin_url( 'admin.php' ) );
+		$create_url = add_query_arg( 'action', 'create', $list_url );
 
-		// Welcome empty state — no promo codes exist at all. Shown before the
-		// list table so new studios see a clear CTA instead of empty chrome.
-		global $wpdb;
-		$promo_t     = DbTables::promo_codes();
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.DirectDatabaseQuery.DirectQuery
-		$total_promo = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM %i", $promo_t ));
+		$all_items = PromoCode::get_all();
+		$total     = count( $all_items );
 
-		if ( 0 === $total_promo ) {
-			?>
-			<div class="wrap">
-				<h1 class="wp-heading-inline"><?php esc_html_e( 'Promo Codes', 'gather-grove-booking' ); ?></h1>
-				<a href="<?php echo esc_url( $create_url ); ?>" class="page-title-action"><?php esc_html_e( 'Add Promo Code', 'gather-grove-booking' ); ?></a>
-				<hr class="wp-header-end">
+		// Welcome empty state — no promo codes exist at all. Shown instead of
+		// empty chrome so new studios see a clear CTA.
+		if ( 0 === $total ) {
+			Ui::page_open( __( 'Promo Codes', 'gather-grove-booking' ), Ui::page_action( __( 'Add Promo Code', 'gather-grove-booking' ), $create_url ) );
+			Ui::empty_state(
+				__( 'No promo codes yet.', 'gather-grove-booking' ),
+				__( 'Create discount codes for drop-in bookings, package purchases, or membership signups.', 'gather-grove-booking' ),
+				sprintf( '<a href="%s" class="button button-primary">%s</a>', esc_url( $create_url ), esc_html__( 'Create Your First Promo Code', 'gather-grove-booking' ) ),
+				'🏷️'
+			);
+			Ui::page_close();
 
-				<div class="gg-empty-state">
-					<span class="gg-empty-state__icon" aria-hidden="true">🏷️</span>
-					<h3 class="gg-empty-state__title"><?php esc_html_e( 'No promo codes yet.', 'gather-grove-booking' ); ?></h3>
-					<p class="gg-empty-state__description"><?php esc_html_e( 'Create discount codes for drop-in bookings, package purchases, or membership signups.', 'gather-grove-booking' ); ?></p>
-					<a href="<?php echo esc_url( $create_url ); ?>" class="button button-primary">
-						<?php esc_html_e( 'Create Your First Promo Code', 'gather-grove-booking' ); ?>
-					</a>
-				</div>
-			</div>
-			<?php
 			return;
 		}
 
-		$table = new PromoCodesListTable();
-		$table->prepare_items();
+		$per_page = 20;
+		$page     = Ui::page_number();
+		$items    = array_slice( $all_items, ( $page - 1 ) * $per_page, $per_page );
+		$now      = current_time( 'mysql', true );
 
-		echo '<div class="wrap">';
-		echo '<h1 class="wp-heading-inline">' . esc_html__( 'Promo Codes', 'gather-grove-booking' ) . '</h1>';
-		echo ' <a href="' . esc_url( $create_url ) . '" class="page-title-action">' . esc_html__( 'Add Promo Code', 'gather-grove-booking' ) . '</a>';
-		echo '<hr class="wp-header-end">';
+		Ui::page_open(
+			__( 'Promo Codes', 'gather-grove-booking' ),
+			Ui::page_action( __( 'Add Promo Code', 'gather-grove-booking' ), $create_url ),
+			$total,
+			__( 'Discount codes for drop-in bookings, package purchases and membership signups. A code is consumed only when its payment succeeds.', 'gather-grove-booking' )
+		);
 
-		echo '<form method="get">';
-		echo '<input type="hidden" name="page" value="gg-booking-promo-codes">';
-		$table->display();
-		echo '</form>';
+		Ui::card_open( '', '', '', 'gg-booking-card--table' );
+		Ui::table_open( [
+			__( 'Code', 'gather-grove-booking' ),
+			__( 'Discount', 'gather-grove-booking' ),
+			__( 'Applies To', 'gather-grove-booking' ),
+			__( 'Restrictions', 'gather-grove-booking' ),
+			__( 'Eligibility', 'gather-grove-booking' ),
+			__( 'Uses', 'gather-grove-booking' ),
+			__( 'Expires', 'gather-grove-booking' ),
+			__( 'Status', 'gather-grove-booking' ),
+			__( 'Created', 'gather-grove-booking' ),
+			'',
+		] );
 
-		echo '</div>';
+		foreach ( $items as $item ) {
+			echo '<tr>';
+			echo '<td class="gg-booking-table__primary"><code>' . esc_html( strtoupper( (string) $item->code ) ) . '</code></td>';
+			echo '<td>' . esc_html( $this->discount_cell( $item ) ) . '</td>';
 
-		// Delete confirmation JS. $confirm_msg is wp_json_encode()'d above, so it
-		// is a safe JS string literal; concatenated (not echoed) into the inline
+			echo '<td>';
+			$this->applies_to_cell( $item );
+			echo '</td>';
+
+			echo '<td>' . esc_html( $this->restrictions_cell( $item ) ) . '</td>';
+
+			echo '<td>';
+			$this->eligibility_cell( $item );
+			echo '</td>';
+
+			$limit = null !== $item->uses_limit ? (string) (int) $item->uses_limit : '∞';
+			echo '<td class="gg-booking-table__num">' . esc_html( (string) (int) $item->uses_count . ' / ' . $limit ) . '</td>';
+			echo '<td>' . esc_html( $this->date_cell( (string) ( $item->expires_at ?? '' ) ) ) . '</td>';
+
+			echo '<td>';
+			$this->status_badge( $item, $now );
+			echo '</td>';
+
+			echo '<td>' . esc_html( $this->date_cell( (string) ( $item->created_at ?? '' ) ) ) . '</td>';
+
+			echo '<td>';
+			Ui::row_actions( sprintf(
+				'<a href="%s">%s</a><a href="#" class="gg-booking-delete-promo gg-booking-action-link--danger" data-id="%d" data-nonce="%s">%s</a>',
+				esc_url( add_query_arg( [ 'action' => 'edit', 'promo_id' => (int) $item->id ], $list_url ) ),
+				esc_html__( 'Edit', 'gather-grove-booking' ),
+				(int) $item->id,
+				esc_attr( wp_create_nonce( 'gather_grove_delete_promo_' . (int) $item->id ) ),
+				esc_html__( 'Delete', 'gather-grove-booking' )
+			) );
+			echo '</td>';
+			echo '</tr>';
+		}
+
+		Ui::table_close();
+		Ui::pager( $total, $per_page, $page, $list_url );
+		Ui::card_close();
+		Ui::page_close();
+
+		// Delete confirmation JS. $confirm_msg is wp_json_encode()'d, so it is a
+		// safe JS string literal; concatenated (not echoed) into the inline
 		// script payload — no HEREDOC, no raw <script>.
 		$confirm_msg = wp_json_encode( __( 'Are you sure you want to delete this promo code?', 'gather-grove-booking' ) );
 
@@ -346,6 +170,164 @@ final class PromoCodesPage {
 		$js .= '}); }); })();';
 
 		wp_add_inline_script( 'gather-grove-admin', $js );
+	}
+
+	/**
+	 * The discount column — a flat amount, a percentage, or the tier ladder.
+	 * Plain text; the caller escapes.
+	 */
+	private function discount_cell( object $item ): string {
+		$currency = (string) SettingsManager::get( 'general.currency', 'USD' );
+
+		if ( 'tiered' === $item->type ) {
+			$bands = PromoCodeService::parse_tiers( $item );
+			if ( empty( $bands ) ) {
+				return __( 'Tiered', 'gather-grove-booking' );
+			}
+			$parts = [];
+			foreach ( $bands as $band ) {
+				$disc    = 'percent' === $band['type']
+					? rtrim( rtrim( number_format( $band['amount'], 2 ), '0' ), '.' ) . '%'
+					: CurrencyHelper::format( (float) $band['amount'], $currency );
+				/* translators: 1: minimum quantity, 2: discount (e.g. "10%" or "$5.00"). */
+				$parts[] = sprintf( __( '%1$d+ → %2$s', 'gather-grove-booking' ), $band['min_qty'], $disc );
+			}
+			return implode( ', ', $parts );
+		}
+		if ( 'percent' === $item->type ) {
+			return rtrim( rtrim( number_format( (float) $item->amount, 2 ), '0' ), '.' ) . '%';
+		}
+		return CurrencyHelper::format( (float) $item->amount, $currency );
+	}
+
+	private function applies_to_cell( object $item ): void {
+		$map = [
+			'all'          => __( 'All', 'gather-grove-booking' ),
+			'packages'     => __( 'Packages', 'gather-grove-booking' ),
+			'dropin'       => __( 'Drop-in', 'gather-grove-booking' ),
+			'memberships'  => __( 'Memberships', 'gather-grove-booking' ),
+			'appointments' => __( 'Appointments', 'gather-grove-booking' ),
+		];
+
+		echo '<div class="gg-booking-table__stack">';
+		echo '<span>' . esc_html( $map[ $item->applies_to ] ?? (string) $item->applies_to ) . '</span>';
+		if ( ! empty( $item->applies_to_renewals ) ) {
+			Ui::muted( __( 'incl. every renewal', 'gather-grove-booking' ) );
+		}
+		echo '</div>';
+	}
+
+	/**
+	 * Plain text; the caller escapes.
+	 */
+	private function restrictions_cell( object $item ): string {
+		if ( empty( $item->restrictions ) ) {
+			return '—';
+		}
+		$r = json_decode( $item->restrictions, true );
+		if ( ! is_array( $r ) || empty( $r ) ) {
+			return '—';
+		}
+		// Package restriction (1.164.0) rides in the same blob and reads first —
+		// it is the harder limit of the two, and a package-scoped code is
+		// usually scoped to nothing else.
+		$package_summary = '';
+		if ( ! empty( $r['package_ids'] ) && is_array( $r['package_ids'] ) ) {
+			$titles = [];
+			foreach ( array_map( 'intval', $r['package_ids'] ) as $restricted_id ) {
+				$title    = get_the_title( $restricted_id );
+				$titles[] = '' !== $title ? $title : (string) $restricted_id;
+			}
+			$package_summary = sprintf(
+				/* translators: %s: comma-separated package titles the code is limited to. */
+				__( 'Only: %s', 'gather-grove-booking' ),
+				implode( ', ', $titles )
+			);
+		}
+
+		// Unified include/exclude model — human-readable summary.
+		if ( ClassTargeting::is_unified_shape( $r ) ) {
+			$summary = ClassTargeting::from_array( $r )->summary();
+			return '' !== $package_summary ? $package_summary . ' · ' . $summary : $summary;
+		}
+
+		if ( '' !== $package_summary ) {
+			return $package_summary;
+		}
+		// Legacy {class_ids, term_ids, taxonomy} shape.
+		$parts = [];
+		if ( ! empty( $r['class_ids'] ) && is_array( $r['class_ids'] ) ) {
+			$parts[] = sprintf(
+				/* translators: %d: number of restricted classes */
+				_n( '%d class', '%d classes', count( $r['class_ids'] ), 'gather-grove-booking' ),
+				count( $r['class_ids'] )
+			);
+		}
+		if ( ! empty( $r['term_ids'] ) && is_array( $r['term_ids'] ) && ! empty( $r['taxonomy'] ) ) {
+			$tax_labels = [
+				'ggrove_class_type'     => __( 'Type', 'gather-grove-booking' ),
+				'ggrove_class_category' => __( 'Category', 'gather-grove-booking' ),
+				'ggrove_class_level'    => __( 'Level', 'gather-grove-booking' ),
+			];
+			$tax_label = $tax_labels[ $r['taxonomy'] ] ?? $r['taxonomy'];
+			$parts[]   = $tax_label . ' / ' . sprintf(
+				/* translators: %d: number of restricted taxonomy terms */
+				_n( '%d term', '%d terms', count( $r['term_ids'] ), 'gather-grove-booking' ),
+				count( $r['term_ids'] )
+			);
+		}
+		return ! empty( $parts ) ? implode( ' + ', $parts ) : '—';
+	}
+
+	private function eligibility_cell( object $item ): void {
+		echo '<div class="gg-booking-table__stack">';
+		if ( ! empty( $item->new_clients_only ) ) {
+			Ui::badge( __( 'New clients only', 'gather-grove-booking' ), 'accent' );
+		} else {
+			Ui::muted( __( 'All clients', 'gather-grove-booking' ) );
+		}
+		if ( isset( $item->per_client_limit ) && null !== $item->per_client_limit && (int) $item->per_client_limit > 0 ) {
+			$per_year = PromoCode::PERIOD_YEAR === PromoCode::sanitize_period( $item->per_client_period ?? '' );
+			Ui::muted( sprintf(
+				$per_year
+					/* translators: %d: maximum redemptions per client per calendar year */
+					? _n( '%d use per client per year', '%d uses per client per year', (int) $item->per_client_limit, 'gather-grove-booking' )
+					/* translators: %d: maximum redemptions per client */
+					: _n( '%d use per client', '%d uses per client', (int) $item->per_client_limit, 'gather-grove-booking' ),
+				(int) $item->per_client_limit
+			) );
+		}
+		if ( ! empty( $item->birthday_month_only ) ) {
+			Ui::badge( __( 'Birthday month only', 'gather-grove-booking' ), 'accent' );
+		}
+		echo '</div>';
+	}
+
+	/**
+	 * Computed status: Inactive > Expired > Exhausted > Active.
+	 */
+	private function status_badge( object $item, string $now_utc ): void {
+		if ( 0 === (int) $item->active ) {
+			Ui::badge( __( 'Inactive', 'gather-grove-booking' ), 'muted' );
+		} elseif ( ! empty( $item->expires_at ) && $item->expires_at < $now_utc ) {
+			Ui::badge( __( 'Expired', 'gather-grove-booking' ), 'error' );
+		} elseif ( null !== $item->uses_limit && (int) $item->uses_count >= (int) $item->uses_limit ) {
+			Ui::badge( __( 'Exhausted', 'gather-grove-booking' ), 'warning' );
+		} else {
+			Ui::badge( __( 'Active', 'gather-grove-booking' ), 'success' );
+		}
+	}
+
+	/**
+	 * A UTC DB datetime as a site-local date, or a dash.
+	 */
+	private function date_cell( string $utc ): string {
+		if ( '' === $utc ) {
+			return '—';
+		}
+		$local = DateTimeHelper::to_local( DateTimeHelper::from_db( $utc ), DateTimeHelper::get_site_timezone() );
+
+		return $local->format( (string) get_option( 'date_format', 'Y-m-d' ) );
 	}
 
 	/**
@@ -400,6 +382,8 @@ final class PromoCodesPage {
 			? (int) $promo->per_client_limit
 			: '';
 		$new_clients_only    = $is_edit && ! empty( $promo->new_clients_only ) ? 1 : 0;
+		$per_client_period   = $is_edit ? PromoCode::sanitize_period( $promo->per_client_period ?? '' ) : PromoCode::PERIOD_LIFETIME;
+		$birthday_month_only = $is_edit && ! empty( $promo->birthday_month_only ) ? 1 : 0;
 		$applies_to_renewals = $is_edit && ! empty( $promo->applies_to_renewals ) ? 1 : 0;
 		$min_quantity     = $is_edit && isset( $promo->min_quantity ) && (int) $promo->min_quantity > 1
 			? (int) $promo->min_quantity
@@ -412,12 +396,11 @@ final class PromoCodesPage {
 
 		$nonce = wp_create_nonce( 'gather_grove_promo_code_save' );
 
-		echo '<div class="wrap">';
-		echo '<h1>' . esc_html( $title ) . '</h1>';
-		echo '<hr class="wp-header-end">';
-		echo '<a href="' . esc_url( $list_url ) . '">&larr; ' . esc_html__( 'Back to Promo Codes', 'gather-grove-booking' ) . '</a>';
+		Ui::page_open( $title );
+		echo '<a class="gg-booking-back-link" href="' . esc_url( $list_url ) . '">&larr; ' . esc_html__( 'Back to Promo Codes', 'gather-grove-booking' ) . '</a>';
 
-		echo '<form id="gg-booking-promo-form" method="post" style="max-width:600px;margin-top:20px;">';
+		Ui::card_open( '', '', '', 'gg-booking-form-card' );
+		echo '<form id="gg-booking-promo-form" method="post">';
 		echo '<input type="hidden" name="promo_id" value="' . esc_attr( (string) $promo_id ) . '">';
 		echo '<input type="hidden" name="nonce" value="' . esc_attr( $nonce ) . '">';
 
@@ -478,6 +461,7 @@ final class PromoCodesPage {
 		echo '<option value="packages"' . selected( $applies_to, 'packages', false ) . '>' . esc_html__( 'Packages', 'gather-grove-booking' ) . '</option>';
 		echo '<option value="dropin"' . selected( $applies_to, 'dropin', false ) . '>' . esc_html__( 'Drop-in', 'gather-grove-booking' ) . '</option>';
 		echo '<option value="memberships"' . selected( $applies_to, 'memberships', false ) . '>' . esc_html__( 'Memberships', 'gather-grove-booking' ) . '</option>';
+		echo '<option value="appointments"' . selected( $applies_to, 'appointments', false ) . '>' . esc_html__( 'Appointments (1:1 services)', 'gather-grove-booking' ) . '</option>';
 		echo '</select></td>';
 		echo '</tr>';
 
@@ -577,6 +561,45 @@ final class PromoCodesPage {
 			echo '<tr><td colspan="2"><p class="description" style="color:#7c2d12;">' . esc_html( $legacy_taxonomy_warning ) . '</p></td></tr>';
 		}
 
+		// Package restriction (1.164.0) — a plain list of ggrove_package posts.
+		// This is what makes a single-product code safe to hand out: with a
+		// package picked, the code buys THAT package and nothing else, on every
+		// rail (shop modal, gift, hosted enrollment checkout). Left empty the
+		// code behaves as before and applies to whatever "Applies to" allows.
+		$restricted_packages = [];
+		if ( $is_edit && ! empty( $promo->restrictions ) ) {
+			$decoded_pkg = json_decode( (string) $promo->restrictions, true );
+			if ( is_array( $decoded_pkg ) && ! empty( $decoded_pkg['package_ids'] ) && is_array( $decoded_pkg['package_ids'] ) ) {
+				$restricted_packages = array_map( 'intval', $decoded_pkg['package_ids'] );
+			}
+		}
+
+		$all_packages = get_posts( [
+			'post_type'   => 'ggrove_package',
+			'post_status' => 'publish',
+			'numberposts' => -1,
+			'orderby'     => 'title',
+			'order'       => 'ASC',
+		] );
+
+		echo '<tr>';
+		echo '<th scope="row"><label for="gg-booking-promo-packages">' . esc_html__( 'Only these packages', 'gather-grove-booking' ) . '</label></th>';
+		echo '<td>';
+		if ( empty( $all_packages ) ) {
+			echo '<p class="description">' . esc_html__( 'No published packages yet.', 'gather-grove-booking' ) . '</p>';
+		} else {
+			echo '<select id="gg-booking-promo-packages" name="restrict_package_ids[]" multiple size="' . esc_attr( (string) min( 8, max( 3, count( $all_packages ) ) ) ) . '" style="min-width:320px;">';
+			foreach ( $all_packages as $package_post ) {
+				echo '<option value="' . esc_attr( (string) $package_post->ID ) . '"'
+					. selected( in_array( (int) $package_post->ID, $restricted_packages, true ), true, false ) . '>'
+					. esc_html( get_the_title( $package_post ) ) . '</option>';
+			}
+			echo '</select>';
+		}
+		echo '<p class="description">' . esc_html__( 'Leave empty to apply to any package. Pick one or more and the code works ONLY when buying those — it is refused on class bookings, appointments and every other package.', 'gather-grove-booking' ) . '</p>';
+		echo '</td>';
+		echo '</tr>';
+
 		// Uses limit.
 		echo '<tr>';
 		echo '<th scope="row"><label for="gg-booking-promo-limit">' . esc_html__( 'Total Usage Limit', 'gather-grove-booking' ) . '</label></th>';
@@ -587,8 +610,12 @@ final class PromoCodesPage {
 		// Per-client limit.
 		echo '<tr>';
 		echo '<th scope="row"><label for="gg-booking-promo-per-client">' . esc_html__( 'Per-Client Limit', 'gather-grove-booking' ) . '</label></th>';
-		echo '<td><input type="number" id="gg-booking-promo-per-client" name="per_client_limit" value="' . esc_attr( (string) $per_client_limit ) . '" min="0" step="1" class="small-text">';
-		echo '<p class="description">' . esc_html__( 'Maximum times a single client (by email) can use this code. Leave blank for unlimited.', 'gather-grove-booking' ) . '</p></td>';
+		echo '<td><input type="number" id="gg-booking-promo-per-client" name="per_client_limit" value="' . esc_attr( (string) $per_client_limit ) . '" min="0" step="1" class="small-text"> ';
+		echo '<select name="per_client_period" aria-label="' . esc_attr__( 'Per-client limit period', 'gather-grove-booking' ) . '">';
+		echo '<option value="lifetime"' . selected( $per_client_period, PromoCode::PERIOD_LIFETIME, false ) . '>' . esc_html__( 'per client, ever', 'gather-grove-booking' ) . '</option>';
+		echo '<option value="year"' . selected( $per_client_period, PromoCode::PERIOD_YEAR, false ) . '>' . esc_html__( 'per client, per calendar year', 'gather-grove-booking' ) . '</option>';
+		echo '</select>';
+		echo '<p class="description">' . esc_html__( 'Maximum times a single client (by email) can use this code. Leave blank for unlimited. "Per calendar year" starts counting again every January 1 — right for a birthday or anniversary code.', 'gather-grove-booking' ) . '</p></td>';
 		echo '</tr>';
 
 		// Minimum quantity (group discount — "X off when booking N+"). Hidden for
@@ -604,7 +631,10 @@ final class PromoCodesPage {
 		echo '<th scope="row">' . esc_html__( 'Eligibility', 'gather-grove-booking' ) . '</th>';
 		echo '<td><label><input type="checkbox" name="new_clients_only" value="1"' . checked( $new_clients_only, 1, false ) . '> ';
 		echo esc_html__( 'New clients only (no previous bookings)', 'gather-grove-booking' ) . '</label>';
-		echo '<p class="description">' . esc_html__( 'When checked, clients who have previously booked a class cannot use this code. Guest status does not matter — what matters is whether they have any booking history.', 'gather-grove-booking' ) . '</p></td>';
+		echo '<p class="description">' . esc_html__( 'When checked, clients who have previously booked a class cannot use this code. Guest status does not matter — what matters is whether they have any booking history.', 'gather-grove-booking' ) . '</p>';
+		echo '<label><input type="checkbox" name="birthday_month_only" value="1"' . checked( $birthday_month_only, 1, false ) . '> ';
+		echo esc_html__( 'Only during the client’s birthday month', 'gather-grove-booking' ) . '</label>';
+		echo '<p class="description">' . esc_html__( 'The code works only for a signed-in client whose birthday month (from their profile) is this month. Pair it with a limit of 1 per calendar year for a "free class in your birthday month" code that is safe to share.', 'gather-grove-booking' ) . '</p></td>';
 		echo '</tr>';
 
 		// Expires at.
@@ -626,9 +656,10 @@ final class PromoCodesPage {
 		echo '<p class="submit">';
 		echo '<button type="submit" class="button button-primary" id="gg-booking-promo-save">' . esc_html__( 'Save Promo Code', 'gather-grove-booking' ) . '</button>';
 		echo '</p>';
-		echo '<div id="gg-booking-promo-feedback" style="display:none;margin-top:12px;"></div>';
+		echo '<div id="gg-booking-promo-feedback" class="gg-booking-form-feedback" style="display:none;"></div>';
 		echo '</form>';
-		echo '</div>';
+		Ui::card_close();
+		Ui::page_close();
 
 		// Form submission JS.
 		$saving_msg     = __( 'Saving...', 'gather-grove-booking' );
@@ -803,6 +834,8 @@ final class PromoCodesPage {
 		$uses_limit       = absint( $_POST['uses_limit'] ?? 0 );
 		$per_client_limit = absint( $_POST['per_client_limit'] ?? 0 );
 		$new_clients_only = isset( $_POST['new_clients_only'] ) ? 1 : 0;
+		$per_client_period   = PromoCode::sanitize_period( sanitize_key( wp_unslash( $_POST['per_client_period'] ?? '' ) ) );
+		$birthday_month_only = isset( $_POST['birthday_month_only'] ) ? 1 : 0;
 		$min_quantity     = max( 1, absint( $_POST['min_quantity'] ?? 1 ) );
 		// Renewal flag only makes sense where a membership checkout can occur.
 		$applies_to_renewals = isset( $_POST['applies_to_renewals'] )
@@ -829,7 +862,7 @@ final class PromoCodesPage {
 		} elseif ( $amount <= 0 ) {
 			wp_send_json_error( [ 'message' => __( 'Amount must be greater than zero.', 'gather-grove-booking' ) ] );
 		}
-		if ( ! in_array( $applies_to, [ 'all', 'packages', 'dropin', 'memberships' ], true ) ) {
+		if ( ! in_array( $applies_to, [ 'all', 'packages', 'dropin', 'memberships', 'appointments' ], true ) ) {
 			wp_send_json_error( [ 'message' => __( 'Invalid applies-to value.', 'gather-grove-booking' ) ] );
 		}
 
@@ -858,6 +891,17 @@ final class PromoCodesPage {
 		);
 		$restrictions = $targeting->is_unrestricted() ? null : $targeting->to_array();
 
+		// Package restriction (1.164.0): rides alongside the class targeting in
+		// the same JSON blob rather than in a column of its own — one code can
+		// legitimately carry both (classes for a drop-in, packages for a pack).
+		// It is a plain list of ggrove_package IDs; PromoCodeService reads it
+		// independently of the {include,exclude} shape.
+		$package_ids = $this->post_id_list( 'restrict_package_ids' );
+		if ( ! empty( $package_ids ) ) {
+			$restrictions = is_array( $restrictions ) ? $restrictions : [];
+			$restrictions['package_ids'] = $package_ids;
+		}
+
 		$data = [
 			'code'             => $code,
 			'type'             => $type,
@@ -866,6 +910,8 @@ final class PromoCodesPage {
 			'uses_limit'       => $uses_limit > 0 ? $uses_limit : 0,
 			'per_client_limit' => $per_client_limit > 0 ? $per_client_limit : 0,
 			'new_clients_only'    => $new_clients_only,
+			'per_client_period'   => $per_client_period,
+			'birthday_month_only' => $birthday_month_only,
 			'min_quantity'        => $min_quantity,
 			'applies_to_renewals' => $applies_to_renewals,
 			'tiers'               => $is_tiered ? $tiers : null,

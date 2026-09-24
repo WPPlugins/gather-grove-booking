@@ -15,6 +15,7 @@ defined( 'ABSPATH' ) || exit;
 
 use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\Admin\Settings\SettingsManager;
+use GatherGrove\Booking\Utilities\LocationAddress;
 use GatherGrove\Booking\Utilities\DateTimeHelper;
 use GatherGrove\Booking\Utilities\Logger;
 
@@ -53,7 +54,10 @@ final class BookingReminderEmail extends EmailNotification {
 		}
 
 		if ( empty( $this->class_name ) ) {
-			return __( 'Reminder: Your Upcoming Class', 'gather-grove-booking' );
+			return $this->subject_with_labels(
+				__( 'Reminder: Your Upcoming {class_label_singular}', 'gather-grove-booking' ),
+				$this->label_tokens()
+			);
 		}
 
 		if ( $this->is_today ) {
@@ -210,14 +214,7 @@ final class BookingReminderEmail extends EmailNotification {
 			$this->location_timezone = DateTimeHelper::get_site_timezone();
 		}
 
-		// Build a single-line address from available meta fields.
-		$address_parts = array_filter( [
-			(string) get_post_meta( $location_id, 'gg_location_address_1', true ),
-			(string) get_post_meta( $location_id, 'gg_location_city',      true ),
-			(string) get_post_meta( $location_id, 'gg_location_state',     true ),
-			(string) get_post_meta( $location_id, 'gg_location_zip',       true ),
-		] );
-		$this->location_address = implode( ', ', $address_parts );
+		$this->location_address = LocationAddress::single_line( $location_id );
 
 		// ── Instructor ────────────────────────────────────────────────────────
 		$instructor_post       = get_post( (int) $row->instructor_id );

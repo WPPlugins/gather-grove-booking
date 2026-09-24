@@ -80,6 +80,15 @@ final class NotificationSettings {
 			self::SECTION_ID
 		);
 
+		// Audit B23: MailThrottle reads this but nothing could set it.
+		add_settings_field(
+			'mail_rate_per_minute',
+			esc_html__( 'Outgoing Mail Rate (per minute)', 'gather-grove-booking' ),
+			[ $this, 'render_mail_rate_field' ],
+			self::PAGE_SLUG,
+			self::SECTION_ID
+		);
+
 		add_settings_field(
 			'admin_alert_recipients',
 			esc_html__( 'Admin Alert Recipients', 'gather-grove-booking' ),
@@ -152,6 +161,23 @@ final class NotificationSettings {
 	/**
 	 * Reminder hours-before number input.
 	 */
+	/**
+	 * Cap on bulk email dispatch. 0 = the default (60/min, or the
+	 * gather_grove_mail_rate_per_minute filter).
+	 */
+	public function render_mail_rate_field(): void {
+		$options = $this->get_options();
+		$value   = absint( $options['mail_rate_per_minute'] ?? 0 );
+
+		printf(
+			'<input type="number" id="gg_mail_rate_per_minute" name="%s" value="%d" min="0" max="10000" step="1" class="small-text" />',
+			esc_attr( self::OPTION_NAME . '[mail_rate_per_minute]' ),
+			(int) $value
+		);
+
+		echo '<p class="description">' . esc_html__( 'Maximum emails the plugin sends per minute. 0 uses the default (60). Lower it if your mail provider throttles you.', 'gather-grove-booking' ) . '</p>';
+	}
+
 	public function render_reminder_hours_field(): void {
 		$options = $this->get_options();
 		$value   = absint( $options['reminder_hours_before'] ?? 24 );
@@ -228,6 +254,7 @@ final class NotificationSettings {
 			'from_email'                => sanitize_email( $input['from_email'] ?? '' ),
 			'reply_to_email'            => sanitize_email( $input['reply_to_email'] ?? '' ),
 			'reminder_hours_before'     => max( 1, absint( $input['reminder_hours_before'] ?? 24 ) ),
+			'mail_rate_per_minute'      => min( 10000, absint( $input['mail_rate_per_minute'] ?? 0 ) ),
 			// Comma-separated email lists: strip non-email tokens, dedup by
 			// lowercased address, rejoin the survivors.
 			'admin_alert_recipients'    => $this->sanitize_email_list( (string) ( $input['admin_alert_recipients'] ?? '' ) ),

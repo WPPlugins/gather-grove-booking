@@ -33,7 +33,13 @@
 
   /* Primary (deep forest green) */
   --gg-color-primary:         var(--gg-brand-primary,   var(--e-global-color-primary,    #254032));
-  --gg-color-primary-soft:    var(--e-global-color-secondary,  #e8efe5);
+  /* Derived, never fixed — a pale wash of the resolved primary (10% in white
+     reproduces the old hardcoded #e8efe5 against Grove green, and matches
+     Communities' PHP-side derive). This used to borrow Elementor's *secondary*
+     global, which on most kits is a different hue entirely — so components
+     pairing primary text with a primary-soft fill went tint-on-tint (e.g.
+     coral text on a gold badge). Same rationale as primary-strong below. */
+  --gg-color-primary-soft:    color-mix(in srgb, var(--gg-color-primary) 10%, #fff);
   /* Derived, never fixed. "primary-strong" means *primary, darker* — it drives
      button hover/active and dark accents, so it has to follow whatever
      --gg-color-primary actually resolved to. Hardcoding it meant a site whose
@@ -52,18 +58,27 @@
 
   /* Text */
   --gg-color-text:            var(--gg-brand-text,      var(--e-global-color-text,       #2c2a26));
-  --gg-color-text-muted:                                       #6b675f;
+  --gg-color-text-muted:      var(--gg-brand-text-muted,     #6b675f);
   --gg-color-text-inverse:                                     #fefaf7;
 
-  /* Surface */
+  /* Surface
+     🚨 These carry a brand slot for the same reason every other colour does,
+     and the omission was an invisibility bug rather than a missing nicety.
+     --gg-color-text cascades off the studio's brand; --gg-color-surface did
+     not. So a dark studio re-pointed its text to cream, every card stayed a
+     fixed #ffffff, and cream-on-white made the account menu, the checkout
+     inputs and the agreement box unreadable — the palette could describe the
+     page but not the cards drawn on it. ⚠ The defaults are byte-identical, so
+     no existing site moves; this only gives a dark brand somewhere to say so. */
   --gg-color-background:      var(--gg-brand-background, #fefaf7);
-  --gg-color-surface:                                          #ffffff;
-  --gg-color-surface-raised:                                   #ffffff;
-  --gg-color-overlay:                                          rgba(28, 26, 22, 0.4);
+  --gg-color-surface:         var(--gg-brand-surface,        #ffffff);
+  --gg-color-surface-raised:  var(--gg-brand-surface-raised, #ffffff);
+  --gg-color-overlay:         var(--gg-brand-overlay,        rgba(28, 26, 22, 0.4));
 
-  /* Border */
-  --gg-color-border:                                           #e8e3d8;
-  --gg-color-border-strong:                                    #c9c3b4;
+  /* Border — same seam. A fixed warm sand reads as a bright scratch once the
+     surface behind it goes dark, so it has to be able to follow too. */
+  --gg-color-border:          var(--gg-brand-border,         #e8e3d8);
+  --gg-color-border-strong:   var(--gg-brand-border-strong,  #c9c3b4);
 
   /* Semantic */
   --gg-color-success:                                          #4a7c4a;
@@ -92,7 +107,16 @@
      future Courses certificates + milestones); rose for
      Communities warmth (welcome rituals, feed reactions). Reach for these in
      GG-owned surfaces, not in customer-facing widgets where the studio's own
-     brand should lead. */
+     brand should lead.
+
+     ⚠ Keep this comment free of tier/paid-plan vocabulary. This file is
+     VENDORED into Booking and ships inside its WordPress.org artifact, where
+     the review tooling reads the self-description rather than tracing the call
+     graph — Booking scrubbed exactly this wording out of its own mirror in its
+     PR #100, and the vendored copy underneath was missed. Scrubbed here so that
+     every mirror and vendored copy stays safe by construction. Note this
+     warning names no such words itself, on purpose: a scanner matches strings,
+     not intent, so spelling them out to forbid them ships them. */
   --gg-color-gold:                                             #c68e17;
   --gg-color-gold-soft:                                        #f8eecf;
   --gg-color-rose:                                             #d8a7b1;

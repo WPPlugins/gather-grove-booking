@@ -19,6 +19,7 @@ namespace GatherGrove\Booking\REST\Controllers;
 defined( 'ABSPATH' ) || exit;
 
 use GatherGrove\Booking\Models\DbTables;
+use GatherGrove\Booking\Services\SubRequestService;
 use GatherGrove\Booking\Utilities\Logger;
 
 final class InstructorController {
@@ -134,6 +135,65 @@ final class InstructorController {
 			]
 		);
 
+		// Find-a-sub. Raising and withdrawing are scoped to the session's own
+		// instructor inside the service; CLAIMING deliberately is not, because
+		// the whole point is that a DIFFERENT instructor picks it up. The
+		// permission callback still requires a linked instructor post, so a
+		// member or a stranger cannot claim a class.
+		register_rest_route(
+			$namespace,
+			'/instructor/sessions/(?P<id>\d+)/sub-request',
+			[
+				[
+					'methods'             => \WP_REST_Server::CREATABLE,
+					'callback'            => [ $this, 'create_sub_request' ],
+					'permission_callback' => static function (): bool {
+						return self::resolve_instructor_post_id() > 0;
+					},
+					'args'                => [
+						'id' => [
+							'validate_callback' => function ( $value ): bool {
+								return is_numeric( $value ) && (int) $value > 0;
+							},
+						],
+					],
+				],
+				[
+					'methods'             => \WP_REST_Server::DELETABLE,
+					'callback'            => [ $this, 'withdraw_sub_request' ],
+					'permission_callback' => static function (): bool {
+						return self::resolve_instructor_post_id() > 0;
+					},
+					'args'                => [
+						'id' => [
+							'validate_callback' => function ( $value ): bool {
+								return is_numeric( $value ) && (int) $value > 0;
+							},
+						],
+					],
+				],
+			]
+		);
+
+		register_rest_route(
+			$namespace,
+			'/instructor/sub-requests/(?P<id>\d+)/claim',
+			[
+				'methods'             => \WP_REST_Server::CREATABLE,
+				'callback'            => [ $this, 'claim_sub_request' ],
+				'permission_callback' => static function (): bool {
+					return self::resolve_instructor_post_id() > 0;
+				},
+				'args'                => [
+					'id' => [
+						'validate_callback' => function ( $value ): bool {
+							return is_numeric( $value ) && (int) $value > 0;
+						},
+					],
+				],
+			]
+		);
+
 		register_rest_route(
 			$namespace,
 			'/instructor/sessions/(?P<id>\d+)/message',
@@ -151,6 +211,102 @@ final class InstructorController {
 					],
 				],
 			]
+		);
+	}
+
+	/**
+	 * POST /instructor/sessions/{id}/sub-request — ask the team for cover.
+	 */
+	public function create_sub_request( \WP_REST_Request $request ) {
+		$session_id    = (int) $request->get_param( 'id' );
+		$instructor_id = self::resolve_instructor_post_id();
+
+		$result = SubRequestService::request(
+			$session_id,
+			$instructor_id,
+			(string) $request->get_param( 'reason' )
+		);
+
+		if ( is_wp_error( $result ) ) {
+			return $this->sub_error( $result );
+		}
+
+		return rest_ensure_response( [
+			'success'    => true,
+			'request_id' => $result,
+			'message'    => __( 'Your request has gone out to the team.', 'gather-grove-booking' ),
+		] );
+	}
+
+	/**
+	 * DELETE /instructor/sessions/{id}/sub-request — withdraw it.
+	 */
+	public function withdraw_sub_request( \WP_REST_Request $request ) {
+		$session_id    = (int) $request->get_param( 'id' );
+		$instructor_id = self::resolve_instructor_post_id();
+
+		$open = SubRequestService::open_for_session( $session_id );
+		if ( null === $open ) {
+			return new \WP_Error(
+				'gg_sub_not_found',
+				__( 'There is no open sub request for this class.', 'gather-grove-booking' ),
+				[ 'status' => 404 ]
+			);
+		}
+
+		$result = SubRequestService::cancel( (int) $open->id, $instructor_id );
+
+		if ( is_wp_error( $result ) ) {
+			return $this->sub_error( $result );
+		}
+
+		return rest_ensure_response( [
+			'success' => true,
+			'message' => __( 'Request withdrawn.', 'gather-grove-booking' ),
+		] );
+	}
+
+	/**
+	 * POST /instructor/sub-requests/{id}/claim — volunteer to cover it.
+	 */
+	public function claim_sub_request( \WP_REST_Request $request ) {
+		$request_id    = (int) $request->get_param( 'id' );
+		$instructor_id = self::resolve_instructor_post_id();
+
+		$result = SubRequestService::claim( $request_id, $instructor_id );
+
+		if ( is_wp_error( $result ) ) {
+			return $this->sub_error( $result );
+		}
+
+		return rest_ensure_response( [
+			'success' => true,
+			'message' => __( 'You are covering this class — it is on your schedule now.', 'gather-grove-booking' ),
+		] );
+	}
+
+	/**
+	 * Maps a SubRequestService WP_Error onto an HTTP status.
+	 *
+	 * "Someone already took it" is the one an instructor will actually hit, and
+	 * it is a 409 rather than a 400: nothing was malformed, they simply lost the
+	 * race. The UI leans on that distinction to say so kindly.
+	 */
+	private function sub_error( \WP_Error $error ): \WP_Error {
+		$status = [
+			'gg_sub_taken'         => 409,
+			'gg_sub_already_open'  => 409,
+			'gg_sub_conflict'      => 409,
+			'gg_sub_not_yours'     => 403,
+			'gg_sub_self'          => 403,
+			'gg_sub_not_found'     => 404,
+			'gg_sub_no_session'    => 404,
+		][ $error->get_error_code() ] ?? 400;
+
+		return new \WP_Error(
+			$error->get_error_code(),
+			$error->get_error_message(),
+			[ 'status' => $status ]
 		);
 	}
 
@@ -260,8 +416,8 @@ final class InstructorController {
 		}
 
 		update_post_meta( $post_id, 'gg_instructor_bio', $bio );
-		update_post_meta( $post_id, 'gg_instructor_specialties', wp_json_encode( $specialties ) );
-		update_post_meta( $post_id, 'gg_instructor_links', wp_json_encode( $links ) );
+		update_post_meta( $post_id, 'gg_instructor_specialties', wp_json_encode( $specialties, JSON_UNESCAPED_UNICODE ) );
+		update_post_meta( $post_id, 'gg_instructor_links', wp_json_encode( $links, JSON_UNESCAPED_UNICODE ) );
 		update_post_meta( $post_id, 'gg_instructor_notification_cadence', $cadence );
 
 		Logger::info( 'Instructor profile self-updated', [
@@ -371,6 +527,15 @@ final class InstructorController {
 			$attendance_id = (int) $wpdb->insert_id;
 		}
 
+		// Rule 156 — keep the booking underneath in agreement with the roster:
+		// "Late Cancel" actually retires the booking and frees the seat, and
+		// re-marking someone present undoes it.
+		\GatherGrove\Booking\Services\AttendanceService::sync_booking_lifecycle(
+			$booking_id,
+			$status,
+			get_current_user_id()
+		);
+
 		// Notify the automations subsystem of the attendance transition.
 		if ( in_array( $status, [ 'attended', 'no_show' ], true ) ) {
 			do_action(
@@ -400,6 +565,22 @@ final class InstructorController {
 				// Bundle-handshakes §2.8 activity stream — instructor
 				// portal check-in, actor is the current instructor.
 				\GatherGrove\Booking\Services\ActivityEmitter::session_attended(
+					$user_id,
+					$session_id,
+					$booking_id,
+					get_current_user_id()
+				);
+			}
+		}
+
+		// Bundle-handshakes §2.8 activity stream — the absence is an event in
+		// its own right, not the silence left by a missing `session.attended`.
+		// Pulse's first-visit-activation and no-show-followup automations read
+		// this; without it they cannot tell "did not come" from "not marked yet".
+		if ( 'no_show' === $status && $booking->client_id ) {
+			$user_id = \GatherGrove\Booking\Services\ActivityEmitter::resolve_user_id_from_client_id( absint( $booking->client_id ) );
+			if ( $user_id > 0 ) {
+				\GatherGrove\Booking\Services\ActivityEmitter::session_no_show(
 					$user_id,
 					$session_id,
 					$booking_id,

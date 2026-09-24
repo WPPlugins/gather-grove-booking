@@ -177,10 +177,12 @@ final class ApprovalService {
 	}
 
 	/**
-	 * Rejects a pending booking. Issues a full Stripe refund when the
-	 * booking has a settled Stripe charge attached; package / free /
-	 * comp bookings just flip status (Stage 2 will add package-return
-	 * + balance-refund handling).
+	 * Rejects a pending booking. Flips status + frees the seat(s) FIRST,
+	 * then issues a full Stripe refund when a settled Stripe charge is on
+	 * file, then returns everything else the booking consumed (pack
+	 * seats, session credit, invoice, promo, studio-credit debit) via
+	 * BookingService::restore_entitlements(), and finally offers the freed
+	 * seats to the waitlist.
 	 *
 	 * @param int    $booking_id Booking to reject.
 	 * @param int    $user_id    Approver/admin acting on the decision.
@@ -221,61 +223,30 @@ final class ApprovalService {
 			];
 		}
 
-		$payment_method  = (string) $booking->payment_method;
-		$payment_status  = (string) $booking->payment_status;
-		$transaction_id  = (string) ( $booking->transaction_id ?? '' );
+		$payment_method   = (string) $booking->payment_method;
+		$payment_status   = (string) $booking->payment_status;
+		$transaction_id   = (string) ( $booking->transaction_id ?? '' );
+		$session_id       = (int) $booking->session_id;
+		$seats_freed      = max( 1, (int) ( $booking->group_size ?? 1 ) );
 		$refund_attempted = false;
-		$refund_ok       = true;
+		$refund_ok        = true;
 
-		// Only attempt a Stripe refund when a settled Stripe charge is
-		// actually on file. Package / free / comp / pending bookings need
-		// no Stripe call. Failed refunds are logged but don't block the
-		// status flip — the studio can chase the refund manually from
-		// the Stripe dashboard.
-		if ( 'stripe' === $payment_method
-			&& '' !== $transaction_id
-			&& in_array( $payment_status, [ 'paid', 'completed' ], true )
-		) {
-			$refund_attempted = true;
-			$gateway          = PaymentManager::get_active();
-			if ( null === $gateway ) {
-				$refund_ok = false;
-				Logger::error( 'ApprovalService::reject — no active payment gateway available', [
-					'booking_id' => $booking_id,
-				] );
-			} else {
-				$refund    = $gateway->refund_payment( $transaction_id, 0.00 );
-				$refund_ok = ! empty( $refund['success'] );
-				if ( ! $refund_ok ) {
-					Logger::error( 'ApprovalService::reject — Stripe refund failed', [
-						'booking_id'     => $booking_id,
-						'transaction_id' => $transaction_id,
-						'stripe_error'   => (string) ( $refund['error'] ?? '' ),
-					] );
-				}
-			}
-		}
-
+		// DB first, Stripe second (rule 111). The reverse order risked
+		// refund-issued + DB-rolled-back: the studio without the money and the
+		// client still holding a seat.
 		$wpdb->query( 'START TRANSACTION' );
 
 		try {
-			$update_data = [
-				'status'              => 'cancelled',
-				'cancellation_reason' => sanitize_textarea_field( $reason ),
-				'cancelled_at'        => current_time( 'mysql', true ),
-				'updated_at'          => current_time( 'mysql', true ),
-			];
-			$update_format = [ '%s', '%s', '%s', '%s' ];
-			if ( $refund_attempted && $refund_ok ) {
-				$update_data['payment_status'] = 'refunded';
-				$update_format[]               = '%s';
-			}
-
 			$updated = $wpdb->update(
 				DbTables::bookings(),
-				$update_data,
+				[
+					'status'              => 'cancelled',
+					'cancellation_reason' => sanitize_textarea_field( $reason ),
+					'cancelled_at'        => current_time( 'mysql', true ),
+					'updated_at'          => current_time( 'mysql', true ),
+				],
 				[ 'id' => $booking_id ],
-				$update_format,
+				[ '%s', '%s', '%s', '%s' ],
 				[ '%d' ]
 			);
 
@@ -320,8 +291,8 @@ final class ApprovalService {
 					     updated_at  = UTC_TIMESTAMP()
 					 WHERE id = %d",
 					DbTables::sessions(),
-					max( 1, (int) ( $booking->group_size ?? 1 ) ),
-					(int) $booking->session_id
+					$seats_freed,
+					$session_id
 				)
 			);
 
@@ -336,12 +307,71 @@ final class ApprovalService {
 			return [ 'status' => 'error', 'message' => __( 'Unexpected error rejecting booking.', 'gather-grove-booking' ) ];
 		}
 
+		// Only attempt a Stripe refund when a settled Stripe charge is
+		// actually on file. Package / free / comp / pending bookings need
+		// no Stripe call. Failed refunds are logged but the rejection stands
+		// — the seat is already released; the studio chases the refund
+		// manually from the Stripe dashboard.
+		if ( 'stripe' === $payment_method
+			&& '' !== $transaction_id
+			&& in_array( $payment_status, [ 'paid', 'completed' ], true )
+		) {
+			$refund_attempted = true;
+			$gateway          = PaymentManager::get_active();
+			if ( null === $gateway ) {
+				$refund_ok = false;
+				Logger::error( 'ApprovalService::reject — no active payment gateway available', [
+					'booking_id' => $booking_id,
+				] );
+			} else {
+				$refund    = $gateway->refund_payment( $transaction_id, 0.00 );
+				$refund_ok = ! empty( $refund['success'] );
+				if ( ! $refund_ok ) {
+					Logger::error( 'ApprovalService::reject — Stripe refund failed', [
+						'booking_id'     => $booking_id,
+						'transaction_id' => $transaction_id,
+						'stripe_error'   => (string) ( $refund['error'] ?? '' ),
+					] );
+				}
+			}
+		}
+
+		// Hand back what the booking consumed — the same restore a
+		// cancellation runs (pack seats, session credit, invoice, promo) plus
+		// the studio-credit debit, which a rejection returns because the
+		// studio, not the member, made the call. A promo stays consumed only
+		// when a Stripe refund was attempted and failed: the money has not
+		// come back yet, so the admin refund path releases it later.
+		$restored = ( new BookingService() )->restore_entitlements( $booking, [
+			'refund_balance' => true,
+			'release_promo'  => ! ( $refund_attempted && ! $refund_ok ),
+			'balance_reason' => sprintf(
+				/* translators: %d: booking ID */
+				__( 'Booking #%d rejected — returned to balance', 'gather-grove-booking' ),
+				$booking_id
+			),
+		] );
+
+		if ( ( $refund_attempted && $refund_ok ) || ! empty( $restored['balance_refunded'] ) ) {
+			$wpdb->update(
+				DbTables::bookings(),
+				[
+					'payment_status' => 'refunded',
+					'updated_at'     => current_time( 'mysql', true ),
+				],
+				[ 'id' => $booking_id ],
+				[ '%s', '%s' ],
+				[ '%d' ]
+			);
+		}
+
 		Logger::info( 'Booking rejected', [
 			'booking_id'       => $booking_id,
 			'user_id'          => $user_id,
 			'reason'           => $reason,
 			'refund_attempted' => $refund_attempted,
 			'refund_ok'        => $refund_ok,
+			'restored'         => $restored,
 		] );
 
 		// Suppress the generic booking-cancelled email (rule 53) so the
@@ -360,11 +390,15 @@ final class ApprovalService {
 		do_action(
 			'gather_grove_booking_rejected',
 			$booking_id,
-			(int) $booking->session_id,
+			$session_id,
 			(int) ( $booking->client_id ?? 0 ),
 			$reason,
 			$refund_attempted && $refund_ok
 		);
+
+		// The freed seats go to the queue, one waiter each — a rejection
+		// used to free them and never advance the waitlist at all.
+		( new WaitlistService() )->promote_for_freed_seats( $session_id, $seats_freed );
 
 		return [ 'status' => 'ok', 'message' => __( 'Booking rejected.', 'gather-grove-booking' ) ];
 	}

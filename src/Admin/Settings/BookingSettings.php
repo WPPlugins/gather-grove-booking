@@ -51,9 +51,35 @@ final class BookingSettings {
 		);
 
 		add_settings_field(
+			'guest_waiver_mode',
+			esc_html__( 'Guests and waivers', 'gather-grove-booking' ),
+			[ $this, 'render_guest_waiver_mode_field' ],
+			self::PAGE_SLUG,
+			self::SECTION_ID
+		);
+
+		add_settings_field(
 			'cancellation_window_hours',
 			esc_html__( 'Cancellation Window (hours)', 'gather-grove-booking' ),
 			[ $this, 'render_cancellation_window_field' ],
+			self::PAGE_SLUG,
+			self::SECTION_ID
+		);
+
+		// Audit B23: read by the Book Now / schedule widgets and the bell
+		// reminder sweep, but never settable — no field, dropped by the sanitiser.
+		add_settings_field(
+			'booking_page_id',
+			esc_html__( 'Booking Page', 'gather-grove-booking' ),
+			[ $this, 'render_booking_page_id_field' ],
+			self::PAGE_SLUG,
+			self::SECTION_ID
+		);
+
+		add_settings_field(
+			'reminder_lead_minutes',
+			esc_html__( 'In-app Reminder Lead (minutes)', 'gather-grove-booking' ),
+			[ $this, 'render_reminder_lead_minutes_field' ],
 			self::PAGE_SLUG,
 			self::SECTION_ID
 		);
@@ -62,6 +88,14 @@ final class BookingSettings {
 			'registration_close',
 			esc_html__( 'Registration Closes', 'gather-grove-booking' ),
 			[ $this, 'render_registration_close_field' ],
+			self::PAGE_SLUG,
+			self::SECTION_ID
+		);
+
+		add_settings_field(
+			'sub_request_space_id',
+			esc_html__( 'Sub Requests — Community Space', 'gather-grove-booking' ),
+			[ $this, 'render_sub_request_space_field' ],
 			self::PAGE_SLUG,
 			self::SECTION_ID
 		);
@@ -136,8 +170,77 @@ final class BookingSettings {
 	// ---------------------------------------------------------------------------
 
 	/**
+	 * How a guest booking behaves when the offering requires a waiver.
+	 *
+	 * 🔑 The two options are a real policy choice, not a preference. `require` collects
+	 * the signature before the seat is held; `pending` takes the booking and records that
+	 * the person still owes one, so the front desk can collect it when they walk in.
+	 *
+	 * Default is `require` — the stricter answer. A studio that has not thought about this
+	 * yet should be collecting waivers, not silently skipping them.
+	 */
+	public function render_guest_waiver_mode_field(): void {
+		$options = get_option( self::OPTION_NAME, [] );
+		$value   = (string) ( $options['guest_waiver_mode'] ?? 'require' );
+		$value   = in_array( $value, [ 'require', 'pending' ], true ) ? $value : 'require';
+
+		$choices = [
+			'require' => esc_html__( 'Guests sign before booking', 'gather-grove-booking' ),
+			'pending' => esc_html__( 'Guests can book, and are asked when they arrive', 'gather-grove-booking' ),
+		];
+
+		echo '<select id="gg_guest_waiver_mode" name="' . esc_attr( self::OPTION_NAME . '[guest_waiver_mode]' ) . '">';
+		foreach ( $choices as $key => $label ) {
+			printf(
+				'<option value="%s" %s>%s</option>',
+				esc_attr( $key ),
+				selected( $value, $key, false ),
+				esc_html( $label )
+			);
+		}
+		echo '</select>';
+
+		echo '<p class="description">'
+			. esc_html__( 'Applies only to people booking without an account. Members always sign before booking. "Asked when they arrive" still records the booking and marks the person as owing a waiver, so it shows on their record at check-in — it does not waive anything.', 'gather-grove-booking' )
+			. '</p>';
+	}
+
+	/**
 	 * Cancellation window number input.
 	 */
+	/**
+	 * The page carrying the booking form — the fallback the Book Now button,
+	 * schedule and class-card widgets link to when they carry no page of their own.
+	 */
+	public function render_booking_page_id_field(): void {
+		$options = $this->get_options();
+		wp_dropdown_pages( [
+			'name'              => esc_attr( self::OPTION_NAME . '[booking_page_id]' ),
+			'id'                => 'gg_booking_page_id',
+			'selected'          => absint( $options['booking_page_id'] ?? 0 ),
+			'show_option_none'  => esc_html__( '— None —', 'gather-grove-booking' ),
+			'option_none_value' => '0',
+		] );
+		echo '<p class="description">' . esc_html__( 'Fallback target for Book Now buttons and schedule links that do not set their own booking page.', 'gather-grove-booking' ) . '</p>';
+	}
+
+	/**
+	 * Lead time for the in-app (bell / push) session reminder. Distinct from
+	 * the email reminder's hours-before setting on the Notifications tab.
+	 */
+	public function render_reminder_lead_minutes_field(): void {
+		$options = $this->get_options();
+		$value   = absint( $options['reminder_lead_minutes'] ?? 60 );
+
+		printf(
+			'<input type="number" id="gg_reminder_lead_minutes" name="%s" value="%d" min="0" max="1440" step="5" class="small-text" />',
+			esc_attr( self::OPTION_NAME . '[reminder_lead_minutes]' ),
+			(int) $value
+		);
+
+		echo '<p class="description">' . esc_html__( 'How many minutes before a session the in-app bell (and push) reminder fires. 0 turns it off. The email reminder has its own lead time under Notifications.', 'gather-grove-booking' ) . '</p>';
+	}
+
 	public function render_cancellation_window_field(): void {
 		$options = $this->get_options();
 		$value   = absint( $options['cancellation_window_hours'] ?? 24 );
@@ -385,6 +488,29 @@ final class BookingSettings {
 	 *
 	 * @return array<string, mixed>
 	 */
+	/**
+	 * Which Community Space a sub request is also posted into.
+	 *
+	 * Optional, and 0 means "don't". Email and the notification bell are the
+	 * channels that actually reach people; the Space post is the scrollable
+	 * record of what was asked and by whom. A studio without Communities, or
+	 * without a staff room, loses nothing by leaving this empty.
+	 */
+	public function render_sub_request_space_field(): void {
+		$options = get_option( self::OPTION_NAME, [] );
+		$value   = absint( $options['sub_request_space_id'] ?? 0 );
+
+		printf(
+			'<input type="number" id="gg_sub_request_space_id" name="%s" value="%d" min="0" step="1" class="small-text" />',
+			esc_attr( self::OPTION_NAME . '[sub_request_space_id]' ),
+			absint( $value )
+		);
+
+		echo '<p class="description">'
+			. esc_html__( 'Space ID of your staff room. When set, a "needs a sub" post is added there alongside the email and notification. Leave at 0 to skip it.', 'gather-grove-booking' )
+			. '</p>';
+	}
+
 	public function sanitize_options( mixed $input ): array {
 		if ( ! is_array( $input ) ) {
 			return [];
@@ -412,9 +538,20 @@ final class BookingSettings {
 			$intake_fallback = 'block';
 		}
 
+		// Unknown values fall back to `require`, the stricter of the two. A typo in a
+		// settings payload must never quietly stop collecting waivers.
+		$guest_waiver_mode = (string) ( $input['guest_waiver_mode'] ?? 'require' );
+		if ( ! in_array( $guest_waiver_mode, [ 'require', 'pending' ], true ) ) {
+			$guest_waiver_mode = 'require';
+		}
+
 		return [
+			'guest_waiver_mode'            => $guest_waiver_mode,
 			'cancellation_window_hours'    => absint( $input['cancellation_window_hours'] ?? 24 ),
+			'booking_page_id'              => absint( $input['booking_page_id'] ?? 0 ),
+			'reminder_lead_minutes'        => min( 1440, absint( $input['reminder_lead_minutes'] ?? 60 ) ),
 			'registration_close_value'     => absint( $input['registration_close_value'] ?? 0 ),
+			'sub_request_space_id'         => absint( $input['sub_request_space_id'] ?? 0 ),
 			'registration_close_unit'      => $reg_close_unit,
 			'waitlist_accept_window_hours' => max( 1, absint( $input['waitlist_accept_window_hours'] ?? 12 ) ),
 			'guest_booking_enabled'        => ! empty( $input['guest_booking_enabled'] ),

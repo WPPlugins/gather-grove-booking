@@ -107,10 +107,34 @@ final class DashboardController {
 			return $cached;
 		}
 
-		$panel       = (array) call_user_func( $callback );
+		$panel       = self::sanitize_panel( (array) call_user_func( $callback ) );
 		$panel['id'] = $id;
 
 		set_transient( $key, $panel, self::PANEL_TTL );
+
+		return $panel;
+	}
+
+	/**
+	 * Every href a panel carries goes through esc_url_raw() before it is
+	 * cached or served: the widget script writes them straight into `href`
+	 * attributes, and a module is trusted code but not a URL validator.
+	 *
+	 * @param array<string, mixed> $panel
+	 * @return array<string, mixed>
+	 */
+	private static function sanitize_panel( array $panel ): array {
+		if ( isset( $panel['metrics'] ) && is_array( $panel['metrics'] ) ) {
+			foreach ( $panel['metrics'] as $i => $metric ) {
+				if ( is_array( $metric ) && isset( $metric['href'] ) ) {
+					$panel['metrics'][ $i ]['href'] = esc_url_raw( (string) $metric['href'] );
+				}
+			}
+		}
+
+		if ( isset( $panel['cta'] ) && is_array( $panel['cta'] ) && isset( $panel['cta']['href'] ) ) {
+			$panel['cta']['href'] = esc_url_raw( (string) $panel['cta']['href'] );
+		}
 
 		return $panel;
 	}

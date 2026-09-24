@@ -251,7 +251,7 @@ final class ClassTargeting {
 	}
 
 	public function to_json(): string {
-		return (string) wp_json_encode( $this->to_array() );
+		return (string) wp_json_encode( $this->to_array(), JSON_UNESCAPED_UNICODE );
 	}
 
 	/** True when nothing is restricted at all (applies to every class). */

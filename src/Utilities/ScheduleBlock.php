@@ -194,31 +194,7 @@ final class ScheduleBlock {
 		return $this->id;
 	}
 
-	public function get_label(): string {
-		return $this->label;
-	}
-
 	public function get_rule(): RecurrenceRule {
 		return $this->rule;
-	}
-
-	public function get_instructor_override(): ?int {
-		return $this->instructor_id;
-	}
-
-	public function get_location_override(): ?int {
-		return $this->location_id;
-	}
-
-	public function get_room_override(): ?int {
-		return $this->room_id;
-	}
-
-	public function get_capacity_override(): ?int {
-		return $this->capacity;
-	}
-
-	public function get_start_date_override(): ?string {
-		return $this->start_date;
 	}
 }

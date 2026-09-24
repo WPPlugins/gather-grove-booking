@@ -15,9 +15,12 @@ namespace GatherGrove\Booking\Admin\Pages;
 defined( 'ABSPATH' ) || exit;
 
 use GatherGrove\Booking\Admin\Settings\SettingsManager;
+use GatherGrove\Booking\Admin\Ui;
 use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\Payments\Gateways\StripeGateway;
+use GatherGrove\Booking\REST\Controllers\InstructorController;
 use GatherGrove\Booking\Services\BookingService;
+use GatherGrove\Booking\Services\SessionInstructors;
 use GatherGrove\Booking\Services\TransactionService;
 use GatherGrove\Booking\Services\WaitlistService;
 use GatherGrove\Booking\Utilities\BookingAmountDisplay;
@@ -47,6 +50,29 @@ final class AttendancePage {
 	}
 
 	/**
+	 * Whether the current user may read and mark attendance for this session
+	 * (audit B7).
+	 *
+	 * gg_checkin_attendance opens the door; it does not say WHICH sessions.
+	 * A manager (gg_manage_bookings) may work any session. Anyone else must
+	 * be linked to an instructor post that teaches it — lead of record,
+	 * active substitute, or co-instructor (SessionInstructors::teaches(), the
+	 * one source of truth) — otherwise every client's name, email and payment
+	 * status on every class is one session_id away.
+	 */
+	public static function can_work_session( int $session_id ): bool {
+		if ( $session_id <= 0 ) {
+			return false;
+		}
+		if ( current_user_can( 'gg_manage_bookings' ) ) {
+			return true;
+		}
+		$instructor_id = InstructorController::resolve_instructor_post_id();
+
+		return $instructor_id > 0 && SessionInstructors::teaches( $instructor_id, $session_id );
+	}
+
+	/**
 	 * Renders the Attendance page.
 	 * Requires session_id in the query string.
 	 */
@@ -61,6 +87,10 @@ final class AttendancePage {
 			wp_die( esc_html__( 'No session specified.', 'gather-grove-booking' ) );
 		}
 
+		if ( ! self::can_work_session( $session_id ) ) {
+			wp_die( esc_html__( 'You can only take attendance for sessions you teach.', 'gather-grove-booking' ), '', [ 'response' => 403 ] );
+		}
+
 		global $wpdb;
 		$sessions_t   = DbTables::sessions();
 		$bookings_t   = DbTables::bookings();
@@ -70,7 +100,7 @@ final class AttendancePage {
 		// Load session with class/instructor/location names.
 		$session = $wpdb->get_row(
 			$wpdb->prepare(
-				"SELECT s.id, s.start_datetime, s.end_datetime,
+				"SELECT s.id, s.class_id, s.start_datetime, s.end_datetime,
 				        s.capacity, s.seats_taken, s.status,
 				        p_class.post_title   AS class_name,
 				        p_instr.post_title   AS instructor_name,
@@ -187,322 +217,337 @@ final class AttendancePage {
 
 		$can_message = current_user_can( 'gg_manage_bookings' ) || current_user_can( 'gg_instructor' );
 
+		// Completed (past) sessions are addable too — the backfill path:
+		// a client attended but was never registered. The manual-booking
+		// endpoint stamps them 'attended' and skips the confirmation
+		// email; only cancelled sessions stay closed.
+		$can_add_client = current_user_can( 'gg_manage_bookings' )
+			&& in_array( (string) ( $session->status ?? '' ), [ 'scheduled', 'completed' ], true );
+		$session_is_past = strtotime( (string) $session->start_datetime ) <= time();
+		$session_label_for_modal = trim(
+			( $session->class_name ?? '' ) . ' — ' . $session_display
+		);
+		$session_dropin_price = number_format(
+			(float) get_post_meta( (int) $session->class_id, 'gg_class_price_dropin', true ),
+			2, '.', ''
+		);
+
+		// The session card's head actions. Every id, class and data-* here is
+		// read by gather-grove-admin.js (Add Client → the manual-booking
+		// modal; Message All → the message-participants modal).
+		$header_actions = '';
+		if ( $can_add_client ) {
+			$header_actions .= sprintf(
+				'<button type="button" class="button button-primary gg-booking-add-client-btn" data-session-id="%s" data-session-label="%s" data-past="%s" data-dropin-price="%s">%s</button>',
+				esc_attr( (string) $session_id ),
+				esc_attr( $session_label_for_modal ),
+				esc_attr( $session_is_past ? '1' : '0' ),
+				esc_attr( $session_dropin_price ),
+				esc_html__( '+ Add Client', 'gather-grove-booking' )
+			);
+		}
+		if ( $can_message && $confirmed_count > 0 ) {
+			$header_actions .= sprintf(
+				'<button type="button" class="button gg-booking-message-participants-btn" data-session-id="%s" data-session-name="%s" data-nonce="%s" data-confirmed="%s">%s</button>',
+				esc_attr( (string) $session_id ),
+				esc_attr( (string) ( $session->class_name ?? '' ) ),
+				esc_attr( wp_create_nonce( 'gather_grove_message_participants' ) ),
+				esc_attr( (string) $confirmed_count ),
+				esc_html__( 'Message All Participants', 'gather-grove-booking' )
+			);
+		}
+
+		Ui::page_open(
+			__( 'Attendance', 'gather-grove-booking' ),
+			Ui::page_action( __( '← Back to Sessions', 'gather-grove-booking' ), $sessions_url )
+		);
+
+		// ── Session card ─────────────────────────────────────────────────
+		Ui::card_open( (string) ( $session->class_name ?? '—' ), '', $header_actions, 'gg-booking-session-card' );
 		?>
-		<div class="wrap">
-			<h1 class="wp-heading-inline"><?php esc_html_e( 'Attendance', 'gather-grove-booking' ); ?></h1>
-			<hr class="wp-header-end">
+		<div class="gg-booking-session-header__meta">
+			<span>
+				<strong><?php esc_html_e( 'Date & Time:', 'gather-grove-booking' ); ?></strong>
+				<?php echo esc_html( $session_display ); ?>
+			</span>
+			<?php if ( ! empty( $session->instructor_name ) ) : ?>
+				<span>
+					<strong><?php esc_html_e( 'Instructor:', 'gather-grove-booking' ); ?></strong>
+					<?php echo esc_html( $session->instructor_name ); ?>
+				</span>
+			<?php endif; ?>
+			<?php if ( ! empty( $session->location_name ) ) : ?>
+				<span>
+					<strong><?php esc_html_e( 'Location:', 'gather-grove-booking' ); ?></strong>
+					<?php echo esc_html( $session->location_name ); ?>
+				</span>
+			<?php endif; ?>
+			<span><?php $this->status_badge( (string) ( $session->status ?? '' ) ); ?></span>
+		</div>
 
-			<a href="<?php echo esc_url( $sessions_url ); ?>" class="gg-booking-back-link">
-				&larr; <?php esc_html_e( 'Back to Sessions', 'gather-grove-booking' ); ?>
-			</a>
-
-			<!-- Session Header -->
-			<div class="gg-booking-session-header">
-				<h2><?php echo esc_html( $session->class_name ?? '—' ); ?></h2>
-
-				<div class="gg-booking-session-header__meta">
-					<span>
-						<strong><?php esc_html_e( 'Date & Time:', 'gather-grove-booking' ); ?></strong>
-						<?php echo esc_html( $session_display ); ?>
-					</span>
-					<?php if ( ! empty( $session->instructor_name ) ) : ?>
-						<span>
-							<strong><?php esc_html_e( 'Instructor:', 'gather-grove-booking' ); ?></strong>
-							<?php echo esc_html( $session->instructor_name ); ?>
-						</span>
-					<?php endif; ?>
-					<?php if ( ! empty( $session->location_name ) ) : ?>
-						<span>
-							<strong><?php esc_html_e( 'Location:', 'gather-grove-booking' ); ?></strong>
-							<?php echo esc_html( $session->location_name ); ?>
-						</span>
-					<?php endif; ?>
-					<span>
-						<?php echo wp_kses(
-							$this->render_badge( $session->status ?? '' ),
-							[ 'span' => [ 'class' => [] ] ]
-						); ?>
-					</span>
+		<div class="gg-booking-session-capacity">
+			<strong><?php esc_html_e( 'Capacity:', 'gather-grove-booking' ); ?></strong>
+			<div class="gg-booking-capacity-bar">
+				<div class="gg-booking-capacity-bar__track">
+					<div class="<?php echo esc_attr( $fill_class ); ?>" style="width:<?php echo esc_attr( (string) $pct ); ?>%"></div>
 				</div>
-
-				<div class="gg-booking-session-capacity">
-					<strong><?php esc_html_e( 'Capacity:', 'gather-grove-booking' ); ?></strong>
-					<div class="gg-booking-capacity-bar">
-						<div class="gg-booking-capacity-bar__track">
-							<div class="<?php echo esc_attr( $fill_class ); ?>" style="width:<?php echo esc_attr( (string) $pct ); ?>%"></div>
-						</div>
-						<span class="gg-booking-capacity-bar__label">
-							<?php echo esc_html( $taken . ' / ' . $capacity ); ?>
-						</span>
-					</div>
-				</div>
+				<span class="gg-booking-capacity-bar__label">
+					<?php echo esc_html( $taken . ' / ' . $capacity ); ?>
+				</span>
 			</div>
-
-			<?php
-			// Completed (past) sessions are addable too — the backfill path:
-			// a client attended but was never registered. The manual-booking
-			// endpoint stamps them 'attended' and skips the confirmation
-			// email; only cancelled sessions stay closed.
-			$can_add_client = current_user_can( 'gg_manage_bookings' )
-				&& in_array( (string) ( $session->status ?? '' ), [ 'scheduled', 'completed' ], true );
-			$session_is_past = strtotime( (string) $session->start_datetime ) <= time();
-			$session_label_for_modal = trim(
-				( $session->class_name ?? '' ) . ' — ' . $session_display
-			);
-			$session_dropin_price = number_format(
-				(float) get_post_meta( (int) $session->class_id, 'gg_class_price_dropin', true ),
-				2, '.', ''
-			);
-			?>
-
-			<?php if ( ( $can_message && $confirmed_count > 0 ) || $can_add_client ) : ?>
-				<div class="gg-booking-attendance-toolbar">
-					<?php if ( $can_add_client ) : ?>
-						<button type="button"
-								class="button button-primary gg-booking-add-client-btn"
-								data-session-id="<?php echo esc_attr( (string) $session_id ); ?>"
-								data-session-label="<?php echo esc_attr( $session_label_for_modal ); ?>"
-								data-past="<?php echo esc_attr( $session_is_past ? '1' : '0' ); ?>"
-								data-dropin-price="<?php echo esc_attr( $session_dropin_price ); ?>">
-							<?php esc_html_e( '+ Add Client', 'gather-grove-booking' ); ?>
-						</button>
-					<?php endif; ?>
-
-					<?php if ( $can_message && $confirmed_count > 0 ) : ?>
-						<button type="button"
-								class="button gg-booking-message-participants-btn"
-								data-session-id="<?php echo esc_attr( (string) $session_id ); ?>"
-								data-session-name="<?php echo esc_attr( (string) ( $session->class_name ?? '' ) ); ?>"
-								data-nonce="<?php echo esc_attr( wp_create_nonce( 'gather_grove_message_participants' ) ); ?>"
-								data-confirmed="<?php echo esc_attr( (string) $confirmed_count ); ?>">
-							<?php esc_html_e( 'Message All Participants', 'gather-grove-booking' ); ?>
-						</button>
-					<?php endif; ?>
-				</div>
-			<?php endif; ?>
-
-			<!-- Attendee List -->
-			<h2><?php esc_html_e( 'Attendees', 'gather-grove-booking' ); ?></h2>
-
-			<?php if ( empty( $attendees ) ) : ?>
-				<p class="gg-booking-empty-row"><?php esc_html_e( 'No bookings for this session.', 'gather-grove-booking' ); ?></p>
-			<?php else : ?>
-				<table class="wp-list-table widefat fixed striped">
-					<thead>
-						<tr>
-							<th><?php esc_html_e( 'Name', 'gather-grove-booking' ); ?></th>
-							<th><?php esc_html_e( 'Email', 'gather-grove-booking' ); ?></th>
-							<th><?php esc_html_e( 'Type', 'gather-grove-booking' ); ?></th>
-							<th><?php esc_html_e( 'Payment', 'gather-grove-booking' ); ?></th>
-							<th><?php esc_html_e( 'Attendance', 'gather-grove-booking' ); ?></th>
-							<th><?php esc_html_e( 'Checked In', 'gather-grove-booking' ); ?></th>
-							<th><?php esc_html_e( 'Actions', 'gather-grove-booking' ); ?></th>
-						</tr>
-					</thead>
-					<tbody>
-					<?php
-					$can_manage = current_user_can( 'gg_manage_bookings' );
-					foreach ( $attendees as $attendee ) :
-						$name  = ! empty( $attendee->client_id )
-							? ( $attendee->display_name ?: ( $attendee->gg_client_name ?: __( 'Client', 'gather-grove-booking' ) ) )
-							: ( $attendee->guest_name ?: __( 'Guest', 'gather-grove-booking' ) );
-						$email = ! empty( $attendee->client_id )
-							? ( $attendee->user_email ?? '' )
-							: ( $attendee->guest_email ?? '' );
-
-						$att_status = $attendee->attendance_status ?? 'registered';
-						$booking_id = absint( $attendee->booking_id );
-
-						$payment_method  = (string) ( $attendee->payment_method ?? '' );
-						$payment_status  = (string) ( $attendee->payment_status ?? '' );
-						$has_card_charge = ( 'stripe' === $payment_method )
-							&& in_array( $payment_status, [ 'paid', 'completed' ], true );
-						$has_package     = ( 'package' === $payment_method )
-							&& ! empty( $attendee->client_package_id );
-
-						$name_html = esc_html( $name );
-						if ( ! empty( $attendee->wp_user_id ) ) {
-							$client_url = add_query_arg(
-								[
-									'page'    => 'gg-booking-clients',
-									'view'    => 'detail',
-									'user_id' => absint( $attendee->wp_user_id ),
-								],
-								admin_url( 'admin.php' )
-							);
-							$name_html = '<a href="' . esc_url( $client_url ) . '">' . esc_html( $name ) . '</a>';
-						}
-
-						try {
-							$checkin_display = ! empty( $attendee->checked_in_at )
-								? DateTimeHelper::to_local(
-									DateTimeHelper::from_db( $attendee->checked_in_at ),
-									$timezone
-								)->format( $time_format )
-								: '—';
-						} catch ( \Exception $e ) {
-							$checkin_display = $attendee->checked_in_at ?? '—';
-						}
-					?>
-						<tr data-booking-id="<?php echo esc_attr( (string) $booking_id ); ?>">
-							<td><?php echo wp_kses( $name_html, [ 'a' => [ 'href' => [] ] ] ); ?></td>
-							<td><?php echo esc_html( $email ); ?></td>
-							<td>
-								<?php echo wp_kses(
-									$this->render_badge( $attendee->booking_type ?? '' ),
-									[ 'span' => [ 'class' => [] ] ]
-								); ?>
-							</td>
-							<td>
-								<?php echo wp_kses(
-									$this->render_badge( BookingAmountDisplay::payment_badge_value( $attendee ) ),
-									[ 'span' => [ 'class' => [] ] ]
-								); ?>
-							</td>
-							<td>
-								<?php echo wp_kses(
-									'<span class="gg-badge gg-booking-attendance-status gg-badge--' . esc_attr( $att_status ) . '">'
-									. esc_html( ucwords( str_replace( '_', ' ', $att_status ) ) )
-									. '</span>',
-									[ 'span' => [ 'class' => [] ] ]
-								); ?>
-							</td>
-							<td>
-								<span class="gg-booking-checkin-time"><?php echo esc_html( $checkin_display ); ?></span>
-							</td>
-							<td>
-								<?php $this->render_attendance_actions( $booking_id, $att_status ); ?>
-								<?php if ( $can_manage ) : ?>
-									<span class="gg-booking-action-sep"> | </span>
-									<button type="button"
-										class="button-link gg-booking-action-link gg-booking-action-link--danger gg-booking-remove-attendee"
-										data-booking-id="<?php echo esc_attr( (string) $booking_id ); ?>"
-										data-client-name="<?php echo esc_attr( $name ); ?>"
-										data-has-card-charge="<?php echo $has_card_charge ? '1' : '0'; ?>"
-										data-has-package="<?php echo $has_package ? '1' : '0'; ?>">
-										<?php esc_html_e( 'Remove', 'gather-grove-booking' ); ?>
-									</button>
-								<?php endif; ?>
-							</td>
-						</tr>
-					<?php endforeach; ?>
-					</tbody>
-				</table>
-			<?php endif; ?>
-
-			<?php $this->render_remove_attendee_modal(); ?>
-
-			<!-- Waitlist -->
-			<?php if ( ! empty( $waitlist ) ) : ?>
-				<?php $can_manage_waitlist = current_user_can( 'gg_manage_bookings' ); ?>
-				<div class="gg-booking-waitlist-section">
-					<h2><?php esc_html_e( 'Waitlist', 'gather-grove-booking' ); ?></h2>
-					<table class="wp-list-table widefat fixed striped">
-						<thead>
-							<tr>
-								<th><?php esc_html_e( 'Position', 'gather-grove-booking' ); ?></th>
-								<th><?php esc_html_e( 'Name', 'gather-grove-booking' ); ?></th>
-								<th><?php esc_html_e( 'Email', 'gather-grove-booking' ); ?></th>
-								<th><?php esc_html_e( 'Status', 'gather-grove-booking' ); ?></th>
-								<th><?php esc_html_e( 'Added', 'gather-grove-booking' ); ?></th>
-								<?php if ( $can_manage_waitlist ) : ?>
-									<th><?php esc_html_e( 'Actions', 'gather-grove-booking' ); ?></th>
-								<?php endif; ?>
-							</tr>
-						</thead>
-						<tbody>
-						<?php foreach ( $waitlist as $entry ) :
-							$name  = ! empty( $entry->client_id )
-								? ( $entry->display_name ?: ( $entry->gg_client_name ?: __( 'Client', 'gather-grove-booking' ) ) )
-								: ( $entry->guest_name ?: __( 'Guest', 'gather-grove-booking' ) );
-							$email = ! empty( $entry->client_id )
-								? ( $entry->user_email ?? '' )
-								: ( $entry->guest_email ?? '' );
-
-							$waitlist_name_html = esc_html( $name );
-							if ( ! empty( $entry->wp_user_id ) ) {
-								$waitlist_client_url = add_query_arg(
-									[
-										'page'    => 'gg-booking-clients',
-										'view'    => 'detail',
-										'user_id' => absint( $entry->wp_user_id ),
-									],
-									admin_url( 'admin.php' )
-								);
-								$waitlist_name_html = '<a href="' . esc_url( $waitlist_client_url ) . '">' . esc_html( $name ) . '</a>';
-							}
-
-							$entry_status   = (string) ( $entry->status ?? 'waiting' );
-							$deadline_label = '';
-							if ( 'notified' === $entry_status && ! empty( $entry->accept_by ) ) {
-								$seconds_left = strtotime( $entry->accept_by . ' UTC' ) - time();
-								if ( $seconds_left <= 0 ) {
-									$deadline_label = __( 'Expired — awaiting sweep', 'gather-grove-booking' );
-								} else {
-									$hours   = (int) floor( $seconds_left / HOUR_IN_SECONDS );
-									$minutes = (int) floor( ( $seconds_left % HOUR_IN_SECONDS ) / MINUTE_IN_SECONDS );
-									$deadline_label = $hours > 0
-										? sprintf(
-											/* translators: 1: hours, 2: minutes */
-											__( 'Expires in %1$dh %2$dm', 'gather-grove-booking' ),
-											$hours,
-											$minutes
-										)
-										: sprintf(
-											/* translators: %d: minutes */
-											__( 'Expires in %dm', 'gather-grove-booking' ),
-											max( 1, $minutes )
-										);
-								}
-							}
-						?>
-							<tr>
-								<td><?php echo esc_html( '#' . absint( $entry->position ) ); ?></td>
-								<td><?php echo wp_kses( $waitlist_name_html, [ 'a' => [ 'href' => [] ] ] ); ?></td>
-								<td><?php echo esc_html( $email ); ?></td>
-								<td>
-									<?php echo wp_kses(
-										$this->render_badge( $entry_status ),
-										[ 'span' => [ 'class' => [] ] ]
-									); ?>
-									<?php if ( '' !== $deadline_label ) : ?>
-										<div class="gg-booking-waitlist-deadline"><?php echo esc_html( $deadline_label ); ?></div>
-									<?php endif; ?>
-								</td>
-								<td>
-									<?php
-									if ( 'notified' === $entry_status && ! empty( $entry->notified_at ) ) {
-										echo esc_html(
-											sprintf(
-												/* translators: %s: datetime */
-												__( 'Notified %s', 'gather-grove-booking' ),
-												mysql2date( $date_format . ' ' . $time_format, get_date_from_gmt( $entry->notified_at ) )
-											)
-										);
-									} else {
-										echo '—';
-									}
-									?>
-								</td>
-								<?php if ( $can_manage_waitlist ) : ?>
-									<td>
-										<button type="button"
-												class="button-link gg-booking-action-link gg-booking-action-link--danger gg-booking-remove-waitlist"
-												data-waitlist-id="<?php echo esc_attr( (string) $entry->id ); ?>"
-												data-name="<?php echo esc_attr( $name ); ?>">
-											<?php esc_html_e( 'Remove', 'gather-grove-booking' ); ?>
-										</button>
-									</td>
-								<?php endif; ?>
-							</tr>
-						<?php endforeach; ?>
-						</tbody>
-					</table>
-				</div>
-			<?php endif; ?>
-
-		</div><!-- .wrap -->
+		</div>
 		<?php
+		Ui::card_close();
+
+		// ── Attendees ────────────────────────────────────────────────────
+		Ui::card_open( __( 'Attendees', 'gather-grove-booking' ), '', '', 'gg-booking-card--table' );
+
+		if ( empty( $attendees ) ) :
+			Ui::empty_state( __( 'No bookings for this session.', 'gather-grove-booking' ), '', '', '', true );
+		else :
+			Ui::table_open( [
+				__( 'Name', 'gather-grove-booking' ),
+				__( 'Email', 'gather-grove-booking' ),
+				__( 'Type', 'gather-grove-booking' ),
+				__( 'Payment', 'gather-grove-booking' ),
+				__( 'Attendance', 'gather-grove-booking' ),
+				__( 'Checked In', 'gather-grove-booking' ),
+				__( 'Actions', 'gather-grove-booking' ),
+			] );
+
+			$can_manage = current_user_can( 'gg_manage_bookings' );
+
+			// One package lookup for the roster (the Payment badge reads it).
+			BookingAmountDisplay::prime_rows( $attendees );
+
+			// Who on this roster still owes a signature — asked ONCE for the
+			// whole roster (a handful of statements per active waiver) rather
+			// than per attendee, where it was ~5 statements a head.
+			$owed_waivers = [];
+			if ( class_exists( '\GatherGrove\Booking\Services\WaiverComplianceService' ) ) {
+				$owed_waivers = \GatherGrove\Booking\Services\WaiverComplianceService::waivers_owed_by_many(
+					array_map( static fn( object $a ): int => (int) ( $a->client_id ?? 0 ), $attendees )
+				);
+			}
+
+			foreach ( $attendees as $attendee ) :
+				$name  = ! empty( $attendee->client_id )
+					? ( $attendee->display_name ?: ( $attendee->gg_client_name ?: __( 'Client', 'gather-grove-booking' ) ) )
+					: ( $attendee->guest_name ?: __( 'Guest', 'gather-grove-booking' ) );
+				$email = ! empty( $attendee->client_id )
+					? ( $attendee->user_email ?? '' )
+					: ( $attendee->guest_email ?? '' );
+
+				$att_status = $attendee->attendance_status ?? 'registered';
+				$booking_id = absint( $attendee->booking_id );
+
+				$payment_method  = (string) ( $attendee->payment_method ?? '' );
+				$payment_status  = (string) ( $attendee->payment_status ?? '' );
+				$has_card_charge = ( 'stripe' === $payment_method )
+					&& in_array( $payment_status, [ 'paid', 'completed' ], true );
+				$has_package     = ( 'package' === $payment_method )
+					&& ! empty( $attendee->client_package_id );
+
+				$name_html = esc_html( $name );
+				if ( ! empty( $attendee->wp_user_id ) ) {
+					$client_url = add_query_arg(
+						[
+							'page'    => 'gg-booking-clients',
+							'view'    => 'detail',
+							'user_id' => absint( $attendee->wp_user_id ),
+						],
+						admin_url( 'admin.php' )
+					);
+					$name_html = '<a href="' . esc_url( $client_url ) . '">' . esc_html( $name ) . '</a>';
+				}
+
+				// The check-in checkpoint. A guest booked under the "ask them when they
+				// arrive" policy reaches this roster owing a signature, and this row is
+				// the moment somebody is standing at the desk in front of the person who
+				// can collect it — so the flag belongs on the name, not two screens away
+				// on the Waivers report.
+				//
+				// Derived, never stored: WaiverComplianceService answers from the
+				// signatures themselves, so it cannot drift out of step with a waiver
+				// that was signed, superseded, or retired since the booking was made.
+				$owes_waiver = ! empty( $attendee->client_id )
+					&& array() !== ( $owed_waivers[ (int) $attendee->client_id ] ?? array() );
+
+				try {
+					$checkin_display = ! empty( $attendee->checked_in_at )
+						? DateTimeHelper::to_local(
+							DateTimeHelper::from_db( $attendee->checked_in_at ),
+							$timezone
+						)->format( $time_format )
+						: '—';
+				} catch ( \Exception $e ) {
+					$checkin_display = $attendee->checked_in_at ?? '—';
+				}
+
+				$row_actions = $this->attendance_actions_html( $booking_id, $att_status );
+				if ( $can_manage ) {
+					$row_actions .= sprintf(
+						'<button type="button" class="button-link gg-booking-action-link gg-booking-action-link--danger gg-booking-remove-attendee" data-booking-id="%d" data-client-name="%s" data-has-card-charge="%s" data-has-package="%s">%s</button>',
+						$booking_id,
+						esc_attr( $name ),
+						$has_card_charge ? '1' : '0',
+						$has_package ? '1' : '0',
+						esc_html__( 'Remove', 'gather-grove-booking' )
+					);
+				}
+				?>
+				<tr data-booking-id="<?php echo esc_attr( (string) $booking_id ); ?>">
+					<td class="gg-booking-table__primary">
+						<?php
+						echo wp_kses( $name_html, [ 'a' => [ 'href' => [] ] ] );
+						if ( $owes_waiver ) {
+							echo ' ';
+							Ui::badge(
+								__( 'Owes a waiver', 'gather-grove-booking' ),
+								'warning',
+								__( 'This person has not signed a required waiver.', 'gather-grove-booking' )
+							);
+						}
+						?>
+					</td>
+					<td><?php echo esc_html( $email ); ?></td>
+					<td><?php $this->status_badge( (string) ( $attendee->booking_type ?? '' ) ); ?></td>
+					<td><?php $this->status_badge( (string) BookingAmountDisplay::payment_badge_value( $attendee ) ); ?></td>
+					<td>
+						<?php
+						// `.gg-booking-attendance-status` is the hook gather-grove-admin.js
+						// rewrites after a mark-attendance call (className + textContent),
+						// so the wrapper becomes the badge on first update — the pill
+						// inside it is the server-rendered state.
+						?>
+						<span class="gg-booking-attendance-status"><?php $this->status_badge( (string) $att_status ); ?></span>
+					</td>
+					<td>
+						<span class="gg-booking-checkin-time"><?php echo esc_html( $checkin_display ); ?></span>
+					</td>
+					<td><?php Ui::row_actions( $row_actions ); ?></td>
+				</tr>
+			<?php endforeach; ?>
+			<?php
+			Ui::table_close();
+		endif;
+
+		Ui::card_close();
+
+		$this->render_remove_attendee_modal();
+
+		// ── Waitlist ─────────────────────────────────────────────────────
+		if ( ! empty( $waitlist ) ) :
+			$can_manage_waitlist = current_user_can( 'gg_manage_bookings' );
+
+			$waitlist_headings = [
+				__( 'Position', 'gather-grove-booking' ),
+				__( 'Name', 'gather-grove-booking' ),
+				__( 'Email', 'gather-grove-booking' ),
+				__( 'Status', 'gather-grove-booking' ),
+				__( 'Added', 'gather-grove-booking' ),
+			];
+			if ( $can_manage_waitlist ) {
+				$waitlist_headings[] = __( 'Actions', 'gather-grove-booking' );
+			}
+
+			Ui::card_open( __( 'Waitlist', 'gather-grove-booking' ), '', '', 'gg-booking-card--table' );
+			Ui::table_open( $waitlist_headings );
+
+			foreach ( $waitlist as $entry ) :
+				$name  = ! empty( $entry->client_id )
+					? ( $entry->display_name ?: ( $entry->gg_client_name ?: __( 'Client', 'gather-grove-booking' ) ) )
+					: ( $entry->guest_name ?: __( 'Guest', 'gather-grove-booking' ) );
+				$email = ! empty( $entry->client_id )
+					? ( $entry->user_email ?? '' )
+					: ( $entry->guest_email ?? '' );
+
+				$waitlist_name_html = esc_html( $name );
+				if ( ! empty( $entry->wp_user_id ) ) {
+					$waitlist_client_url = add_query_arg(
+						[
+							'page'    => 'gg-booking-clients',
+							'view'    => 'detail',
+							'user_id' => absint( $entry->wp_user_id ),
+						],
+						admin_url( 'admin.php' )
+					);
+					$waitlist_name_html = '<a href="' . esc_url( $waitlist_client_url ) . '">' . esc_html( $name ) . '</a>';
+				}
+
+				$entry_status   = (string) ( $entry->status ?? 'waiting' );
+				$deadline_label = '';
+				if ( 'notified' === $entry_status && ! empty( $entry->accept_by ) ) {
+					$seconds_left = strtotime( $entry->accept_by . ' UTC' ) - time();
+					if ( $seconds_left <= 0 ) {
+						$deadline_label = __( 'Expired — awaiting sweep', 'gather-grove-booking' );
+					} else {
+						$hours   = (int) floor( $seconds_left / HOUR_IN_SECONDS );
+						$minutes = (int) floor( ( $seconds_left % HOUR_IN_SECONDS ) / MINUTE_IN_SECONDS );
+						$deadline_label = $hours > 0
+							? sprintf(
+								/* translators: 1: hours, 2: minutes */
+								__( 'Expires in %1$dh %2$dm', 'gather-grove-booking' ),
+								$hours,
+								$minutes
+							)
+							: sprintf(
+								/* translators: %d: minutes */
+								__( 'Expires in %dm', 'gather-grove-booking' ),
+								max( 1, $minutes )
+							);
+					}
+				}
+				?>
+				<tr>
+					<td><?php echo esc_html( '#' . absint( $entry->position ) ); ?></td>
+					<td class="gg-booking-table__primary"><?php echo wp_kses( $waitlist_name_html, [ 'a' => [ 'href' => [] ] ] ); ?></td>
+					<td><?php echo esc_html( $email ); ?></td>
+					<td>
+						<?php
+						$this->status_badge( $entry_status );
+						if ( '' !== $deadline_label ) {
+							echo '<div class="gg-booking-waitlist-deadline">';
+							Ui::muted( $deadline_label );
+							echo '</div>';
+						}
+						?>
+					</td>
+					<td>
+						<?php
+						if ( 'notified' === $entry_status && ! empty( $entry->notified_at ) ) {
+							echo esc_html(
+								sprintf(
+									/* translators: %s: datetime */
+									__( 'Notified %s', 'gather-grove-booking' ),
+									mysql2date( $date_format . ' ' . $time_format, get_date_from_gmt( $entry->notified_at ) )
+								)
+							);
+						} else {
+							echo '—';
+						}
+						?>
+					</td>
+					<?php if ( $can_manage_waitlist ) : ?>
+						<td>
+							<?php
+							Ui::row_actions( sprintf(
+								'<button type="button" class="button-link gg-booking-action-link gg-booking-action-link--danger gg-booking-remove-waitlist" data-waitlist-id="%s" data-name="%s">%s</button>',
+								esc_attr( (string) $entry->id ),
+								esc_attr( $name ),
+								esc_html__( 'Remove', 'gather-grove-booking' )
+							) );
+							?>
+						</td>
+					<?php endif; ?>
+				</tr>
+			<?php endforeach; ?>
+			<?php
+			Ui::table_close();
+			Ui::card_close();
+		endif;
+
+		Ui::page_close();
 	}
 
 	// ── AJAX handler ─────────────────────────────────────────────────────────
@@ -553,6 +598,10 @@ final class AttendancePage {
 			wp_send_json_error( [ 'message' => __( 'Booking not found.', 'gather-grove-booking' ) ], 404 );
 		}
 
+		if ( ! self::can_work_session( (int) $booking->session_id ) ) {
+			wp_send_json_error( [ 'message' => __( 'You can only take attendance for sessions you teach.', 'gather-grove-booking' ) ], 403 );
+		}
+
 		$now = current_time( 'mysql', true );
 
 		// Determine check-in time: set when moving to 'attended', clear otherwise.
@@ -601,6 +650,13 @@ final class AttendancePage {
 			$attendance_id = (int) $wpdb->insert_id;
 		}
 
+		// Rule 156 — keep the booking underneath in agreement with the roster.
+		\GatherGrove\Booking\Services\AttendanceService::sync_booking_lifecycle(
+			$booking_id,
+			$status,
+			get_current_user_id()
+		);
+
 		// Fire the attendance-status action so the automations subsystem
 		// (and any future listener) can react. Action only fires for
 		// statuses we actually emit — currently 'attended' and 'no_show'.
@@ -633,6 +689,22 @@ final class AttendancePage {
 				// Bundle-handshakes §2.8 activity stream — Front Desk
 				// admin marking, actor is the current admin.
 				\GatherGrove\Booking\Services\ActivityEmitter::session_attended(
+					$user_id,
+					absint( $booking->session_id ),
+					$booking_id,
+					get_current_user_id()
+				);
+			}
+		}
+
+		// Bundle-handshakes §2.8 activity stream — the absence is an event in
+		// its own right, not the silence left by a missing `session.attended`.
+		// Pulse's first-visit-activation and no-show-followup automations read
+		// this; without it they cannot tell "did not come" from "not marked yet".
+		if ( 'no_show' === $status && $booking->client_id ) {
+			$user_id = \GatherGrove\Booking\Services\ActivityEmitter::resolve_user_id_from_client_id( absint( $booking->client_id ) );
+			if ( $user_id > 0 ) {
+				\GatherGrove\Booking\Services\ActivityEmitter::session_no_show(
 					$user_id,
 					absint( $booking->session_id ),
 					$booking_id,
@@ -678,12 +750,14 @@ final class AttendancePage {
 	// ── Private helpers ──────────────────────────────────────────────────────
 
 	/**
-	 * Echoes action buttons for an attendee row.
+	 * The mark-attendance buttons for an attendee row, as already-escaped
+	 * markup for {@see Ui::row_actions()}. `data-action="mark-attendance"`
+	 * + `data-booking-id` + `data-status` are what gather-grove-admin.js reads.
 	 *
 	 * @param int    $booking_id
 	 * @param string $current_status  Current attendance status.
 	 */
-	private function render_attendance_actions( int $booking_id, string $current_status ): void {
+	private function attendance_actions_html( int $booking_id, string $current_status ): string {
 		$statuses = [
 			'attended'    => __( 'Mark Attended', 'gather-grove-booking' ),
 			'no_show'     => __( 'Mark No-Show', 'gather-grove-booking' ),
@@ -705,16 +779,15 @@ final class AttendancePage {
 			);
 		}
 
-		// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- parts are pre-escaped above.
-		echo wp_kses( implode( ' | ', $parts ), \GatherGrove\Booking\Utilities\WidgetKses::allowed() );
+		return implode( '', $parts );
 	}
 
-	private function render_badge( string $status ): string {
-		return sprintf(
-			'<span class="%s">%s</span>',
-			esc_attr( 'gg-badge gg-badge--' . $status ),
-			esc_html( ucwords( str_replace( '_', ' ', $status ) ) )
-		);
+	/**
+	 * A status pill through Ui::badge(); the raw status doubles as the
+	 * variant alias the stylesheet maps (confirmed, paid, no_show, …).
+	 */
+	private function status_badge( string $status ): void {
+		Ui::badge( ucwords( str_replace( '_', ' ', $status ) ), $status );
 	}
 
 	/**
@@ -858,7 +931,15 @@ final class AttendancePage {
 		}
 
 		$service   = new BookingService();
+		// Audit B14: cancel_booking() now returns the pack seats itself. When
+		// the admin left "restore package credit" unticked, tell it to keep
+		// the debit (same 30s transient pattern as the email suppression).
+		$is_pack_booking = 'package' === (string) $booking->payment_method && ! empty( $booking->client_package_id );
+		if ( $is_pack_booking && ! $do_package ) {
+			set_transient( 'gather_grove_keep_pack_debit_' . $booking_id, 1, 30 );
+		}
 		$cancelled = $service->cancel_booking( $booking_id, $reason, get_current_user_id() );
+		delete_transient( 'gather_grove_keep_pack_debit_' . $booking_id );
 
 		if ( ! $cancelled ) {
 			// Clean up the transient so it doesn't silence a later legitimate cancel.
@@ -938,31 +1019,15 @@ final class AttendancePage {
 			}
 		}
 
-		// Optional: restore session credit to the client's package.
-		if ( $do_package
-			&& 'package' === (string) $booking->payment_method
-			&& ! empty( $booking->client_package_id )
-		) {
-			$wpdb->query(
-				$wpdb->prepare(
-					"UPDATE %i
-					 SET sessions_remaining = CASE
-					         WHEN sessions_remaining IS NOT NULL
-					         THEN sessions_remaining + 1
-					         ELSE NULL
-					     END,
-					     sessions_used = GREATEST( 0, sessions_used - 1 ),
-					     sessions_used_this_period = CASE
-					         WHEN sessions_monthly_allowance IS NOT NULL
-					              AND sessions_used_this_period IS NOT NULL
-					              AND sessions_used_this_period > 0
-					         THEN sessions_used_this_period - 1
-					         ELSE sessions_used_this_period
-					     END
-					 WHERE id = %d",
-					DbTables::client_packages(),
-					(int) $booking->client_package_id
-				)
+		// Optional: restore the seats this booking consumed to the client's
+		// package — all group_size of them (audit B14). When the row is also
+		// being cancelled below, run_cancellation() restores them itself.
+		$restore_here = $do_package && $is_pack_booking && ! $cancelled;
+		if ( $restore_here ) {
+			\GatherGrove\Booking\Services\PackageService::restore_session(
+				(int) $booking->client_package_id,
+				$booking_id,
+				max( 1, (int) ( $booking->group_size ?? 1 ) )
 			);
 		}
 

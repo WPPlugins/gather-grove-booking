@@ -18,6 +18,7 @@ defined( 'ABSPATH' ) || exit;
 use GatherGrove\Core\REST\Nonce;
 use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\Admin\Settings\SettingsManager;
+use GatherGrove\Booking\Elementor\DynamicTags\SiteTagHelper;
 use GatherGrove\Booking\Elementor\Support\HostWidgetSettings;
 use GatherGrove\Booking\Models\Booking;
 use GatherGrove\Booking\Models\Session;
@@ -26,7 +27,9 @@ use GatherGrove\Booking\Services\ApplicationGateService;
 use GatherGrove\Booking\Services\CapacityService;
 use GatherGrove\Booking\Services\ClientService;
 use GatherGrove\Booking\Services\PackageService;
+use GatherGrove\Booking\Services\SubscribeAndBook;
 use GatherGrove\Booking\Services\WaitlistService;
+use GatherGrove\Booking\Utilities\ClassPrice;
 use GatherGrove\Booking\Utilities\CurrencyHelper;
 use GatherGrove\Booking\Utilities\DateTimeHelper;
 use GatherGrove\Booking\Utilities\LabelHelper;
@@ -76,6 +79,16 @@ final class BookingFormWidget extends \Elementor\Widget_Base {
 	}
 
 	public function get_script_depends(): array {
+		return [ 'gather-grove-booking-core', 'gather-grove-booking' ];
+	}
+
+	/**
+	 * Rule 4 — the shared stylesheet loads only when a Booking widget is on
+	 * the page: declared here, enqueued by Elementor at render.
+	 *
+	 * @return string[]
+	 */
+	public function get_style_depends(): array {
 		return [ 'gather-grove-booking' ];
 	}
 
@@ -1129,6 +1142,16 @@ final class BookingFormWidget extends \Elementor\Widget_Base {
 		// stripped from the free WordPress.org build; no class can be in
 		// enrollment mode there (the Class editor's enrollment option is
 		// stripped too), so the booking form renders normally below.
+		//
+		// Alongside-drop-in (rule 112 escape (a), rule 155): enrollment stays
+		// the default and prominent CTA, but the panel offers a "drop in to
+		// this session" link that reloads with ?gg_dropin=1. On that request we
+		// fall through to the standard booking form, which prices the seat from
+		// `gg_class_price_dropin` (see fetch_session()) and reuses the whole
+		// existing per-session Stripe flow — no duplicated payment surface.
+		// BookingService::create_booking() independently re-checks the same
+		// meta, so a hand-typed ?gg_dropin=1 on a course that never opted in
+		// still fails closed with error_code='enrollment_required'.
 		
 
 		// Membership-restricted class gate. Renders an informational panel
@@ -1412,19 +1435,25 @@ final class BookingFormWidget extends \Elementor\Widget_Base {
 
 		// Always render payment options — JS will populate dynamically for
 		// guests after email entry.
-		$this->render_payment_options( $packages ?? [], $dropin_price, $viewer_balance, $current_client_id > 0, $class_allows_overdraft, $pwyw_enabled, $pwyw_min, $pwyw_max, $member_price );
+		$this->render_payment_options( $packages ?? [], $dropin_price, $viewer_balance, $current_client_id > 0, $class_allows_overdraft, $pwyw_enabled, $pwyw_min, $pwyw_max, $member_price, ClassPrice::allows_free( (int) $session->class_id ), $current_client_id );
 
 		// Membership-suggestion signpost (v1.19.0): on a NON-restricted class that
 		// a membership would cover, tell the viewer such a membership exists. They
-		// would otherwise never learn it from the booking flow — memberships are
-		// never sold in-flow (rule 41 / membership-gate-signpost). Shown to guests
-		// + logged-out too. No-op in the free build (no memberships exist there).
+		// would otherwise never learn it from the booking flow. Memberships the
+		// viewer can start IN-FLOW (subscribe-and-book, 1.147.0) render as a
+		// "Subscribe" payment option instead and are left out of the signpost;
+		// everything else (guests, approval pending, invoiced, bands) keeps
+		// the pointer to the Memberships page. No-op in the free build.
 		$this->render_membership_suggestion( (int) $session->class_id, $current_client_id, $packages ?? [] );
 
-		// Buy for someone else toggle — always shown regardless of packages.
+		// Buy for someone else toggle — shown regardless of packages, but only
+		// to a logged-in viewer: the server refuses an anonymous gift (it
+		// minted accounts for arbitrary emails past the waiver gate), so a
+		// guest must not be offered a switch that fails on submit.
 		// When the user is already booked for this session, the toggle is
 		// pre-checked and disabled so they cannot revert to a self-booking
 		// that the server would reject.
+		if ( is_user_logged_in() ) :
 		echo '<div class="gg-booking-for-someone-wrapper">';
 		echo '<label class="gg-booking-toggle-label">';
 		printf(
@@ -1459,6 +1488,7 @@ final class BookingFormWidget extends \Elementor\Widget_Base {
 
 		echo '</div>'; // #gg-booking-recipient
 		echo '</div>'; // .gg-booking-for-someone-wrapper
+		endif;
 
 		// Promo code row — visible only when drop-in or purchase-to-book is
 		// selected (JS toggles). Rendered above card details so a code that
@@ -1613,6 +1643,7 @@ final class BookingFormWidget extends \Elementor\Widget_Base {
 			'i18n'           => [
 				'yourCredits'       => __( 'Your Credits', 'gather-grove-booking' ),
 				'buyAPackage'       => __( 'Buy a Package', 'gather-grove-booking' ),
+				'subscribe'         => __( 'Subscribe', 'gather-grove-booking' ),
 				'availablePackages' => __( 'Available Packages', 'gather-grove-booking' ),
 				'payNow'            => __( 'Pay Now', 'gather-grove-booking' ),
 				'free'              => __( 'Free', 'gather-grove-booking' ),
@@ -2247,12 +2278,20 @@ final class BookingFormWidget extends \Elementor\Widget_Base {
 	/**
 	 * Renders the payment method as a grouped <select> dropdown.
 	 *
-	 * Groups: Your Credits, Buy a Pack, Pay Now (drop-in).
+	 * Groups: Your Credits, Buy a Pack, Subscribe (memberships startable in-flow), Pay Now (drop-in).
 	 *
-	 * @param object[] $packages     Result from PackageService::get_available_packages_for_class().
-	 * @param float    $dropin_price Drop-in price for the session's class.
+	 * @param object[]   $packages               Result from PackageService::get_available_packages_for_class().
+	 * @param float      $dropin_price           Drop-in price for the session's class.
+	 * @param float      $viewer_balance         Signed-in viewer's studio credit (rule 126).
+	 * @param bool       $is_logged_in           Guests have no client row to debit.
+	 * @param bool       $class_allows_overdraft Class permits book-now-pay-later against balance.
+	 * @param bool       $pwyw_enabled           Class lets the booker name their own amount (rule 135).
+	 * @param float      $pwyw_min               Studio's PWYW minimum; Stripe's $0.50 floor still applies above $0.
+	 * @param float      $pwyw_max               Studio's PWYW ceiling; 0 means no cap.
+	 * @param array|null $member_price           Resolved member-pricing discount, or null when none applies.
+	 * @param bool       $pwyw_allow_free        Class accepts a genuine $0 (rule 135); floors the input at 0.
 	 */
-	private function render_payment_options( array $packages, float $dropin_price, float $viewer_balance = 0.00, bool $is_logged_in = false, bool $class_allows_overdraft = false, bool $pwyw_enabled = false, float $pwyw_min = 0.0, float $pwyw_max = 0.0, ?array $member_price = null ): void {
+	private function render_payment_options( array $packages, float $dropin_price, float $viewer_balance = 0.00, bool $is_logged_in = false, bool $class_allows_overdraft = false, bool $pwyw_enabled = false, float $pwyw_min = 0.0, float $pwyw_max = 0.0, ?array $member_price = null, bool $pwyw_allow_free = false, int $viewer_client_id = 0 ): void {
 		echo '<div class="gg-booking-booking-payment-options" data-dropin-price="' . esc_attr( (string) $dropin_price ) . '">';
 		echo '<label for="gg-booking-payment-select">' . esc_html__( 'Payment Method', 'gather-grove-booking' ) . '</label>';
 		echo '<select id="gg-booking-payment-select" class="gg-booking-select" name="gg_payment_method">';
@@ -2377,12 +2416,21 @@ final class BookingFormWidget extends \Elementor\Widget_Base {
 		// the membership as a self-exhausting pack with no renewal (the
 		// server now rejects that with gg_membership_requires_subscription
 		// anyway). Owned memberships still surface under "Your Credits".
+		//
+		// Gated on a configured gateway for the same reason the Subscribe
+		// group is (SubscribeAndBook::REASON_NO_GATEWAY): purchase-and-book
+		// needs a payment_method_id or payment_intent_id, and with no gateway
+		// the widget never mounts a card Element to produce one — so the
+		// option would be selectable but unbuyable. Packs have no resolver of
+		// their own, so the check lives here. Owned credits and the drop-in
+		// group are deliberately NOT gated: a studio with no gateway still
+		// takes bookings and settles at the door.
 		$purchasable = array_filter( $packages, function ( $p ) {
 			return ! $p->is_owned && $p->is_valid && (float) $p->price > 0
 				&& 'membership' !== (string) $p->type;
 		} );
 
-		if ( ! empty( $purchasable ) ) {
+		if ( $stripe_available && ! empty( $purchasable ) ) {
 			echo '<optgroup label="' . esc_attr__( 'Buy a Pack', 'gather-grove-booking' ) . '">';
 
 			foreach ( $purchasable as $pkg ) {
@@ -2396,6 +2444,17 @@ final class BookingFormWidget extends \Elementor\Widget_Base {
 			}
 			echo '</optgroup>';
 		}
+
+		// Group 2b — Subscribe (subscribe-and-book, 1.147.0). Unowned, valid
+		// memberships the viewer can START from here in one flow — a real
+		// Stripe subscription through the same rail as the Memberships page
+		// (POST /memberships/subscribe-and-book), never purchase-and-book's
+		// one-time intent (rule 41). Logged-in viewers only; the resolver
+		// (SubscribeAndBook::verdict) is the same one the endpoint enforces,
+		// so nothing offered here is refused there. memberships-and-packs
+		
+		
+		
 
 		// Group 3 — Pay Now (drop-in).
 		echo '<optgroup label="' . esc_attr__( 'Pay Now', 'gather-grove-booking' ) . '">';
@@ -2447,24 +2506,55 @@ final class BookingFormWidget extends \Elementor\Widget_Base {
 		// HTML5 validation + the helper text. Default value = the
 		// drop-in price (studio's suggested amount).
 		if ( $pwyw_enabled ) {
-			$min_attr = $pwyw_min > 0 ? number_format( max( 0.50, $pwyw_min ), 2, '.', '' ) : '0.50';
-			$max_attr = $pwyw_max > 0 ? number_format( $pwyw_max, 2, '.', '' ) : '';
-			$default  = number_format( max( $pwyw_min, $dropin_price ), 2, '.', '' );
+			// A free/donation class floors the input at 0 and defaults to 0 —
+			// anything else pre-fills a number the booker has to clear before
+			// they can decline to pay, which is the opposite of the intent.
+			// ⚠ The default must never be BELOW the min attribute: a value the
+			// browser considers invalid blocks submit on a form the booker has
+			// not touched, which reads as the page being broken.
+			$allows_free = $pwyw_allow_free;
 
-			$helper = $pwyw_max > 0
-				? sprintf(
+			if ( $allows_free ) {
+				$min_attr = '0.00';
+				$default  = '0.00';
+			} else {
+				$min_attr = $pwyw_min > 0 ? number_format( max( 0.50, $pwyw_min ), 2, '.', '' ) : '0.50';
+				$default  = number_format( max( $pwyw_min, $dropin_price ), 2, '.', '' );
+			}
+
+			$max_attr = $pwyw_max > 0 ? number_format( $pwyw_max, 2, '.', '' ) : '';
+
+			if ( $allows_free ) {
+				// State the 50c gap plainly. Silently rejecting 25 cents after
+				// someone types it is a worse experience than saying so first.
+				$helper = $pwyw_max > 0
+					? sprintf(
+						/* translators: 1: maximum amount  2: currency symbol */
+						__( 'Free, or pay what you can up to %2$s%1$s per seat. Any amount you do give must be at least %2$s0.50.', 'gather-grove-booking' ),
+						number_format( $pwyw_max, 2 ),
+						'$'
+					)
+					: sprintf(
+						/* translators: %s: currency symbol */
+						__( 'Free, or pay what you can per seat. Any amount you do give must be at least %s0.50.', 'gather-grove-booking' ),
+						'$'
+					);
+			} elseif ( $pwyw_max > 0 ) {
+				$helper = sprintf(
 					/* translators: 1: minimum amount  2: maximum amount  3: currency symbol */
 					__( 'Pay between %3$s%1$s and %3$s%2$s per seat.', 'gather-grove-booking' ),
 					number_format( max( 0.50, $pwyw_min ), 2 ),
 					number_format( $pwyw_max, 2 ),
 					'$'
-				)
-				: sprintf(
+				);
+			} else {
+				$helper = sprintf(
 					/* translators: 1: minimum amount  2: currency symbol */
 					__( 'Pay %2$s%1$s or more per seat.', 'gather-grove-booking' ),
 					number_format( max( 0.50, $pwyw_min ), 2 ),
 					'$'
 				);
+			}
 
 			echo '<div class="gg-booking-booking-form__field gg-booking-form__field--pwyw" id="gg-booking-pwyw-wrapper">';
 			echo '<label class="gg-booking-booking-form__label" for="gg-booking-chosen-amount">';
@@ -2487,6 +2577,53 @@ final class BookingFormWidget extends \Elementor\Widget_Base {
 		}
 
 		echo '</div>';
+	}
+
+	/**
+	 * The "Subscribe" optgroup — memberships the viewer can start from the
+	 * booking form (see render_payment_options). Each option carries
+	 * value="subscribe" so the booking JS routes it to
+	 * /memberships/subscribe-and-book with the card already mounted for
+	 * purchase-and-book; the price label reads "$X/month" from the package's
+	 * default cadence.
+	 *
+	 * @param object[] $packages         Rows from get_available_packages_for_class().
+	 * @param int      $viewer_client_id Viewer's gg_clients.id (0 for guests → nothing renders).
+	 */
+	private function render_subscribe_options( array $packages, int $viewer_client_id ): void {
+		if ( $viewer_client_id <= 0 || ! is_user_logged_in() ) {
+			return;
+		}
+
+		$offered = [];
+		foreach ( $packages as $pkg ) {
+			if ( 'membership' !== (string) $pkg->type || $pkg->is_owned || ! $pkg->is_valid ) {
+				continue;
+			}
+			if ( ! SubscribeAndBook::is_offered( (int) $pkg->package_id, $viewer_client_id, get_current_user_id() ) ) {
+				continue;
+			}
+			$offered[] = $pkg;
+		}
+
+		if ( empty( $offered ) ) {
+			return;
+		}
+
+		echo '<optgroup label="' . esc_attr__( 'Subscribe', 'gather-grove-booking' ) . '">';
+		foreach ( $offered as $pkg ) {
+			$suffix = SubscribeAndBook::billing_suffix( (int) $pkg->package_id );
+			printf(
+				'<option value="subscribe" data-package-id="%d" data-client-package-id="0" data-is-owned="0" data-price="%s" data-package-type="membership" data-billing-suffix="%s">%s &mdash; $%s%s</option>',
+				absint( $pkg->package_id ),
+				esc_attr( (string) $pkg->price ),
+				esc_attr( $suffix ),
+				esc_html( $pkg->package_post->post_title ),
+				esc_html( number_format( (float) $pkg->price, 2 ) ),
+				esc_html( $suffix )
+			);
+		}
+		echo '</optgroup>';
 	}
 
 	/**
@@ -2539,12 +2676,18 @@ final class BookingFormWidget extends \Elementor\Widget_Base {
 		
 		// unowned covering plans.
 		$unowned = [];
+		$user_id = $client_id > 0 ? get_current_user_id() : 0;
 		foreach ( $pkgs as $p ) {
 			if ( 'membership' !== (string) $p->type || ! $p->is_valid ) {
 				continue;
 			}
 			if ( $p->is_owned ) {
 				return;
+			}
+			// Sold in-flow as a "Subscribe" payment option (1.147.0) — no
+			// signpost needed for this one.
+			if ( SubscribeAndBook::is_offered( (int) $p->package_id, $client_id, $user_id ) ) {
+				continue;
 			}
 			$unowned[] = $p;
 		}
@@ -2733,6 +2876,112 @@ final class BookingFormWidget extends \Elementor\Widget_Base {
 	 * @param array{gate_type:string,required_plans:string[]} $gate
 	 * @param object                                          $session Session row (for class name).
 	 */
+
+	/**
+	 * True when the viewer explicitly asked for the single-session drop-in
+	 * form on an enrollment-mode class (`?gg_dropin=1`).
+	 *
+	 * Read-only presentation toggle with no side effects, so no nonce — the
+	 * authoritative check lives in BookingService::create_booking() Step 2b-2
+	 * (rule 112), which re-reads the class meta and rejects the booking when
+	 * the studio never opted in.
+	 */
+	private function dropin_requested(): bool {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		return isset( $_GET['gg_dropin'] ) && '1' === sanitize_text_field( wp_unslash( $_GET['gg_dropin'] ) );
+	}
+
+	/**
+	 * The URL the panel's drop-in / return links hang off, WITHOUT `gg_dropin`.
+	 *
+	 * On a page render this is simply the current URL: the links toggle
+	 * `gg_dropin` on the page the visitor is already looking at, and
+	 * `add_query_arg`/`remove_query_arg` keep the rest of the query string
+	 * (notably `session_id`) intact.
+	 *
+	 * In FRAGMENT mode they cannot. The booking modal / calendar popover fetches
+	 * `/gather-grove/v1/booking-form` and injects the returned HTML into
+	 * whatever page the visitor is on, so "the current URL" during that render
+	 * is the REST route itself — and both links pointed at it. Following one
+	 * left the checkout and showed raw JSON; on iOS Safari, a `booking-form.json`
+	 * download prompt. The modal has no page of its own to toggle, so point at
+	 * the studio's configured booking page carrying this session's public handle
+	 * (rule 143) instead. No booking page configured → empty string, and the
+	 * callers omit the link rather than render a broken one.
+	 *
+	 * Keyed on `fragment_ctx` (set only by render_form_fragment()) rather than
+	 * on REST_REQUEST: the fragment is the thing that has no page, and any
+	 * future caller that renders one gets the right links for free.
+	 *
+	 * @param object $session Session row being rendered (carries the uuid handle).
+	 */
+	private function panel_base_url( object $session ): string {
+		if ( null === $this->fragment_ctx ) {
+			return remove_query_arg( 'gg_dropin' );
+		}
+
+		$booking_page = trim( SiteTagHelper::resolve_page_url( 'general.booking_page_url', 'booking.booking_page_id' ) );
+		if ( '' === $booking_page ) {
+			return '';
+		}
+
+		$handle = trim( (string) ( $session->uuid ?? '' ) );
+		if ( '' === $handle ) {
+			$handle = (string) (int) ( $session->id ?? 0 );
+		}
+
+		return '0' !== $handle && '' !== $handle
+			? add_query_arg( 'session_id', $handle, $booking_page )
+			: $booking_page;
+	}
+
+	/**
+	 * Panel base URL with `gg_dropin=1` added — switches the widget to the
+	 * single-session booking form. Empty when there is nowhere valid to send
+	 * the visitor (see panel_base_url()).
+	 *
+	 * @param object $session Session row being rendered.
+	 */
+	private function dropin_url( object $session ): string {
+		$base = $this->panel_base_url( $session );
+
+		return '' !== $base ? add_query_arg( 'gg_dropin', '1', $base ) : '';
+	}
+
+	/**
+	 * Renders the "back to the full course" link shown above the booking form
+	 * when the viewer switched into drop-in mode, so the choice is reversible
+	 * without relying on the browser Back button.
+	 *
+	 * @param object $session  Session row being rendered.
+	 * @param int    $class_id Enrollment-mode class the session belongs to.
+	 */
+	private function render_dropin_return_link( object $session, int $class_id ): void {
+		$return_url = $this->panel_base_url( $session );
+		if ( '' === $return_url ) {
+			return;
+		}
+
+		$course_price = (float) get_post_meta( $class_id, 'gg_class_course_price', true );
+		?>
+		<p class="gg-booking-enrollment-panel__dropin gg-booking-enrollment-panel__dropin--return">
+			<a class="gg-booking-enrollment-panel__dropin-link"
+				href="<?php echo esc_url( $return_url ); ?>">
+				<?php
+				if ( $course_price > 0 ) {
+					printf(
+						/* translators: %s: full course price, already formatted */
+						esc_html__( '← Enroll in the full course instead — %s', 'gather-grove-booking' ),
+						esc_html( sprintf( '$%s', number_format( $course_price, 2 ) ) )
+					);
+				} else {
+					esc_html_e( '← Enroll in the full course instead', 'gather-grove-booking' );
+				}
+				?>
+			</a>
+		</p>
+		<?php
+	}
 
 	/**
 	 * Renders the guest-booking login gate in place of the form when guest

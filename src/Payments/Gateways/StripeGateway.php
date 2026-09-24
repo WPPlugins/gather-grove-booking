@@ -38,11 +38,18 @@ final class StripeGateway implements PaymentGatewayInterface {
 	// ---------------------------------------------------------------------------
 
 	public function __construct() {
-		$secret_key = (string) SettingsManager::get( 'payments.stripe_secret_key', '' );
+		// Nothing to initialise: every call builds its own StripeClient from
+		// the configured key (audit B25). The old process-global
+		// \Stripe\Stripe::setApiKey() was skipped when the key was empty, so
+		// confirm_payment()/refund() ran against whatever key another plugin
+		// had left set.
+	}
 
-		if ( '' !== $secret_key ) {
-			\Stripe\Stripe::setApiKey( $secret_key );
-		}
+	/**
+	 * A client bound to THIS site's secret key, built per call.
+	 */
+	private function client(): \Stripe\StripeClient {
+		return new \Stripe\StripeClient( (string) SettingsManager::get( 'payments.stripe_secret_key', '' ) );
 	}
 
 	// ---------------------------------------------------------------------------
@@ -95,7 +102,7 @@ final class StripeGateway implements PaymentGatewayInterface {
 		}
 
 		try {
-			$intent = \Stripe\PaymentIntent::create( [
+			$intent = $this->client()->paymentIntents->create( [
 				'amount'                     => (int) round( $amount * 100 ),
 				'currency'                   => strtolower( $currency ),
 				'metadata'                   => $metadata,
@@ -146,8 +153,12 @@ final class StripeGateway implements PaymentGatewayInterface {
 			return array_merge( $empty, [ 'error' => __( 'Payment intent ID is required.', 'gather-grove-booking' ) ] );
 		}
 
+		if ( ! $this->is_available() ) {
+			return array_merge( $empty, [ 'error' => __( 'Stripe is not configured.', 'gather-grove-booking' ) ] );
+		}
+
 		try {
-			$intent = \Stripe\PaymentIntent::retrieve( $payment_intent_id );
+			$intent = $this->client()->paymentIntents->retrieve( $payment_intent_id );
 
 			$succeeded = 'succeeded' === $intent->status;
 
@@ -166,6 +177,29 @@ final class StripeGateway implements PaymentGatewayInterface {
 			return array_merge( $empty, [
 				'error' => $e->getMessage(),
 			] );
+		}
+	}
+
+	/**
+	 * Cancels an unsettled PaymentIntent so an abandoned 3DS challenge can
+	 * never complete against a seat that has already been released (audit B8).
+	 * Only intents that have not captured can be cancelled; 'processing' and
+	 * 'succeeded' are refused by Stripe and reported as false here.
+	 */
+	public function cancel_intent( string $payment_intent_id ): bool {
+		if ( '' === $payment_intent_id || ! $this->is_configured() ) {
+			return false;
+		}
+		try {
+			$intent = $this->client()->paymentIntents->cancel( $payment_intent_id, [ 'cancellation_reason' => 'abandoned' ] );
+
+			return 'canceled' === (string) ( $intent->status ?? '' );
+		} catch ( \Stripe\Exception\ApiErrorException $e ) {
+			Logger::warning( 'StripeGateway: cancel_intent failed', [
+				'payment_intent_id' => $payment_intent_id,
+				'stripe_error'      => $e->getMessage(),
+			] );
+			return false;
 		}
 	}
 
@@ -202,7 +236,7 @@ final class StripeGateway implements PaymentGatewayInterface {
 				$params['amount'] = (int) round( $amount * 100 );
 			}
 
-			$refund = \Stripe\Refund::create( $params );
+			$refund = $this->client()->refunds->create( $params );
 
 			return [
 				'success'   => true,
@@ -258,7 +292,7 @@ final class StripeGateway implements PaymentGatewayInterface {
 			$params = [ 'reason' => $reason ];
 
 			if ( str_starts_with( $stripe_id, 'pi_' ) ) {
-				$intent    = \Stripe\PaymentIntent::retrieve( $stripe_id );
+				$intent    = $this->client()->paymentIntents->retrieve( $stripe_id );
 				$charge_id = $intent->latest_charge ?? '';
 
 				if ( empty( $charge_id ) ) {
@@ -275,7 +309,7 @@ final class StripeGateway implements PaymentGatewayInterface {
 				$params['amount'] = (int) round( $amount * 100 );
 			}
 
-			$refund = \Stripe\Refund::create( $params );
+			$refund = $this->client()->refunds->create( $params );
 
 			$result['success']   = true;
 			$result['refund_id'] = $refund->id;

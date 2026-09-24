@@ -10,6 +10,7 @@
  *   string $session_date        Formatted local date, e.g. "Tuesday, April 15, 2026".
  *   string $session_time        Formatted local time, e.g. "9:00 AM".
  *   string $location_name       Location post title.
+ *   string $location_address    Single-line street address, or '' if unavailable.
  *   string $instructor_name     Instructor post title.
  *   int    $booking_id          Row ID in gg_bookings.
  *   string $amount_paid         Pre-formatted currency string, or '' if $0.
@@ -110,6 +111,9 @@ $gg_heading = isset( $heading ) && '' !== $heading
 					</td>
 					<td style="color:<?php echo esc_attr( $gg_body_text ); ?>;font-size:<?php echo (int) $gg_font_size; ?>px;vertical-align:top;">
 						<?php echo esc_html( $location_name ); ?>
+						<?php if ( ! empty( $location_address ) ) : ?>
+						<br><span style="color:<?php echo esc_attr( $gg_muted ); ?>;font-size:13px;"><?php echo esc_html( $location_address ); ?></span>
+						<?php endif; ?>
 					</td>
 				</tr>
 				<?php endif; ?>

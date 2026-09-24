@@ -8,6 +8,8 @@ declare( strict_types=1 );
 
 namespace GatherGrove\Booking\Elementor\DynamicTags;
 
+use GatherGrove\Booking\Utilities\LocationAddress;
+
 defined( 'ABSPATH' ) || exit;
 
 final class LocationAddressTag extends \Elementor\Core\DynamicTags\Tag {
@@ -50,21 +52,12 @@ final class LocationAddressTag extends \Elementor\Core\DynamicTags\Tag {
 			}
 		}
 
-		$parts = array_filter(
-			[
-				(string) get_post_meta( $post_id, 'gg_location_address_1', true ),
-				(string) get_post_meta( $post_id, 'gg_location_address_2', true ),
-				(string) get_post_meta( $post_id, 'gg_location_city', true ),
-				(string) get_post_meta( $post_id, 'gg_location_state', true ),
-				(string) get_post_meta( $post_id, 'gg_location_zip', true ),
-			],
-			static fn( string $part ): bool => '' !== trim( $part )
-		);
+		$address = LocationAddress::single_line( $post_id );
 
-		if ( empty( $parts ) ) {
+		if ( '' === $address ) {
 			return;
 		}
 
-		echo esc_html( implode( ', ', $parts ) );
+		echo esc_html( $address );
 	}
 }

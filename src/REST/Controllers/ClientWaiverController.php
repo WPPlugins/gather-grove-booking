@@ -175,6 +175,14 @@ final class ClientWaiverController {
 		foreach ( $still_owed as $waiver_id ) {
 			$display = WaiverService::get_waiver_for_display( (int) $waiver_id );
 			if ( null !== $display ) {
+				// Address the form at THIS client, so the submission names the
+				// person the reminder was sent about — on a family site that is
+				// usually a dependent who has no login and could not be resolved
+				// any other way.
+				$display['form_url'] = $display['form_backed']
+					? WaiverService::signing_url_for( (int) $waiver_id, $client_id )
+					: '';
+
 				$waivers[] = $display;
 			}
 		}
@@ -200,25 +208,13 @@ final class ClientWaiverController {
 	 * version actually shown on the page, or nothing at all.
 	 */
 	private function record_signatures( int $client_id ): void {
-		$signed = 0;
-
-		foreach ( WaiverComplianceService::waivers_owed_by( $client_id ) as $waiver_id ) {
-			$display = WaiverService::get_waiver_for_display( (int) $waiver_id );
-			if ( null === $display ) {
-				continue;
-			}
-
-			$row_id = WaiverService::sign(
-				$client_id,
-				(int) $waiver_id,
-				(string) $display['version'],
-				isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( (string) $_SERVER['REMOTE_ADDR'] ) ) : ''
-			);
-
-			if ( $row_id > 0 ) {
-				++$signed;
-			}
-		}
+		// The form-backed skip and the version re-validation both live in the
+		// service, so this page and any other signing surface cannot drift apart
+		// about what a plain agree-and-sign control is allowed to record.
+		$signed = WaiverService::sign_all_owed(
+			$client_id,
+			isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( (string) $_SERVER['REMOTE_ADDR'] ) ) : ''
+		);
 
 		if ( $signed > 0 ) {
 			Logger::info( 'Waiver(s) signed via reminder link', [
@@ -325,38 +321,71 @@ final class ClientWaiverController {
 			</p>
 		<?php endif; ?>
 
-		<?php if ( 'form' === $state ) : ?>
-			<form method="post" action="<?php echo esc_url( $post_url ); ?>">
-				<?php
-				// ⚠ 1.91.0's lesson, applied to a plain form POST. Core's
-				// rest_cookie_check_errors() treats an ABSENT nonce as an
-				// anonymous request but rejects a PRESENT-and-invalid one — so
-				// a dependent with no login must send none at all, while an
-				// account holder (who reached this form via the login branch,
-				// and therefore carries a login cookie) MUST send one or their
-				// own submit 403s as "Cookie check failed".
-				if ( is_user_logged_in() ) {
-					wp_nonce_field( 'wp_rest', '_wpnonce', false );
+		<?php
+		if ( 'form' === $state ) :
+			// Split the two kinds. A form-backed waiver is completed on its own
+			// page and must never appear inside the agree-and-sign block — see
+			// record_signatures(), which skips them for the same reason.
+			$inline_waivers = [];
+			$linked_waivers = [];
+			foreach ( $waivers as $waiver ) {
+				if ( ! empty( $waiver['form_backed'] ) && '' !== (string) ( $waiver['form_url'] ?? '' ) ) {
+					$linked_waivers[] = $waiver;
+				} else {
+					$inline_waivers[] = $waiver;
 				}
-				?>
-				<?php foreach ( $waivers as $waiver ) : ?>
-					<div class="gg-waiver-doc">
-						<h3><?php echo esc_html( (string) $waiver['title'] ); ?></h3>
-						<?php echo wp_kses_post( (string) $waiver['content'] ); ?>
-					</div>
-				<?php endforeach; ?>
+			}
+			?>
 
-				<label class="gg-waiver-agree">
-					<input type="checkbox" required>
-					<span><?php esc_html_e( 'I have read, understood, and agree to the waiver(s) above, and I am signing on my own behalf.', 'gather-grove-booking' ); ?></span>
-				</label>
+			<?php if ( ! empty( $linked_waivers ) ) : ?>
+				<div class="gg-waiver-forms">
+					<?php foreach ( $linked_waivers as $waiver ) : ?>
+						<div class="gg-waiver-doc">
+							<h3><?php echo esc_html( (string) $waiver['title'] ); ?></h3>
+							<?php echo wp_kses_post( (string) $waiver['content'] ); ?>
+							<p>
+								<a class="gg-booking-btn" href="<?php echo esc_url( (string) $waiver['form_url'] ); ?>">
+									<?php esc_html_e( 'Review & Sign', 'gather-grove-booking' ); ?>
+								</a>
+							</p>
+						</div>
+					<?php endforeach; ?>
+				</div>
+			<?php endif; ?>
 
-				<p>
-					<button type="submit" class="gg-booking-btn">
-						<?php esc_html_e( 'Sign waiver', 'gather-grove-booking' ); ?>
-					</button>
-				</p>
-			</form>
+			<?php if ( ! empty( $inline_waivers ) ) : ?>
+				<form method="post" action="<?php echo esc_url( $post_url ); ?>">
+					<?php
+					// ⚠ 1.91.0's lesson, applied to a plain form POST. Core's
+					// rest_cookie_check_errors() treats an ABSENT nonce as an
+					// anonymous request but rejects a PRESENT-and-invalid one — so
+					// a dependent with no login must send none at all, while an
+					// account holder (who reached this form via the login branch,
+					// and therefore carries a login cookie) MUST send one or their
+					// own submit 403s as "Cookie check failed".
+					if ( is_user_logged_in() ) {
+						wp_nonce_field( 'wp_rest', '_wpnonce', false );
+					}
+					?>
+					<?php foreach ( $inline_waivers as $waiver ) : ?>
+						<div class="gg-waiver-doc">
+							<h3><?php echo esc_html( (string) $waiver['title'] ); ?></h3>
+							<?php echo wp_kses_post( (string) $waiver['content'] ); ?>
+						</div>
+					<?php endforeach; ?>
+
+					<label class="gg-waiver-agree">
+						<input type="checkbox" required>
+						<span><?php esc_html_e( 'I have read, understood, and agree to the waiver(s) above, and I am signing on my own behalf.', 'gather-grove-booking' ); ?></span>
+					</label>
+
+					<p>
+						<button type="submit" class="gg-booking-btn">
+							<?php esc_html_e( 'Sign waiver', 'gather-grove-booking' ); ?>
+						</button>
+					</p>
+				</form>
+			<?php endif; ?>
 		<?php endif; ?>
 	</div>
 	<p class="gg-booking-footer"><?php echo esc_html( $studio_name ); ?> &middot; <?php echo esc_html( gmdate( 'Y' ) ); ?></p>

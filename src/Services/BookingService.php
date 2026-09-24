@@ -21,6 +21,7 @@ declare( strict_types=1 );
 
 namespace GatherGrove\Booking\Services;
 
+use GatherGrove\Booking\Admin\Settings\SettingsManager;
 use GatherGrove\Booking\Models\Booking;
 use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\Models\Session;
@@ -58,6 +59,9 @@ final class BookingService {
 	 * @param array<string, mixed> $args {
 	 *   @type int         $session_id        Required.
 	 *   @type int|null    $client_id         Optional — gg_clients.id (never WP user_id). Null for guests.
+	 *   @type int|null    $package_client_id Optional — gg_clients.id the submitted
+	 *         $client_package_id has been verified to belong to. The post-commit
+	 *         deduction is scoped to it (audit B2).
 	 *   @type int|null    $balance_client_id Optional — gg_clients.id whose studio-credit
 	 *         balance is debited when payment_method='balance'. Defaults to
 	 *         $client_id (the booked client pays from their own balance). Family
@@ -128,6 +132,11 @@ final class BookingService {
 		$guest_phone       = isset( $args['guest_phone'] )       ? sanitize_text_field( $args['guest_phone'] ) : '';
 		$booking_type      = isset( $args['booking_type'] )      ? sanitize_key( $args['booking_type'] )       : 'dropin';
 		$client_package_id = isset( $args['client_package_id'] ) ? ( $args['client_package_id'] ? absint( $args['client_package_id'] ) : null ) : null;
+		// The pack's verified owner (audit B2). When the controller has gated
+		// ownership it passes the owner here and the post-commit deduction is
+		// scoped to `id AND client_id`, so a pack id can never debit a row
+		// belonging to someone else. Null = caller did not gate (admin paths).
+		$package_client_id = isset( $args['package_client_id'] ) && $args['package_client_id'] ? absint( $args['package_client_id'] ) : null;
 		$group_size        = isset( $args['group_size'] )        ? absint( $args['group_size'] )               : 1;
 		$amount_paid       = isset( $args['amount_paid'] )       ? (float) $args['amount_paid']                : 0.00;
 		$balance_debit_amount = isset( $args['balance_debit_amount'] ) && null !== $args['balance_debit_amount'] ? (float) $args['balance_debit_amount'] : null;
@@ -232,6 +241,10 @@ final class BookingService {
 		// -----------------------------------------------------------------------
 
 		if ( null === $client_id && '' !== $guest_email ) {
+			// Only a row this call CREATES is a guest. Re-flagging an existing
+			// account from an unverified email demoted members to guests (and
+			// waived their waiver gate under guest_waiver_mode=pending).
+			$account_existed    = \GatherGrove\Booking\Services\ClientService::email_has_account( $guest_email );
 			$resolved_client_id = \GatherGrove\Booking\Services\ClientService::get_or_create_by_email(
 				$guest_email,
 				$guest_name,
@@ -252,7 +265,7 @@ final class BookingService {
 				// the nightly purge reclaims the account (a real logged-in client who
 				// books during a studio's demo-mode test never reaches this branch —
 				// client_id is non-null — so their row is never flagged).
-				if ( $resolved_user_id > 0 ) {
+				if ( $resolved_user_id > 0 && ! $account_existed ) {
 					$client_update_data    = [ 'is_guest' => 1 ];
 					$client_update_formats = [ '%d' ];
 					if ( $is_demo ) {
@@ -330,6 +343,44 @@ final class BookingService {
 
 		if ( null === $client_id && '' !== $guest_email && Booking::exists_for_session_and_email( $session_id, $guest_email ) ) {
 			return $this->error_result( __( 'You are already booked for this session.', 'gather-grove-booking' ) );
+		}
+
+		// -----------------------------------------------------------------------
+		// Step 2a — Release this booker's own stale card-pending attempt.
+		// -----------------------------------------------------------------------
+		// The duplicate checks above deliberately ignore payment_status='pending'
+		// rows so a failed card can be retried — but that earlier row still holds
+		// the seat until the 15-minute sweep. On a capacity-1 appointment slot the
+		// retry therefore found the slot full and was WAITLISTED: a success
+		// message, no payment, and the seat freed only when the sweep cancelled
+		// the first row (chakrabreathing.org #295, 2026-08-27). Ask Stripe about
+		// each such row now (settle if it actually paid, void it otherwise) so
+		// the retry competes for its own seat. Notifications are suppressed —
+		// the booker saw the decline inline.
+		//
+		// The waitlist is deliberately NOT advanced here ($promote_waitlist =
+		// false): the freed seat is the retry's own, and promoting first would
+		// hand it to the next waiter before the retry's INSERT — the exact
+		// "waitlisted with a success message" failure this step exists to
+		// prevent. If the retry then fails, the seat is simply open again and
+		// the next cancellation / expiry / promote trigger offers it.
+		foreach ( StalePendingReleaser::find_for_booker( $session_id, $client_id, $guest_email ) as $stale_id ) {
+			$stale   = Booking::find( $stale_id );
+			$outcome = StalePendingReleaser::release(
+				$stale_id,
+				null !== $stale ? (string) ( $stale->stripe_payment_intent_id ?? '' ) : '',
+				__( 'Superseded by a new booking attempt.', 'gather-grove-booking' ),
+				false
+			);
+			Logger::info( 'create_booking: released stale pending attempt before retry', [
+				'session_id'       => $session_id,
+				'stale_booking_id' => $stale_id,
+				'outcome'          => $outcome,
+			] );
+			// It actually paid (webhook late) — that IS their booking.
+			if ( StalePendingReleaser::SETTLED === $outcome ) {
+				return $this->error_result( __( 'You are already booked for this session.', 'gather-grove-booking' ) );
+			}
 		}
 
 		// -----------------------------------------------------------------------
@@ -458,6 +509,24 @@ final class BookingService {
 		// bookings (client_id > 0 that resolves to a gg_clients.id) are gated.
 		// -----------------------------------------------------------------------
 
+		// A booking made WITHOUT an account still ends up with a client row — both this
+		// service (above) and AppointmentsController create one from the guest's email
+		// before the gate below runs. So by the time we get here a guest is
+		// indistinguishable from a member by `client_id` alone, and the studio's guest
+		// policy would never be consulted. `is_guest` on that row is the signal.
+		//
+		// 🔑 This is also the bug that made the gate unsatisfiable: the booking widgets
+		// decide "guest → show no waiver" at RENDER time, while this ran the member rule
+		// at SUBMIT time. Under `pending` the two now agree — nothing is shown, nothing
+		// is demanded, and the person is recorded as owing one.
+		if ( ! $bypass_waiver
+			&& 'pending' === (string) SettingsManager::get( 'booking.guest_waiver_mode', 'require' )
+			&& $this->client_booked_as_guest( $client_id )
+		) {
+			$bypass_waiver         = true;
+			$bypass_waiver_context = 'guest';
+		}
+
 		if ( null !== $client_id && $client_id > 0 ) {
 			// $client_id is gg_clients.id — use directly.
 			$subject_for_waiver  = $this->resolve_booking_subject( $preflight );
@@ -509,6 +578,22 @@ final class BookingService {
 				}
 			}
 		}
+
+		// Subject-aware pack gate (Service Packs, #70). A pack is bound to ONE
+		// kind of subject: a service_pack redeems only on an appointment for a
+		// service it lists, and a class pack / membership never funds an
+		// appointment. The appointment controller runs the same check before
+		// reserving the slot; this is the engine-level backstop for every
+		// caller (admin manual booking, tests, future rails). BOTH rails refuse
+		// an expired / exhausted / inactive row and a pack whose targeting does
+		// not cover this subject: the class rail used to rely on the booking
+		// form's offer list for that, but the submitted client_package_id is
+		// client input — the controller only ever checked ownership, so a
+		// stale form (or a crafted request) could book a class on an expired,
+		// exhausted or wrongly-targeted pack. memberships-and-packs
+		
+		// where client_package_id is always null.
+		
 
 		// Group booking package gate (v0.7.65, rule 130). When the booker is
 		// paying with a package AND requesting more than one seat, the
@@ -634,7 +719,8 @@ final class BookingService {
 			// Also covers 'pending_approval' (Step 2 checks only 'confirmed'):
 			// a double-submit on a requires-approval class must not mint two
 			// charged pending rows. Failed-payment retries stay allowed (their
-			// stuck rows are payment_status='pending', excluded below).
+			// stuck rows are CARD-pending, excluded below) — an invoice-backed
+			// pending row is a real, held seat and still counts (rule 94).
 			if ( null !== $client_id && $client_id > 0 ) {
 				$dup = (int) $wpdb->get_var(
 					$wpdb->prepare(
@@ -642,7 +728,8 @@ final class BookingService {
 						 WHERE session_id = %d
 						   AND client_id = %d
 						   AND status IN ( 'confirmed', 'pending_approval' )
-						   AND payment_status != 'pending'
+						   AND NOT ( payment_status = 'pending'
+						             AND ( payment_method IS NULL OR payment_method <> 'invoice' ) )
 						 LIMIT 1
 						 FOR UPDATE",
 						DbTables::bookings(),
@@ -661,7 +748,8 @@ final class BookingService {
 						 WHERE session_id = %d
 						   AND guest_email = %s
 						   AND status IN ( 'confirmed', 'pending_approval' )
-						   AND payment_status != 'pending'
+						   AND NOT ( payment_status = 'pending'
+						             AND ( payment_method IS NULL OR payment_method <> 'invoice' ) )
 						 LIMIT 1
 						 FOR UPDATE",
 						DbTables::bookings(),
@@ -691,10 +779,17 @@ final class BookingService {
 			// piece of work (deferred).
 			// Unlimited sessions (capacity 0, ClassService contract) always
 			// admit — PHP_INT_MAX keeps the group_size comparison valid.
+			// Held-seat groups (rule 130 × rule 91): a waitlist offer holds
+			// exactly ONE seat, so an N-seat booking arriving on a hold still
+			// needs N-1 more. The gate here and the increment at Step 7 both
+			// run on that remainder — before this the whole group rode in on
+			// the single hold, skipping the check AND the increment, and left
+			// the session over-full by N-1 with seats_taken understated.
+			$seats_needed    = $has_held_seat ? $group_size - 1 : $group_size;
 			$seats_available = CapacityService::is_unlimited( (int) $session->capacity )
 				? PHP_INT_MAX
 				: max( 0, (int) $session->capacity - (int) $session->seats_taken );
-			if ( ! $bypass_capacity && ! $has_held_seat && $seats_available < $group_size ) {
+			if ( ! $bypass_capacity && $seats_needed > 0 && $seats_available < $seats_needed ) {
 				$wpdb->query( 'ROLLBACK' );
 
 				if ( $group_size > 1 ) {
@@ -802,11 +897,21 @@ final class BookingService {
 				$payment_status = 'pending';
 			}
 
-			// Override for $0 drop-in sessions regardless of payment method — except
+			// Override for $0 sessions regardless of payment method — except
 			// when the admin has explicitly set payment_status (comp / paid).
+			//
+			// Subject-aware (rule 127): a service-bound appointment session has
+			// class_id = 0, so reading gg_class_price_dropin here saw '' → 0.0 and
+			// stamped EVERY paid appointment free/confirmed at insert — the
+			// payment-confirmed action (and the client + instructor emails)
+			// fired before the card was ever charged, amount_paid recorded the
+			// full price with nothing collected, and an abandoned card left a
+			// "paid" booking holding the slot. Read the subject's own price.
 			if ( ! $is_admin_override ) {
-				$dropin_price = (float) get_post_meta( $class_id, 'gg_class_price_dropin', true );
-				if ( 0.0 === $dropin_price && 'package' !== $payment_method ) {
+				$subject_for_price = $this->resolve_booking_subject( $session );
+				$price_meta_key    = 'service' === $subject_for_price['kind'] ? 'gg_service_price' : 'gg_class_price_dropin';
+				$subject_price     = (float) get_post_meta( $subject_for_price['post_id'], $price_meta_key, true );
+				if ( 0.0 === $subject_price && 'package' !== $payment_method ) {
 					$payment_status = 'free';
 					$payment_method = 'free';
 				}
@@ -890,10 +995,10 @@ final class BookingService {
 			// row to 'accepted', keeping the
 			//   seats_taken = confirmed_bookings + notified_rows
 			// invariant intact.
-			if ( ! $has_held_seat ) {
+			if ( $seats_needed > 0 ) {
 				// Group booking (v0.7.65): increment by group_size, not 1.
-				// Held-seat path still increments by 1 because the original
-				// waitlist promotion always offers a single seat.
+				// On a held seat the hold already counts one of them, so only
+				// the remainder (group_size - 1) is added — see Step 5.
 				$update_result = $wpdb->query(
 					$wpdb->prepare(
 						"UPDATE %i
@@ -901,7 +1006,7 @@ final class BookingService {
 						     updated_at  = UTC_TIMESTAMP()
 						 WHERE id = %d",
 						DbTables::sessions(),
-						$group_size,
+						$seats_needed,
 						$session_id
 					)
 				);
@@ -1174,6 +1279,41 @@ final class BookingService {
 			);
 		}
 
+		// If this booker had a 'waiting' or 'notified' waitlist row for this
+		// session, mark it accepted so it drops off the admin waitlist panel
+		// and the client's "My Waitlist" dashboard section. accept_for_client
+		// tries client_id first, then falls back to guest_email — covers
+		// guest-waitlist → authenticated-booking transitions and token-
+		// verified guest bookings where the client_id was resolved at
+		// Step 1b but the original waitlist row was email-only.
+		//
+		// Runs BEFORE the package deduction below on purpose: if that deduction
+		// fails and the booking is released, the held seat must already have
+		// been converted into this booking so the release returns it cleanly.
+		( new WaitlistService() )->accept_for_client(
+			$session_id,
+			null !== $client_id ? (int) $client_id : 0,
+			$booking_id,
+			$guest_email
+		);
+
+		// Deduct from package if applicable — also post-commit per CLAUDE.md.
+		// Group booking (v0.7.65, rule 130): debit N sessions for an N-seat
+		// booking. The package gate above already validated the package has
+		
+		// PackageService is stripped from the free build and client_package_id is
+		// always null there (no package payment option), so the call is guarded.
+		//
+		// A refused deduction is a HARD failure: the WHERE in deduct_session()
+		// is the authoritative check (row still active, still owned, still has
+		// group_size sessions) and losing that race — two bookings draining
+		// the same pack at once, a pack expired between gate and commit —
+		// used to leave a confirmed, "package-paid" seat that no pack ever
+		// paid for. Release the seat silently (the booker sees the error
+		// inline) and keep the pack untouched: nothing was debited, so the
+		// restore path must not hand sessions back.
+		
+
 		// Notify listeners (seat is held; instructor notifications, admin
 		// suppressor transients, etc. hook here regardless of payment outcome).
 		do_action( 'gather_grove_booking_confirmed', $booking_id, $session_id, $client_id ?? 0 );
@@ -1218,28 +1358,6 @@ final class BookingService {
 				$booking_id
 			);
 		}
-
-		// Deduct from package if applicable — also post-commit per CLAUDE.md.
-		// Group booking (v0.7.65, rule 130): debit N sessions for an N-seat
-		// booking. The package gate above already validated the package has
-		
-		// PackageService is stripped from the free build and client_package_id is
-		// always null there (no package payment option), so the call is guarded.
-		
-
-		// If this booker had a 'waiting' or 'notified' waitlist row for this
-		// session, mark it accepted so it drops off the admin waitlist panel
-		// and the client's "My Waitlist" dashboard section. accept_for_client
-		// tries client_id first, then falls back to guest_email — covers
-		// guest-waitlist → authenticated-booking transitions and token-
-		// verified guest bookings where the client_id was resolved at
-		// Step 1b but the original waitlist row was email-only.
-		( new WaitlistService() )->accept_for_client(
-			$session_id,
-			null !== $client_id ? (int) $client_id : 0,
-			$booking_id,
-			$guest_email
-		);
 
 		// Me + Guests: announce each named guest seat (rule 7 — post-commit).
 		// NotificationService sends the guest their "you've been added" email
@@ -1309,20 +1427,80 @@ final class BookingService {
 	 * seats_taken decrement.  Post-commit: fires the cancellation action and
 	 * calls WaitlistService::promote_next().
 	 *
-	 * @param int    $booking_id    Booking to cancel.
-	 * @param string $reason        Optional human-readable cancellation reason.
-	 * @param int    $cancelled_by  WP user ID of the staff member, or 0 for self-cancel.
+	 * @param int    $booking_id       Booking to cancel.
+	 * @param string $reason           Optional human-readable cancellation reason.
+	 * @param int    $cancelled_by     WP user ID of the staff member, or 0 for self-cancel.
+	 * @param bool   $promote_waitlist Advance the waitlist for the freed seat(s).
+	 *                                 Default true. StalePendingReleaser passes
+	 *                                 false on the booking-time retry path: the
+	 *                                 seat belongs to the retry, not the queue.
 	 *
 	 * @return bool  True on success, false on failure.
 	 */
-	public function cancel_booking( int $booking_id, string $reason = '', int $cancelled_by = 0 ): bool {
+	public function cancel_booking( int $booking_id, string $reason = '', int $cancelled_by = 0, bool $promote_waitlist = true ): bool {
+		return $this->run_cancellation( $booking_id, $reason, $cancelled_by, 'cancelled', $promote_waitlist );
+	}
+
+	/**
+	 * Retires a booking as a LATE cancel — the seat is released, the money is not.
+	 *
+	 * Rule 156. Same transactional core as cancel_booking() with two policy
+	 * differences that are the whole point of the distinction:
+	 *
+	 *   - terminal status is `late_cancel`, not `cancelled`. Reporting counts
+	 *     `late_cancel` alongside attended/no_show as a consumed slot, whereas
+	 *     `cancelled` is excluded — a late cancel still "used" the booking.
+	 *   - the session credit is NOT refunded. Cancelling inside the window
+	 *     forfeits the credit; that is the studio's late-cancel policy and the
+	 *     reason the two paths exist at all.
+	 *
+	 * Money is untouched either way — neither path has ever issued a refund.
+	 *
+	 * @param int    $booking_id       Booking to retire.
+	 * @param string $reason           Optional human-readable reason.
+	 * @param int    $cancelled_by     WP user ID of the staff member, or 0.
+	 * @param bool   $promote_waitlist Advance the waitlist for the freed seat(s). Default true.
+	 *
+	 * @return bool  True on success, false on failure.
+	 */
+	public function late_cancel_booking( int $booking_id, string $reason = '', int $cancelled_by = 0, bool $promote_waitlist = true ): bool {
+		return $this->run_cancellation( $booking_id, $reason, $cancelled_by, 'late_cancel', $promote_waitlist );
+	}
+
+	/**
+	 * Shared transactional core behind cancel_booking() and late_cancel_booking().
+	 *
+	 * @param int    $booking_id       Booking to retire.
+	 * @param string $reason           Optional human-readable reason.
+	 * @param int    $cancelled_by     WP user ID of the staff member, or 0.
+	 * @param string $terminal_status  'cancelled' | 'late_cancel'.
+	 * @param bool   $promote_waitlist Advance the waitlist for the freed seat(s).
+	 *
+	 * @return bool  True on success, false on failure.
+	 */
+	private function run_cancellation( int $booking_id, string $reason, int $cancelled_by, string $terminal_status, bool $promote_waitlist = true ): bool {
 		global $wpdb;
 
 		if ( $booking_id <= 0 ) {
 			return false;
 		}
 
-		// Pre-flight check — booking must exist and be confirmed.
+		if ( ! in_array( $terminal_status, [ 'cancelled', 'late_cancel' ], true ) ) {
+			Logger::error( 'run_cancellation: invalid terminal status', [
+				'booking_id'      => $booking_id,
+				'terminal_status' => $terminal_status,
+			] );
+			return false;
+		}
+
+		$is_late = 'late_cancel' === $terminal_status;
+
+		// Pre-flight check — booking must exist and still hold its seat.
+		// 'pending_approval' holds a seat exactly as 'confirmed' does (rule
+		// 125), so it is cancellable here too: a card that failed on a
+		// requires-approval class used to leave a row nothing could release —
+		// not the 15-minute sweep, not the controller's own fallback cancel —
+		// and the seat was held until someone rejected it by hand.
 		$booking = Booking::find( $booking_id );
 
 		if ( null === $booking ) {
@@ -1330,7 +1508,7 @@ final class BookingService {
 			return false;
 		}
 
-		if ( 'confirmed' !== $booking->status ) {
+		if ( ! in_array( (string) $booking->status, [ 'confirmed', 'pending_approval' ], true ) ) {
 			Logger::error( 'cancel_booking: booking is not confirmed', [
 				'booking_id' => $booking_id,
 				'status'     => $booking->status,
@@ -1348,7 +1526,7 @@ final class BookingService {
 			$updated = $wpdb->update(
 				DbTables::bookings(),
 				[
-					'status'               => 'cancelled',
+					'status'               => $terminal_status,
 					'cancellation_reason'  => sanitize_textarea_field( $reason ),
 					'cancelled_at'         => current_time( 'mysql', true ),
 					'updated_at'           => current_time( 'mysql', true ),
@@ -1393,16 +1571,19 @@ final class BookingService {
 				// returns EVERY seat, and no per-child cancellation action
 				// fires (the buyer's own notification covers the group; the
 				// waitlist promotes off the parent's freed seats).
+				// Children inherit the parent's terminal status so a late cancel
+				// doesn't leave the group half-cancelled / half-late-cancelled.
 				$wpdb->query(
 					$wpdb->prepare(
 						"UPDATE %i
-						 SET status = 'cancelled',
+						 SET status = %s,
 						     cancellation_reason = %s,
 						     cancelled_at = %s,
 						     updated_at = %s
 						 WHERE parent_booking_id = %d
 						   AND status IN ( 'confirmed', 'pending_approval' )",
 						DbTables::bookings(),
+						$terminal_status,
 						__( 'Group booking cancelled', 'gather-grove-booking' ),
 						current_time( 'mysql', true ),
 						current_time( 'mysql', true ),
@@ -1452,19 +1633,23 @@ final class BookingService {
 			return false;
 		}
 
-		// Post-commit: refund the session credit, if this booking was credit-
-		// paid (spec §5.3). refund() manages its own SELECT … FOR UPDATE
-		// transaction; running it post-commit keeps the credit mutation out of
-		// the booking transaction (rule 7) and avoids nesting transactions.
-		// No-op when the lot is already full or has since expired — expiry is
-		// final and a refund does not resurrect an expired credit (spec §6).
-		$session_credit_id = isset( $booking->session_credit_id ) ? (int) $booking->session_credit_id : 0;
-		if ( $session_credit_id > 0 ) {
-			\GatherGrove\Booking\Services\SessionCreditService::refund( $session_credit_id );
-		}
+		// Post-commit: hand back what the booking consumed — promo redemption,
+		// session credit, invoice, pack seats (rule 7: all outside the
+		// transaction). Shared with ApprovalService::reject() so a rejected
+		// booking returns exactly what a cancelled one does.
+		$this->restore_entitlements( $booking, [ 'is_late' => $is_late ] );
 
-		// Post-commit: fire cancellation action (NotificationService hooks here).
-		do_action( 'gather_grove_booking_cancelled', $booking_id, $reason );
+		// Post-commit: fire the cancellation action (NotificationService hooks
+		// the standard one). A late cancel gets its OWN action and deliberately
+		// does not fire the standard one: the client already knows they are not
+		// coming, and the stock cancellation copy implies a release/refund that
+		// a late cancel does not grant. Studios that DO want to notify can hook
+		// `gather_grove_booking_late_cancelled`.
+		do_action(
+			$is_late ? 'gather_grove_booking_late_cancelled' : 'gather_grove_booking_cancelled',
+			$booking_id,
+			$reason
+		);
 
 		// Bundle-handshakes §2.8 activity stream — `session.cancelled`.
 		// Actor = the current WP user (admin/member/instructor); 0 for
@@ -1479,9 +1664,291 @@ final class BookingService {
 			$reason
 		);
 
-		// Post-commit: advance the waitlist — one seat just opened up.
-		$waitlist_service = new WaitlistService();
-		$waitlist_service->promote_next( $session_id );
+		// Post-commit: advance the waitlist — group_size seats just opened
+		// up, so offer each of them (promote_next() hands out ONE seat per
+		// call; a 3-seat cancel used to promote a single waiter and leave two
+		// seats idle behind a queue).
+		if ( $promote_waitlist ) {
+			( new WaitlistService() )->promote_for_freed_seats( $session_id, $group_size_to_restore );
+		}
+
+		return true;
+	}
+
+	/**
+	 * Returns everything a retired booking consumed, post-commit (rule 7).
+	 *
+	 * The one place that knows what a booking took at creation time —
+	 * promo redemption, session credit, an invoice, pack seats, a balance
+	 * debit — and hands it back. Both retirement paths call it:
+	 * run_cancellation() (cancel + late cancel) and
+	 * ApprovalService::reject(), which used to flip status and free the seat
+	 * while the member's pack stayed one session short, their studio credit
+	 * stayed debited and their single-use promo stayed burned.
+	 *
+	 * Options:
+	 *   - is_late (bool, default false) — rule 156: a late cancel forfeits
+	 *     the credit, keeps the invoice collectable and keeps the pack debit.
+	 *   - release_promo (bool|null, default null) — null = only when the
+	 *     booking was never paid (payment_status 'pending'); a paid booking's
+	 *     redemption is released by whichever path returns the money.
+	 *   - refund_balance (bool, default false) — credit a `balance`-paid
+	 *     booking's amount back to the payer's studio credit. Off by default:
+	 *     a plain cancel has never moved money (the admin refund path does);
+	 *     a rejection is the studio's decision and does.
+	 *   - balance_reason (string) — ledger description for that credit.
+	 *
+	 * @param object               $booking Booking row (as read BEFORE the status flip).
+	 * @param array<string, mixed> $opts    See above.
+	 *
+	 * @return array{promo_released:int, credit_refunded:bool, invoices_voided:int, pack_restored:bool, balance_refunded:bool}
+	 */
+	public function restore_entitlements( object $booking, array $opts = [] ): array {
+		$booking_id     = (int) ( $booking->id ?? 0 );
+		$is_late        = ! empty( $opts['is_late'] );
+		$refund_balance = ! empty( $opts['refund_balance'] );
+		$payment_status = (string) ( $booking->payment_status ?? '' );
+		$payment_method = (string) ( $booking->payment_method ?? '' );
+		$release_promo  = array_key_exists( 'release_promo', $opts ) && null !== $opts['release_promo']
+			? (bool) $opts['release_promo']
+			: ( 'pending' === $payment_status );
+
+		$result = [
+			'promo_released'   => 0,
+			'credit_refunded'  => false,
+			'invoices_voided'  => 0,
+			'pack_restored'    => false,
+			'balance_refunded' => false,
+		];
+
+		if ( $booking_id <= 0 ) {
+			return $result;
+		}
+
+		// Promo redemption. Both rails apply the code when the PaymentIntent
+		// is minted (before the card is charged), so a declined / abandoned
+		// card that cancels the pending booking would otherwise burn a
+		// single-use code for good (#181). Paid bookings keep their
+		// redemption unless the caller says the money went back.
+		if ( $release_promo ) {
+			$result['promo_released'] = PromoCodeService::release_for_booking( $booking_id );
+		}
+
+		// Session credit (spec §5.3). refund() manages its own SELECT … FOR
+		// UPDATE transaction. No-op when the lot is already full or has since
+		// expired — expiry is final (spec §6). Rule 156: a LATE cancel
+		// forfeits the credit.
+		$session_credit_id = isset( $booking->session_credit_id ) ? (int) $booking->session_credit_id : 0;
+		if ( $session_credit_id > 0 && ! $is_late ) {
+			$result['credit_refunded'] = \GatherGrove\Booking\Services\SessionCreditService::refund( $session_credit_id );
+		}
+
+		// Invoice. The seat is gone and the money is not owed, so an unpaid
+		// invoice must stop being payable — including its Stripe Payment
+		// Link. Rule 156: a late cancel keeps the charge, so its invoice stays
+		// collectable.
+		if ( ! $is_late ) {
+			$result['invoices_voided'] = \GatherGrove\Booking\Services\InvoiceService::void_for_booking( $booking_id );
+		}
+
+		// Pack seats (audit B14). deduct_session() debited group_size seats at
+		// booking time. A LATE cancel forfeits them (rule 156). An admin can
+		// keep the debit deliberately via the keep_pack_debit transient.
+		
+		// from the free build, where client_package_id is always null.
+		
+
+		// Studio-credit debit (rule 126). Only on request — see the option
+		// contract above. A split payment ('balance_and_card') is left for
+		// the admin refund path: the row records the full price, not the
+		// balance portion, so there is nothing safe to credit here.
+		if ( $refund_balance && ! $is_late ) {
+			$client_id = (int) ( $booking->client_id ?? 0 );
+			$amount    = (float) ( $booking->amount_paid ?? 0 );
+			if ( 'balance' === $payment_method && $client_id > 0 && $amount > 0 ) {
+				$credited = \GatherGrove\Booking\Services\BalanceService::credit(
+					$client_id,
+					$amount,
+					(string) ( $opts['balance_reason'] ?? sprintf(
+						/* translators: %d: booking ID */
+						__( 'Booking #%d returned to balance', 'gather-grove-booking' ),
+						$booking_id
+					) ),
+					[ 'booking_id' => $booking_id ]
+				);
+				$result['balance_refunded'] = 'ok' === (string) ( $credited['status'] ?? '' );
+			} elseif ( 'balance_and_card' === $payment_method ) {
+				Logger::warning( 'restore_entitlements: split balance+card booking — balance portion needs the admin refund path', [
+					'booking_id' => $booking_id,
+				] );
+			}
+		}
+
+		return $result;
+	}
+
+	/**
+	 * Undoes a late cancel — puts the seat back and returns the booking to
+	 * `confirmed`.
+	 *
+	 * Rule 156. Exists so that fixing a mis-click cannot re-open the very seam
+	 * this rule closes: without it, an instructor who marks Late Cancel and
+	 * then marks the person Attended would leave the roster saying "here" while
+	 * the booking stayed retired with its seat given away.
+	 *
+	 * Only ever acts on a `late_cancel` booking — a genuinely `cancelled` one
+	 * is not resurrected by an attendance click, and anything else is a no-op
+	 * success (nothing to undo).
+	 *
+	 * The seat is taken back even when the session is now full: the instructor
+	 * marking someone present is asserting a physical fact, and refusing would
+	 * leave the two records disagreeing again. Over-capacity is logged.
+	 *
+	 * @param int $booking_id      Booking to reinstate.
+	 * @param int $reinstated_by   WP user ID of the staff member, or 0.
+	 *
+	 * @return bool  True on success (including the no-op case), false on failure.
+	 */
+	public function reinstate_booking( int $booking_id, int $reinstated_by = 0 ): bool {
+		global $wpdb;
+
+		if ( $booking_id <= 0 ) {
+			return false;
+		}
+
+		$booking = Booking::find( $booking_id );
+
+		if ( null === $booking ) {
+			Logger::error( 'reinstate_booking: booking not found', [ 'booking_id' => $booking_id ] );
+			return false;
+		}
+
+		// Nothing to undo — not an error.
+		if ( 'late_cancel' !== $booking->status ) {
+			return true;
+		}
+
+		$session_id = (int) $booking->session_id;
+
+		try {
+			$wpdb->query( 'START TRANSACTION' );
+
+			$updated = $wpdb->update(
+				DbTables::bookings(),
+				[
+					'status'              => 'confirmed',
+					'cancellation_reason' => null,
+					'cancelled_at'        => null,
+					'updated_at'          => current_time( 'mysql', true ),
+				],
+				[ 'id' => $booking_id ]
+			);
+
+			if ( false === $updated ) {
+				$wpdb->query( 'ROLLBACK' );
+				Logger::error( 'reinstate_booking: booking UPDATE failed', [
+					'booking_id' => $booking_id,
+					'error'      => $wpdb->last_error,
+				] );
+				return false;
+			}
+
+			// Mirror of the cancellation cascade, in reverse.
+			if ( ! empty( $booking->parent_booking_id ) ) {
+				// A guest seat returning: give the seat back to the parent's
+				// group_size, exactly as the cancel path took it away.
+				$wpdb->query(
+					$wpdb->prepare(
+						"UPDATE %i
+						 SET group_size = group_size + 1,
+						     updated_at = UTC_TIMESTAMP()
+						 WHERE id = %d",
+						DbTables::bookings(),
+						(int) $booking->parent_booking_id
+					)
+				);
+			} else {
+				// A buyer returning: restore ONLY the children the cascade
+				// retired — matched on the cascade's own reason string. A guest
+				// seat that was late-cancelled on its own, before the buyer
+				// was, made its own decision and must stay retired.
+				$wpdb->query(
+					$wpdb->prepare(
+						"UPDATE %i
+						 SET status = 'confirmed',
+						     cancellation_reason = NULL,
+						     cancelled_at = NULL,
+						     updated_at = %s
+						 WHERE parent_booking_id = %d
+						   AND status = 'late_cancel'
+						   AND cancellation_reason = %s",
+						DbTables::bookings(),
+						current_time( 'mysql', true ),
+						$booking_id,
+						__( 'Group booking cancelled', 'gather-grove-booking' )
+					)
+				);
+			}
+
+			$seats_to_retake = max( 1, (int) ( $booking->group_size ?? 1 ) );
+			$incremented     = $wpdb->query(
+				$wpdb->prepare(
+					"UPDATE %i
+					 SET seats_taken = seats_taken + %d,
+					     updated_at  = UTC_TIMESTAMP()
+					 WHERE id = %d",
+					DbTables::sessions(),
+					$seats_to_retake,
+					$session_id
+				)
+			);
+
+			if ( false === $incremented ) {
+				$wpdb->query( 'ROLLBACK' );
+				Logger::error( 'reinstate_booking: seats_taken increment failed', [
+					'booking_id' => $booking_id,
+					'session_id' => $session_id,
+					'error'      => $wpdb->last_error,
+				] );
+				return false;
+			}
+
+			$wpdb->query( 'COMMIT' );
+
+		} catch ( \Throwable $e ) {
+			$wpdb->query( 'ROLLBACK' );
+			Logger::error( 'reinstate_booking: transaction failed', [
+				'booking_id' => $booking_id,
+				'session_id' => $session_id,
+				'error'      => $e->getMessage(),
+			] );
+			return false;
+		}
+
+		// Non-fatal: the instructor's assertion wins, but leave a trail.
+		$session = $wpdb->get_row(
+			$wpdb->prepare(
+				"SELECT capacity, seats_taken FROM %i WHERE id = %d",
+				DbTables::sessions(),
+				$session_id
+			)
+		);
+		if ( $session && (int) $session->seats_taken > (int) $session->capacity ) {
+			Logger::warning( 'reinstate_booking: session is now over capacity', [
+				'booking_id'  => $booking_id,
+				'session_id'  => $session_id,
+				'seats_taken' => (int) $session->seats_taken,
+				'capacity'    => (int) $session->capacity,
+			] );
+		}
+
+		Logger::info( 'Booking reinstated from late_cancel', [
+			'booking_id'     => $booking_id,
+			'session_id'     => $session_id,
+			'reinstated_by'  => $reinstated_by,
+		] );
+
+		do_action( 'gather_grove_booking_reinstated', $booking_id, $reinstated_by );
 
 		return true;
 	}
@@ -1543,8 +2010,7 @@ final class BookingService {
 			return [];
 		}
 
-		// The optional status filter is a bound flag: '' switches it off, so the
-		// statement is one literal (wp.org Round 12).
+		// One literal: the status filter switches itself off when empty.
 		$results = $wpdb->get_results(
 			$wpdb->prepare(
 				"SELECT b.*
@@ -1589,6 +2055,31 @@ final class BookingService {
 			'error_code' => $error_code,
 			'data'       => $data,
 		];
+	}
+
+	/**
+	 * Did this booking come from somebody without an account?
+	 *
+	 * Reads `is_guest` on the resolved client row, which both guest-creation paths stamp
+	 * at the moment they mint the row.
+	 *
+	 * ⚠️ `is_guest` describes the CLIENT, not this booking, and it is cleared when a guest
+	 * later converts to a real account (rule 77). That is the right trade here — the flag
+	 * is accurate at the instant a booking is made, which is the only instant this asks —
+	 * but it means the answer is not stable for the same client over time. Do not reuse it
+	 * to reason about a booking after the fact; read the booking's own note for that.
+	 */
+	private function client_booked_as_guest( ?int $client_id ): bool {
+		if ( null === $client_id || $client_id <= 0 ) {
+			return false;
+		}
+
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- single flag read; table via DbTables.
+		return 1 === (int) $wpdb->get_var(
+			$wpdb->prepare( 'SELECT is_guest FROM %i WHERE id = %d', DbTables::clients(), $client_id )
+		);
 	}
 
 	/**

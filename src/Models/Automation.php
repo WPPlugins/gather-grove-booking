@@ -23,6 +23,13 @@ final class Automation {
 	public const STATUS_CANCELLED = 'cancelled';
 	public const STATUS_SKIPPED   = 'skipped';
 	public const STATUS_FAILED    = 'failed';
+	/**
+	 * Transient status held while a dispatcher tick is sending the row. A
+	 * second overlapping tick cannot claim it, and a claim that never
+	 * resolved (fatal mid-send) is released back to pending by
+	 * release_stale_claims() so it retries instead of leaking.
+	 */
+	public const STATUS_PROCESSING = 'processing';
 
 	/**
 	 * Inserts a new automation row. Returns the inserted ID, or 0 if the
@@ -109,6 +116,79 @@ final class Automation {
 	/**
 	 * Returns the row matching an idempotency key, or null.
 	 */
+	/**
+	 * Insert that yields to an existing row with the same idempotency_key.
+	 *
+	 * ONE statement — `INSERT IGNORE` against the UNIQUE KEY — where the
+	 * scheduler used to SELECT the key and then INSERT (two statements per
+	 * scheduled row across all six daily sweeps and every listener, plus a
+	 * check-then-act gap two listeners could both fall through). A row with
+	 * the key in ANY status wins: something that already went out, or was
+	 * cancelled deliberately, is never re-scheduled.
+	 *
+	 * Nullable columns are bound through a `( %d = 1 )` presence flag so the
+	 * statement stays one literal with every value bound (1.157.0) while
+	 * still writing SQL NULL — the same stored shape insert() produces when
+	 * it omits the column.
+	 *
+	 * @param array<string, mixed> $args Same shape as insert().
+	 * @return int New row ID, or 0 when a row with that key already existed
+	 *             (or the row could not be written).
+	 */
+	public static function insert_if_absent( array $args ): int {
+		global $wpdb;
+
+		$type = trim( (string) ( $args['automation_type'] ?? '' ) );
+		$key  = trim( (string) ( $args['idempotency_key'] ?? '' ) );
+		$when = trim( (string) ( $args['scheduled_for'] ?? '' ) );
+
+		if ( '' === $type || '' === $key || '' === $when ) {
+			return 0;
+		}
+
+		$has_client  = isset( $args['client_id'] ) && null !== $args['client_id'];
+		$has_related = isset( $args['related_id'] ) && null !== $args['related_id'];
+		$has_rtype   = isset( $args['related_type'] ) && null !== $args['related_type'];
+		$has_payload = isset( $args['payload'] ) && null !== $args['payload'];
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
+		$result = $wpdb->query(
+			$wpdb->prepare(
+				"INSERT IGNORE INTO %i
+				 ( automation_type, client_id, related_id, related_type, scheduled_for, status, idempotency_key, payload )
+				 VALUES (
+					%s,
+					IF( %d = 1, %d, NULL ),
+					IF( %d = 1, %d, NULL ),
+					IF( %d = 1, %s, NULL ),
+					%s,
+					%s,
+					%s,
+					IF( %d = 1, %s, NULL )
+				 )",
+				DbTables::automations(),
+				$type,
+				(int) $has_client,
+				$has_client ? (int) $args['client_id'] : 0,
+				(int) $has_related,
+				$has_related ? (int) $args['related_id'] : 0,
+				(int) $has_rtype,
+				$has_rtype ? (string) $args['related_type'] : '',
+				$when,
+				self::STATUS_PENDING,
+				$key,
+				(int) $has_payload,
+				$has_payload ? (string) wp_json_encode( $args['payload'] ) : ''
+			)
+		);
+
+		if ( false === $result || (int) $wpdb->rows_affected < 1 ) {
+			return 0;
+		}
+
+		return (int) $wpdb->insert_id;
+	}
+
 	public static function find_by_idempotency_key( string $key ): ?object {
 		global $wpdb;
 
@@ -156,6 +236,64 @@ final class Automation {
 		);
 
 		return is_array( $rows ) ? $rows : [];
+	}
+
+	/**
+	 * Claims a due row for this dispatcher tick: pending → processing, guarded
+	 * on the status so two overlapping cron runs cannot both take it. Returns
+	 * true only when THIS call flipped the row — the loser sees 0 rows and
+	 * must skip. Check-then-act on the SELECT alone is exactly the race.
+	 */
+	public static function claim( int $id ): bool {
+		global $wpdb;
+
+		if ( $id <= 0 ) {
+			return false;
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
+		$affected = $wpdb->query(
+			$wpdb->prepare(
+				"UPDATE %i
+				 SET status = %s
+				 WHERE id = %d
+				   AND status = %s",
+				DbTables::automations(),
+				self::STATUS_PROCESSING,
+				$id,
+				self::STATUS_PENDING
+			)
+		);
+
+		return 1 === (int) $affected;
+	}
+
+	/**
+	 * Returns rows stuck in 'processing' longer than $minutes to 'pending'.
+	 * A claim only outlives its tick when the sending request died, so a
+	 * stale lock is a crashed send, not a slow one. updated_at is stamped by
+	 * MySQL in its own session zone, hence NOW() rather than UTC_TIMESTAMP().
+	 */
+	public static function release_stale_claims( int $minutes = 15 ): int {
+		global $wpdb;
+
+		$minutes = max( 1, $minutes );
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
+		$affected = $wpdb->query(
+			$wpdb->prepare(
+				"UPDATE %i
+				 SET status = %s
+				 WHERE status = %s
+				   AND updated_at < DATE_SUB( NOW(), INTERVAL %d MINUTE )",
+				DbTables::automations(),
+				self::STATUS_PENDING,
+				self::STATUS_PROCESSING,
+				$minutes
+			)
+		);
+
+		return (int) $affected;
 	}
 
 	/**
@@ -249,6 +387,95 @@ final class Automation {
 				$client_id,
 				$related_id,
 				$related_id
+			)
+		);
+
+		return (int) $affected;
+	}
+
+	/**
+	 * Cancels every pending row that only makes sense while this session is
+	 * still happening: the session-bound alerts (roster, full, under-enrolled)
+	 * and the booking-bound sends for every booking on it (prep, changed,
+	 * substitute, follow-up). Called from the session-cancelled action.
+	 * Returns rows affected.
+	 */
+	public static function cancel_pending_for_session( int $session_id ): int {
+		global $wpdb;
+
+		if ( $session_id <= 0 ) {
+			return 0;
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
+		$affected = $wpdb->query(
+			$wpdb->prepare(
+				"UPDATE %i
+				 SET status = %s
+				 WHERE status = %s
+				   AND (
+				         ( related_type = 'session'
+				           AND related_id = %d
+				           AND automation_type IN ( %s, %s, %s ) )
+				      OR ( related_type = 'booking'
+				           AND automation_type IN ( %s, %s, %s, %s )
+				           AND related_id IN ( SELECT id FROM %i WHERE session_id = %d ) )
+				   )",
+				DbTables::automations(),
+				self::STATUS_CANCELLED,
+				self::STATUS_PENDING,
+				$session_id,
+				'pre_class_roster',
+				'class_full_alert',
+				'class_under_enrolled_alert',
+				'pre_class_prep',
+				'session_changed',
+				'substitute_assigned_client',
+				'post_class_followup',
+				DbTables::bookings(),
+				$session_id
+			)
+		);
+
+		return (int) $affected;
+	}
+
+	/**
+	 * Moves the pending pre-class rows for a session by $delta_seconds when
+	 * the session itself moves: the instructor roster (session-bound) and
+	 * every attendee's prep email (booking-bound). Shifting by the delta keeps
+	 * whatever per-class delay each row was scheduled with. Returns rows
+	 * affected; a zero delta is a no-op.
+	 */
+	public static function shift_pending_for_session( int $session_id, int $delta_seconds ): int {
+		global $wpdb;
+
+		if ( $session_id <= 0 || 0 === $delta_seconds ) {
+			return 0;
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
+		$affected = $wpdb->query(
+			$wpdb->prepare(
+				"UPDATE %i
+				 SET scheduled_for = DATE_ADD( scheduled_for, INTERVAL %d SECOND )
+				 WHERE status = %s
+				   AND (
+				         ( related_type = 'session'
+				           AND related_id = %d
+				           AND automation_type = %s )
+				      OR ( related_type = 'booking'
+				           AND automation_type = %s
+				           AND related_id IN ( SELECT id FROM %i WHERE session_id = %d ) )
+				   )",
+				DbTables::automations(),
+				$delta_seconds,
+				self::STATUS_PENDING,
+				$session_id,
+				'pre_class_roster',
+				'pre_class_prep',
+				DbTables::bookings(),
+				$session_id
 			)
 		);
 

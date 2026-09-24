@@ -19,6 +19,7 @@ defined( 'ABSPATH' ) || exit;
 use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\Services\Calendar\BookingInvite;
 use GatherGrove\Booking\Admin\Settings\SettingsManager;
+use GatherGrove\Booking\Utilities\LocationAddress;
 use GatherGrove\Booking\Utilities\DateTimeHelper;
 use GatherGrove\Booking\Utilities\Logger;
 
@@ -31,7 +32,9 @@ final class AppointmentConfirmedEmail extends EmailNotification {
 	private int    $service_id          = 0;
 	private string $session_date        = '';
 	private string $session_time        = '';
+	private int    $location_id         = 0;
 	private string $location_name       = '';
+	private string $location_address    = '';
 	private string $location_timezone   = '';
 	private string $instructor_name     = '';
 	private int    $instructor_id       = 0;
@@ -82,7 +85,10 @@ final class AppointmentConfirmedEmail extends EmailNotification {
 		}
 
 		if ( empty( $this->service_name ) ) {
-			return __( 'Appointment Confirmed', 'gather-grove-booking' );
+			return $this->subject_with_labels(
+				__( '{service_label_singular} Confirmed', 'gather-grove-booking' ),
+				$this->label_tokens( 0, $this->instructor_id, $this->service_id )
+			);
 		}
 
 		try {
@@ -93,11 +99,14 @@ final class AppointmentConfirmedEmail extends EmailNotification {
 			$date = $this->session_date;
 		}
 
-		return sprintf(
-			/* translators: 1: service name  2: date */
-			__( 'Appointment Confirmed – %1$s on %2$s', 'gather-grove-booking' ),
-			$this->service_name,
-			$date
+		return $this->subject_with_labels(
+			sprintf(
+				/* translators: 1: service name  2: date */
+				__( '{service_label_singular} Confirmed – %1$s on %2$s', 'gather-grove-booking' ),
+				$this->service_name,
+				$date
+			),
+			$this->label_tokens( 0, $this->instructor_id, $this->service_id )
 		);
 	}
 
@@ -144,7 +153,7 @@ final class AppointmentConfirmedEmail extends EmailNotification {
 				__( 'Appointment #%d', 'gather-grove-booking' ),
 				$this->booking_id
 			),
-			$this->location_name
+			LocationAddress::for_calendar( $this->location_id, $this->location_name, $this->virtual_url )
 		);
 
 		$tokens = array_merge(
@@ -175,15 +184,16 @@ final class AppointmentConfirmedEmail extends EmailNotification {
 		return $this->get_template(
 			'appointment-confirmed.php',
 			[
-				'client_name'     => $this->client_name,
-				'service_name'    => $this->service_name,
-				'session_date'    => $this->session_date,
-				'session_time'    => $this->session_time,
-				'location_name'   => $this->location_name,
-				'instructor_name' => $this->instructor_name,
-				'instructor_co'   => $this->instructor_co_clause,
-				'booking_id'      => $this->booking_id,
-				'amount_paid'     => $this->amount_paid > 0
+				'client_name'      => $this->client_name,
+				'service_name'     => $this->service_name,
+				'session_date'     => $this->session_date,
+				'session_time'     => $this->session_time,
+				'location_name'    => $this->location_name,
+				'location_address' => $this->location_address,
+				'instructor_name'  => $this->instructor_name,
+				'instructor_co'    => $this->instructor_co_clause,
+				'booking_id'       => $this->booking_id,
+				'amount_paid'      => $this->amount_paid > 0
 					? $this->format_currency( $this->amount_paid, $this->currency )
 					: '',
 				'total_amount'    => null !== $this->total_amount
@@ -341,8 +351,10 @@ final class AppointmentConfirmedEmail extends EmailNotification {
 		$service_post       = $this->service_id > 0 ? get_post( $this->service_id ) : null;
 		$this->service_name = $service_post ? $service_post->post_title : '';
 
-		$location_post           = get_post( (int) $row->location_id );
+		$this->location_id       = (int) $row->location_id;
+		$location_post           = get_post( $this->location_id );
 		$this->location_name     = $location_post ? $location_post->post_title : '';
+		$this->location_address  = LocationAddress::single_line( $this->location_id );
 		$this->location_timezone = (string) get_post_meta( (int) $row->location_id, 'gg_location_timezone', true );
 
 		$this->instructor_id   = (int) $row->instructor_id;

@@ -44,6 +44,15 @@ defined( 'ABSPATH' ) || exit;
 final class LabelHelper {
 
 	/**
+	 * First ggrove_class_type term id per class id, resolved once per request
+	 * (0 = the class has no type term). See class_type_override().
+	 *
+	 * @var array<int, int>
+	 */
+	private static array $class_type_term_memo = [];
+
+
+	/**
 	 * Hardcoded fallbacks. Used when the settings store is empty (fresh
 	 * install) or returns an empty string (studio cleared the field). The
 	 * defaults intentionally match WP's plain-English expectation so
@@ -363,12 +372,33 @@ final class LabelHelper {
 		if ( $class_id <= 0 ) {
 			return '';
 		}
-		$terms = wp_get_post_terms( $class_id, 'ggrove_class_type' );
-		if ( is_wp_error( $terms ) || empty( $terms ) ) {
+
+		// Memoised per request: label_tokens() asks for singular AND plural
+		// per email, and a reminder batch asks per recipient — the old
+		// per-call term read was an uncached query on every one of those
+		// calls. ClassTerms reads the object-term cache (warm after any list
+		// prime); the memo keeps the "which term" answer for the whole request.
+		if ( ! array_key_exists( $class_id, self::$class_type_term_memo ) ) {
+			$term = ClassTerms::first( $class_id, 'ggrove_class_type' );
+
+			self::$class_type_term_memo[ $class_id ] = $term ? (int) ( $term->term_id ?? 0 ) : 0;
+		}
+
+		$term_id = self::$class_type_term_memo[ $class_id ];
+		if ( $term_id <= 0 ) {
 			return '';
 		}
-		$value = (string) get_term_meta( (int) $terms[0]->term_id, $meta_key, true );
+
+		$value = (string) get_term_meta( $term_id, $meta_key, true );
 		return trim( $value );
+	}
+
+	/**
+	 * Forgets the per-request class → type-term memo. Tests, and any path
+	 * that re-terms a class and re-reads its label in the same request.
+	 */
+	public static function flush_term_memo(): void {
+		self::$class_type_term_memo = [];
 	}
 
 	/**

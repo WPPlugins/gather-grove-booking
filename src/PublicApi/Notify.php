@@ -11,9 +11,11 @@ use GatherGrove\Booking\Services\NotificationInboxService;
  * Notify — the stable in-app notification seam for sibling plugins.
  *
  * Booking owns and operates the notification store (the portal Inbox tab on
- * both dashboard seams); siblings put rows into it through this facade and
- * NOTHING else — never the service, never the table (ADR 0012 Decision 2
- * posture: the facade is the one question a sibling may ask).
+ * both dashboard seams); siblings put rows into it — and, since 1.105.0, read
+ * them back out (recent() / mark_read(), for a sibling-rendered bell) —
+ * through this facade and NOTHING else — never the service, never the table
+ * (ADR 0012 Decision 2 posture: the facade is the one question a sibling may
+ * ask).
  *
  * Consume behind a class_exists guard, exactly like Identity / Attendance /
  * Sessions:
@@ -72,6 +74,54 @@ final class Notify {
 	public static function unread_count( int $user_id ): int {
 		try {
 			return ( new NotificationInboxService() )->unread_count( $user_id );
+		} catch ( \Throwable $e ) {
+			return 0;
+		}
+	}
+
+	/**
+	 * The user's notifications, newest first, dismissed rows excluded — the
+	 * read side of the seam (a sibling rendering a bell, say). Since 1.105.0.
+	 *
+	 * Rows are plain arrays, never the store's row objects — the internal
+	 * shape (nullable read_at) stays internal, exactly as the REST surface
+	 * already serializes it.
+	 *
+	 * @return list<array{id:int, kind:string, title:string, body:string, url:string, created_at:string, unread:bool}>
+	 *         Empty on any failure — same fire-and-forget posture as send().
+	 */
+	public static function recent( int $user_id, int $limit = 10 ): array {
+		try {
+			$rows = ( new NotificationInboxService() )->list_for( $user_id, $limit );
+		} catch ( \Throwable $e ) {
+			return [];
+		}
+
+		return array_map(
+			static fn ( object $row ): array => [
+				'id'         => (int) $row->id,
+				'kind'       => (string) $row->kind,
+				'title'      => (string) $row->title,
+				'body'       => (string) $row->body,
+				'url'        => (string) $row->url,
+				'created_at' => (string) $row->created_at,
+				'unread'     => null === $row->read_at,
+			],
+			$rows
+		);
+	}
+
+	/**
+	 * Stamp notifications read. Since 1.105.0.
+	 *
+	 * @param int $id A single row to stamp; 0 (the default) stamps everything
+	 *                unread. Ownership is enforced in the store — someone
+	 *                else's id stamps nothing.
+	 * @return int Rows stamped. 0 on any failure — never throws.
+	 */
+	public static function mark_read( int $user_id, int $id = 0 ): int {
+		try {
+			return ( new NotificationInboxService() )->mark_read( $user_id, $id );
 		} catch ( \Throwable $e ) {
 			return 0;
 		}

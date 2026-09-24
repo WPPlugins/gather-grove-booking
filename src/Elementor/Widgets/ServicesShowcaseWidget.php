@@ -72,7 +72,17 @@ final class ServicesShowcaseWidget extends \Elementor\Widget_Base {
 	}
 
 	public function get_script_depends(): array {
-		return [ 'gather-grove-services-showcase' ];
+		return [ 'gather-grove-booking-core', 'gather-grove-services-showcase' ];
+	}
+
+	/**
+	 * Rule 4 — the shared stylesheet loads only when a Booking widget is on
+	 * the page: declared here, enqueued by Elementor at render.
+	 *
+	 * @return string[]
+	 */
+	public function get_style_depends(): array {
+		return [ 'gather-grove-booking' ];
 	}
 
 	// -------------------------------------------------------------------

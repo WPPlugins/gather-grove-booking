@@ -68,7 +68,7 @@ final class InstructorLinks {
 
 	/**
 	 * Sanitizes a posted/submitted set of link rows into the canonical shape,
-	 * ready for `wp_json_encode()` + `update_post_meta()`. Drops rows with an
+	 * ready for `wp_json_encode( , JSON_UNESCAPED_UNICODE )` + `update_post_meta()`. Drops rows with an
 	 * empty URL, trims to MAX_LINKS. Accepts either a list of row arrays or a
 	 * pair of parallel `labels[]` / `urls[]` arrays (whichever the form sends).
 	 *

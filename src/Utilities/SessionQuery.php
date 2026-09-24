@@ -8,7 +8,7 @@
  * private-class exclusion on the Schedule widget): ScheduleWidget::get_sessions,
  * SessionsListWidget::get_sessions, ScheduleFragmentController, and
  * SessionsCalendarController. This builder owns the genuinely-shared, drift-
- * prone half — status set, date window, the six entity/taxonomy filters,
+ * prone half — status set, the six entity/taxonomy filters,
  * explicit class-id lists, free-text search (via SessionSearch), and the
  * private-listing exclusion — and emits an 'AND'-joined WHERE fragment plus its
  * positional params.
@@ -37,10 +37,6 @@ final class SessionQuery {
 	/** @var array<int, string> */
 	private array $statuses = [ 'scheduled' ];
 
-	private string $start_utc = '';
-	private string $end_utc   = '';
-	private bool $start_inclusive = true;
-
 	private int $instructor_id = 0;
 	private int $location_id   = 0;
 	private int $room_id       = 0;
@@ -66,27 +62,6 @@ final class SessionQuery {
 	 */
 	public function statuses( array $statuses ): self {
 		$this->statuses = array_values( array_unique( array_filter( $statuses, 'is_string' ) ) );
-		return $this;
-	}
-
-	/** Convenience: add 'cancelled' to whatever status set is configured. */
-	public function include_cancelled(): self {
-		if ( ! in_array( 'cancelled', $this->statuses, true ) ) {
-			$this->statuses[] = 'cancelled';
-		}
-		return $this;
-	}
-
-	/**
-	 * Constrain to a UTC start-datetime window. The lower bound is inclusive
-	 * (>=) by default; pass $inclusive=false for an exclusive (>) lower bound
-	 * (the SessionsList convention). The upper bound is always inclusive (<=).
-	 * Pass '' for either bound to leave it unconstrained.
-	 */
-	public function starts_between( string $start_utc, string $end_utc, bool $inclusive = true ): self {
-		$this->start_utc       = $start_utc;
-		$this->end_utc         = $end_utc;
-		$this->start_inclusive = $inclusive;
 		return $this;
 	}
 
@@ -178,17 +153,6 @@ final class SessionQuery {
 			foreach ( $statuses as $st ) {
 				$params[] = $st;
 			}
-		}
-
-		// Date window.
-		if ( '' !== $this->start_utc ) {
-			$op       = $this->start_inclusive ? '>=' : '>';
-			$where[]  = "s.start_datetime {$op} %s";
-			$params[] = $this->start_utc;
-		}
-		if ( '' !== $this->end_utc ) {
-			$where[]  = 's.start_datetime <= %s';
-			$params[] = $this->end_utc;
 		}
 
 		// Entity filters.
