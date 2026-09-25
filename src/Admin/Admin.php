@@ -775,10 +775,16 @@ final class Admin {
 									<span id="gg-booking-mb-enrollment-hint" class="description" style="margin-left:6px;"></span>
 								</label>
 
+								<label id="gg-booking-mb-invoice-enrollment-option" style="display:none;">
+									<input type="radio" name="gg_mb_payment" value="invoice_entire_enrollment">
+									<?php esc_html_e( 'Book + Send Invoice for the whole course (enrolls now, emails one payment link)', 'gather-grove-booking' ); ?>
+								</label>
+
 							</div>
 
 							<div id="gg-booking-mb-amount-row" style="display:none;margin-top:12px;">
-								<label for="gg-booking-mb-amount"><strong><?php esc_html_e( 'Amount Paid ($)', 'gather-grove-booking' ); ?></strong></label>
+								<?php // The label follows the payment choice (manual-booking.js, amountLabels). ?>
+								<label for="gg-booking-mb-amount"><strong id="gg-booking-mb-amount-label"><?php esc_html_e( 'Amount Paid ($)', 'gather-grove-booking' ); ?></strong></label>
 								<input type="number" id="gg-booking-mb-amount" step="0.01" min="0" value="0.00" style="width:120px;margin-left:8px;">
 							</div>
 						</div>
@@ -1854,6 +1860,23 @@ final class Admin {
 					'creatingInvoice'   => esc_html__( 'Creating…', 'gather-grove-booking' ),
 					'invoiceCreated'    => esc_html__( 'Invoice created! Redirecting…', 'gather-grove-booking' ),
 					'backToBooking'     => esc_html__( '← Back to Booking', 'gather-grove-booking' ),
+					/* translators: %d: booking ID number. */
+					'bookingNumber'     => esc_html__( 'Booking #%d.', 'gather-grove-booking' ),
+					'bookingCreated'    => esc_html__( 'Booking created successfully.', 'gather-grove-booking' ),
+					'enrollmentCreated' => esc_html__( 'Enrollment created.', 'gather-grove-booking' ),
+					/* translators: %d: number of upcoming sessions in the course. */
+					'upcomingSessions'  => esc_html__( '(%d upcoming sessions)', 'gather-grove-booking' ),
+					'upcomingSession'   => esc_html__( '(1 upcoming session)', 'gather-grove-booking' ),
+					'noUpcoming'        => esc_html__( '(no upcoming sessions)', 'gather-grove-booking' ),
+					// The single amount field's label follows the payment choice.
+					'amountLabels'      => [
+						'invoice'                   => esc_html__( 'Amount Due ($)', 'gather-grove-booking' ),
+						'invoice_entire_enrollment' => esc_html__( 'Amount Due for the Course ($)', 'gather-grove-booking' ),
+						'balance'                   => esc_html__( 'Amount to Debit ($)', 'gather-grove-booking' ),
+						'cash'                      => esc_html__( 'Amount Collected ($)', 'gather-grove-booking' ),
+						'check'                     => esc_html__( 'Amount Collected ($)', 'gather-grove-booking' ),
+						'admin_override'            => esc_html__( 'Amount Paid ($)', 'gather-grove-booking' ),
+					],
 				],
 			]
 		);

@@ -74,7 +74,7 @@ final class InvoiceService {
 	 * @param int         $client_id    WP user ID of the recipient.
 	 * @param float       $amount       Invoice total.
 	 * @param string      $description  Freeform description.
-	 * @param string      $linked_type  Optional: 'package', 'membership', or 'booking'.
+	 * @param string      $linked_type  Optional: 'package', 'membership', 'booking' or 'enrollment'.
 	 * @param int         $linked_id    Optional: ID of the linked object.
 	 * @param int|null    $expires_days Override for default expiry days.
 	 * @return int|\WP_Error  Invoice post ID on success.
@@ -540,30 +540,45 @@ final class InvoiceService {
 	 * @return int  Number of invoices voided.
 	 */
 	public static function void_for_booking( int $booking_id ): int {
-		if ( $booking_id <= 0 ) {
+		return self::void_for_linked( 'booking', $booking_id );
+	}
+
+	/**
+	 * Voids any live invoice linked to a retired object — a cancelled booking
+	 * (void_for_booking) or a cancelled, still-unpaid enrollment (1.187.0).
+	 * Same best-effort contract as void_for_booking().
+	 *
+	 * @param string $linked_type 'booking' | 'enrollment'.
+	 * @param int    $linked_id   The linked row id.
+	 * @return int  Number of invoices voided.
+	 */
+	public static function void_for_linked( string $linked_type, int $linked_id ): int {
+		if ( $linked_id <= 0 ) {
 			return 0;
 		}
 
 		$voided = 0;
 
-		foreach ( Invoice::find_live_by_linked( 'booking', $booking_id ) as $invoice ) {
+		foreach ( Invoice::find_live_by_linked( $linked_type, $linked_id ) as $invoice ) {
 			$result = self::mark_void( (int) $invoice->id );
 
 			if ( is_wp_error( $result ) ) {
-				Logger::error( 'Invoice NOT voided after booking cancellation', [
-					'booking_id' => $booking_id,
-					'invoice_id' => $invoice->id,
-					'error'      => $result->get_error_message(),
+				Logger::error( 'Invoice NOT voided after cancellation', [
+					'linked_type' => $linked_type,
+					'linked_id'   => $linked_id,
+					'invoice_id'  => $invoice->id,
+					'error'       => $result->get_error_message(),
 				] );
 				continue;
 			}
 
 			++$voided;
 
-			Logger::info( 'Invoice voided — its booking was cancelled', [
-				'booking_id' => $booking_id,
-				'invoice_id' => $invoice->id,
-				'number'     => $invoice->gg_invoice_number,
+			Logger::info( 'Invoice voided — what it billed for was cancelled', [
+				'linked_type' => $linked_type,
+				'linked_id'   => $linked_id,
+				'invoice_id'  => $invoice->id,
+				'number'      => $invoice->gg_invoice_number,
 			] );
 		}
 
@@ -629,6 +644,10 @@ final class InvoiceService {
 
 			case 'booking':
 				self::fulfill_booking( $invoice, $linked_id );
+				break;
+
+			case 'enrollment':
+				self::fulfill_enrollment( $invoice, $linked_id );
 				break;
 
 			default:
@@ -785,5 +804,21 @@ final class InvoiceService {
 			$booking->client_id ? (int) $booking->client_id : 0,
 			'paid'
 		);
+	}
+
+	/**
+	 * Settles an invoiced course enrollment when its invoice is paid (1.187.0):
+	 * the parent enrollment and every pending child booking flip to paid, and
+	 * the enrollment fan-out that creation deferred runs now
+	 * (EnrollmentService::settle_invoice). The revenue is the invoice_payment
+	 * row process_payment_completion() already logged — nothing is logged here.
+	 *
+	 * @param object $invoice       Hydrated invoice.
+	 * @param int    $enrollment_id gg_enrollments row ID.
+	 */
+	private static function fulfill_enrollment( object $invoice, int $enrollment_id ): void {
+		
+		// from the free build, where no invoice can link to an enrollment.
+		
 	}
 }

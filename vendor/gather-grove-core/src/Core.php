@@ -576,6 +576,22 @@ final class Core {
 	 * back link. The old `updated` / `reset` / `rejected` args are gone.
 	 * NEW `redirect_args()`, `removable_query_args()`, the QUERY_* and
 	 * STATUS_* constants.
+	 * 0.63.2: the service worker asks WordPress where REST and admin-ajax
+	 * live instead of assuming `/wp-json/` and `/wp-admin/admin-ajax.php`
+	 * (wp.org, Notion Sync Round 2). 🚨 It was a real bug as well: on a
+	 * subdirectory install neither hardcoded path matched, so responses from
+	 * both endpoints could reach the static-asset cache. `script()` now
+	 * passes the paths in as `GG_REST_PATH` / `GG_AJAX_PATH`. The shell's
+	 * `admin_css()` and the dashboard widget's brand CSS go through
+	 * `wp_strip_all_tags()` inside the `wp_add_inline_style()` call.
+	 * 0.63.3: a dark page gets a legible status palette and dark soft tints
+	 * (#161). StyleBridge::dark_surface_rules() now derives success / warning /
+	 * error / info / gold / rose / neutral / muted / violet as concrete hex lifted
+	 * to >= 4.5:1 against the page, the raised card and their own tint, and mixes
+	 * every *-soft (incl. primary-soft / accent-soft) toward the card instead of
+	 * #fff. Dark detection also reads the site's gg-brand-* Elementor 4 Variables
+	 * (ElementorGlobals::brand_variables(), straight from the kit meta) when the
+	 * Brand tab is empty. Light sites and wp-admin output are byte-identical.
 	 * 0.62.0: the marketing footer's closing sentence stops assuming the site
 	 * is a studio. 🚨 "Class reminders and booking confirmations are separate
 	 * and will keep arriving" was hardcoded, and on 2026-09-17 it went out
@@ -709,7 +725,7 @@ final class Core {
 	 * last six PreparedSQL findings on Booking's shipped tree). No behaviour
 	 * change.
 	 */
-	public const VERSION = '0.63.1';
+	public const VERSION = '0.63.3';
 
 	/**
 	 * Whether boot() has already announced readiness.

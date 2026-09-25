@@ -39,8 +39,16 @@ final class PayAtDoor {
 	public const METHOD = 'at_door';
 	public const STATUS = 'unpaid';
 
-	/** How staff can record the money when they collect it. */
-	public const SETTLE_METHODS = [ 'cash', 'check' ];
+	/**
+	 * How staff can record the money when they collect it. Venmo / Zelle /
+	 * Other were added with alt payment methods (docs/alt-payment-methods-spec.md);
+	 * the chosen value becomes the booking's payment_method and the
+	 * offline_payment ledger row's, which is what Reports groups by.
+	 */
+	public const SETTLE_METHODS = [ 'cash', 'check', 'venmo', 'zelle', 'other' ];
+
+	/** The two that are always offered; the rest follow the studio's settings. */
+	public const ALWAYS_OFFERED = [ 'cash', 'check' ];
 
 	/**
 	 * Whether a booking owes money that no online payment will collect.
@@ -66,6 +74,143 @@ final class PayAtDoor {
 	public static function settle_method( string $requested ): string {
 		$requested = sanitize_key( $requested );
 		return in_array( $requested, self::SETTLE_METHODS, true ) ? $requested : 'cash';
+	}
+
+	/**
+	 * The settle methods to offer on one owed booking, in button order.
+	 *
+	 * Cash and check always; each enabled alt method; and the method the
+	 * booker said they'd use (`pay_via`) first, even if the studio has since
+	 * turned it off — the money may still arrive that way.
+	 *
+	 * @return string[]
+	 */
+	public static function settle_methods_for( object $row ): array {
+		$methods = self::ALWAYS_OFFERED;
+		foreach ( AltPayments::enabled_methods() as $alt ) {
+			// Pay in person is settled as cash or check — it has no button
+			// of its own, so Reports keeps grouping by how money arrived.
+			if ( AltPayments::is_remote( $alt ) ) {
+				$methods[] = $alt;
+			}
+		}
+
+		$pay_via = (string) ( $row->pay_via ?? '' );
+		if ( AltPayments::is_remote( $pay_via ) ) {
+			$methods = array_merge( [ $pay_via ], array_diff( $methods, [ $pay_via ] ) );
+		}
+
+		return array_values( array_unique( $methods ) );
+	}
+
+	/**
+	 * "$40.00 due at the door", or "$40.00 due by Venmo" when the booker
+	 * chose to pay another way (`pay_via`). Plain text; the caller escapes.
+	 */
+	public static function due_label( object $row, string $formatted_amount ): string {
+		$pay_via = (string) ( $row->pay_via ?? '' );
+		if ( AltPayments::is_remote( $pay_via ) ) {
+			/* translators: 1: amount owed, 2: payment method name, e.g. "Venmo" */
+			return sprintf( __( '%1$s due by %2$s', 'gather-grove-booking' ), $formatted_amount, AltPayments::label( $pay_via ) );
+		}
+		/* translators: %s: amount owed */
+		return sprintf( __( '%s due at the door', 'gather-grove-booking' ), $formatted_amount );
+	}
+
+	/**
+	 * The Reports line under the headline figures for money still owed.
+	 *
+	 * The owed total counts every `at_door` / `unpaid` row, which includes
+	 * bookings to be paid by Venmo / Zelle / Other / in person. So once a
+	 * studio takes any of those, "at the door" undersells it and the line
+	 * says so (spec §5); a studio with none keeps the words it knows.
+	 * Plain text; the caller escapes.
+	 */
+	public static function owed_caption( string $formatted_amount, int $count ): string {
+		if ( AltPayments::any_enabled() ) {
+			return sprintf(
+				/* translators: 1: amount owed, 2: number of bookings */
+				_n(
+					'Still to collect (at the door / other ways): %1$s on %2$d booking in this range. It counts as revenue once it is marked paid.',
+					'Still to collect (at the door / other ways): %1$s across %2$d bookings in this range. It counts as revenue once it is marked paid.',
+					$count,
+					'gather-grove-booking'
+				),
+				$formatted_amount,
+				$count
+			);
+		}
+		return sprintf(
+			/* translators: 1: amount owed, 2: number of bookings */
+			_n(
+				'Still to collect at the door: %1$s on %2$d booking in this range. It counts as revenue once it is marked paid.',
+				'Still to collect at the door: %1$s across %2$d bookings in this range. It counts as revenue once it is marked paid.',
+				$count,
+				'gather-grove-booking'
+			),
+			$formatted_amount,
+			$count
+		);
+	}
+
+	/**
+	 * Button text for a settle method: "Paid in cash", "Paid by Venmo", …
+	 */
+	public static function settle_label( string $method ): string {
+		switch ( $method ) {
+			case 'cash':
+				return __( 'Paid in cash', 'gather-grove-booking' );
+			case 'check':
+				return __( 'Paid by check', 'gather-grove-booking' );
+			case 'venmo':
+			case 'zelle':
+			case 'other':
+				/* translators: %s: payment method name, e.g. "Venmo" or the studio's own label */
+				return sprintf( __( 'Paid by %s', 'gather-grove-booking' ), AltPayments::label( $method ) );
+		}
+		return __( 'Paid', 'gather-grove-booking' );
+	}
+
+	/**
+	 * Off-platform money collected in a UTC range, by how it arrived.
+	 *
+	 * Sums `offline_payment` ledger rows (the revenue type settle writes).
+	 * Rows written before the method was recorded group under 'other'.
+	 *
+	 * @return array<string, float> method => amount, largest first.
+	 */
+	public static function collected_by_method( string $start, string $end ): array {
+		global $wpdb;
+
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT COALESCE( NULLIF( payment_method, '' ), 'other' ) AS method,
+				        COALESCE( SUM( amount ), 0 ) AS amount
+				 FROM %i
+				 WHERE type = 'offline_payment'
+				   AND status = 'completed'
+				   AND created_at BETWEEN %s AND %s
+				   AND ( %d = 1 OR is_demo = 0 )
+				 GROUP BY method",
+				DbTables::transactions(),
+				$start,
+				$end,
+				DemoFilter::flag()
+			)
+		);
+
+		$out = [];
+		foreach ( (array) $rows as $row ) {
+			$method = sanitize_key( (string) $row->method );
+			if ( ! in_array( $method, self::SETTLE_METHODS, true ) ) {
+				$method = 'other';
+			}
+			$out[ $method ] = round( ( $out[ $method ] ?? 0.0 ) + (float) $row->amount, 2 );
+		}
+		$out = array_filter( $out, static fn( float $amount ): bool => $amount > 0.0 );
+		arsort( $out );
+
+		return $out;
 	}
 
 	/**

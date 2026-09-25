@@ -52,6 +52,7 @@ use GatherGrove\Booking\Services\WaiverService;
 use GatherGrove\Booking\Utilities\LabelHelper;
 use GatherGrove\Booking\Utilities\CurrencyHelper;
 use GatherGrove\Booking\Utilities\ServiceDescription;
+use GatherGrove\Booking\Utilities\DurationFormatter;
 
 final class AppointmentBookingWidget extends \Elementor\Widget_Base {
 
@@ -1722,11 +1723,7 @@ final class AppointmentBookingWidget extends \Elementor\Widget_Base {
 			echo '</span>';
 		}
 		if ( 'yes' === ( $settings['show_duration'] ?? 'yes' ) && $duration > 0 ) {
-			echo '<span class="gg-booking-appointment-duration">' . esc_html( sprintf(
-				/* translators: %d: minutes */
-				_n( '%d minute', '%d minutes', $duration, 'gather-grove-booking' ),
-				$duration
-			) ) . '</span>';
+			echo '<span class="gg-booking-appointment-duration">' . esc_html( DurationFormatter::format( $duration ) ) . '</span>';
 		}
 		echo '</div>';
 
@@ -2629,7 +2626,7 @@ final class AppointmentBookingWidget extends \Elementor\Widget_Base {
 		$title       = __( 'Reiki Session', 'gather-grove-booking' );
 		$description = '<p>' . esc_html__( 'A restorative energy-balancing session in a calm, private room. Sample copy shown for styling.', 'gather-grove-booking' ) . '</p>';
 		$price       = '$90.00';
-		$duration    = __( '60 minutes', 'gather-grove-booking' );
+		$duration    = DurationFormatter::format( 60 );
 
 		// Real-data preview swaps in the resolved service's actual title /
 		// description / price / duration so the canvas shows the studio's real
@@ -2652,13 +2649,7 @@ final class AppointmentBookingWidget extends \Elementor\Widget_Base {
 					: __( 'Free', 'gather-grove-booking' );
 
 				$dur_v    = (int) get_post_meta( $real_service_id, 'gg_service_duration_min', true );
-				$duration = $dur_v > 0
-					? sprintf(
-						/* translators: %d: minutes */
-						_n( '%d minute', '%d minutes', $dur_v, 'gather-grove-booking' ),
-						$dur_v
-					)
-					: '';
+				$duration = DurationFormatter::format( $dur_v );
 			}
 		}
 

@@ -2,9 +2,13 @@
 /**
  * Signing page for a waiver reminder sent to an existing client.
  *
- *   GET  /gather-grove/v1/clients/{uuid}/waiver?token=… → HTML page listing
- *        every active waiver the client still owes, with a sign form.
+ *   GET  /gather-grove/v1/client-waiver/{uuid|id}?token=… → HTML page
+ *        listing every active waiver the client still owes, with a sign form.
  *   POST same route → records the signature(s) and re-renders as signed.
+ *
+ * (Not `/clients/{uuid}/waiver` — see register_routes() for why the route
+ * deliberately stays off the `/clients/` prefix. Build links with
+ * {@see self::signing_url()}, never by hand.)
  *
  * The client-scoped sibling of {@see GuestWaiverController}, which is bound
  * to one guest seat on one booking and therefore cannot carry a reminder to
@@ -23,10 +27,10 @@
  *     and asks for a login instead — and then only accepts a session
  *     belonging to that same user. An account holder's signature is only ever
  *     written from their own session, exactly as before.
- *   - Only a client with NO account — a guest or a household dependent, who
- *     has no session to authenticate with and never will — can sign straight
- *     from the link. That is the same trade `GuestWaiverController` already
- *     makes, and for the same people.
+ *   - Only a client with NO usable account — a household dependent, or a
+ *     guest row (`is_guest = 1`) whose owner has never logged in — can sign
+ *     straight from the link. That is the same trade `GuestWaiverController`
+ *     and the guest checkout already make, and for the same people.
  *
  * So the reminder widens who can be *reached*, not who can be *impersonated*.
  *
@@ -138,7 +142,17 @@ final class ClientWaiverController {
 		// The account-holder branch. The link says who the page is about; it
 		// does not say who is reading it, and for somebody with a login that
 		// distinction is the whole protection.
-		if ( $account_id > 0 && get_current_user_id() !== $account_id ) {
+		//
+		// A GUEST account (`is_guest = 1` — created by a checkout or a walk-in,
+		// never logged into, password never set) is treated like the no-account
+		// case (1.188.0). The guest rails already let that row be reached from a
+		// typed email; a link that arrived in its inbox is stronger proof than
+		// that, and asking someone to "log in" to an account they never knew
+		// they had is what made reminders to walk-ins a dead end. The flag flips
+		// to 0 on first login (rule 77), after which the login rule applies.
+		$is_guest_account = 1 === (int) ( $client->is_guest ?? 0 );
+
+		if ( $account_id > 0 && ! $is_guest_account && get_current_user_id() !== $account_id ) {
 			$this->render_page(
 				'login',
 				is_user_logged_in()
@@ -241,7 +255,7 @@ final class ClientWaiverController {
 
 		$row = $wpdb->get_row(
 			$wpdb->prepare(
-				"SELECT id, uuid, user_id, name, created_at FROM %i WHERE uuid = %s LIMIT 1",
+				"SELECT id, uuid, user_id, is_guest, name, created_at FROM %i WHERE uuid = %s LIMIT 1",
 				DbTables::clients(),
 				$handle
 			)
@@ -255,7 +269,7 @@ final class ClientWaiverController {
 
 		$row = $wpdb->get_row(
 			$wpdb->prepare(
-				"SELECT id, uuid, user_id, name, created_at FROM %i WHERE id = %d LIMIT 1",
+				"SELECT id, uuid, user_id, is_guest, name, created_at FROM %i WHERE id = %d LIMIT 1",
 				DbTables::clients(),
 				$client_id
 			)

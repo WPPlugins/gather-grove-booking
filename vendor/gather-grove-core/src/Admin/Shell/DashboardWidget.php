@@ -97,7 +97,7 @@ final class DashboardWidget {
 		// the CSS stand). (ADR 0001 payload 3a — StyleBridge is core now.)
 		$brand = ( new \GatherGrove\Core\Brand\StyleBridge() )->inline_css();
 		if ( '' !== $brand ) {
-			wp_add_inline_style( self::ASSET_HANDLE, $brand );
+			wp_add_inline_style( self::ASSET_HANDLE, wp_strip_all_tags( $brand ) );
 		}
 
 		wp_enqueue_script(

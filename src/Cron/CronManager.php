@@ -153,6 +153,34 @@ final class CronManager {
 
 	private const HOOK_AUTO_ENROLL_SWEEP = 'gather_grove_booking_auto_enroll_sweep';
 
+	/**
+	 * Daily 07:00-local tick that emails managers the monthly instructor
+	 * hours report on the 1st (catching up a missed 1st). Literal, not
+	 * MonthlyInstructorReportJob::HOOK, for the same reason as
+	 * HOOK_RECONCILE_SUBSCRIPTIONS: the job class is stripped from the free
+	 * build. Keep in sync with MonthlyInstructorReportJob::HOOK.
+	 */
+	private const HOOK_MONTHLY_INSTRUCTOR_REPORT = 'gather_grove_monthly_instructor_report';
+
+	/** Site-local hour the monthly-report tick runs at. */
+	private const MONTHLY_INSTRUCTOR_REPORT_LOCAL_HOUR = 7;
+
+	/** Daily waiver-reminder sweep (1.188.0). */
+	private const HOOK_WAIVER_REMINDERS = WaiverReminderJob::HOOK;
+
+	/**
+	 * Hourly release of alt-payment seats still unpaid N hours before class
+	 * (docs/alt-payment-methods-spec.md §6). A no-op unless the studio sets
+	 * the hours under Settings → Payments.
+	 */
+	private const HOOK_RELEASE_ALT_PAYMENTS = AltPaymentReleaseJob::HOOK;
+
+	/**
+	 * Site-local hour the waiver reminders go out. Mid-morning: an email that
+	 * asks someone to sign something reads better at 9 than at 3 a.m.
+	 */
+	public const WAIVER_REMINDER_LOCAL_HOUR = 9;
+
 	// -------------------------------------------------------------------------
 	// Public API
 	// -------------------------------------------------------------------------
@@ -182,6 +210,8 @@ final class CronManager {
 		add_action( self::HOOK_DISPATCH_AUTOMATIONS, [ new AutomationDispatcherJob(), 'run' ] );
 		add_action( self::HOOK_AUTOMATION_DAILY, [ new AutomationDailySweepJob(), 'run' ] );
 		add_action( self::HOOK_DEMO_RESET, [ new DemoResetJob(), 'run' ] );
+		add_action( self::HOOK_WAIVER_REMINDERS, [ new WaiverReminderJob(), 'run' ] );
+		add_action( self::HOOK_RELEASE_ALT_PAYMENTS, [ new AltPaymentReleaseJob(), 'run' ] );
 
 		// Stripe webhook fulfilment. WebhookController::handle_stripe() verifies
 		// the event in the REST request, then offloads the actual fulfilment to
@@ -300,6 +330,10 @@ final class CronManager {
 			wp_schedule_event( time(), self::SCHEDULE_FIVE_MINUTES, self::HOOK_CLEANUP_PENDING );
 		}
 
+		if ( ! wp_next_scheduled( self::HOOK_RELEASE_ALT_PAYMENTS ) ) {
+			wp_schedule_event( time(), 'hourly', self::HOOK_RELEASE_ALT_PAYMENTS );
+		}
+
 		if ( ! wp_next_scheduled( self::HOOK_SESSION_REMINDERS ) ) {
 			wp_schedule_event( time(), self::SCHEDULE_FIVE_MINUTES, self::HOOK_SESSION_REMINDERS );
 		}
@@ -322,6 +356,10 @@ final class CronManager {
 		// anchoring put it at whatever hour the plugin happened to be switched
 		// on, and a 23:00 run greets tomorrow's birthdays today.
 		$this->anchor_daily_at_local_hour( self::HOOK_AUTOMATION_DAILY, self::AUTOMATION_DAILY_LOCAL_HOUR );
+
+		// Scheduled even while the setting is off — the job checks the switch
+		// itself, so turning reminders back on needs no reschedule.
+		$this->anchor_daily_at_local_hour( self::HOOK_WAIVER_REMINDERS, self::WAIVER_REMINDER_LOCAL_HOUR );
 
 		if ( ! wp_next_scheduled( self::HOOK_DEMO_RESET ) ) {
 			wp_schedule_event( time(), 'daily', self::HOOK_DEMO_RESET );
@@ -381,6 +419,9 @@ final class CronManager {
 		wp_clear_scheduled_hook( self::HOOK_DEMO_RESET );
 		wp_clear_scheduled_hook( self::HOOK_SESSION_REMINDERS );
 		wp_clear_scheduled_hook( self::HOOK_AUTO_ENROLL_SWEEP );
+		wp_clear_scheduled_hook( self::HOOK_MONTHLY_INSTRUCTOR_REPORT );
+		wp_clear_scheduled_hook( self::HOOK_WAIVER_REMINDERS );
+		wp_clear_scheduled_hook( self::HOOK_RELEASE_ALT_PAYMENTS );
 		ReminderDispatcher::deactivate();
 		InstructorDigestDispatcher::deactivate();
 	}

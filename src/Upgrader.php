@@ -546,6 +546,14 @@ final class Upgrader {
 			update_option( 'gather_grove_migration_membership_requests_v1', '1' );
 		}
 
+		// Waiver reminders (1.188.0). Creates the gg_waiver_reminders ledger on
+		// existing installs; dbDelta is idempotent. No backfill — empty = "no
+		// automatic reminder has been sent yet", which is true on upgrade.
+		if ( ! get_option( 'gather_grove_migration_waiver_reminders_v1' ) ) {
+			Installer::install_tables();
+			update_option( 'gather_grove_migration_waiver_reminders_v1', '1' );
+		}
+
 		// Me + Guests (rule 130 extension): parent_booking_id links a named
 		// guest's $0 child booking row to the buyer's charged group booking.
 		// NULL = a normal standalone booking; existing rows need no backfill.
@@ -727,6 +735,16 @@ final class Upgrader {
 		if ( ! get_option( 'gather_grove_migration_email_notice_defaults_v1' ) ) {
 			self::seed_email_notice_defaults();
 			update_option( 'gather_grove_migration_email_notice_defaults_v1', '1' );
+		}
+
+		// Alt payment methods (docs/alt-payment-methods-spec.md §3):
+		// gg_bookings.pay_via records which way the booker said they'd pay
+		// (venmo / zelle / other) on a pay-at-the-door row. NULL on every
+		// existing row, which is exactly "no alt method" — nothing to backfill.
+		if ( ! get_option( 'gather_grove_migration_pay_via_v1' ) ) {
+			if ( self::add_pay_via_column() ) {
+				update_option( 'gather_grove_migration_pay_via_v1', '1' );
+			}
 		}
 
 		// Flush rewrite rules when GATHER_GROVE_REWRITE_VERSION bumps. Runs at
@@ -2081,6 +2099,16 @@ final class Upgrader {
 		], 'Membership attendance days (client packages)' );
 
 		return $requests_ok && $packages_ok;
+	}
+
+	/**
+	 * Adds pay_via to gg_bookings (alt payment methods, spec §3). SHOW
+	 * COLUMNS pattern via apply_column_migration() (rule 26).
+	 */
+	private static function add_pay_via_column(): bool {
+		return self::apply_column_migration( DbTables::bookings(), [
+			'pay_via' => 'VARCHAR(20) NULL AFTER `payment_method`',
+		], 'Alt payment method (bookings)' );
 	}
 
 	/**

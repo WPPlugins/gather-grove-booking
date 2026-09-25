@@ -146,6 +146,10 @@ final class BookingService {
 		$transaction_id    = isset( $args['transaction_id'] )    ? sanitize_text_field( $args['transaction_id'] ) : null;
 		$notes             = isset( $args['notes'] )             ? sanitize_textarea_field( $args['notes'] )   : '';
 		$tnc_accepted      = isset( $args['tnc_accepted'] )      ? absint( $args['tnc_accepted'] )             : 0;
+		// Alt payment methods (docs/alt-payment-methods-spec.md §3): which way
+		// the booker said they'd pay a pay-at-the-door row. Whitelisted here;
+		// stored only when the row actually lands as owed at the door (below).
+		$pay_via           = isset( $args['pay_via'] ) && in_array( (string) $args['pay_via'], AltPayments::METHODS, true ) ? (string) $args['pay_via'] : null;
 		$bypass_membership = ! empty( $args['bypass_membership_check'] );
 		$bypass_capacity   = ! empty( $args['bypass_capacity'] );
 		$bypass_approval   = ! empty( $args['bypass_approval_check'] );
@@ -913,7 +917,17 @@ final class BookingService {
 			// fired before the card was ever charged, amount_paid recorded the
 			// full price with nothing collected, and an abandoned card left a
 			// "paid" booking holding the slot. Read the subject's own price.
-			if ( ! $is_admin_override ) {
+			//
+			// An amount the studio typed is exempt too: admin "Book + Send
+			// Invoice" (the invoice amount rides as total_amount) and the admin
+			// studio-credit debit. A course-priced class has no drop-in price,
+			// so this rule rewrote an invoiced booking to free/free: the invoice
+			// went out, the booking read "Free", and paying it changed nothing
+			// the studio could see (1.187.0).
+			$explicit_amount = null !== $total_amount
+				&& $total_amount > 0
+				&& in_array( (string) $payment_method, [ 'invoice', 'balance' ], true );
+			if ( ! $is_admin_override && ! $explicit_amount ) {
 				$subject_for_price = $this->resolve_booking_subject( $session );
 				$price_meta_key    = 'service' === $subject_for_price['kind'] ? 'gg_service_price' : 'gg_class_price_dropin';
 				$subject_price     = (float) get_post_meta( $subject_for_price['post_id'], $price_meta_key, true );
@@ -980,6 +994,14 @@ final class BookingService {
 				'created_at'         => current_time( 'mysql', true ), // UTC
 				'updated_at'         => current_time( 'mysql', true ),
 			];
+
+			// Alt payment method (spec §3). Only on a row that really landed as
+			// owed at the door — a demo / free / comp resolution above leaves
+			// nothing to pay, by Venmo or otherwise. Keyed only when set, so a
+			// site mid-upgrade (column not added yet) still books normally.
+			if ( null !== $pay_via && PayAtDoor::METHOD === $payment_method && PayAtDoor::STATUS === $payment_status ) {
+				$booking_data['pay_via'] = $pay_via;
+			}
 
 			$insert_result = $wpdb->insert( DbTables::bookings(), $booking_data );
 

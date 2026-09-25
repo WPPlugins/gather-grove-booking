@@ -25,6 +25,8 @@ use GatherGrove\Booking\Utilities\ClassMedia;
 use GatherGrove\Booking\Utilities\ClassPrice;
 use GatherGrove\Booking\Utilities\ClassTerms;
 use GatherGrove\Booking\Utilities\DateTimeHelper;
+use GatherGrove\Booking\Utilities\DurationFormatter;
+use GatherGrove\Booking\Elementor\Support\BookHref;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -35,7 +37,7 @@ final class ClassCardRenderer {
 	 *
 	 * @param int                  $class_id    Published ggrove_class ID (caller validates).
 	 * @param array<string, mixed> $settings    Per-element show_* + image/button settings.
-	 * @param string               $booking_url Resolved booking-page URL ('' → disabled button).
+	 * @param string               $booking_url Resolved booking-page URL ('' → class page in modal mode, else a disabled button; booking#281).
 	 * @param string               $modal_attr  Book-button modal data-attribute ('' → none).
 	 */
 	public static function render( int $class_id, array $settings, string $booking_url, string $modal_attr = '' ): void {
@@ -245,6 +247,8 @@ final class ClassCardRenderer {
 			}
 
 			echo '<div class="gg-booking-class-card__footer">';
+			// booking#281: modal booking needs no booking page — see BookHref.
+			$booking_url = BookHref::base( $booking_url, '' !== $modal_attr, $class_id );
 			if ( '' === $booking_url ) {
 				printf(
 					'<button type="button" class="%1$s" disabled title="%2$s">%3$s</button>',
@@ -327,11 +331,7 @@ final class ClassCardRenderer {
 		}
 
 		if ( $show_duration && $duration_minutes > 0 ) {
-			$parts[] = sprintf(
-				/* translators: %d: minutes */
-				_n( '%d min', '%d min', $duration_minutes, 'gather-grove-booking' ),
-				$duration_minutes
-			);
+			$parts[] = DurationFormatter::format( $duration_minutes );
 		}
 
 		return implode( ' · ', $parts );

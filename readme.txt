@@ -4,7 +4,7 @@ Tags: class booking, yoga, studio, appointments, elementor
 Requires at least: 6.8
 Tested up to: 7.1
 Requires PHP: 8.2
-Stable tag: 1.186.0
+Stable tag: 1.191.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -136,6 +136,60 @@ Terms of service: https://explore.zoom.us/en/terms/ — Privacy policy: https://
 
 == Changelog ==
 
+= 1.191.1 =
+* Fixed: Book buttons now work even when no booking page is set. Studios that never ran the Starter Page importer had disabled Book buttons and none in the calendar popover; the booking window now opens from any Book button.
+* Fixed: "Adopt my site brand" and the Brand tab's Elementor Variables work again on Elementor 4.3.
+* Fixed: Pink button outlines and hovers on the Hello Elementor theme (account and instructor tabs, Memberships buttons, notification dismiss, quantity buttons).
+* Verified on Elementor 4.3.2, Elementor Pro 4.3.0, Hello Elementor 3.5.1 and WordPress 7.1.2.
+
+= 1.191.0 =
+* New: Duration Display (Settings → General). Class and appointment lengths now read "45 min", "1 hr 30 min" or "7 hr" everywhere — or pick "Minutes only" to keep "420 min". Existing sites switch to hours and minutes on update.
+* Fixed: the calendar pop-up could open underneath a sticky site header. It now always opens where you can see it.
+
+= 1.190.2 =
+* Dark-themed sites: status badges like "8 spots left" and "Paid" are now easy to read, with colours that follow your own theme. Light sites are unchanged.
+
+= 1.190.1 =
+* Fixed: with "Release Venmo / Zelle / Other seats that are still unpaid" turned on, a booking made shortly before the class could be cancelled minutes after it was made. Only bookings made before the cut-off are released now; anyone who books after it keeps their seat.
+* Fixed: booking a pay-what-you-want class for $0 with Venmo, Zelle or another way to pay selected no longer shows an error. It is booked as free.
+* Changed: in Reports, the money-still-owed line reads "Still to collect (at the door / other ways)" once you take other ways to pay.
+
+= 1.190.0 =
+* Added: other ways to pay. Under Settings → Payments → Other ways to pay, turn on Venmo, Zelle, or a method you name yourself (such as Cash App). People booking a paid drop-in class can choose it instead of a card, even when Stripe is connected; their spot is held and marked as owed.
+* Added: right after booking, people see how to pay — a Venmo button on a phone, a QR code to scan on a computer, or your Zelle details with copy buttons — and the same instructions in their confirmation email.
+* Added: mark owed bookings paid by Venmo, Zelle or your Other method, as well as cash or check. Reports shows the money collected off-platform by method.
+* Added: an optional "Pay in person" choice, offered beside the card even when Stripe is connected. People see "You're booked — $X due when you arrive", and you mark it paid in cash or by check.
+* Added: an optional setting to release Venmo, Zelle and Other seats still unpaid a set number of hours before the class (24 hours unless you change it).
+
+= 1.189.1 =
+* Fixed: the monthly instructor report's attendance figure. Booked, attended and no-shows now all count people (a group booking of 6 is 6), and only classes that have already been held are included, so the attended percentage is accurate.
+* Added: a no-show count in the monthly instructor report (screen, email, CSV and WP-CLI), and a "Seats held" column in the CSV for reference.
+* Changed: "checked in" is now "attended" throughout the monthly report, with a note that attendance is recorded automatically after each class and instructors or staff can mark no-shows. Classes still to come this month show their bookings separately.
+
+= 1.189.0 =
+* Added: Reports → Monthly hours. For each instructor it shows classes taught, total hours, the days they worked, a breakdown by class, who subbed for whom, and attendance, for any month. It has a per-instructor drill-down and a CSV download.
+* Added: the monthly instructor report is emailed to administrators and managers on the 1st of each month, with the CSV attached. You can turn it on or off and add recipients under Settings → Notifications. It is on by default.
+* Added: "Send this report to me now" on the Monthly hours screen, and the WP-CLI command `wp gather-grove report monthly`.
+* Fixed: sub-request emails now also go to users with the Gather Grove Admin role.
+
+= 1.188.0 =
+* Added: sign a waiver ahead of time, with no booking. Put the [gather_grove_waiver] shortcode on a page (optionally id="123") and share it. Signed-in people see "You're all set, signed (date), valid until (date)" and can sign for household members they manage; visitors enter their name and email and sign. A signature made there counts at checkout later.
+* Added: automatic waiver reminders. Once a day, anyone with a confirmed booking in the next 7 days who still owes a waiver (booked by staff, a walk-in, a gifted seat, or after you revised the waiver) is emailed a signing link. At most two per waiver version, three days apart. On by default; turn it off or change the look-ahead under Settings → General → Waivers. The Waivers screen shows who was reminded and flags people with no email.
+* Added: the instructor dashboard roster and the pre-class roster email mark anyone who owes a waiver, with a reminder to collect a signature at the door.
+* Fixed: signing a waiver by any route now clears the "Waiver pending" note from that person's upcoming bookings.
+* Fixed: a signed-in person with no client record yet can sign from My Account and the booking form instead of getting an error.
+* Fixed: leaving a waiver's Version box blank no longer creates a new version that makes everyone re-sign. Editing the text without changing the version now shows a reminder.
+* Fixed: "Guests can book, and are asked when they arrive" now applies to courses and class packs as well as drop-ins.
+* Fixed: a guest who got a waiver reminder link can sign from it without being asked to log in to an account they never set up.
+* Fixed: a form-based waiver on a drop-in booking now opens its form from the booking form.
+
+= 1.187.0 =
+* Fixed: "Book + Send Invoice" on a course-priced class no longer saves the booking as Free. It is recorded as unpaid with the invoice amount due, and paying the invoice marks it paid.
+* Fixed: the Book Client amount field is labelled for the payment you pick (Amount Due, Amount to Debit, Amount Collected or Amount Paid), and the success message says whether the invoice email went out.
+* Fixed: an unpaid booking's detail screen shows the Amount Due instead of "Amount Paid $0.00", and a course session's invoice line reads "Course session", not "Drop-in".
+* Fixed: booking studio credit on a course-priced class now debits the amount you enter instead of booking it free.
+* Added: "Book + Send Invoice for the whole course" in Book Client. It enrolls the client in every upcoming session now and emails one invoice; paying it settles the whole enrollment and sends the enrollment email and receipt.
+
 = 1.186.0 =
 * Added: online reminder emails now include a "Trouble with the link?" line with the Zoom Meeting ID and passcode, for devices that open the link and still ask for a passcode.
 
@@ -258,49 +312,6 @@ Terms of service: https://explore.zoom.us/en/terms/ — Privacy policy: https://
 
 = 1.170.1 =
 * Changed: updated the bundled Gather Grove core to 0.55.0.
-
-= 1.170.0 =
-* Fixed: a studio that started using Pulse after it had already been selling could never get its membership history across. Booking has always told Pulse about a purchase as it happens, but it had no way to hand over the ones that came before — so "everyone on the $99 tier" or "when someone buys a membership" simply had nothing to work with, and the import said it had finished. Past purchases, memberships and renewals now come across with the rest of the history.
-* Fixed: a renewal now arrives as its own event on the day it was paid, rather than everything folding back onto the day the member first joined. Without that, a member who has paid every month since 2023 looked like they last bought something two years ago — which is exactly the kind of member a win-back campaign should never be mailing.
-* Fixed: purchases imported from another platform came across dated to the day the import ran and priced at zero. They now carry the date and price they actually had.
-* Added: Booking now tells Pulse which kinds of past activity it cannot hand over, and why, so "the import finished" stops being mistaken for "you have everything". Past failed and recovered payments are the honest gap — Booking records where a payment ended up, not the moment it went wrong, so those can only be captured from now on.
-
-= 1.169.0 =
-* Fixed: if you asked for access to a members-only class while booking for someone in your household, the access was granted to *you* instead of to them — so the studio approved it, you were told you were approved, and the class still turned you away. The request now asks who it is for, and the approval lands on that person.
-* Added: a "Who is this access for?" choice on the request panel, listing exactly the people you are allowed to book for. Anyone who already has the membership, or already has a request waiting on it, is left off.
-* Fixed: emails about a membership request now go to whoever asked for it. A request made for a child or a family member without their own login used to resolve to an address that did not exist, and the approval email quietly went nowhere.
-* Fixed: the studio's request email now names the person the membership is for, not just the person who asked — approving puts the membership on their account.
-* Fixed: after your request was approved, an adult family member you book for could disappear from the checkout you had just been told to complete.
-
-= 1.168.0 =
-* Fixed: a parent could see a family member in the booking form's "Who is this for?" list, choose them, and be told "You don't have permission to book for that person". The list showed everyone in the household; the booking check allowed a narrower set. They now come from the same place, so the list can never again name somebody the booking is going to refuse.
-* Fixed: an adult you had granted "Can manage children" got no "Who is this for?" list at all, so the one person that setting exists to help had no way to say which child they were booking. They now see the children they are allowed to book for.
-* Added: supported adults. Someone with their own account can now say that the adults in their household may book classes and appointments for them — for a self-directed or day-programme participant, an adult child, or anyone else who has their own login and would rather a parent or caregiver did the booking. Turn it on from the Household section of your account, or ask the studio to set it up.
-* Added: studios can record the arrangement from Clients → Household, with a new "Booked for by household" column. The person can always turn it off again themselves.
-* Changed: the household roster now says why you cannot book for a linked adult, on the roster where you added them, instead of leaving you to find out at checkout.
-* Note: only the person themselves or the studio can turn this on — a payer cannot grant it to themselves over another adult. Memberships remain non-transferable: a supported adult needs their own pass, which a caregiver can buy and use on their behalf.
-
-= 1.167.0 =
-* Fixed: booking and course confirmations no longer promise "a full refund" for cancelling. Cancelling has never returned money automatically — refunds have always been the studio's own decision — so the email was committing you to something the software does not do.
-* Fixed: the cancellation email no longer tells a member that a named amount "will be returned to your original payment method within 5-10 business days". It now states what they paid and leaves the refund to you.
-* Changed: confirmations now show YOUR Cancellation Policy from Settings, the same words shown at checkout. Previously the emails ignored it and stated their own rule, so a studio could advertise one policy and have its confirmation contradict it.
-* Note: the "cancellation window" setting has never been enforced anywhere in the booking system, and this release does not start enforcing it. Members can still cancel at any time. Set your Cancellation Policy text to describe what you actually do.
-
-= 1.166.0 =
-* Fixed: the studio's address now also appears on appointment confirmations, course enrolment confirmations, the email a guest gets when someone books them a seat, and the note a substitute teacher receives — the four other messages sent to someone expected to turn up somewhere.
-* Fixed: "Add to Calendar" carries the address everywhere it appears, including on a member's account page and in an instructor's subscribed calendar feed. A substitute covering an unfamiliar room gets a calendar entry that actually navigates.
-* Note: cancellations, rejections and "you are back on this class" notices deliberately do not show an address — nobody is being asked to travel.
-
-= 1.165.0 =
-* Fixed: booking confirmations now show the studio's street address under the location name. They named the place but never said where it was, which for a studio whose name is its brand left a first-time student with nothing to navigate to.
-* Fixed: "Add to Google Calendar" and the calendar invite attached to a confirmation now carry the full address, so tapping the entry for directions actually finds the place instead of searching for the studio's name.
-* Fixed: a suite or unit number entered on a location was never included in any address, sending students to the right building and the wrong door.
-* Changed: addresses now read "Crestone, CO 81131" rather than "Crestone, CO, 81131", and are formatted the same way everywhere they appear.
-
-= 1.164.0 =
-* Added: promo codes now work on the enrolment checkout link, so an offer made at an info session or agreed with one student can be redeemed by typing the code — the discount is worked out on your server from the code and the package price, never from the link.
-* Added: a promo code can be limited to specific packages, so a code written for one programme cannot be spent on anything else.
-* Fixed: a code that cannot be used says so and returns you to the page you typed it on, instead of quietly sending you to Stripe at the full price.
 
 Older releases are listed in changelog.txt, included with the plugin and viewable at https://plugins.svn.wordpress.org/gather-grove-booking/trunk/changelog.txt
 

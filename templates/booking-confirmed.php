@@ -15,6 +15,9 @@
  *   int    $booking_id          Row ID in gg_bookings.
  *   string $amount_paid         Pre-formatted currency string, or '' if $0.
  *   string $amount_due          Pre-formatted amount owed at the door, or ''.
+ *   array  $alt_payment         How to pay by Venmo / Zelle / Other when the
+ *                               booker chose one (AltPayments::instructions()
+ *                               shape), or [].
  *   string $cancellation_policy Human-readable cancellation window notice.
  *   string $gcal_url            Google Calendar "Add to Calendar" URL. Feeds
  *                               $cta_url's default; the button reads $cta_url.
@@ -169,7 +172,19 @@ $gg_heading = isset( $heading ) && '' !== $heading
 				<?php if ( ! empty( $amount_due ) ) : ?>
 				<tr>
 					<td style="color:<?php echo esc_attr( $gg_muted ); ?>;font-size:13px;vertical-align:top;text-transform:uppercase;letter-spacing:0.5px;">
-						<?php esc_html_e( 'Due at the door', 'gather-grove-booking' ); ?>
+						<?php
+						if ( 'in_person' === ( $alt_payment['method'] ?? '' ) ) {
+							esc_html_e( 'Due when you arrive', 'gather-grove-booking' );
+						} elseif ( ! empty( $alt_payment['label'] ) ) {
+							echo esc_html( sprintf(
+								/* translators: %s: payment method name, e.g. "Venmo" */
+								__( 'Due by %s', 'gather-grove-booking' ),
+								(string) $alt_payment['label']
+							) );
+						} else {
+							esc_html_e( 'Due at the door', 'gather-grove-booking' );
+						}
+						?>
 					</td>
 					<td style="color:#854d0e;font-size:<?php echo (int) $gg_font_size; ?>px;font-weight:600;vertical-align:top;">
 						<?php echo esc_html( $amount_due ); ?>
@@ -178,6 +193,56 @@ $gg_heading = isset( $heading ) && '' !== $heading
 				<?php endif; ?>
 
 			</table>
+
+<?php if ( ! empty( $alt_payment['method'] ) && 'in_person' !== $alt_payment['method'] ) : ?>
+<!-- How to pay (alt payment methods; Pay in person needs none) -->
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
+	style="background-color:#fbf0d9;border-radius:6px;margin:0 0 24px;">
+	<tr>
+		<td style="padding:16px 20px;font-size:14px;color:<?php echo esc_attr( $gg_body_text ); ?>;line-height:1.6;">
+			<p style="margin:0 0 8px;font-weight:600;">
+				<?php
+				echo esc_html( sprintf(
+					/* translators: %s: payment method name, e.g. "Venmo" */
+					__( 'How to pay by %s', 'gather-grove-booking' ),
+					(string) $alt_payment['label']
+				) );
+				?>
+			</p>
+			<p style="margin:0 0 4px;"><?php esc_html_e( 'Amount:', 'gather-grove-booking' ); ?> <strong><?php echo esc_html( (string) $alt_payment['amount_formatted'] ); ?></strong></p>
+			<?php if ( ! empty( $alt_payment['recipient'] ) ) : ?>
+			<p style="margin:0 0 4px;"><?php esc_html_e( 'Send to:', 'gather-grove-booking' ); ?> <strong><?php echo esc_html( (string) $alt_payment['recipient'] ); ?></strong></p>
+			<?php endif; ?>
+			<?php if ( ! empty( $alt_payment['note'] ) ) : ?>
+			<p style="margin:0 0 4px;"><?php esc_html_e( 'Note:', 'gather-grove-booking' ); ?> <?php echo esc_html( (string) $alt_payment['note'] ); ?></p>
+			<?php endif; ?>
+			<?php if ( ! empty( $alt_payment['instructions'] ) ) : ?>
+			<p style="margin:8px 0 0;"><?php echo nl2br( esc_html( (string) $alt_payment['instructions'] ) ); ?></p>
+			<?php endif; ?>
+			<?php if ( 'zelle' === $alt_payment['method'] ) : ?>
+			<p style="margin:8px 0 0;"><?php esc_html_e( 'Open your banking app, choose Zelle, and send the amount above.', 'gather-grove-booking' ); ?></p>
+			<?php endif; ?>
+			<?php if ( ! empty( $alt_payment['link'] ) && str_starts_with( (string) $alt_payment['link'], 'https://' ) ) : ?>
+			<p style="margin:12px 0 0;">
+				<a href="<?php echo esc_url( (string) $alt_payment['link'] ); ?>"
+					style="display:inline-block;padding:10px 18px;background-color:<?php echo esc_attr( $gg_btn_bg ); ?>;color:#ffffff;text-decoration:none;border-radius:4px;font-weight:600;">
+					<?php
+					echo esc_html( sprintf(
+						/* translators: %s: payment method name, e.g. "Venmo" */
+						__( 'Pay with %s', 'gather-grove-booking' ),
+						(string) $alt_payment['label']
+					) );
+					?>
+				</a>
+			</p>
+			<?php endif; ?>
+			<p style="margin:12px 0 0;font-size:12px;color:<?php echo esc_attr( $gg_muted ); ?>;">
+				<?php esc_html_e( 'Your spot is held. Please include the note so we can match your payment to your booking.', 'gather-grove-booking' ); ?>
+			</p>
+		</td>
+	</tr>
+</table>
+<?php endif; ?>
 
 <?php if ( ! empty( $extra_info ) ) : ?>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"

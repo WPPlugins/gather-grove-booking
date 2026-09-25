@@ -378,6 +378,18 @@
 					|| ( method === 'subscribe' && price > 0 )
 					|| method === 'balance_and_card';
 
+				// Alt payment methods: "How would you like to pay?" belongs to a
+				// priced drop-in only. Picking Venmo / Zelle / Other there takes
+				// the booking off the card path, so the card field goes away.
+				var altPay     = document.getElementById( 'gg-booking-alt-pay' );
+				var altVisible = !! altPay && method === 'dropin' && ( price > 0 || isPwyw );
+				if ( altPay ) {
+					altPay.style.display = altVisible ? '' : 'none';
+				}
+				if ( altVisible && selectedAltMethod( form ) ) {
+					needsCard = false;
+				}
+
 				if ( cardWrapper ) {
 					cardWrapper.style.display = needsCard ? '' : 'none';
 				}
@@ -389,6 +401,13 @@
 				if ( pwywWrapper ) {
 					pwywWrapper.style.display = ( method === 'dropin' && isPwyw ) ? '' : 'none';
 				}
+			} );
+
+			// Alt payment radios re-run the same visibility pass.
+			Array.prototype.forEach.call( form.querySelectorAll( 'input[name="gg_alt_method"]' ), function ( radio ) {
+				radio.addEventListener( 'change', function () {
+					select.dispatchEvent( new Event( 'change' ) );
+				} );
 			} );
 
 			// Trigger on load to set initial state.
@@ -1430,6 +1449,13 @@
 		// for?" targets are checked, fire a fresh single-seat booking per target
 		// (card/free/comp), looping the booking flow. Per-member pack/balance
 		// funding is single-select-only, so this path always pays fresh.
+		// Alt payment methods: pay a priced drop-in by Venmo / Zelle / Other.
+		// The server re-validates and refuses a method the studio doesn't take.
+		var altMethod = paymentMethod === 'dropin' ? selectedAltMethod( form ) : '';
+		if ( altMethod ) {
+			formData.alt_method = altMethod;
+		}
+
 		var msSelector = form.querySelector( '.gg-booking-member-selector' );
 		var msTargets  = msSelector ? collectCheckedTargets( msSelector ) : [];
 		if ( msTargets.length >= 2 ) {
@@ -1547,7 +1573,7 @@
 			if ( effectivePrice < 0 ) {
 				effectivePrice = 0;
 			}
-			var actuallyNeedsCard = effectivePrice > 0 && stripe && cardElement;
+			var actuallyNeedsCard = effectivePrice > 0 && stripe && cardElement && ! altMethod;
 
 			if ( actuallyNeedsCard ) {
 				stripe.createPaymentMethod( { type: 'card', card: cardElement } )
@@ -1590,7 +1616,7 @@
 		var price = baseFormData.chosen_amount !== undefined
 			? parseFloat( baseFormData.chosen_amount )
 			: parseFloat( getConfig( 'dropinPrice', 0 ) );
-		var needsCard = price > 0 && !! ( stripe && cardElement );
+		var needsCard = price > 0 && !! ( stripe && cardElement ) && ! baseFormData.alt_method;
 
 		var results = [];
 		var idx = 0;
@@ -1678,7 +1704,7 @@
 										resolve( { name: label, ok: false, message: cr.error.message || ( i18n.genericError || 'Payment failed.' ) } );
 										return;
 									}
-									resolve( { name: label, ok: true, status: result.body.status, bookingId: result.body.booking_id, sessionId: payload.session_id } );
+									resolve( { name: label, ok: true, status: result.body.status, bookingId: result.body.booking_id, sessionId: payload.session_id, altPayment: result.body.alt_payment || null } );
 								} )
 								.catch( function () {
 									cancelBookingOnPaymentFailure( result.body.booking_uuid || result.body.booking_id );
@@ -1686,7 +1712,7 @@
 								} );
 							return;
 						}
-						resolve( { name: label, ok: true, status: result.body.status, bookingId: result.body.booking_id, sessionId: payload.session_id } );
+						resolve( { name: label, ok: true, status: result.body.status, bookingId: result.body.booking_id, sessionId: payload.session_id, altPayment: result.body.alt_payment || null } );
 					} )
 					.catch( function () {
 						resolve( { name: label, ok: false, message: i18n.genericError || 'Connection error.' } );
@@ -1756,8 +1782,14 @@
 				successEl.style.display = 'block';
 				successEl.textContent = ( i18n.multiBooked || 'Bookings complete:' ) + ' ' + lines.join( '; ' );
 			}
+			// Alt payment methods: one pay panel per booking (each has its own
+			// note, so the studio can match every payment to its booking).
+			var multiAlt = booked.filter( function ( r ) { return isRemoteAltPayment( r.altPayment ); } );
+			multiAlt.forEach( function ( r ) {
+				renderAltPayPanel( r.altPayment, successEl, r.name );
+			} );
 			document.dispatchEvent( new CustomEvent( 'gg:booking:confirmed', {
-				detail: { bookingId: booked[0].bookingId, sessionId: booked[0].sessionId }
+				detail: { bookingId: booked[0].bookingId, sessionId: booked[0].sessionId, holdOpen: multiAlt.length > 0 }
 			} ) );
 		} else {
 			showInlineError( feedback, lines.join( '; ' ) );
@@ -2480,6 +2512,193 @@
 			} );
 	}
 
+	// -----------------------------------------------------------------------
+	// Alt payment methods — Venmo / Zelle / Other (docs/alt-payment-methods-spec.md)
+	// -----------------------------------------------------------------------
+
+	/**
+	 * The alt method chosen on the form ('venmo' | 'zelle' | 'other'), or ''
+	 * for Card / Pay in person or when the choice is hidden.
+	 */
+	function selectedAltMethod( form ) {
+		var altPay = document.getElementById( 'gg-booking-alt-pay' );
+		if ( ! altPay || altPay.style.display === 'none' ) {
+			return '';
+		}
+		var scope   = form && form.querySelector ? form : document;
+		var checked = scope.querySelector( 'input[name="gg_alt_method"]:checked' );
+		return checked && /^(venmo|zelle|other|in_person)$/.test( checked.value ) ? checked.value : '';
+	}
+
+	/** Venmo / Zelle / Other send money ahead; Pay in person does not. */
+	function isRemoteAltPayment( info ) {
+		return !! ( info && /^(venmo|zelle|other)$/.test( String( info.method || '' ) ) );
+	}
+
+	/** "You're booked — $40.00 due when you arrive." (Pay in person). */
+	function inPersonMessage( info ) {
+		var i18n = getConfig( 'i18n', {} );
+		return String( i18n.altPayInPerson || 'You\u2019re booked \u2014 %s due when you arrive.' )
+			.replace( '%s', String( info.amount_formatted || info.amount || '' ) );
+	}
+
+	/** Touch-first device → a tap-to-open button beats a QR code. */
+	function isTouchDevice() {
+		return !! ( window.matchMedia && window.matchMedia( '(pointer: coarse)' ).matches );
+	}
+
+	/** Only ever link out to https. The server builds these; this is belt and braces. */
+	function safeHttpsUrl( url ) {
+		return typeof url === 'string' && /^https:\/\//i.test( url ) ? url : '';
+	}
+
+	function altPayText( tag, className, text ) {
+		var el = document.createElement( tag );
+		if ( className ) {
+			el.className = className;
+		}
+		el.textContent = text;
+		return el;
+	}
+
+	/** A label / value row with a Copy button (Zelle has no link to prefill). */
+	function altPayCopyRow( label, value ) {
+		var i18n = getConfig( 'i18n', {} );
+		var row  = document.createElement( 'div' );
+		row.className = 'gg-booking-alt-pay-panel__row';
+		row.appendChild( altPayText( 'span', 'gg-booking-alt-pay-panel__label', label ) );
+		row.appendChild( altPayText( 'strong', 'gg-booking-alt-pay-panel__value', value ) );
+
+		if ( navigator.clipboard && navigator.clipboard.writeText ) {
+			var btn = altPayText( 'button', 'gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-alt-pay-panel__copy', i18n.altPayCopy || 'Copy' );
+			btn.type = 'button';
+			btn.addEventListener( 'click', function () {
+				navigator.clipboard.writeText( value ).then( function () {
+					btn.textContent = i18n.altPayCopied || 'Copied';
+					setTimeout( function () {
+						btn.textContent = i18n.altPayCopy || 'Copy';
+					}, 1500 );
+				} ).catch( function () {} );
+			} );
+			row.appendChild( btn );
+		}
+		return row;
+	}
+
+	/**
+	 * A QR code of `url`, drawn locally with the vendored qrcode.js (no data
+	 * leaves the site). Null when the library isn't on the page.
+	 */
+	function altPayQr( url ) {
+		if ( typeof window.qrcode !== 'function' || ! url ) {
+			return null;
+		}
+		try {
+			var qr = window.qrcode( 0, 'M' );
+			qr.addData( url );
+			qr.make();
+			var box = document.createElement( 'div' );
+			box.className = 'gg-booking-alt-pay-panel__qr';
+			// The SVG comes from the library, built from an https URL the server made.
+			box.innerHTML = qr.createSvgTag( { cellSize: 4, margin: 2, scalable: true } );
+			return box;
+		} catch ( e ) {
+			return null;
+		}
+	}
+
+	function fillMethodName( template, value ) {
+		return String( template || '' ).replace( '%s', value );
+	}
+
+	/**
+	 * Renders "send your payment" under the success message.
+	 *
+	 * @param {Object}      info    body.alt_payment from POST /bookings.
+	 * @param {HTMLElement} anchor  Success element; the panel follows it.
+	 * @param {string}      heading Member name (multi-member), or ''.
+	 */
+	function renderAltPayPanel( info, anchor, heading ) {
+		if ( ! isRemoteAltPayment( info ) ) {
+			return;
+		}
+		var i18n  = getConfig( 'i18n', {} );
+		var panel = document.createElement( 'div' );
+		panel.className = 'gg-booking-alt-pay-panel gg-booking-alt-pay-panel--' + String( info.method ).replace( /[^a-z]/g, '' );
+
+		var title = i18n.altPayTitle || 'One more step: send your payment';
+		panel.appendChild( altPayText( 'h3', 'gg-booking-alt-pay-panel__title', heading ? heading + ' — ' + title : title ) );
+		panel.appendChild( altPayText( 'p', 'gg-booking-alt-pay-panel__intro', i18n.altPayIntro || 'Your spot is held. Please pay now so we can confirm it.' ) );
+
+		panel.appendChild( altPayCopyRow( i18n.altPayAmount || 'Amount', String( info.amount_formatted || info.amount || '' ) ) );
+		if ( info.recipient ) {
+			panel.appendChild( altPayCopyRow( i18n.altPayTo || 'Send to', String( info.recipient ) ) );
+		}
+		if ( info.note ) {
+			panel.appendChild( altPayCopyRow( i18n.altPayNote || 'Include this note', String( info.note ) ) );
+		}
+		if ( info.instructions ) {
+			panel.appendChild( altPayText( 'p', 'gg-booking-alt-pay-panel__instructions', String( info.instructions ) ) );
+		}
+
+		var label = String( info.label || '' );
+		var link  = safeHttpsUrl( info.link );
+		if ( link ) {
+			var openBtn = altPayText( 'a', 'gg-booking-btn gg-booking-btn--primary gg-booking-alt-pay-panel__open', fillMethodName( i18n.altPayOpen || 'Open %s', label ) );
+			openBtn.href   = link;
+			openBtn.target = '_blank';
+			openBtn.rel    = 'noopener';
+
+			var qrBox = isTouchDevice() ? null : altPayQr( link );
+			if ( qrBox ) {
+				// Desktop: the phone does the paying — scan to open the app
+				// prefilled; the link stays available as a fallback.
+				panel.appendChild( altPayText( 'p', 'gg-booking-alt-pay-panel__scan', fillMethodName( i18n.altPayScan || 'Scan with your phone camera to pay with %s', label ) ) );
+				panel.appendChild( qrBox );
+				var fallback = altPayText( 'a', 'gg-booking-alt-pay-panel__fallback', i18n.altPayOrLink || 'Or open the payment page on this device' );
+				fallback.href   = link;
+				fallback.target = '_blank';
+				fallback.rel    = 'noopener';
+				panel.appendChild( fallback );
+			} else {
+				panel.appendChild( openBtn );
+			}
+		} else if ( info.method === 'zelle' ) {
+			panel.appendChild( altPayText( 'p', 'gg-booking-alt-pay-panel__how', i18n.altPayZelleHow || 'Open your banking app, choose Zelle, and send the amount above.' ) );
+		}
+
+		var qrImage = safeHttpsUrl( info.qr_image_url );
+		if ( qrImage ) {
+			var img = document.createElement( 'img' );
+			img.className = 'gg-booking-alt-pay-panel__qr-image';
+			img.src = qrImage;
+			img.alt = '';
+			panel.appendChild( img );
+			panel.appendChild( altPayText( 'p', 'gg-booking-alt-pay-panel__qr-caption', i18n.altPayZelleQr || 'Scan in your banking app. It fills in who to pay — enter the amount yourself.' ) );
+		}
+
+		// In a modal the host no longer auto-closes (holdOpen) — give the
+		// booker a way out once they've paid.
+		if ( anchor && anchor.closest && anchor.closest( '.gg-modal' ) && ! document.querySelector( '.gg-booking-alt-pay-panel__done' ) ) {
+			var done = altPayText( 'button', 'gg-booking-btn gg-booking-btn--secondary gg-booking-alt-pay-panel__done', i18n.altPayDone || 'Done' );
+			done.type = 'button';
+			done.addEventListener( 'click', function () {
+				if ( window.GGModal && window.GGModal.close ) {
+					window.GGModal.close();
+				}
+			} );
+			panel.appendChild( done );
+		}
+
+		var parent = anchor && anchor.parentNode ? anchor.parentNode : document.body;
+		var after  = anchor ? anchor.nextSibling : null;
+		// Keep panels in booking order: insert after any panel already placed.
+		while ( after && after.classList && after.classList.contains( 'gg-booking-alt-pay-panel' ) ) {
+			after = after.nextSibling;
+		}
+		parent.insertBefore( panel, after );
+	}
+
 	function handleBookingSuccess( body, payload, form, submitBtn, feedback ) {
 		// Hide the form.
 		var formEl = document.getElementById( 'gg-booking-booking-form' ) || form;
@@ -2529,12 +2748,25 @@
 		}
 		setSubmitting( submitBtn, false );
 
+		// Alt payment methods: the booker still has to send the money, so the
+		// success state becomes a pay panel — the modal stays open and the page
+		// does not redirect away from it.
+		var hasAltPayment = isRemoteAltPayment( body.alt_payment );
+		if ( hasAltPayment ) {
+			renderAltPayPanel( body.alt_payment, successEl, '' );
+			redirectUrl = '';
+		} else if ( body.alt_payment && body.alt_payment.method === 'in_person' && successEl && body.status === 'confirmed' ) {
+			// Pay in person: no panel, link or QR — just what's owed.
+			successEl.textContent = inPersonMessage( body.alt_payment );
+		}
+
 		// Notify other widgets.
 		document.dispatchEvent(
 			new CustomEvent( 'gg:booking:confirmed', {
 				detail: {
 					bookingId: body.booking_id,
-					sessionId: payload.session_id
+					sessionId: payload.session_id,
+					holdOpen:  hasAltPayment
 				}
 			} )
 		);

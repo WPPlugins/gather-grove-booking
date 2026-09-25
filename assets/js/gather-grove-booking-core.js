@@ -3252,8 +3252,14 @@
 		const paletteVars = window.GGModal.readPaletteVars( widgetEl );
 
 		let confirmed = false;
-		function onConfirmed() {
+		function onConfirmed( event ) {
 			confirmed = true;
+			// Alt payment methods: the success state is a pay panel the booker
+			// still has to use (Venmo button / QR / Zelle details) — leave the
+			// modal open; the panel's Done button closes it.
+			if ( event && event.detail && event.detail.holdOpen ) {
+				return;
+			}
 			// Let the success state read for a moment, then close. The modal's
 			// onClose handler does the schedule refresh.
 			window.setTimeout( function () { window.GGModal.close(); }, 1800 );

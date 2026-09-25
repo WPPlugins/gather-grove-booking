@@ -101,14 +101,12 @@ final class WaiversController {
 		}
 
 		if ( is_user_logged_in() ) {
-			$user_id   = get_current_user_id();
-			$client_id = (int) $wpdb->get_var(
-				$wpdb->prepare(
-					"SELECT id FROM %i WHERE user_id = %d",
-					DbTables::clients(),
-					$user_id
-				)
-			);
+			// Create the client row on demand (rule 34's single creator). A
+			// signed-in person with no gg_clients row yet — an account made
+			// through core WordPress registration, or a staff login signing
+			// ahead of their first class — used to get a 404 here, so the one
+			// person trying hardest to be ready could not sign at all.
+			$client_id = ClientService::get_or_create( get_current_user_id() );
 
 			if ( $client_id <= 0 ) {
 				return new \WP_Error(

@@ -208,15 +208,12 @@ final class GuestWaiverController {
 			return;
 		}
 
-		$kept = array_filter(
-			preg_split( '/\r\n|\r|\n/', $notes ) ?: [],
-			static fn( string $line ): bool => ! str_contains( $line, 'Waiver pending (guest seat)' )
-		);
-
+		// Shared with the any-route clean-up (WaiverPendingNotes, 1.188.0) so
+		// the two cannot disagree about what a pending line looks like.
 		$wpdb->update(
 			DbTables::bookings(),
 			[
-				'notes'      => empty( $kept ) ? null : implode( "\n", $kept ),
+				'notes'      => \GatherGrove\Booking\Services\WaiverPendingNotes::strip( $notes, 'Waiver pending (guest seat)' ),
 				'updated_at' => current_time( 'mysql', true ),
 			],
 			[ 'id' => (int) $booking->id ],

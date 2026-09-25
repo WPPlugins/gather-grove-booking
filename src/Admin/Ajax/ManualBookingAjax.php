@@ -83,6 +83,16 @@ final class ManualBookingAjax {
 			return;
 		}
 
+		// Invoice entire enrollment (1.187.0) — the invoiced twin of the comp
+		// above: enroll the client in every upcoming session now (payment
+		// pending) and email ONE invoice linked to the enrollment, so paying
+		// it settles the whole course (InvoiceService::fulfill_enrollment).
+		if ( 'invoice_entire_enrollment' === $payment_method ) {
+			
+			wp_send_json_error( [ 'message' => __( 'Unknown payment method.', 'gather-grove-booking' ) ], 400 );
+			return;
+		}
+
 		$allowed_methods = [
 			'existing_package',
 			'single_comp',
@@ -278,6 +288,10 @@ final class ManualBookingAjax {
 					$booking_args['booking_type']   = 'dropin';
 					$booking_args['payment_method'] = 'balance';
 					$booking_args['amount_paid']    = $amount_paid;
+					// The typed amount is the price: a course-priced class has
+					// no drop-in price, and without it BookingService's $0 rule
+					// booked the seat free and debited nothing (1.187.0).
+					$booking_args['total_amount']   = $amount_paid;
 					$booking_args['transaction_id'] = 'admin_balance';
 					break;
 
@@ -301,11 +315,16 @@ final class ManualBookingAjax {
 					$booking_args['payment_method'] = 'invoice';
 					$booking_args['payment_status'] = 'pending';
 					$booking_args['amount_paid']    = 0.00;
+					// The invoice amount is what is owed. It also exempts the
+					// booking from BookingService's $0-price rule, which read
+					// a course-priced class (no drop-in price) as free and
+					// saved the invoiced booking as free/free (1.187.0).
+					$booking_args['total_amount']   = $amount_paid;
 					break;
 			}
 		} catch ( \Throwable $e ) {
 			Logger::error( 'Manual booking: pre-create failed', [
-				'user_id'        => $user_id,
+				'client_id'      => $gg_client_id,
 				'session_id'     => $session_id,
 				'payment_method' => $payment_method,
 				'error'          => $e->getMessage(),
@@ -364,11 +383,7 @@ final class ManualBookingAjax {
 			$invoice_id = InvoiceService::create_invoice(
 				$invoice_user_id,
 				$amount_paid,
-				sprintf(
-					/* translators: %s: class name. */
-					__( 'Drop-in: %s', 'gather-grove-booking' ),
-					get_the_title( (int) $session_row->class_id )
-				),
+				self::invoice_line_label( (int) $session_row->class_id, (string) $session_row->start_datetime ),
 				'booking',
 				$booking_id
 			);
@@ -390,6 +405,50 @@ final class ManualBookingAjax {
 			'booking_id' => $booking_id,
 			'message'    => __( 'Booking created successfully.', 'gather-grove-booking' ) . $suffix,
 		] );
+	}
+
+	/**
+	 * The invoice line for one booked session. A drop-in class reads
+	 * "Drop-in: {class}"; a session of an enrollment course is not a drop-in,
+	 * so it reads "Course session: {class} ({date})".
+	 *
+	 * @param int    $class_id       ggrove_class post ID.
+	 * @param string $start_datetime Session start, UTC DB format.
+	 */
+	public static function invoice_line_label( int $class_id, string $start_datetime ): string {
+		$title = html_entity_decode( (string) get_the_title( $class_id ), ENT_QUOTES );
+
+		if ( 'enrollment' !== (string) get_post_meta( $class_id, 'gg_class_mode', true ) ) {
+			return sprintf(
+				/* translators: %s: class name. */
+				__( 'Drop-in: %s', 'gather-grove-booking' ),
+				$title
+			);
+		}
+
+		try {
+			$when = DateTimeHelper::to_local(
+				DateTimeHelper::from_db( $start_datetime ),
+				DateTimeHelper::get_site_timezone()
+			)->format( (string) get_option( 'date_format', 'M j, Y' ) );
+		} catch ( \Throwable $e ) {
+			$when = '';
+		}
+
+		if ( '' === $when ) {
+			return sprintf(
+				/* translators: %s: course (class) name. */
+				__( 'Course session: %s', 'gather-grove-booking' ),
+				$title
+			);
+		}
+
+		return sprintf(
+			/* translators: 1: course (class) name, 2: session date. */
+			__( 'Course session: %1$s (%2$s)', 'gather-grove-booking' ),
+			$title,
+			$when
+		);
 	}
 
 	/**
@@ -668,6 +727,10 @@ final class ManualBookingAjax {
 			'sessions'                  => $out,
 			'class_mode'                => $class_mode,
 			'enrollment_upcoming_count' => $enroll_upcoming,
+			// Prefills "Book + Send Invoice" for the whole course (1.187.0).
+			'course_price'              => 'enrollment' === $class_mode
+				? number_format( (float) get_post_meta( $class_id, 'gg_class_course_price', true ), 2, '.', '' )
+				: '0.00',
 		] );
 	}
 

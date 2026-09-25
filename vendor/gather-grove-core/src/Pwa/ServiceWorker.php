@@ -143,9 +143,18 @@ final class ServiceWorker {
 		$cache   = 'gg-static-v' . Core::VERSION;
 		$offline = esc_url_raw( add_query_arg( Offline::QUERY_ARG, '1', home_url( '/' ) ) );
 
+		// 🚨 Resolved by WordPress, never assumed. A subdirectory install serves
+		// REST at /studio/wp-json/ and admin-ajax at /studio/wp-admin/…, and the
+		// hardcoded root paths this replaced never matched there — so member
+		// data from both endpoints fell through to the static-asset cache.
+		$rest = (string) wp_parse_url( rest_url(), PHP_URL_PATH );
+		$ajax = (string) wp_parse_url( admin_url( 'admin-ajax.php' ), PHP_URL_PATH );
+
 		return "/* Gather Grove — the app's offline behaviour. Generated; edit src/Pwa/ServiceWorker.php. */\n"
 			. 'var GG_CACHE = ' . wp_json_encode( $cache ) . ";\n"
 			. 'var GG_OFFLINE = ' . wp_json_encode( $offline ) . ";\n"
+			. 'var GG_REST_PATH = ' . wp_json_encode( $rest ) . ";\n"
+			. 'var GG_AJAX_PATH = ' . wp_json_encode( $ajax ) . ";\n"
 			. <<<'JS'
 
 self.addEventListener( 'install', function ( event ) {
@@ -211,7 +220,7 @@ self.addEventListener( 'fetch', function ( event ) {
 
 	// REST and admin-ajax carry member data too, and a 200 in a shared cache
 	// is the same problem in a different content type.
-	if ( url.pathname.indexOf( '/wp-json/' ) === 0 || url.pathname.indexOf( '/wp-admin/admin-ajax.php' ) === 0 ) {
+	if ( ( GG_REST_PATH && url.pathname.indexOf( GG_REST_PATH ) === 0 ) || ( GG_AJAX_PATH && url.pathname === GG_AJAX_PATH ) ) {
 		return;
 	}
 

@@ -768,9 +768,11 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 
 		var balanceDue = btn.dataset.balanceDue || '';
 		var method     = btn.dataset.method || '';
-		// Pay at the door (#254) carries data-method (cash / check).
+		// Pay at the door (#254) carries data-method (cash / check, and
+		// venmo / zelle / other with alt payment methods). The button's own
+		// text ("Paid by Venmo") names the method in the studio's words.
 		var confirmMsg = method
-			? 'Record ' + balanceDue + ' collected at the door (' + method + ')?'
+			? 'Record $' + balanceDue + ' as "' + ( btn.textContent || method ).trim() + '"?'
 			: 'Mark the outstanding $' + balanceDue + ' as settled? This treats the balance as collected offline (no Stripe charge).';
 		if ( ! window.confirm( confirmMsg ) ) {
 			return;

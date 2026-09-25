@@ -19,6 +19,7 @@ use GatherGrove\Booking\Utilities\ClassTerms;
 use GatherGrove\Booking\Utilities\DateTimeHelper;
 use GatherGrove\Booking\Utilities\RowCachePrimer;
 use GatherGrove\Booking\Utilities\SessionQuery;
+use GatherGrove\Booking\Utilities\DurationFormatter;
 
 final class SessionsCalendarController {
 
@@ -152,8 +153,11 @@ final class SessionsCalendarController {
 		$search        = trim( (string) $request->get_param( 'search' ) );
 		$show_cancelled = 'yes' === (string) $request->get_param( 'show_cancelled' );
 
-		// Transient cache (5 min) keyed by full request params.
-		$cache_key = 'gather_grove_cal_' . md5( serialize( $request->get_params() ) );
+		// Transient cache (5 min) keyed by full request params — plus the
+		// Duration Display mode, because each event now carries a pre-formatted
+		// duration_label: without it, switching "7 hr" ↔ "420 min" would keep
+		// serving the old wording until the cache expired.
+		$cache_key = 'gather_grove_cal_' . md5( serialize( $request->get_params() ) . '|' . DurationFormatter::mode() );
 		$cached    = get_transient( $cache_key );
 		if ( false !== $cached && is_array( $cached ) ) {
 			return rest_ensure_response( $cached );
@@ -362,6 +366,7 @@ final class SessionsCalendarController {
 					'date_local'       => $start_local_dt->format( 'D, F j' ),
 					'time_local'       => $start_local_dt->format( 'g:i a' ),
 					'duration_mins'    => $duration_mins,
+					'duration_label'   => DurationFormatter::format( (int) $duration_mins ),
 					// Course / Enrollment mode (feedback #4). Always non-course in
 					// the free build (no enrollment classes), so the popover's
 					// Course badge + Enroll CTA never surface there.

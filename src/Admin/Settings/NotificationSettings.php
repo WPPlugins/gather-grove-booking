@@ -20,6 +20,8 @@ final class NotificationSettings {
 	private const PAGE_SLUG   = 'gg-booking-settings-notifications';
 	private const SECTION_ID  = 'gg_notifications_email';
 
+	private const MONTHLY_SECTION_ID = 'gg_notifications_monthly_report';
+
 	/**
 	 * Registers the admin_init hook. Called by Admin::boot_settings().
 	 */
@@ -104,6 +106,8 @@ final class NotificationSettings {
 			self::PAGE_SLUG,
 			self::SECTION_ID
 		);
+
+		
 	}
 
 	// ---------------------------------------------------------------------------
@@ -249,7 +253,7 @@ final class NotificationSettings {
 			return [];
 		}
 
-		return [
+		$clean = [
 			'from_name'                 => sanitize_text_field( $input['from_name'] ?? '' ),
 			'from_email'                => sanitize_email( $input['from_email'] ?? '' ),
 			'reply_to_email'            => sanitize_email( $input['reply_to_email'] ?? '' ),
@@ -260,6 +264,25 @@ final class NotificationSettings {
 			'admin_alert_recipients'    => $this->sanitize_email_list( (string) ( $input['admin_alert_recipients'] ?? '' ) ),
 			'staff_notification_emails' => $this->sanitize_email_list( (string) ( $input['staff_notification_emails'] ?? '' ) ),
 		];
+
+		// Monthly instructor report (1.189.0). Default ON: only a form that
+		// rendered the checkbox (the `_present` marker) can turn it off;
+		// any other save keeps what was stored.
+		$stored = $this->get_options();
+		if ( ! empty( $input['monthly_instructor_report_present'] ) ) {
+			$clean['monthly_instructor_report'] = ! empty( $input['monthly_instructor_report'] ) ? '1' : '0';
+		} elseif ( isset( $input['monthly_instructor_report'] ) ) {
+			$clean['monthly_instructor_report'] = ! empty( $input['monthly_instructor_report'] ) && '0' !== (string) $input['monthly_instructor_report'] ? '1' : '0';
+		} elseif ( isset( $stored['monthly_instructor_report'] ) ) {
+			$clean['monthly_instructor_report'] = '0' === (string) $stored['monthly_instructor_report'] ? '0' : '1';
+		}
+		if ( array_key_exists( 'monthly_instructor_report_recipients', $input ) ) {
+			$clean['monthly_instructor_report_recipients'] = $this->sanitize_email_list( (string) $input['monthly_instructor_report_recipients'] );
+		} elseif ( isset( $stored['monthly_instructor_report_recipients'] ) ) {
+			$clean['monthly_instructor_report_recipients'] = $this->sanitize_email_list( (string) $stored['monthly_instructor_report_recipients'] );
+		}
+
+		return $clean;
 	}
 
 	/**

@@ -192,9 +192,8 @@ final class InvoicesController {
 		}
 
 		if ( isset( $params['linked_type'] ) ) {
-			$allowed = [ 'package', 'membership', 'booking', '' ];
-			$type    = sanitize_key( $params['linked_type'] );
-			if ( in_array( $type, $allowed, true ) ) {
+			$type = sanitize_key( $params['linked_type'] );
+			if ( in_array( $type, InvoicePostType::LINKED_TYPES, true ) ) {
 				update_post_meta( $invoice->id, 'gg_invoice_linked_type', $type );
 			}
 		}

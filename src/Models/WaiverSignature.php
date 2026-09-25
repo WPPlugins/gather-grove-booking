@@ -94,7 +94,29 @@ final class WaiverSignature {
 			],
 			[ '%s', '%d', '%d', '%s', '%s', '%s', '%s', '%s' ]
 		);
-		return (int) $wpdb->insert_id;
+
+		$row_id = (int) $wpdb->insert_id;
+
+		if ( $row_id > 0 ) {
+			/**
+			 * A waiver signature was recorded — by ANY route: the booking gate,
+			 * the portal, the sign-ahead page, a reminder link, a guest-seat
+			 * link, a completed form, or staff recording a paper copy.
+			 *
+			 * This is the one choke point every signature passes through, so
+			 * listeners (the "⚠ Waiver pending" note clean-up, 1.188.0) need no
+			 * per-surface wiring and cannot miss a route added later.
+			 *
+			 * @param int    $client_id gg_clients.id the signature is for.
+			 * @param int    $waiver_id Waiver post id.
+			 * @param string $version   Version signed.
+			 * @param int    $row_id    New gg_waiver_signatures row id.
+			 * @param string $method    'online' | 'manual'.
+			 */
+			do_action( 'gather_grove_booking_waiver_signed', $client_id, $waiver_id, $version, $row_id, $method );
+		}
+
+		return $row_id;
 	}
 
 	/**

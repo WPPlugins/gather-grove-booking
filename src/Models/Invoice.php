@@ -403,6 +403,41 @@ final class Invoice {
 	// ---------------------------------------------------------------------------
 
 	/**
+	 * "Enrollment #12: Course Title" for an invoice linked to an enrollment
+	 * (1.187.0). An enrollment id is a gg_enrollments row, not a post, so the
+	 * generic get_post( linked_id ) label would name an unrelated post.
+	 *
+	 * @param int  $enrollment_id gg_enrollments.id.
+	 * @param bool $with_number   False for the client-facing course title alone.
+	 */
+	public static function enrollment_link_label( int $enrollment_id, bool $with_number = true ): string {
+		global $wpdb;
+
+		$class_id = (int) $wpdb->get_var(
+			$wpdb->prepare( 'SELECT class_id FROM %i WHERE id = %d', DbTables::enrollments(), $enrollment_id )
+		);
+		$title = $class_id > 0 ? html_entity_decode( (string) get_the_title( $class_id ), ENT_QUOTES ) : '';
+
+		if ( '' !== $title && ! $with_number ) {
+			return $title;
+		}
+		if ( '' === $title ) {
+			return sprintf(
+				/* translators: %d: enrollment ID number */
+				__( 'Enrollment #%d', 'gather-grove-booking' ),
+				$enrollment_id
+			);
+		}
+
+		return sprintf(
+			/* translators: 1: enrollment ID number, 2: course (class) name */
+			__( 'Enrollment #%1$d: %2$s', 'gather-grove-booking' ),
+			$enrollment_id,
+			$title
+		);
+	}
+
+	/**
 	 * Returns a human-readable label for the given invoice status slug.
 	 *
 	 * @param string $status  Custom post status slug.

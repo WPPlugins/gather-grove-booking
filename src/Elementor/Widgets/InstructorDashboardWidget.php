@@ -2673,12 +2673,25 @@ final class InstructorDashboardWidget extends \Elementor\Widget_Base {
 			// One package lookup for the roster (the funding line reads it).
 			BookingAmountDisplay::prime_rows( $rows );
 
+			// Who still owes a signature — the same live verdict as the admin
+			// attendance roster (1.188.0). The instructor is often the only
+			// person standing in front of them before class, so the flag has
+			// to reach this screen, not just the office's.
+			$owing_waiver = \GatherGrove\Booking\Services\WaiverComplianceService::owing_client_ids(
+				array_map( static fn( object $r ): int => (int) ( $r->client_id ?? 0 ), $rows )
+			);
+
 			foreach ( $rows as $row ) {
 				$attendance = (string) ( $row->attendance_status ?? '' );
 				echo '<li class="gg-booking-roster-row" data-booking-id="' . esc_attr( (string) $row->booking_id ) . '">';
 
 				echo '<span class="gg-booking-roster-row__who">';
 				echo '<span class="gg-booking-roster-row__name">' . esc_html( (string) $row->display_name ) . '</span>';
+				if ( isset( $owing_waiver[ (int) ( $row->client_id ?? 0 ) ] ) ) {
+					echo '<span class="gg-booking-roster-row__waiver" title="' . esc_attr__( 'Has not signed a required waiver — collect a signature at the door.', 'gather-grove-booking' ) . '">'
+						. esc_html__( 'Owes a waiver', 'gather-grove-booking' )
+						. '</span>';
+				}
 				if ( $show_contact ) {
 					$email = (string) ( $row->contact_email ?? '' );
 					$phone = (string) ( $row->contact_phone ?? '' );
@@ -2724,6 +2737,12 @@ final class InstructorDashboardWidget extends \Elementor\Widget_Base {
 			}
 
 			echo '</ul>';
+
+			if ( [] !== $owing_waiver ) {
+				echo '<p class="gg-booking-instructor-dashboard__waiver-hint">'
+					. esc_html__( 'Anyone marked "Owes a waiver" has not signed yet — please collect a signature at the door before class.', 'gather-grove-booking' )
+					. '</p>';
+			}
 		}
 
 		if ( $show_message && $count > 0 ) {

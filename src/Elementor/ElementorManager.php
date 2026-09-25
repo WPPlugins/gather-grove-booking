@@ -517,10 +517,21 @@ final class ElementorManager {
 		// Localised at REGISTRATION so the config rides along whenever the
 		// handle reaches the page — by a widget's get_script_depends() at
 		// render, not only by the page-level enqueue below.
+		//
+		// Alt payment methods (docs/alt-payment-methods-spec.md §4): the pay
+		// panel draws a QR code client-side with the vendored qrcode.js — a
+		// dependency only when the studio takes Venmo / Zelle / Other, so no
+		// other page pays for it (rule 4). Same handle + file as the gift-card
+		// print page; WordPress keeps the first registration.
+		wp_register_script( 'gather-grove-qrcode', GATHER_GROVE_PLUGIN_URL . 'assets/js/vendor/qrcode.js', [], '1.4.4', true );
+		$booking_deps = [ Nonce::HANDLE, 'gather-grove-booking-core', 'stripe-js' ];
+		if ( [] !== array_intersect( \GatherGrove\Booking\Services\AltPayments::enabled_methods(), \GatherGrove\Booking\Services\AltPayments::REMOTE_METHODS ) ) {
+			$booking_deps[] = 'gather-grove-qrcode';
+		}
 		wp_register_script(
 			'gather-grove-booking',
 			GATHER_GROVE_PLUGIN_URL . 'assets/js/gather-grove-booking.js',
-			[ Nonce::HANDLE, 'gather-grove-booking-core', 'stripe-js' ],
+			$booking_deps,
 			GATHER_GROVE_VERSION,
 			true
 		);
@@ -1038,6 +1049,24 @@ final class ElementorManager {
 				'membershipPending' => __( 'Your membership is being set up. Once the first payment settles you can book this class from the schedule.', 'gather-grove-booking' ),
 				'payNow'        => __( 'Pay Now', 'gather-grove-booking' ),
 				'free'          => __( 'Free', 'gather-grove-booking' ),
+				// Alt payment methods — the pay panel shown after booking.
+				'altPayTitle'     => __( 'One more step: send your payment', 'gather-grove-booking' ),
+				'altPayIntro'     => __( 'Your spot is held. Please pay now so we can confirm it — the same details are in your confirmation email.', 'gather-grove-booking' ),
+				'altPayAmount'    => __( 'Amount', 'gather-grove-booking' ),
+				'altPayTo'        => __( 'Send to', 'gather-grove-booking' ),
+				'altPayNote'      => __( 'Include this note', 'gather-grove-booking' ),
+				/* translators: %s: payment method name, e.g. "Venmo" */
+				'altPayOpen'      => __( 'Open %s', 'gather-grove-booking' ),
+				/* translators: %s: payment method name, e.g. "Venmo" */
+				'altPayScan'      => __( 'Scan with your phone camera to pay with %s', 'gather-grove-booking' ),
+				'altPayOrLink'    => __( 'Or open the payment page on this device', 'gather-grove-booking' ),
+				'altPayZelleQr'   => __( 'Scan in your banking app. It fills in who to pay — enter the amount yourself.', 'gather-grove-booking' ),
+				'altPayZelleHow'  => __( 'Open your banking app, choose Zelle, and send the amount above.', 'gather-grove-booking' ),
+				'altPayCopy'      => __( 'Copy', 'gather-grove-booking' ),
+				'altPayCopied'    => __( 'Copied', 'gather-grove-booking' ),
+				'altPayDone'      => __( 'Done', 'gather-grove-booking' ),
+				/* translators: %s: amount owed, e.g. "$40.00" */
+				'altPayInPerson'  => __( 'You\'re booked — %s due when you arrive.', 'gather-grove-booking' ),
 				// Family Accounts (Phase 2) — funding picker group labels.
 				'credits'       => __( 'Credits', 'gather-grove-booking' ),
 				'useOn'         => __( 'use on', 'gather-grove-booking' ),

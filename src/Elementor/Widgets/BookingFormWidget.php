@@ -23,6 +23,7 @@ use GatherGrove\Booking\Elementor\Support\HostWidgetSettings;
 use GatherGrove\Booking\Models\Booking;
 use GatherGrove\Booking\Models\Session;
 use GatherGrove\Booking\Models\Waitlist;
+use GatherGrove\Booking\Frontend\AltPaymentChoice;
 use GatherGrove\Booking\Services\ApplicationGateService;
 use GatherGrove\Booking\Services\CapacityService;
 use GatherGrove\Booking\Services\ClientService;
@@ -2276,6 +2277,15 @@ final class BookingFormWidget extends \Elementor\Widget_Base {
 	}
 
 	/**
+	 * Alt payment methods (docs/alt-payment-methods-spec.md §4) — "How would
+	 * you like to pay?" under the payment select. Nothing at all when the
+	 * studio has no method on. See Frontend\AltPaymentChoice.
+	 */
+	private function render_alt_payment_choice( float $dropin_price, bool $pwyw_enabled, bool $stripe_available ): void {
+		echo wp_kses( AltPaymentChoice::html( $dropin_price, $pwyw_enabled, $stripe_available ), AltPaymentChoice::ALLOWED_HTML );
+	}
+
+	/**
 	 * Renders the payment method as a grouped <select> dropdown.
 	 *
 	 * Groups: Your Credits, Buy a Pack, Subscribe (memberships startable in-flow), Pay Now (drop-in).
@@ -2506,6 +2516,8 @@ final class BookingFormWidget extends \Elementor\Widget_Base {
 		echo '</optgroup>';
 
 		echo '</select>';
+
+		$this->render_alt_payment_choice( $dropin_price, $pwyw_enabled, $stripe_available );
 
 		// Pay-What-You-Want chosen-amount input (v0.7.70 / rule 135).
 		// Rendered as a sibling of the select; JS shows/hides based on

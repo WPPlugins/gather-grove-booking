@@ -45,6 +45,13 @@ final class BookingConfirmedEmail extends EmailNotification {
 	private string $instructor_team      = '';
 	private float  $amount_paid         = 0.0;
 	private float  $amount_due          = 0.0;
+	/**
+	 * Alt payment methods: how to pay when the booker chose Venmo / Zelle /
+	 * Other (AltPayments::instructions() shape), or [] otherwise.
+	 *
+	 * @var array<string, string>
+	 */
+	private array  $alt_payment         = [];
 	private string $currency            = 'USD';
 	private string $cancellation_policy = '';
 	private string $virtual_url         = '';
@@ -258,6 +265,7 @@ final class BookingConfirmedEmail extends EmailNotification {
 				'amount_due'          => $this->amount_due > 0.0
 					? $this->format_currency( $this->amount_due, $this->currency )
 					: '',
+				'alt_payment'         => $this->alt_payment,
 				'cancellation_policy' => $cancellation_policy,
 				'gcal_url'            => $gcal_url,
 				'ics_url'             => $this->ics_url(),
@@ -477,6 +485,11 @@ final class BookingConfirmedEmail extends EmailNotification {
 		$this->amount_due  = \GatherGrove\Booking\Services\PayAtDoor::is_owed( $row )
 			? max( 0.0, (float) ( $row->total_amount ?? 0.0 ) - $this->amount_paid )
 			: 0.0;
+		// Alt payment methods (docs/alt-payment-methods-spec.md §7): the same
+		// Venmo / Zelle / Other details the pay panel showed after booking.
+		if ( $this->amount_due > 0.0 ) {
+			$this->alt_payment = \GatherGrove\Booking\Services\AltPayments::for_booking( (int) $row->id ) ?? [];
+		}
 		$this->currency    = ! empty( $row->currency ) ? $row->currency : 'USD';
 		$this->virtual_url = $row->virtual_url ?? '';
 		$this->is_demo     = 1 === (int) ( $row->is_demo ?? 0 );

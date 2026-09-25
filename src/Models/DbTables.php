@@ -156,6 +156,15 @@ final class DbTables {
 	}
 
 	/**
+	 * The waiver-reminder ledger (1.188.0) — one row per waiver per reminder
+	 * email, so the daily sweep can cap and space reminders per waiver
+	 * version and the compliance screen can show who was chased and when.
+	 */
+	public static function waiver_reminders(): string {
+		return self::resolve( 'waiver_reminders' );
+	}
+
+	/**
 	 * True after the RENAME TABLE migration has flipped the flag.
 	 *
 	 * Intended for the migration runner itself + Installer + tests.
@@ -203,6 +212,7 @@ final class DbTables {
 			'session_instructors' => self::session_instructors(),
 			'sub_requests'       => self::sub_requests(),
 			'membership_requests' => self::membership_requests(),
+			'waiver_reminders'   => self::waiver_reminders(),
 		);
 	}
 

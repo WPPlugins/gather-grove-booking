@@ -37,6 +37,90 @@ final class WaiverPostType {
 		add_action( 'save_post_' . self::POST_TYPE, [ $this, 'save_meta' ] );
 		add_filter( 'use_block_editor_for_post_type', [ $this, 'disable_block_editor' ], 10, 2 );
 		add_filter( 'wp_insert_post_empty_content', [ $this, 'allow_empty_content' ], 10, 2 );
+		// Runs before save_post_{type}, while the pre-save content is still in
+		// hand — save_meta() needs to know whether the TEXT changed.
+		add_action( 'post_updated', [ $this, 'note_content_change' ], 10, 3 );
+		add_action( 'admin_notices', [ $this, 'render_text_changed_notice' ] );
+	}
+
+	/**
+	 * Waiver ids whose body text changed in THIS request (post_updated →
+	 * save_meta hand-off).
+	 *
+	 * @var array<int, true>
+	 */
+	private static array $content_changed = [];
+
+	/**
+	 * The version a save should store.
+	 *
+	 * 🚨 An empty Version box used to become today's date, which is a NEW
+	 * version — so clearing the box by accident silently invalidated every
+	 * signature on file and sent the whole roster back through the gate. Only
+	 * a deliberately typed new version should force re-signing (1.188.0):
+	 * blank keeps the version the waiver already has, and only a waiver with
+	 * no version at all (a brand-new one) is stamped with today's date.
+	 */
+	public static function resolve_version( string $submitted, string $previous ): string {
+		$submitted = trim( $submitted );
+		if ( '' !== $submitted ) {
+			return $submitted;
+		}
+
+		$previous = trim( $previous );
+
+		return '' !== $previous ? $previous : gmdate( 'Y-m-d' );
+	}
+
+	/**
+	 * @param int      $post_id
+	 * @param \WP_Post $post_after
+	 * @param \WP_Post $post_before
+	 */
+	public function note_content_change( $post_id, $post_after, $post_before ): void {
+		if ( ! $post_after instanceof \WP_Post || ! $post_before instanceof \WP_Post || self::POST_TYPE !== $post_after->post_type ) {
+			return;
+		}
+
+		if ( trim( (string) $post_after->post_content ) !== trim( (string) $post_before->post_content ) ) {
+			self::$content_changed[ (int) $post_id ] = true;
+		}
+	}
+
+	/** Transient key for the per-user "text changed, version kept" notice. */
+	private static function notice_key(): string {
+		return 'gather_grove_waiver_text_notice_' . get_current_user_id();
+	}
+
+	/**
+	 * "You changed the waiver text but kept version X." Shown once, on the
+	 * screen the save lands on. Deliberately a notice and not a forced bump:
+	 * fixing a typo is exactly when a studio should NOT make everyone re-sign,
+	 * so the choice stays theirs — it just stops being an invisible one.
+	 */
+	public function render_text_changed_notice(): void {
+		$notice = get_transient( self::notice_key() );
+		if ( ! is_array( $notice ) ) {
+			return;
+		}
+
+		$screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
+		if ( null === $screen || self::POST_TYPE !== ( $screen->post_type ?? '' ) ) {
+			return;
+		}
+
+		delete_transient( self::notice_key() );
+
+		printf(
+			'<div class="notice notice-warning is-dismissible"><p>%s</p></div>',
+			esc_html(
+				sprintf(
+					/* translators: %s: the waiver's version string */
+					__( 'You changed the waiver text but kept version %s. Existing signatures stay valid. Bump the version to make everyone re-sign.', 'gather-grove-booking' ),
+					(string) ( $notice['version'] ?? '' )
+				)
+			)
+		);
 	}
 
 	public function register(): void {
@@ -110,7 +194,7 @@ final class WaiverPostType {
 				// re-answer twenty questions has learned it too late.
 				echo $is_form_backed
 					? esc_html__( 'Change this to require everyone to re-sign. Because this waiver is signed by completing a form, re-signing means filling the whole form in again — leave the version alone when correcting a typo.', 'gather-grove-booking' )
-					: esc_html__( 'Change this to require all clients to re-sign.', 'gather-grove-booking' );
+					: esc_html__( 'Change this to require all clients to re-sign. Leave it as it is (or blank) to keep existing signatures valid.', 'gather-grove-booking' );
 				?>
 			</span>
 		</p>
@@ -193,11 +277,17 @@ final class WaiverPostType {
 			return;
 		}
 
-		$version = sanitize_text_field( wp_unslash( $_POST['gg_waiver_version'] ?? '' ) );
-		if ( '' === $version ) {
-			$version = gmdate( 'Y-m-d' );
-		}
+		$previous_version = (string) get_post_meta( $post_id, 'gg_waiver_version', true );
+		$version          = self::resolve_version(
+			sanitize_text_field( wp_unslash( $_POST['gg_waiver_version'] ?? '' ) ),
+			$previous_version
+		);
 		update_post_meta( $post_id, 'gg_waiver_version', $version );
+
+		if ( isset( self::$content_changed[ $post_id ] ) && '' !== $previous_version && $version === $previous_version ) {
+			set_transient( self::notice_key(), [ 'post_id' => $post_id, 'version' => $version ], 5 * MINUTE_IN_SECONDS );
+		}
+		unset( self::$content_changed[ $post_id ] );
 
 		$valid_for_days = isset( $_POST['gg_waiver_valid_for_days'] ) && '' !== $_POST['gg_waiver_valid_for_days']
 			? absint( $_POST['gg_waiver_valid_for_days'] )

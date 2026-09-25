@@ -266,6 +266,33 @@ final class WaiverComplianceService {
 	}
 
 	/**
+	 * The "Owes a waiver" badge, answered for a whole roster at once — the
+	 * ONE reader behind the admin attendance roster, the instructor
+	 * dashboard roster and the pre-class roster email (1.188.0), so the desk
+	 * and the instructor cannot see different answers for the same person.
+	 *
+	 * Derived live from the signatures, never from the "⚠ Waiver pending"
+	 * booking note: a note is written once at booking time and cannot know
+	 * about a waiver revised, expired or signed since. A version bump or an
+	 * expiry therefore puts the badge back on everyone affected, with no
+	 * re-stamping pass.
+	 *
+	 * @param int[] $client_ids Guests without a client row (0) are ignored.
+	 * @return array<int, true> client_id => true, for those who owe.
+	 */
+	public static function owing_client_ids( array $client_ids ): array {
+		$owing = [];
+
+		foreach ( self::waivers_owed_by_many( $client_ids ) as $client_id => $waiver_ids ) {
+			if ( [] !== $waiver_ids ) {
+				$owing[ (int) $client_id ] = true;
+			}
+		}
+
+		return $owing;
+	}
+
+	/**
 	 * @param array<int, mixed> $ids
 	 * @return int[] Unique positive ints, input order preserved.
 	 */

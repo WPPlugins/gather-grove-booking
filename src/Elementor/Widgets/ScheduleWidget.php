@@ -25,6 +25,7 @@ use GatherGrove\Booking\Utilities\DateTimeHelper;
 use GatherGrove\Booking\Utilities\LabelHelper;
 use GatherGrove\Booking\Utilities\RowCachePrimer;
 use GatherGrove\Booking\Utilities\SessionQuery;
+use GatherGrove\Booking\Utilities\DurationFormatter;
 
 final class ScheduleWidget extends \Elementor\Widget_Base {
 
@@ -4082,6 +4083,7 @@ final class ScheduleWidget extends \Elementor\Widget_Base {
 					'capacity'        => (int) $s['cap'],
 					'seats_remaining' => (int) $s['seats'],
 					'duration_mins'   => (int) $s['dur'],
+					'duration_label'  => DurationFormatter::format( (int) $s['dur'] ),
 					'date_local'      => $start->format( $date_fmt ),
 					'time_local'      => $start->format( $time_fmt ),
 					'start_local'     => $start->format( $date_fmt . ' · ' . $time_fmt ),
@@ -4160,7 +4162,7 @@ final class ScheduleWidget extends \Elementor\Widget_Base {
 				'day'             => __( 'Monday', 'gather-grove-booking' ),
 				'date'            => __( 'April 14', 'gather-grove-booking' ),
 				'time_short'      => __( '7:00 AM', 'gather-grove-booking' ),
-				'duration'        => '60 min',
+				'duration'        => DurationFormatter::format( 60 ),
 				'price'           => '$22',
 				'seats_remaining' => 4,
 				'spots'           => __( '4 spots left', 'gather-grove-booking' ),
@@ -4179,7 +4181,7 @@ final class ScheduleWidget extends \Elementor\Widget_Base {
 				'day'             => __( 'Tuesday', 'gather-grove-booking' ),
 				'date'            => __( 'April 15', 'gather-grove-booking' ),
 				'time_short'      => __( '6:30 PM', 'gather-grove-booking' ),
-				'duration'        => '75 min',
+				'duration'        => DurationFormatter::format( 75 ),
 				'price'           => '$25',
 				'seats_remaining' => 0,
 				'spots'           => __( 'Full', 'gather-grove-booking' ),
@@ -4200,7 +4202,7 @@ final class ScheduleWidget extends \Elementor\Widget_Base {
 				'day'             => __( 'Wednesday', 'gather-grove-booking' ),
 				'date'            => __( 'April 16', 'gather-grove-booking' ),
 				'time_short'      => __( '12:00 PM', 'gather-grove-booking' ),
-				'duration'        => '45 min',
+				'duration'        => DurationFormatter::format( 45 ),
 				'price'           => '$18',
 				'seats_remaining' => 12,
 				'spots'           => __( '12 spots left', 'gather-grove-booking' ),
@@ -4228,7 +4230,7 @@ final class ScheduleWidget extends \Elementor\Widget_Base {
 				'day'             => __( 'Friday', 'gather-grove-booking' ),
 				'date'            => __( 'April 11', 'gather-grove-booking' ),
 				'time_short'      => __( '6:00 PM', 'gather-grove-booking' ),
-				'duration'        => '75 min',
+				'duration'        => DurationFormatter::format( 75 ),
 				'price'           => '$20',
 				'seats_remaining' => 0,
 				'spots'           => __( 'Finished', 'gather-grove-booking' ),
@@ -4251,7 +4253,7 @@ final class ScheduleWidget extends \Elementor\Widget_Base {
 				'day'             => __( 'Thursday', 'gather-grove-booking' ),
 				'date'            => __( 'April 17', 'gather-grove-booking' ),
 				'time_short'      => __( '7:00 PM', 'gather-grove-booking' ),
-				'duration'        => '45 min',
+				'duration'        => DurationFormatter::format( 45 ),
 				'price'           => '$12',
 				'seats_remaining' => 0,
 				'spots'           => '',
@@ -4466,7 +4468,7 @@ final class ScheduleWidget extends \Elementor\Widget_Base {
 			}
 			// Duration is per-session — omitted in the collapsed course view.
 			$pop_duration = ( $show_duration && ! $show_course )
-				? '<span class="gg-booking-cal-popover__duration">' . esc_html__( '60 mins', 'gather-grove-booking' ) . '</span>'
+				? '<span class="gg-booking-cal-popover__duration">' . esc_html( DurationFormatter::format( 60 ) ) . '</span>'
 				: '';
 			if ( $pop_when_parts || '' !== $pop_duration ) {
 				echo wp_kses( '<div class="gg-booking-cal-popover__when">' . esc_html( implode( ' · ', $pop_when_parts ) ) . $pop_duration . '</div>', \GatherGrove\Booking\Utilities\WidgetKses::allowed() ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- parts pre-escaped above.
@@ -5493,11 +5495,7 @@ final class ScheduleWidget extends \Elementor\Widget_Base {
 				(int) ( $row->class_duration ?? 0 )
 			);
 			if ( $show_duration && $duration > 0 ) {
-				$when_parts[] = sprintf(
-					/* translators: %d: minutes */
-					_n( '%d min', '%d min', $duration, 'gather-grove-booking' ),
-					$duration
-				);
+				$when_parts[] = DurationFormatter::format( $duration );
 			}
 			if ( $when_parts ) {
 				echo '<div class="gg-booking-schedule-card__when">' . esc_html( implode( ' · ', $when_parts ) ) . '</div>';
@@ -5626,7 +5624,7 @@ final class ScheduleWidget extends \Elementor\Widget_Base {
 					: (string) ( $settings['book_button_text'] ?? __( 'Book Now', 'gather-grove-booking' ) );
 			}
 
-			$booking_url  = $this->resolve_booking_page_url( $settings );
+			$booking_url  = \GatherGrove\Booking\Elementor\Support\BookHref::base( $this->resolve_booking_page_url( $settings ), 'modal' === ( $settings['book_button_behavior'] ?? 'modal' ), (int) $row->class_id );
 			$button_class = ( $is_full && ! $is_course ) ? 'gg-booking-btn gg-booking-btn--secondary gg-booking-btn--full' : 'gg-booking-btn gg-booking-btn--primary gg-booking-btn--full';
 
 			echo '<div class="gg-booking-schedule-card__actions">';
@@ -5750,13 +5748,7 @@ final class ScheduleWidget extends \Elementor\Widget_Base {
 			}
 		}
 		if ( $show_duration && $duration > 0 ) {
-			echo '<span class="gg-booking-sessions-list__duration">' . esc_html(
-				sprintf(
-					/* translators: %d: minutes */
-					_n( '%d min', '%d mins', $duration, 'gather-grove-booking' ),
-					$duration
-				)
-			) . '</span>';
+			echo '<span class="gg-booking-sessions-list__duration">' . esc_html( DurationFormatter::format( $duration ) ) . '</span>';
 		}
 		echo '</div>';
 
@@ -5884,7 +5876,7 @@ final class ScheduleWidget extends \Elementor\Widget_Base {
 			}
 		}
 
-		$booking_url = $this->resolve_booking_page_url( $settings );
+		$booking_url = \GatherGrove\Booking\Elementor\Support\BookHref::base( $this->resolve_booking_page_url( $settings ), 'modal' === ( $settings['book_button_behavior'] ?? 'modal' ), (int) $row->class_id );
 		$is_past     = false;
 		try {
 			$is_past = ! DateTimeHelper::is_future( DateTimeHelper::from_db( (string) $row->start_datetime ) );

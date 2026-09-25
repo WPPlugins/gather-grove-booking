@@ -2,13 +2,21 @@
 /**
  * Waiver reminder — "we still need your signature".
  *
- * ⚠ THIS EMAIL IS NEVER SENT AUTOMATICALLY. There is no cron, no automation
- * type, no listener. It is constructed and sent only from the Waivers
- * compliance screen, per client, after a human has reviewed exactly who will
- * receive it and confirmed. That is a deliberate product decision, not an
- * omission: a waiver reminder that fires on a schedule turns a legal
- * formality into nagging, and a studio that revises a waiver twice in a week
- * would mail its whole roster twice.
+ * Sent two ways:
+ *
+ *  - by hand, from the Waivers compliance screen, per client, after a human
+ *    has reviewed exactly who will receive it and confirmed; and
+ *  - since 1.188.0, by the daily {@see \GatherGrove\Booking\Cron\WaiverReminderJob}
+ *    sweep — but ONLY for people with a confirmed booking in the next few
+ *    days who got in without a valid signature (a staff booking, walk-in,
+ *    gifted seat, guest under the "ask when they arrive" policy, or a waiver
+ *    revised / expired since they booked). Capped at two per waiver version,
+ *    three days apart, and switchable off under Settings → General → Waivers.
+ *
+ * The original objection to automation still shapes it: a studio revising a
+ * waiver twice in a week must not mail its whole roster twice. The sweep only
+ * ever reaches people who are about to walk in owing one, and the per-version
+ * cap lives in the gg_waiver_reminders ledger rather than in hope.
  *
  * Operational, not marketing — it is a condition of attending, so it does not
  * consult `marketing_opt_in` (rule 99's operational class). It is still sent
@@ -50,6 +58,15 @@ final class WaiverReminderEmail extends EmailNotification {
 
 	public function get_recipient(): string {
 		return $this->recipient_email;
+	}
+
+	/**
+	 * The waivers this email asks for — what the reminder ledger records.
+	 *
+	 * @return int[]
+	 */
+	public function get_waiver_ids(): array {
+		return $this->waiver_ids;
 	}
 
 	/**

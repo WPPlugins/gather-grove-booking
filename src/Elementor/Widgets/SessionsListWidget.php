@@ -32,6 +32,7 @@ use GatherGrove\Booking\Utilities\ClassTerms;
 use GatherGrove\Booking\Utilities\DateTimeHelper;
 use GatherGrove\Booking\Utilities\RowCachePrimer;
 use GatherGrove\Booking\Utilities\SessionQuery;
+use GatherGrove\Booking\Utilities\DurationFormatter;
 
 final class SessionsListWidget extends \Elementor\Widget_Base {
 
@@ -1439,7 +1440,7 @@ final class SessionsListWidget extends \Elementor\Widget_Base {
 				'day'         => esc_html__( 'Tuesday', 'gather-grove-booking' ),
 				'date'        => esc_html__( 'April 15', 'gather-grove-booking' ),
 				'time'        => esc_html__( '9:00 AM', 'gather-grove-booking' ),
-				'duration'    => esc_html__( '60 mins', 'gather-grove-booking' ),
+				'duration'    => DurationFormatter::format( 60 ),
 				'class_name'  => esc_html__( 'Morning Yoga Flow', 'gather-grove-booking' ),
 				'instructor'  => esc_html__( 'Jane Smith', 'gather-grove-booking' ),
 				'location'    => esc_html__( 'Downtown Studio', 'gather-grove-booking' ),
@@ -1455,7 +1456,7 @@ final class SessionsListWidget extends \Elementor\Widget_Base {
 				'day'         => esc_html__( 'Thursday', 'gather-grove-booking' ),
 				'date'        => esc_html__( 'April 17', 'gather-grove-booking' ),
 				'time'        => esc_html__( '6:00 PM', 'gather-grove-booking' ),
-				'duration'    => esc_html__( '90 mins', 'gather-grove-booking' ),
+				'duration'    => DurationFormatter::format( 90 ),
 				'class_name'  => esc_html__( 'Evening Vinyasa', 'gather-grove-booking' ),
 				'instructor'  => esc_html__( 'Mark Johnson', 'gather-grove-booking' ),
 				'location'    => esc_html__( 'North Studio', 'gather-grove-booking' ),
@@ -1472,7 +1473,7 @@ final class SessionsListWidget extends \Elementor\Widget_Base {
 				'day'         => esc_html__( 'Saturday', 'gather-grove-booking' ),
 				'date'        => esc_html__( 'April 19', 'gather-grove-booking' ),
 				'time'        => esc_html__( '10:00 AM', 'gather-grove-booking' ),
-				'duration'    => esc_html__( '60 mins', 'gather-grove-booking' ),
+				'duration'    => DurationFormatter::format( 60 ),
 				'class_name'  => esc_html__( 'Weekend Flow', 'gather-grove-booking' ),
 				'instructor'  => esc_html__( 'Jane Smith', 'gather-grove-booking' ),
 				'location'    => esc_html__( 'Downtown Studio', 'gather-grove-booking' ),
@@ -1491,7 +1492,7 @@ final class SessionsListWidget extends \Elementor\Widget_Base {
 				'day'         => esc_html__( 'Thursday', 'gather-grove-booking' ),
 				'date'        => esc_html__( 'April 17', 'gather-grove-booking' ),
 				'time'        => esc_html__( '7:00 PM', 'gather-grove-booking' ),
-				'duration'    => esc_html__( '45 mins', 'gather-grove-booking' ),
+				'duration'    => DurationFormatter::format( 45 ),
 				'class_name'  => esc_html__( 'Evening Meditation', 'gather-grove-booking' ),
 				'instructor'  => esc_html__( 'Jane Smith', 'gather-grove-booking' ),
 				'location'    => esc_html__( 'Studio A', 'gather-grove-booking' ),
@@ -1995,13 +1996,7 @@ final class SessionsListWidget extends \Elementor\Widget_Base {
 			echo '<span class="gg-booking-sessions-list__time">' . esc_html( $local->format( (string) get_option( 'time_format', 'g:i A' ) ) ) . '</span>';
 		}
 		if ( $show_duration && $duration > 0 ) {
-			echo '<span class="gg-booking-sessions-list__duration">' . esc_html(
-				sprintf(
-					/* translators: %d: minutes */
-					_n( '%d min', '%d mins', $duration, 'gather-grove-booking' ),
-					$duration
-				)
-			) . '</span>';
+			echo '<span class="gg-booking-sessions-list__duration">' . esc_html( DurationFormatter::format( $duration ) ) . '</span>';
 		}
 		echo '</div>';
 
@@ -2340,6 +2335,9 @@ final class SessionsListWidget extends \Elementor\Widget_Base {
 
 		$button_class = $is_full ? 'gg-booking-btn gg-booking-btn--secondary' : 'gg-booking-btn gg-booking-btn--primary';
 
+		// booking#281: modal booking needs no booking page — see BookHref.
+		$booking_url = \GatherGrove\Booking\Elementor\Support\BookHref::base( $booking_url, $this->gg_book_button_is_modal( $settings ), (int) $row->class_id );
+
 		if ( '' === $booking_url ) {
 			printf(
 				'<button type="button" class="%1$s" disabled title="%2$s">%3$s</button>',
@@ -2392,11 +2390,7 @@ final class SessionsListWidget extends \Elementor\Widget_Base {
 		}
 
 		if ( $show_duration && $duration > 0 ) {
-			$parts[] = sprintf(
-				/* translators: %d: minutes */
-				_n( '%d min', '%d mins', $duration, 'gather-grove-booking' ),
-				$duration
-			);
+			$parts[] = DurationFormatter::format( $duration );
 		}
 
 		return implode( ' · ', $parts );

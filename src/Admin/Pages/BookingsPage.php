@@ -414,7 +414,7 @@ final class BookingsPage {
 			$items = $wpdb->get_results( $wpdb->prepare(
 				"SELECT b.id, b.client_id, b.guest_name, b.guest_email,
 				        b.booking_type, b.amount_paid, b.total_amount, b.payment_status,
-				        b.payment_method, b.client_package_id, b.parent_booking_id,
+				        b.payment_method, b.pay_via, b.client_package_id, b.parent_booking_id,
 				        b.status, b.created_at, b.session_id, b.group_size,
 				        s.start_datetime, s.service_id,
 				        COALESCE(p_class.post_title, p_service.post_title) AS class_name,
@@ -453,7 +453,7 @@ final class BookingsPage {
 			$items = $wpdb->get_results( $wpdb->prepare(
 				"SELECT b.id, b.client_id, b.guest_name, b.guest_email,
 				        b.booking_type, b.amount_paid, b.total_amount, b.payment_status,
-				        b.payment_method, b.client_package_id, b.parent_booking_id,
+				        b.payment_method, b.pay_via, b.client_package_id, b.parent_booking_id,
 				        b.status, b.created_at, b.session_id, b.group_size,
 				        s.start_datetime, s.service_id,
 				        COALESCE(p_class.post_title, p_service.post_title) AS class_name,
@@ -769,9 +769,23 @@ final class BookingsPage {
 		if ( PayAtDoor::is_owed( $item ) && null !== $total && $total > $paid ) {
 			printf(
 				'<span class="gg-booking-balance-due">%s</span>',
+				esc_html( PayAtDoor::due_label( $item, CurrencyHelper::format( $total - $paid, $this->currency ) ) )
+			);
+
+			return;
+		}
+
+		// Book + Send Invoice (1.187.0): nothing is paid until the invoice is
+		// — say so rather than "$0.00 … due (of $X)", which reads as a deposit.
+		if ( 'invoice' === (string) ( $item->payment_method ?? '' )
+			&& 'pending' === (string) ( $item->payment_status ?? '' )
+			&& null !== $total && $total > $paid
+		) {
+			printf(
+				'<span class="gg-booking-balance-due">%s</span>',
 				esc_html( sprintf(
-					/* translators: %s: amount owed */
-					__( '%s due at the door', 'gather-grove-booking' ),
+					/* translators: %s: amount owed on the invoice */
+					__( '%s due (invoiced)', 'gather-grove-booking' ),
 					CurrencyHelper::format( $total - $paid, $this->currency )
 				) )
 			);
@@ -859,19 +873,17 @@ final class BookingsPage {
 			);
 		}
 
-		$labels = [
-			'cash'  => __( 'Paid in cash', 'gather-grove-booking' ),
-			'check' => __( 'Paid by check', 'gather-grove-booking' ),
-		];
+		// Cash and check always; Venmo / Zelle / Other when the studio takes
+		// them, with the one the booker chose first (alt payment methods).
 		$html = '';
-		foreach ( PayAtDoor::SETTLE_METHODS as $method ) {
+		foreach ( PayAtDoor::settle_methods_for( $item ) as $method ) {
 			$html .= sprintf(
 				'<button type="button" class="button-link gg-booking-settle-balance" data-booking-id="%d" data-balance-due="%s" data-method="%s" data-nonce="%s">%s</button>',
 				$id,
 				esc_attr( $due ),
 				esc_attr( $method ),
 				esc_attr( $nonce ),
-				esc_html( $labels[ $method ] )
+				esc_html( PayAtDoor::settle_label( $method ) )
 			);
 		}
 
@@ -1266,9 +1278,10 @@ final class BookingsPage {
 		}
 
 		// Pay at the door (#254): the row's method becomes how the money
-		// actually arrived (cash / check), matching a Book a Client cash
-		// booking. A deposit row keeps its card method — the card paid the
-		// deposit.
+		// actually arrived (cash / check / venmo / zelle / other), matching a
+		// Book a Client cash booking. A deposit row keeps its card method —
+		// the card paid the deposit. `pay_via` (what the booker intended) is
+		// left as it was: intent and fact are recorded separately.
 		$at_door = PayAtDoor::is_owed( $row );
 		$fields  = [
 			'amount_paid'    => number_format( $total, 2, '.', '' ),
@@ -1302,7 +1315,9 @@ final class BookingsPage {
 				? [
 					'booking_id'     => $booking_id,
 					'payment_method' => $settle_method,
-					'description'    => 'Paid at the door (' . $settle_method . ')',
+					'description'    => in_array( $settle_method, PayAtDoor::ALWAYS_OFFERED, true )
+						? 'Paid at the door (' . $settle_method . ')'
+						: 'Paid off-platform (' . $settle_method . ')',
 				]
 				: [
 					'booking_id'  => $booking_id,
@@ -1918,10 +1933,33 @@ final class BookingsPage {
 			);
 		}
 
-		$this->detail_row_open( __( 'Amount Paid', 'gather-grove-booking' ) );
-		echo esc_html( CurrencyHelper::format( (float) ( $booking->amount_paid ?? 0 ), $currency ) ) . ' ';
-		$this->badge( BookingAmountDisplay::payment_badge_value( $booking ), 'payment_status' );
-		$this->detail_row_close();
+		// An unsettled booking — invoiced, due at the door, or a deposit with
+		// a balance — leads with what is still owed. "Amount Paid $0.00" on an
+		// invoiced booking read as free (1.187.0).
+		$detail_paid    = (float) ( $booking->amount_paid ?? 0 );
+		$detail_total   = isset( $booking->total_amount ) && null !== $booking->total_amount
+			? (float) $booking->total_amount
+			: null;
+		$detail_settled = ! in_array( (string) ( $booking->payment_status ?? '' ), [ 'pending', PayAtDoor::STATUS ], true );
+
+		if ( ! $detail_settled && null !== $detail_total && $detail_total > $detail_paid ) {
+			$this->detail_row_open( __( 'Amount Due', 'gather-grove-booking' ) );
+			echo esc_html( CurrencyHelper::format( $detail_total - $detail_paid, $currency ) ) . ' ';
+			$this->badge( BookingAmountDisplay::payment_badge_value( $booking ), 'payment_status' );
+			$this->detail_row_close();
+
+			if ( $detail_paid > 0 ) {
+				$this->detail_row(
+					__( 'Amount Paid', 'gather-grove-booking' ),
+					CurrencyHelper::format( $detail_paid, $currency )
+				);
+			}
+		} else {
+			$this->detail_row_open( __( 'Amount Paid', 'gather-grove-booking' ) );
+			echo esc_html( CurrencyHelper::format( $detail_paid, $currency ) ) . ' ';
+			$this->badge( BookingAmountDisplay::payment_badge_value( $booking ), 'payment_status' );
+			$this->detail_row_close();
+		}
 
 		$this->detail_row_open( __( 'Payment Method', 'gather-grove-booking' ) );
 		$this->badge( $booking->payment_method ?? '', 'payment_method' );

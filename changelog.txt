@@ -2,6 +2,49 @@
 
 Gather Grove Booking: releases older than those listed in readme.txt.
 
+= 1.170.0 =
+* Fixed: a studio that started using Pulse after it had already been selling could never get its membership history across. Booking has always told Pulse about a purchase as it happens, but it had no way to hand over the ones that came before — so "everyone on the $99 tier" or "when someone buys a membership" simply had nothing to work with, and the import said it had finished. Past purchases, memberships and renewals now come across with the rest of the history.
+* Fixed: a renewal now arrives as its own event on the day it was paid, rather than everything folding back onto the day the member first joined. Without that, a member who has paid every month since 2023 looked like they last bought something two years ago — which is exactly the kind of member a win-back campaign should never be mailing.
+* Fixed: purchases imported from another platform came across dated to the day the import ran and priced at zero. They now carry the date and price they actually had.
+* Added: Booking now tells Pulse which kinds of past activity it cannot hand over, and why, so "the import finished" stops being mistaken for "you have everything". Past failed and recovered payments are the honest gap — Booking records where a payment ended up, not the moment it went wrong, so those can only be captured from now on.
+
+= 1.169.0 =
+* Fixed: if you asked for access to a members-only class while booking for someone in your household, the access was granted to *you* instead of to them — so the studio approved it, you were told you were approved, and the class still turned you away. The request now asks who it is for, and the approval lands on that person.
+* Added: a "Who is this access for?" choice on the request panel, listing exactly the people you are allowed to book for. Anyone who already has the membership, or already has a request waiting on it, is left off.
+* Fixed: emails about a membership request now go to whoever asked for it. A request made for a child or a family member without their own login used to resolve to an address that did not exist, and the approval email quietly went nowhere.
+* Fixed: the studio's request email now names the person the membership is for, not just the person who asked — approving puts the membership on their account.
+* Fixed: after your request was approved, an adult family member you book for could disappear from the checkout you had just been told to complete.
+
+= 1.168.0 =
+* Fixed: a parent could see a family member in the booking form's "Who is this for?" list, choose them, and be told "You don't have permission to book for that person". The list showed everyone in the household; the booking check allowed a narrower set. They now come from the same place, so the list can never again name somebody the booking is going to refuse.
+* Fixed: an adult you had granted "Can manage children" got no "Who is this for?" list at all, so the one person that setting exists to help had no way to say which child they were booking. They now see the children they are allowed to book for.
+* Added: supported adults. Someone with their own account can now say that the adults in their household may book classes and appointments for them — for a self-directed or day-programme participant, an adult child, or anyone else who has their own login and would rather a parent or caregiver did the booking. Turn it on from the Household section of your account, or ask the studio to set it up.
+* Added: studios can record the arrangement from Clients → Household, with a new "Booked for by household" column. The person can always turn it off again themselves.
+* Changed: the household roster now says why you cannot book for a linked adult, on the roster where you added them, instead of leaving you to find out at checkout.
+* Note: only the person themselves or the studio can turn this on — a payer cannot grant it to themselves over another adult. Memberships remain non-transferable: a supported adult needs their own pass, which a caregiver can buy and use on their behalf.
+
+= 1.167.0 =
+* Fixed: booking and course confirmations no longer promise "a full refund" for cancelling. Cancelling has never returned money automatically — refunds have always been the studio's own decision — so the email was committing you to something the software does not do.
+* Fixed: the cancellation email no longer tells a member that a named amount "will be returned to your original payment method within 5-10 business days". It now states what they paid and leaves the refund to you.
+* Changed: confirmations now show YOUR Cancellation Policy from Settings, the same words shown at checkout. Previously the emails ignored it and stated their own rule, so a studio could advertise one policy and have its confirmation contradict it.
+* Note: the "cancellation window" setting has never been enforced anywhere in the booking system, and this release does not start enforcing it. Members can still cancel at any time. Set your Cancellation Policy text to describe what you actually do.
+
+= 1.166.0 =
+* Fixed: the studio's address now also appears on appointment confirmations, course enrolment confirmations, the email a guest gets when someone books them a seat, and the note a substitute teacher receives — the four other messages sent to someone expected to turn up somewhere.
+* Fixed: "Add to Calendar" carries the address everywhere it appears, including on a member's account page and in an instructor's subscribed calendar feed. A substitute covering an unfamiliar room gets a calendar entry that actually navigates.
+* Note: cancellations, rejections and "you are back on this class" notices deliberately do not show an address — nobody is being asked to travel.
+
+= 1.165.0 =
+* Fixed: booking confirmations now show the studio's street address under the location name. They named the place but never said where it was, which for a studio whose name is its brand left a first-time student with nothing to navigate to.
+* Fixed: "Add to Google Calendar" and the calendar invite attached to a confirmation now carry the full address, so tapping the entry for directions actually finds the place instead of searching for the studio's name.
+* Fixed: a suite or unit number entered on a location was never included in any address, sending students to the right building and the wrong door.
+* Changed: addresses now read "Crestone, CO 81131" rather than "Crestone, CO, 81131", and are formatted the same way everywhere they appear.
+
+= 1.164.0 =
+* Added: promo codes now work on the enrolment checkout link, so an offer made at an info session or agreed with one student can be redeemed by typing the code — the discount is worked out on your server from the code and the package price, never from the link.
+* Added: a promo code can be limited to specific packages, so a code written for one programme cannot be spent on anything else.
+* Fixed: a code that cannot be used says so and returns you to the page you typed it on, instead of quietly sending you to Stripe at the full price.
+
 = 1.163.1 =
 * Fixed: since 1.162.0 the booking window opened from the schedule did nothing on some pages, because the booking script's settings were attached before the script existed. Found in the browser check, not by the tests; a test now pins the order.
 

@@ -206,6 +206,89 @@ final class ElementorGlobals {
 	}
 
 	/**
+	 * The kit's Gather Grove brand VARIABLES as resolved hex, keyed by the
+	 * label with its `gg-brand-` prefix dropped.
+	 *
+	 * 🔑 Tier 2 of the cascade is two things on a modern site: the classic
+	 * globals {@see colors()} reads, and the Elementor 4 colour Variables
+	 * labelled `gg-brand-*` (Booking's "Adopt my site brand" writes them, and
+	 * Elementor prints each as `--gg-brand-*`, which `tokens.css` consumes).
+	 * A studio whose whole substrate arrives that way — dark background, cream
+	 * text, dark cards — sets nothing in the Brand tab, so a server-side
+	 * decision that only read the Brand tab could not tell the page was dark.
+	 * This makes the Variable tier readable as VALUES, the same way colors()
+	 * does for the globals.
+	 *
+	 * Soft-deleted Variables (`deleted` / `deleted_at`) are skipped, as are
+	 * non-colour Variables and anything that is not a plain hex.
+	 *
+	 * @return array<string, string> e.g. `[ 'background' => '#1E1607', 'surface' => '#33240B' ]`.
+	 */
+	public static function brand_variables(): array {
+		$kit = self::active_kit();
+
+		if ( null === $kit || ! function_exists( 'get_post_meta' ) ) {
+			return array();
+		}
+
+		return self::parse_brand_variables( get_post_meta( (int) $kit->get_id(), '_elementor_global_variables', true ) );
+	}
+
+	/**
+	 * The storage-shape half of {@see brand_variables()}, split out so it is
+	 * testable without a live kit. Reads the kit meta directly rather than
+	 * Elementor's Variables service, so it works wherever the meta exists —
+	 * including WP-CLI and requests where the Variables module never booted.
+	 *
+	 * Accepts the meta as stored (a JSON string: `{data, watermark, version}`)
+	 * or already decoded, and a bare `id => variable` map.
+	 *
+	 * @param mixed $raw `_elementor_global_variables` post meta.
+	 * @return array<string, string>
+	 */
+	public static function parse_brand_variables( $raw ): array {
+		if ( is_string( $raw ) ) {
+			$raw = json_decode( $raw, true );
+		}
+		if ( ! is_array( $raw ) ) {
+			return array();
+		}
+
+		$list = isset( $raw['data'] ) && is_array( $raw['data'] ) ? $raw['data'] : $raw;
+		$out  = array();
+
+		foreach ( $list as $variable ) {
+			if ( ! is_array( $variable ) || ! empty( $variable['deleted'] ) || ! empty( $variable['deleted_at'] ) ) {
+				continue;
+			}
+			if ( 'global-color-variable' !== ( $variable['type'] ?? '' ) ) {
+				continue;
+			}
+
+			$label = (string) ( $variable['label'] ?? '' );
+			if ( 0 !== strpos( $label, 'gg-brand-' ) ) {
+				continue;
+			}
+
+			// Elementor 4 stores `{ "$$type": "color", "value": "#hex" }`; older
+			// builds stored the bare string. Accept both.
+			$value = $variable['value'] ?? '';
+			if ( is_array( $value ) ) {
+				$value = $value['value'] ?? '';
+			}
+
+			$key = self::sanitize_id( substr( $label, strlen( 'gg-brand-' ) ) );
+			$hex = self::sanitize_hex( (string) $value );
+
+			if ( '' !== $key && '' !== $hex && ! isset( $out[ $key ] ) ) {
+				$out[ $key ] = $hex;
+			}
+		}
+
+		return $out;
+	}
+
+	/**
 	 * The active Elementor kit object, or null when Elementor isn't loaded /
 	 * no kit is available.
 	 */

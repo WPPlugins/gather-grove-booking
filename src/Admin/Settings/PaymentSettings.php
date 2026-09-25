@@ -5,7 +5,9 @@
  * Settings are stored under the 'gather_grove_payments' option (an array),
  * which maps to SettingsManager keys: payments.stripe_publishable_key,
  * payments.stripe_secret_key, payments.stripe_webhook_secret,
- * payments.active_gateway.
+ * payments.active_gateway, and the payments.alt_* keys of the "Other ways to
+ * pay" section (docs/alt-payment-methods-spec.md §2), read through
+ * Services\AltPayments.
  *
  * This class must be instantiated and init() called inside an admin context
  * (see Admin.php).
@@ -15,6 +17,8 @@ declare( strict_types=1 );
 
 namespace GatherGrove\Booking\Admin\Settings;
 
+use GatherGrove\Booking\Services\AltPayments;
+
 defined( 'ABSPATH' ) || exit;
 
 final class PaymentSettings {
@@ -22,6 +26,7 @@ final class PaymentSettings {
 	private const OPTION_NAME = 'gather_grove_payments';
 	private const PAGE_SLUG   = 'gg-booking-settings-payments';
 	private const SECTION_ID  = 'gg_payments_stripe';
+	private const ALT_SECTION = 'gg_payments_alt';
 
 	/**
 	 * Registers settings sections and fields with the WordPress Settings API.
@@ -89,6 +94,54 @@ final class PaymentSettings {
 			[ $this, 'render_bank_payments_field' ],
 			self::PAGE_SLUG,
 			self::SECTION_ID
+		);
+
+		// Other ways to pay — Venmo, Zelle, Other (alt payment methods).
+		add_settings_section(
+			self::ALT_SECTION,
+			esc_html__( 'Other ways to pay', 'gather-grove-booking' ),
+			[ $this, 'render_alt_section_description' ],
+			self::PAGE_SLUG
+		);
+
+		add_settings_field(
+			'alt_venmo',
+			esc_html__( 'Venmo', 'gather-grove-booking' ),
+			[ $this, 'render_alt_venmo_field' ],
+			self::PAGE_SLUG,
+			self::ALT_SECTION
+		);
+
+		add_settings_field(
+			'alt_zelle',
+			esc_html__( 'Zelle', 'gather-grove-booking' ),
+			[ $this, 'render_alt_zelle_field' ],
+			self::PAGE_SLUG,
+			self::ALT_SECTION
+		);
+
+		add_settings_field(
+			'alt_other',
+			esc_html__( 'Other', 'gather-grove-booking' ),
+			[ $this, 'render_alt_other_field' ],
+			self::PAGE_SLUG,
+			self::ALT_SECTION
+		);
+
+		add_settings_field(
+			'alt_in_person',
+			esc_html__( 'Pay in person', 'gather-grove-booking' ),
+			[ $this, 'render_alt_in_person_field' ],
+			self::PAGE_SLUG,
+			self::ALT_SECTION
+		);
+
+		add_settings_field(
+			'alt_release_hours',
+			esc_html__( 'Unpaid seats', 'gather-grove-booking' ),
+			[ $this, 'render_alt_release_field' ],
+			self::PAGE_SLUG,
+			self::ALT_SECTION
 		);
 
 	}
@@ -317,6 +370,163 @@ final class PaymentSettings {
 	}
 
 	// ---------------------------------------------------------------------------
+	// Other ways to pay (alt payment methods)
+	// ---------------------------------------------------------------------------
+
+	/**
+	 * Explains what turning a method on does to the booking form.
+	 */
+	public function render_alt_section_description(): void {
+		echo '<p style="max-width:680px;">'
+			. esc_html__( 'Let people book a paid drop-in class and pay you another way instead of by card — even when Stripe is connected. They see how to pay right after booking (a Venmo button on a phone, a QR code on a computer) and in their confirmation email. The booking shows as owed until you mark it paid on the Bookings list or the attendance roster.', 'gather-grove-booking' )
+			. '</p>';
+		echo '<p class="description" style="max-width:680px;">'
+			. esc_html__( 'Nothing checks that the money arrived — these apps do not tell your website. Match each payment to its booking by the note and mark it paid.', 'gather-grove-booking' )
+			. '</p>';
+		echo '<p class="description" style="max-width:680px;">'
+			. esc_html__( 'Payment notes look like "Sewing 101 · Oct 9 · #1234": the class, the date and the booking number — never the person\'s name or email, because Venmo shows notes publicly by default.', 'gather-grove-booking' )
+			. '</p>';
+	}
+
+	public function render_alt_in_person_field(): void {
+		$options = $this->get_options();
+
+		$this->render_alt_toggle( 'alt_in_person_enabled', __( 'Let people choose to pay when they arrive', 'gather-grove-booking' ), $options );
+
+		printf(
+			'<p style="margin-top:8px;"><label for="gg_alt_in_person_label">%s</label><br /><input type="text" id="gg_alt_in_person_label" name="%s" value="%s" class="regular-text" maxlength="%d" placeholder="%s" /></p>',
+			esc_html__( 'What it is called', 'gather-grove-booking' ),
+			esc_attr( self::OPTION_NAME . '[alt_in_person_label]' ),
+			esc_attr( (string) ( $options['alt_in_person_label'] ?? '' ) ),
+			(int) AltPayments::MAX_IN_PERSON_LABEL,
+			esc_attr__( 'Pay in person', 'gather-grove-booking' )
+		);
+
+		echo '<p class="description" style="max-width:680px;">'
+			. esc_html__( 'Offered beside the card even when Stripe is connected. The booking is held as owed, the person is told the amount is due when they arrive, and you mark it paid in cash or by check. These seats are never released automatically.', 'gather-grove-booking' )
+			. '</p>';
+	}
+
+	public function render_alt_venmo_field(): void {
+		$options = $this->get_options();
+
+		$this->render_alt_toggle( 'alt_venmo_enabled', __( 'Accept Venmo', 'gather-grove-booking' ), $options );
+
+		printf(
+			'<p style="margin-top:8px;"><label for="gg_alt_venmo_username">%s</label><br /><span style="opacity:.7;">@</span><input type="text" id="gg_alt_venmo_username" name="%s" value="%s" class="regular-text" autocomplete="off" placeholder="your-studio" /></p>',
+			esc_html__( 'Venmo username', 'gather-grove-booking' ),
+			esc_attr( self::OPTION_NAME . '[alt_venmo_username]' ),
+			esc_attr( (string) ( $options['alt_venmo_username'] ?? '' ) )
+		);
+
+		echo '<p class="description" style="max-width:680px;">'
+			. esc_html__( 'Venmo keeps personal profiles for personal payments. Use a Venmo Business profile for your classes — it has its own @username and works the same way here.', 'gather-grove-booking' )
+			. '</p>';
+	}
+
+	public function render_alt_zelle_field(): void {
+		$options = $this->get_options();
+
+		$this->render_alt_toggle( 'alt_zelle_enabled', __( 'Accept Zelle', 'gather-grove-booking' ), $options );
+
+		printf(
+			'<p style="margin-top:8px;"><label for="gg_alt_zelle_recipient">%s</label><br /><input type="text" id="gg_alt_zelle_recipient" name="%s" value="%s" class="regular-text" autocomplete="off" /></p>',
+			esc_html__( 'Email or US phone number your Zelle is enrolled with', 'gather-grove-booking' ),
+			esc_attr( self::OPTION_NAME . '[alt_zelle_recipient]' ),
+			esc_attr( (string) ( $options['alt_zelle_recipient'] ?? '' ) )
+		);
+
+		$qr_id  = absint( $options['alt_zelle_qr_id'] ?? 0 );
+		$qr_url = $qr_id > 0 ? (string) wp_get_attachment_image_url( $qr_id, 'thumbnail' ) : '';
+
+		echo '<p style="margin:12px 0 4px;">' . esc_html__( 'Zelle QR code (optional)', 'gather-grove-booking' ) . '</p>';
+		printf(
+			'<div class="gg-booking-media-picker"><input type="hidden" name="%s" value="%s" /><div class="gg-booking-media-picker__preview">%s</div><div class="gg-booking-media-picker__actions"><button type="button" class="button gg-booking-media-picker__set">%s</button> <button type="button" class="button-link gg-booking-media-picker__remove"%s>%s</button></div></div>',
+			esc_attr( self::OPTION_NAME . '[alt_zelle_qr_id]' ),
+			esc_attr( (string) $qr_id ),
+			'' !== $qr_url ? '<img src="' . esc_url( $qr_url ) . '" alt="" />' : '',
+			$qr_id ? esc_html__( 'Replace QR code', 'gather-grove-booking' ) : esc_html__( 'Upload QR code', 'gather-grove-booking' ),
+			$qr_id ? '' : ' style="display:none;"',
+			esc_html__( 'Remove', 'gather-grove-booking' )
+		);
+
+		echo '<p class="description" style="max-width:680px;">'
+			. esc_html__( 'Your bank app can show a Zelle QR code for your account — save it as an image and upload it here. It fills in who to pay, not the amount, so people still type the amount themselves. Zelle has no payment link, so there is no one-tap button.', 'gather-grove-booking' )
+			. '</p>';
+	}
+
+	public function render_alt_other_field(): void {
+		$options = $this->get_options();
+
+		$this->render_alt_toggle( 'alt_other_enabled', __( 'Accept another way', 'gather-grove-booking' ), $options );
+
+		printf(
+			'<p style="margin-top:8px;"><label for="gg_alt_other_label">%s</label><br /><input type="text" id="gg_alt_other_label" name="%s" value="%s" class="regular-text" maxlength="%d" placeholder="%s" /></p>',
+			esc_html__( 'What it is called', 'gather-grove-booking' ),
+			esc_attr( self::OPTION_NAME . '[alt_other_label]' ),
+			esc_attr( (string) ( $options['alt_other_label'] ?? '' ) ),
+			(int) AltPayments::MAX_OTHER_LABEL,
+			esc_attr__( 'Cash App', 'gather-grove-booking' )
+		);
+
+		printf(
+			'<p><label for="gg_alt_other_instructions">%s</label><br /><textarea id="gg_alt_other_instructions" name="%s" rows="3" class="large-text" maxlength="%d">%s</textarea></p>',
+			esc_html__( 'Instructions', 'gather-grove-booking' ),
+			esc_attr( self::OPTION_NAME . '[alt_other_instructions]' ),
+			(int) AltPayments::MAX_OTHER_INSTRUCTIONS,
+			esc_textarea( (string) ( $options['alt_other_instructions'] ?? '' ) )
+		);
+
+		printf(
+			'<p><label for="gg_alt_other_link">%s</label><br /><input type="url" id="gg_alt_other_link" name="%s" value="%s" class="large-text" placeholder="https://cash.app/$yourstudio/{amount}" /></p>',
+			esc_html__( 'Payment link (optional)', 'gather-grove-booking' ),
+			esc_attr( self::OPTION_NAME . '[alt_other_link]' ),
+			esc_attr( (string) ( $options['alt_other_link'] ?? '' ) )
+		);
+
+		echo '<p class="description" style="max-width:680px;">'
+			. esc_html__( 'Must start with https://. {amount} is replaced with the price and {note} with the class name and booking number — for example https://cash.app/$yourstudio/{amount} or https://paypal.me/yourstudio/{amount}.', 'gather-grove-booking' )
+			. '</p>';
+	}
+
+	public function render_alt_release_field(): void {
+		$options = $this->get_options();
+		$hours   = AltPayments::sanitize_release_hours( $options['alt_release_hours'] ?? AltPayments::DEFAULT_RELEASE_HOURS );
+		if ( $hours <= 0 ) {
+			$hours = AltPayments::DEFAULT_RELEASE_HOURS;
+		}
+
+		$this->render_alt_toggle( 'alt_release_enabled', __( 'Release Venmo / Zelle / Other seats that are still unpaid', 'gather-grove-booking' ), $options );
+
+		printf(
+			'<p style="margin-top:8px;"><input type="number" min="1" max="%s" step="1" name="%s" value="%s" placeholder="%s" class="small-text" /> %s</p>',
+			esc_attr( (string) AltPayments::MAX_RELEASE_HOURS ),
+			esc_attr( self::OPTION_NAME . '[alt_release_hours]' ),
+			esc_attr( (string) $hours ),
+			esc_attr( (string) AltPayments::DEFAULT_RELEASE_HOURS ),
+			esc_html__( 'hours before the class starts', 'gather-grove-booking' )
+		);
+
+		echo '<p class="description" style="max-width:680px;">'
+			. esc_html__( 'Off by default: the seat is held until you mark it paid or cancel it. When on, a Venmo / Zelle / Other booking still unpaid at that point is cancelled, the person is emailed, and the seat goes to the waitlist. Pay-in-person and pay-at-the-door bookings are never released.', 'gather-grove-booking' )
+			. '</p>';
+	}
+
+	/**
+	 * One "Accept …" checkbox for an alt method.
+	 *
+	 * @param array<string, mixed> $options Stored option array.
+	 */
+	private function render_alt_toggle( string $key, string $label, array $options ): void {
+		printf(
+			'<label><input type="checkbox" name="%s" value="1" %s /> %s</label>',
+			esc_attr( self::OPTION_NAME . '[' . $key . ']' ),
+			checked( ! empty( $options[ $key ] ) && '0' !== (string) $options[ $key ], true, false ),
+			esc_html( $label )
+		);
+	}
+
+	// ---------------------------------------------------------------------------
 	// Sanitization
 	// ---------------------------------------------------------------------------
 
@@ -349,10 +559,81 @@ final class PaymentSettings {
 			'bank_payments_enabled'   => ! empty( $input['bank_payments_enabled'] ) ? '1' : '0',
 		];
 
+		$clean = array_merge( $clean, $this->sanitize_alt_options( $input ) );
+
 		// Invalidate PaymentManager's cached active gateway after a settings save.
 		\GatherGrove\Booking\Payments\PaymentManager::init();
 
 		return $clean;
+	}
+
+	/**
+	 * Sanitises the "Other ways to pay" fields.
+	 *
+	 * A method switched on without what it needs (a valid Venmo username, a
+	 * Zelle email / phone, an Other label) is saved switched OFF with a
+	 * settings error, rather than saved on and silently never offered.
+	 *
+	 * @param array<string, mixed> $input Raw submitted option array.
+	 * @return array<string, mixed>
+	 */
+	private function sanitize_alt_options( array $input ): array {
+		$raw = static fn( string $key ): string => is_scalar( $input[ $key ] ?? '' ) ? (string) wp_unslash( (string) ( $input[ $key ] ?? '' ) ) : '';
+
+		$venmo_raw  = $raw( 'alt_venmo_username' );
+		$venmo      = AltPayments::sanitize_venmo_username( $venmo_raw );
+		$zelle_raw  = $raw( 'alt_zelle_recipient' );
+		$zelle      = AltPayments::sanitize_zelle_recipient( $zelle_raw );
+		$label      = AltPayments::sanitize_other_label( $raw( 'alt_other_label' ) );
+		$link_raw   = $raw( 'alt_other_link' );
+		$link       = AltPayments::sanitize_link_template( $link_raw );
+		$qr_id      = absint( $input['alt_zelle_qr_id'] ?? 0 );
+		if ( $qr_id > 0 && ! wp_attachment_is_image( $qr_id ) ) {
+			$qr_id = 0;
+		}
+
+		$venmo_on = ! empty( $input['alt_venmo_enabled'] );
+		$zelle_on = ! empty( $input['alt_zelle_enabled'] );
+		$other_on = ! empty( $input['alt_other_enabled'] );
+
+		if ( '' !== trim( $venmo_raw ) && '' === $venmo ) {
+			add_settings_error( self::OPTION_NAME, 'gg_alt_venmo_username', __( 'That Venmo username doesn\'t look right — it should be 5–30 letters, numbers, hyphens or underscores.', 'gather-grove-booking' ) );
+		}
+		if ( $venmo_on && '' === $venmo ) {
+			$venmo_on = false;
+			add_settings_error( self::OPTION_NAME, 'gg_alt_venmo_off', __( 'Venmo was left off: add your Venmo username to turn it on.', 'gather-grove-booking' ) );
+		}
+		if ( '' !== trim( $zelle_raw ) && '' === $zelle ) {
+			add_settings_error( self::OPTION_NAME, 'gg_alt_zelle_recipient', __( 'Zelle needs the email address or 10-digit US phone number your Zelle is enrolled with.', 'gather-grove-booking' ) );
+		}
+		if ( $zelle_on && '' === $zelle ) {
+			$zelle_on = false;
+			add_settings_error( self::OPTION_NAME, 'gg_alt_zelle_off', __( 'Zelle was left off: add the email or phone number your Zelle is enrolled with.', 'gather-grove-booking' ) );
+		}
+		if ( $other_on && '' === $label ) {
+			$other_on = false;
+			add_settings_error( self::OPTION_NAME, 'gg_alt_other_off', __( 'The "Other" payment option was left off: give it a name, such as Cash App.', 'gather-grove-booking' ) );
+		}
+		if ( '' !== trim( $link_raw ) && '' === $link ) {
+			add_settings_error( self::OPTION_NAME, 'gg_alt_other_link', __( 'The payment link was not saved: it must start with https:// and may only use {amount} and {note} after the website address.', 'gather-grove-booking' ) );
+		}
+
+		return [
+			'alt_venmo_enabled'      => $venmo_on ? '1' : '0',
+			'alt_venmo_username'     => $venmo,
+			'alt_zelle_enabled'      => $zelle_on ? '1' : '0',
+			'alt_zelle_recipient'    => $zelle,
+			'alt_zelle_qr_id'        => $qr_id,
+			'alt_other_enabled'      => $other_on ? '1' : '0',
+			'alt_other_label'        => $label,
+			'alt_other_instructions' => AltPayments::sanitize_other_instructions( $raw( 'alt_other_instructions' ) ),
+			'alt_other_link'         => $link,
+			'alt_in_person_enabled'  => ! empty( $input['alt_in_person_enabled'] ) ? '1' : '0',
+			'alt_in_person_label'    => AltPayments::sanitize_other_label( $raw( 'alt_in_person_label' ) ),
+			'alt_release_enabled'    => ! empty( $input['alt_release_enabled'] ) ? '1' : '0',
+			// Blank or 0 → the 24-hour default (spec §6).
+			'alt_release_hours'      => AltPayments::sanitize_release_hours( $input['alt_release_hours'] ?? 0 ) ?: AltPayments::DEFAULT_RELEASE_HOURS,
+		];
 	}
 
 	// ---------------------------------------------------------------------------

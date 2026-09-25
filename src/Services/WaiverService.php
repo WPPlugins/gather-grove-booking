@@ -253,6 +253,81 @@ final class WaiverService {
 	}
 
 	/**
+	 * Does the studio's guest policy waive the waiver gate for this client?
+	 *
+	 * `booking.guest_waiver_mode = pending` lets a person who books WITHOUT an
+	 * account (a guest row, `is_guest = 1`) through the gate and records them
+	 * as owing a signature instead. BookingService Step 2d and the appointment
+	 * gate always honoured it; the course and pack rails did not, so the same
+	 * guest was waved through a drop-in and stopped at a course. Every
+	 * pre-charge rail now asks here (1.188.0).
+	 */
+	public static function guest_gate_waived( int $client_id ): bool {
+		if ( $client_id <= 0 ) {
+			return false;
+		}
+
+		if ( 'pending' !== (string) SettingsManager::get( 'booking.guest_waiver_mode', 'require' ) ) {
+			return false;
+		}
+
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- single flag read; table via DbTables.
+		return 1 === (int) $wpdb->get_var(
+			$wpdb->prepare( 'SELECT is_guest FROM %i WHERE id = %d', \GatherGrove\Booking\Models\DbTables::clients(), $client_id )
+		);
+	}
+
+	/**
+	 * The waivers a checkout rail must refuse on: {@see unsigned_waiver_ids_for()}
+	 * with the studio's guest policy applied. Empty when nothing is owed OR the
+	 * guest policy lets this person book now and sign later — in which case the
+	 * fulfilment booking is flagged by BookingService Step 2d and the reminder
+	 * sweep chases the signature.
+	 *
+	 * ⚠ Use this on a GATE only. Anything that reports what is owed (guest-seat
+	 * notes, emails, rosters) keeps calling unsigned_waiver_ids_for(), because a
+	 * waived gate does not mean the waiver is signed.
+	 *
+	 * @return int[]
+	 */
+	public static function gate_unsigned_waiver_ids_for( int $client_id, int $class_id ): array {
+		if ( self::guest_gate_waived( $client_id ) ) {
+			return [];
+		}
+
+		return self::unsigned_waiver_ids_for( $client_id, $class_id );
+	}
+
+	/**
+	 * A client's standing on one waiver, for display: is the latest signature
+	 * valid, when was it made, and when does it stop being valid ('' = never).
+	 * Dates are UTC 'Y-m-d H:i:s' strings, '' when absent.
+	 *
+	 * @return array{valid: bool, signed_at: string, valid_until: string}
+	 */
+	public static function signature_status( int $client_id, int $waiver_id ): array {
+		$sig = $client_id > 0 && $waiver_id > 0 ? WaiverSignature::find_latest( $client_id, $waiver_id ) : null;
+
+		$status = [
+			'valid'       => self::has_valid_signature_row( $sig, $waiver_id ),
+			'signed_at'   => null !== $sig ? (string) ( $sig->signed_at ?? '' ) : '',
+			'valid_until' => '',
+		];
+
+		$valid_for_days = get_post_meta( $waiver_id, 'gg_waiver_valid_for_days', true );
+		if ( '' !== $status['signed_at'] && '' !== $valid_for_days && null !== $valid_for_days && (int) $valid_for_days > 0 ) {
+			$signed_ts = strtotime( $status['signed_at'] . ' UTC' );
+			if ( false !== $signed_ts ) {
+				$status['valid_until'] = gmdate( 'Y-m-d H:i:s', $signed_ts + ( (int) $valid_for_days * DAY_IN_SECONDS ) );
+			}
+		}
+
+		return $status;
+	}
+
+	/**
 	 * Builds the standard gg_waiver_required REST error (403) carrying the
 	 * waiver content, matching the shape BookingsController returns for the
 	 * drop-in flow — every checkout surface renders the same inline signing

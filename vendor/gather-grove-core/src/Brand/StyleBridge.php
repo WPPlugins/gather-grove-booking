@@ -161,9 +161,6 @@ final class StyleBridge {
 	 */
 	public function inline_vars(): string {
 		$palette = $this->resolve_palette();
-		if ( array() === $palette ) {
-			return '';
-		}
 
 		$rules = array();
 		foreach ( $palette as $booking_key => $value ) {
@@ -226,27 +223,38 @@ final class StyleBridge {
 	 * @return string[] Declarations, empty when the background is unset or light.
 	 */
 	private function dark_surface_rules( array $palette ): array {
-		if ( ! isset( $palette['background'] ) || ! $this->is_dark( $palette['background'] ) ) {
+		// Tier 1 (the Brand tab) first; tier 2 (the `gg-brand-*` Elementor
+		// Variables) when the Brand tab left the substrate unset. See
+		// {@see brand_variables()} for why tier 2 has to be read here at all.
+		$variables  = isset( $palette['background'] ) ? array() : $this->brand_variables();
+		$background = $palette['background'] ?? ( $variables['background'] ?? null );
+
+		if ( null === $background || ! $this->is_dark( $background ) ) {
 			return array();
 		}
 
-		$background = $palette['background'];
-		$rules      = array();
+		$rules = array();
 
-		// No Brand-tab field exists for either, so there is nothing to respect.
-		$surfaces = array(
-			'color-surface'        => 0.07,
-			'color-surface-raised' => 0.12,
-		);
-		foreach ( $surfaces as $token => $amount ) {
-			$shade = $this->lighten( $background, $amount );
-			if ( '' !== $shade ) {
-				$rules[] = sprintf( '--gg-%s: %s;', $token, $shade );
+		// The surfaces the page actually shows. A Variable-driven site already
+		// prints its own `--gg-brand-surface*`, which tokens.css consumes, so
+		// only the Brand-tab path (no surface field) has to derive them.
+		$surface = $variables['surface'] ?? '';
+		$raised  = $variables['surface-raised'] ?? $surface;
+
+		if ( '' === $surface ) {
+			// No Brand-tab field exists for either, so there is nothing to respect.
+			$surface = $this->lighten( $background, 0.07 );
+			$raised  = $this->lighten( $background, 0.12 );
+			if ( '' !== $surface ) {
+				$rules[] = sprintf( '--gg-color-surface: %s;', $surface );
+			}
+			if ( '' !== $raised ) {
+				$rules[] = sprintf( '--gg-color-surface-raised: %s;', $raised );
 			}
 		}
 
 		// A fixed warm sand reads as a bright scratch once the page goes dark.
-		if ( ! isset( $palette['border'] ) ) {
+		if ( ! isset( $palette['border'] ) && ! isset( $variables['border'] ) ) {
 			$edge = $this->lighten( $background, 0.20 );
 			if ( '' !== $edge ) {
 				$rules[] = sprintf( '--gg-color-border: %s;', $edge );
@@ -260,14 +268,201 @@ final class StyleBridge {
 		// Muted text is derived from the studio's own text colour rather than a
 		// grey, so it stays in the brand's family; the default #6b675f against a
 		// near-black page is roughly 2:1 and fails outright.
-		if ( ! isset( $palette['text_light'] ) && isset( $palette['text'] ) ) {
-			$muted = $this->mix( $palette['text'], $background, 0.40 );
+		$text       = $palette['text'] ?? ( $variables['text'] ?? null );
+		$text_muted = $palette['text_light'] ?? ( $variables['text-muted'] ?? null );
+		if ( null === $text_muted && null !== $text ) {
+			$muted = $this->mix( $text, $background, 0.40 );
 			if ( '' !== $muted ) {
-				$rules[] = sprintf( '--gg-color-text-muted: %s;', $muted );
+				$rules[]    = sprintf( '--gg-color-text-muted: %s;', $muted );
+				$text_muted = $muted;
+			}
+		}
+
+		if ( '' !== $surface && '' !== $raised ) {
+			$rules = array_merge(
+				$rules,
+				$this->dark_status_rules( $palette, $variables, $background, $surface, $raised, $text_muted )
+			);
+		}
+
+		return $rules;
+	}
+
+	/**
+	 * The status palette and every soft tint, re-derived for a dark page.
+	 *
+	 * 🚨 The bug this exists to prevent (The Paeony, 2026-09-25): surfaces,
+	 * borders and muted text followed the dark brand, but the status hues and
+	 * their `*-soft` fills are fixed light-theme values in tokens.css, and
+	 * `primary-soft` / `accent-soft` mix toward `#fff`. So the calendar's
+	 * "8 spots left" badge — `text-muted` on `muted-soft` — measured **1.53:1**
+	 * (cream on near-white), and "8 spots remaining" — `#4a7c4a` on the page —
+	 * **3.64:1**. Nothing asserted either pair.
+	 *
+	 * 🔑 Each status hue is LIFTED toward white until it clears 4.5:1 against
+	 * both the page and the raised card (hue kept), and each soft fill is that
+	 * hue mixed toward the card the badge actually sits on — not toward white.
+	 * Then the pair itself is asserted: a hue that can't read on its own fill
+	 * is lifted again. Studio-set success / warning / error (Brand tab) are
+	 * respected: the hue is left alone and only its fill is derived.
+	 *
+	 * Concrete hex throughout, never `color-mix()`, for the same reason the
+	 * surfaces are: anything rendered without a browser can use these values.
+	 *
+	 * @param array<string, string> $palette    Brand-tab keys that are set.
+	 * @param array<string, string> $variables  Tier-2 `gg-brand-*` Variables.
+	 * @return string[]
+	 */
+	private function dark_status_rules( array $palette, array $variables, string $background, string $surface, string $raised, ?string $text_muted ): array {
+		$rules      = array();
+		$grounds    = array( $background, $raised );
+		$muted_text = null !== $text_muted && null !== $this->to_rgb( $text_muted ) ? $text_muted : null;
+
+		// token => [ default hue, Brand-tab key or '', fill strength ].
+		$statuses = array(
+			'success' => array( '#4a7c4a', 'success', 0.18 ),
+			'warning' => array( '#c98828', 'warning', 0.18 ),
+			'error'   => array( '#b04646', 'error', 0.18 ),
+			'info'    => array( '#527591', '', 0.18 ),
+			'neutral' => array( '#374151', '', 0.14 ),
+			'muted'   => array( '#8a857a', '', 0.14 ),
+			'violet'  => array( '#5b21b6', '', 0.18 ),
+			'gold'    => array( '#c68e17', '', 0.18 ),
+			'rose'    => array( '#d8a7b1', '', 0.18 ),
+		);
+
+		foreach ( $statuses as $token => $spec ) {
+			list( $default, $brand_key, $strength ) = $spec;
+
+			$studio_set = '' !== $brand_key && isset( $palette[ $brand_key ] );
+			$hue        = $studio_set ? $palette[ $brand_key ] : $this->lift_to_contrast( $default, $grounds );
+			if ( '' === $hue ) {
+				continue;
+			}
+
+			// `.gg-badge` / `--neutral` paint `text-muted` on `muted-soft` /
+			// `neutral-soft`, so those fills are a wash of the muted TEXT (the
+			// colour the badge actually prints), backed off toward the card
+			// until that pair clears AA. Every other fill washes its own hue.
+			$soft = null !== $muted_text && in_array( $token, array( 'muted', 'neutral' ), true )
+				? $this->soft_under( $muted_text, $surface, $strength )
+				: $this->mix( $hue, $surface, 1 - $strength );
+			if ( '' === $soft ) {
+				continue;
+			}
+
+			if ( ! $studio_set ) {
+				// The pair itself: the hue drawn on the fill it is paired with.
+				$hue     = $this->lift_to_contrast( $hue, array( $background, $raised, $soft ) );
+				$rules[] = sprintf( '--gg-color-%s: %s;', $token, $hue );
+			}
+
+			$rules[] = sprintf( '--gg-color-%s-soft: %s;', $token, $soft );
+		}
+
+		// Identity washes: tokens.css mixes these toward #fff, which on a dark
+		// card is a bright slab. Mix toward the card instead.
+		$identity = array(
+			'primary' => array( $palette['primary'] ?? ( $variables['primary'] ?? null ), 0.16 ),
+			'accent'  => array( $palette['accent'] ?? ( $variables['accent'] ?? null ), 0.14 ),
+		);
+		foreach ( $identity as $token => $spec ) {
+			list( $hue, $strength ) = $spec;
+			if ( null === $hue ) {
+				continue;
+			}
+			$soft = $this->soft_under( $hue, $surface, $strength );
+			if ( '' !== $soft ) {
+				$rules[] = sprintf( '--gg-color-%s-soft: %s;', $token, $soft );
 			}
 		}
 
 		return $rules;
+	}
+
+	/**
+	 * A fill of $hue mixed $strength of the way over $surface, backed off toward
+	 * the surface until $hue itself reads on it at AA (or the fill IS the
+	 * surface). '' when either colour is unparseable.
+	 */
+	private function soft_under( string $hue, string $surface, float $strength ): string {
+		for ( $s = $strength; $s > 0.0; $s -= 0.02 ) {
+			$soft = $this->mix( $hue, $surface, 1 - $s );
+			if ( '' === $soft ) {
+				return '';
+			}
+			if ( $this->contrast_ratio( $hue, $soft ) >= 4.5 ) {
+				return $soft;
+			}
+		}
+		// Nothing tinted reads: the fill falls back to the card itself.
+		return $this->mix( $surface, $surface, 0.0 );
+	}
+
+	/**
+	 * Lightens $hex until it clears $min against EVERY ground in $grounds —
+	 * the dark-page counterpart of {@see ensure_contrast()}, which darkens for
+	 * a light one. Lightening moves each channel toward white, so the hue is
+	 * kept. Gives up after 24 steps and returns the lightest tried.
+	 *
+	 * @param string[] $grounds
+	 */
+	private function lift_to_contrast( string $hex, array $grounds, float $min = 4.5 ): string {
+		if ( null === $this->to_rgb( $hex ) ) {
+			return '';
+		}
+
+		$candidate = $hex;
+		for ( $i = 0; $i < 24; $i++ ) {
+			$ok = true;
+			foreach ( $grounds as $ground ) {
+				if ( $this->contrast_ratio( $candidate, $ground ) < $min ) {
+					$ok = false;
+					break;
+				}
+			}
+			if ( $ok ) {
+				return $candidate;
+			}
+			$lighter = $this->lighten( $candidate, 0.08 );
+			if ( '' === $lighter || $lighter === $candidate ) {
+				break;
+			}
+			$candidate = $lighter;
+		}
+
+		return $candidate;
+	}
+
+	/**
+	 * Tier-2 brand Variables (`gg-brand-*`), safe values only.
+	 *
+	 * @return array<string, string> Keyed by label suffix: background, text, surface, …
+	 */
+	private function brand_variables(): array {
+		$variables = class_exists( ElementorGlobals::class ) && method_exists( ElementorGlobals::class, 'brand_variables' )
+			? ElementorGlobals::brand_variables()
+			: array();
+
+		/**
+		 * The `gg-brand-*` Variables the dark-page derivation reads when the
+		 * Brand tab left the substrate unset — tier 2, as values.
+		 *
+		 * @param array<string, string> $variables Label suffix => colour.
+		 */
+		$variables = apply_filters( 'gather_grove/brand/variables', $variables );
+
+		if ( ! is_array( $variables ) ) {
+			return array();
+		}
+
+		$out = array();
+		foreach ( $variables as $key => $value ) {
+			if ( is_string( $key ) && is_string( $value ) && '' !== $value && self::is_safe_value( $value ) ) {
+				$out[ $key ] = trim( $value );
+			}
+		}
+		return $out;
 	}
 
 	/**

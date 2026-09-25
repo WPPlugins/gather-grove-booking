@@ -41,13 +41,15 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 		packagesCache: [],
 		invoiceMode:   false,
 		dropin_price:  '0.00',
+		course_price:  '0.00',
 	};
 
 	var $modal, $contextBar, $clientRow, $sessionRow, $clientSearch, $clientSuggest,
 	    $clientId, $userId, $classSelect, $sessionSelect, $sessionId, $pkgOption,
 	    $existingPkg, $compPkg, $amountRow, $amount, $sendConfirm, $feedback, $submit,
 	    $invoiceToggle, $invoicePanel, $invoiceAmount, $invoiceDesc,
-	    $enrollmentOption, $enrollmentHint, $includePast, $pastNotice;
+	    $enrollmentOption, $enrollmentHint, $includePast, $pastNotice,
+	    $invoiceEnrollmentOption, $amountLabel;
 
 	function cacheEls() {
 		$modal         = $( '#gg-booking-manual-book-modal' );
@@ -77,6 +79,8 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 		$invoiceDesc   = $( '#gg-booking-mb-invoice-description' );
 		$enrollmentOption = $( '#gg-booking-mb-enrollment-option' );
 		$enrollmentHint   = $( '#gg-booking-mb-enrollment-hint' );
+		$invoiceEnrollmentOption = $( '#gg-booking-mb-invoice-enrollment-option' );
+		$amountLabel      = $( '#gg-booking-mb-amount-label' );
 	}
 
 	// -------------------------------------------------------------------------
@@ -97,6 +101,10 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 			$enrollmentOption.hide();
 			$enrollmentHint.text( '' );
 		}
+		if ( $invoiceEnrollmentOption && $invoiceEnrollmentOption.length ) {
+			$invoiceEnrollmentOption.hide();
+		}
+		state.course_price = '0.00';
 
 		$contextBar.hide().empty();
 		$clientSearch.val( '' );
@@ -331,12 +339,16 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 	// Hide the enrollment option and, if it was the active selection, fall
 	// back to the default single-comp method.
 	function hideEnrollmentOption() {
+		if ( $invoiceEnrollmentOption && $invoiceEnrollmentOption.length ) {
+			$invoiceEnrollmentOption.hide();
+		}
 		if ( ! $enrollmentOption || ! $enrollmentOption.length ) {
 			return;
 		}
 		$enrollmentOption.hide();
 		$enrollmentHint.text( '' );
-		if ( 'comp_entire_enrollment' === selectedPaymentMethod() ) {
+		var pmNow = selectedPaymentMethod();
+		if ( 'comp_entire_enrollment' === pmNow || 'invoice_entire_enrollment' === pmNow ) {
 			$( 'input[name="gg_mb_payment"][value="single_comp"]' ).prop( 'checked', true );
 			updatePaymentRowVisibility();
 		}
@@ -379,16 +391,20 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 				$sessionSelect.prop( 'disabled', false ).html( html );
 				onSessionChange();
 
-				// Enrollment course → offer comping the whole course.
-				state.classMode = resp.data.class_mode || 'dropin';
+				// Enrollment course → offer comping or invoicing the whole course.
+				state.classMode    = resp.data.class_mode || 'dropin';
+				state.course_price = String( resp.data.course_price || '0.00' );
 				if ( 'enrollment' === state.classMode && $enrollmentOption.length ) {
 					var n = parseInt( resp.data.enrollment_upcoming_count, 10 ) || 0;
 					$enrollmentHint.text(
-						n > 0
-							? '(' + n + ( 1 === n ? ' upcoming session' : ' upcoming sessions' ) + ')'
-							: '(no upcoming sessions)'
+						n > 1
+							? cfg.i18n.upcomingSessions.replace( '%d', n )
+							: ( 1 === n ? cfg.i18n.upcomingSession : cfg.i18n.noUpcoming )
 					);
 					$enrollmentOption.show();
+					if ( $invoiceEnrollmentOption.length ) {
+						$invoiceEnrollmentOption.show();
+					}
 				} else {
 					hideEnrollmentOption();
 				}
@@ -493,6 +509,17 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 			if ( ! parseFloat( $amount.val() ) ) {
 				$amount.val( state.dropin_price || '0.00' );
 			}
+		} else if ( 'invoice_entire_enrollment' === pm ) {
+			// The whole course bills the course price.
+			$amountRow.show();
+			$amount.val( state.course_price || '0.00' );
+		}
+
+		// One amount field serves five choices — name what it means for the
+		// one picked (owed on an invoice, debited from credit, collected).
+		var labels = ( cfg.i18n && cfg.i18n.amountLabels ) || {};
+		if ( $amountLabel && $amountLabel.length && labels[ pm ] ) {
+			$amountLabel.text( labels[ pm ] );
 		}
 	}
 
@@ -511,7 +538,9 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 
 	// Comp entire enrollment: no single session — the server fans the whole
 	// course out. Sends class_id instead of session_id.
-	function submitCompEnrollment( clientId, userId ) {
+	// Also "Book + Send Invoice" for the whole course (pm =
+	// 'invoice_entire_enrollment'), which sends the amount due.
+	function submitCompEnrollment( clientId, userId, pm ) {
 		var classId = parseInt( $classSelect.val(), 10 ) || state.classId || 0;
 		if ( classId <= 0 ) {
 			showFeedback( cfg.i18n.errSelectSession, true );
@@ -520,16 +549,21 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 
 		$submit.prop( 'disabled', true ).text( cfg.i18n.processing );
 
-		ajaxPost( 'gather_grove_manual_book', {
-			payment_method:    'comp_entire_enrollment',
+		var enrollPayload = {
+			payment_method:    pm || 'comp_entire_enrollment',
 			client_id:         clientId,
 			user_id:           userId || 0,
 			class_id:          classId,
 			send_confirmation: $sendConfirm.is( ':checked' ) ? '1' : '0',
-		} )
+		};
+		if ( 'invoice_entire_enrollment' === pm ) {
+			enrollPayload.amount_paid = parseFloat( $amount.val() ) || 0;
+		}
+
+		ajaxPost( 'gather_grove_manual_book', enrollPayload )
 			.done( function ( resp ) {
 				if ( resp && resp.success ) {
-					showFeedback( ( resp.data && resp.data.message ) || 'Comp enrollment created.', false );
+					showFeedback( ( resp.data && resp.data.message ) || cfg.i18n.enrollmentCreated, false );
 					setTimeout( function () {
 						closeModal();
 						window.location.reload();
@@ -568,8 +602,8 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 			return;
 		}
 
-		if ( 'comp_entire_enrollment' === pm ) {
-			submitCompEnrollment( clientId, userId );
+		if ( 'comp_entire_enrollment' === pm || 'invoice_entire_enrollment' === pm ) {
+			submitCompEnrollment( clientId, userId, pm );
 			return;
 		}
 
@@ -623,7 +657,14 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 			return ajaxPost( 'gather_grove_manual_book', thisPayload )
 				.done( function ( resp ) {
 					if ( resp && resp.success ) {
-						showFeedback( 'Booking created successfully. Booking #' + resp.data.booking_id + '.', false );
+						// The server's message says what else happened —
+						// "Invoice emailed to the client." or that the email
+						// failed — so show it, not a fixed string.
+						var okMsg = ( resp.data && resp.data.message ) || cfg.i18n.bookingCreated;
+						if ( resp.data && resp.data.booking_id ) {
+							okMsg += ' ' + cfg.i18n.bookingNumber.replace( '%d', resp.data.booking_id );
+						}
+						showFeedback( okMsg, false );
 						setTimeout( function () {
 							closeModal();
 							window.location.reload();

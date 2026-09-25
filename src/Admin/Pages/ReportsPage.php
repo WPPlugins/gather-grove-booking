@@ -19,6 +19,7 @@ use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\Services\DemoMode;
 use GatherGrove\Booking\Services\PayAtDoor;
 use GatherGrove\Booking\Services\Reports\DemoFilter;
+use GatherGrove\Booking\Services\Reports\MonthlyInstructorReport;
 use GatherGrove\Booking\Services\TransactionService;
 use GatherGrove\Booking\Utilities\Csv;
 use GatherGrove\Booking\Utilities\CurrencyHelper;
@@ -29,14 +30,25 @@ final class ReportsPage {
 	private const NO_SHOW_MIN_BOOKINGS   = 5;
 	private const TX_PER_PAGE            = 25; // Rows per page of the transaction log.
 
+	/** admin-post actions for the Monthly hours view. */
+	private const MONTHLY_CSV_ACTION  = 'gather_grove_monthly_hours_csv';
+	private const MONTHLY_SEND_ACTION = 'gather_grove_monthly_hours_send';
+
 	public function init(): void {
 		add_action( 'wp_ajax_gather_grove_export_transactions', [ $this, 'export_csv' ] );
+
+		// Monthly instructor hours (1.189.0): CSV download + "send this
+		// report to me now". admin-post, so both work from a plain link/form.
+		
 	}
 
 	public function render(): void {
 		if ( ! current_user_can( 'gg_view_reports' ) ) {
 			wp_die( esc_html__( 'Permission denied.', 'gather-grove-booking' ) );
 		}
+
+		// Monthly hours view (1.189.0) — its own screen under Reports.
+		
 
 		$range     = sanitize_text_field( wp_unslash( $_GET['range'] ?? 'month' ) );
 		$date_from = sanitize_text_field( wp_unslash( $_GET['date_from'] ?? '' ) );
@@ -407,6 +419,10 @@ final class ReportsPage {
 			// online payment and not yet collected. render_kpi_bar() shows it
 			// as a line under the cards when there is any.
 			'owed_at_door'    => PayAtDoor::outstanding( $start, $end ),
+			// Alt payment methods: off-platform money collected in the range,
+			// by how it arrived (cash / check / Venmo / Zelle / Other). Shown
+			// as a caption under the cards, beside the owed line.
+			'collected_offline' => PayAtDoor::collected_by_method( $start, $end ),
 		];
 	}
 
@@ -1398,6 +1414,10 @@ final class ReportsPage {
 
 
 	// ---------------------------------------------------------------------
+	// Monthly hours view (1.189.0)
+	// ---------------------------------------------------------------------
+
+	// ---------------------------------------------------------------------
 	// CSV export (unchanged)
 	// ---------------------------------------------------------------------
 
@@ -1993,16 +2013,25 @@ final class ReportsPage {
 		$owed = $kpis['owed_at_door'] ?? [ 'amount' => 0.0, 'count' => 0 ];
 		if ( (float) $owed['amount'] > 0 ) {
 			echo '<p class="gg-booking-kpi-cards__caption">';
+			echo esc_html( PayAtDoor::owed_caption( CurrencyHelper::format( (float) $owed['amount'], $currency ), (int) $owed['count'] ) );
+			echo '</p>';
+		}
+
+		// Alt payment methods: how the off-platform money in this range came in.
+		$collected = (array) ( $kpis['collected_offline'] ?? [] );
+		if ( [] !== $collected ) {
+			$parts = [];
+			foreach ( $collected as $method => $amount ) {
+				$name = in_array( (string) $method, [ 'venmo', 'zelle', 'other' ], true )
+					? \GatherGrove\Booking\Services\AltPayments::label( (string) $method )
+					: ( 'check' === $method ? __( 'Check', 'gather-grove-booking' ) : __( 'Cash', 'gather-grove-booking' ) );
+				$parts[] = $name . ' ' . CurrencyHelper::format( (float) $amount, $currency );
+			}
+			echo '<p class="gg-booking-kpi-cards__caption">';
 			echo esc_html( sprintf(
-				/* translators: 1: amount owed, 2: number of bookings */
-				_n(
-					'Still to collect at the door: %1$s on %2$d booking in this range. It counts as revenue once it is marked paid.',
-					'Still to collect at the door: %1$s across %2$d bookings in this range. It counts as revenue once it is marked paid.',
-					(int) $owed['count'],
-					'gather-grove-booking'
-				),
-				CurrencyHelper::format( (float) $owed['amount'], $currency ),
-				(int) $owed['count']
+				/* translators: %s: comma-separated list such as "Venmo $120.00, Cash $40.00" */
+				__( 'Collected off-platform in this range: %s.', 'gather-grove-booking' ),
+				implode( ', ', $parts )
 			) );
 			echo '</p>';
 		}
@@ -2985,6 +3014,23 @@ final class ReportsPage {
 			<?php
 		endforeach;
 		Ui::table_close();
+		Ui::card_close();
+		?>
+
+		<?php /* Monthly hours — who taught what, hours, days, subs (1.189.0) */ ?>
+		<?php
+		$this->drilldown_card_open(
+			__( 'Monthly hours', 'gather-grove-booking' ),
+			__( 'Per-instructor hours for a calendar month: who taught what, the days they worked and who subbed for whom. Emailed to managers on the 1st, with a CSV for payroll.', 'gather-grove-booking' ),
+			false
+		);
+		?>
+			<p>
+				<a class="button button-primary" href="<?php echo esc_url( add_query_arg( [ 'page' => 'gg-booking-reports', 'view' => 'monthly-hours' ], admin_url( 'admin.php' ) ) ); ?>">
+					<?php esc_html_e( 'Open monthly hours', 'gather-grove-booking' ); ?>
+				</a>
+			</p>
+		<?php
 		Ui::card_close();
 		?>
 

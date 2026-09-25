@@ -408,6 +408,10 @@ final class Plugin {
 		// query that a callback might trigger.
 		add_action( 'init', [ $this->get( CronManager::class ), 'init' ], 5 );
 
+		// `wp gather-grove report monthly` (1.189.0) — the monthly
+		// instructor hours report from the command line. Inert off WP-CLI.
+		
+
 		// Admin-bar "Switch View" dropdown for users with multiple roles.
 		RoleSwitcher::register();
 
@@ -460,6 +464,12 @@ final class Plugin {
 		// Forms (the action never fires) and inert on a site whose waivers
 		// name no form (the reverse lookup returns nothing).
 		$this->get( FormWaiverBridge::class )->register_hooks();
+
+		// Waiver gaps (1.188.0): the sign-ahead page ([gather_grove_waiver])
+		// and the "⚠ Waiver pending" clean-up that runs on every signature,
+		// whatever route it came by. Free, like waivers themselves.
+		( new \GatherGrove\Booking\Frontend\WaiverSignAheadShortcode() )->register_hooks();
+		\GatherGrove\Booking\Services\WaiverPendingNotes::register();
 
 		// Recording eligibility for Courses' requires_attendance / cohort_only
 		// policies (issue #234). A filter Courses applies at read time; with

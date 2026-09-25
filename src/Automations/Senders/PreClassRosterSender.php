@@ -53,7 +53,7 @@ final class PreClassRosterSender extends AutomationSender {
 	private array $details = [];
 
 	/**
-	 * @var array<int, array{name:string, is_first_time:bool, notes:string}>
+	 * @var array<int, array{name:string, is_first_time:bool, notes:string, owes_waiver:bool}>
 	 */
 	private array $attendees = [];
 
@@ -152,6 +152,13 @@ final class PreClassRosterSender extends AutomationSender {
 			)
 		);
 
+		// Who still owes a signature — the shared live verdict the admin and
+		// instructor rosters use (1.188.0), read at dispatch time like the
+		// roster itself so a signature collected overnight is not reported.
+		$owing_waiver = \GatherGrove\Booking\Services\WaiverComplianceService::owing_client_ids(
+			array_map( static fn( object $r ): int => (int) ( $r->client_id ?? 0 ), (array) $rows )
+		);
+
 		foreach ( (array) $rows as $row ) {
 			$client_id = (int) ( $row->client_id ?? 0 );
 			$name      = (string) ( $row->guest_name ?? '' );
@@ -183,10 +190,16 @@ final class PreClassRosterSender extends AutomationSender {
 				$name = __( '(name not provided)', 'gather-grove-booking' );
 			}
 
+			// The booking-time "⚠ Waiver pending" line is dropped from the
+			// notes shown here: it was true when the booking was made and may
+			// not be now. The live flag below replaces it.
+			$notes = \GatherGrove\Booking\Services\WaiverPendingNotes::strip( (string) ( $row->notes ?? '' ) );
+
 			$this->attendees[] = [
 				'name'          => $name,
 				'is_first_time' => $is_first,
-				'notes'         => (string) ( $row->notes ?? '' ),
+				'notes'         => (string) $notes,
+				'owes_waiver'   => $client_id > 0 && isset( $owing_waiver[ $client_id ] ),
 			];
 		}
 
@@ -253,13 +266,27 @@ final class PreClassRosterSender extends AutomationSender {
 		// asterisk.
 		if ( $count > 0 ) {
 			$details[] = [ 'label' => '', 'value' => str_repeat( '─', 18 ) ];
+			$anyone_owes = false;
 			foreach ( $this->attendees as $a ) {
 				$prefix = $a['is_first_time'] ? '★ ' : '';
 				$value  = $prefix . $a['name'];
+				if ( $a['owes_waiver'] ) {
+					$value      .= ' — ' . __( '⚠ owes a waiver', 'gather-grove-booking' );
+					$anyone_owes = true;
+				}
 				if ( '' !== $a['notes'] ) {
 					$value .= ' — ' . $a['notes'];
 				}
 				$details[] = [ 'label' => __( 'Attendee', 'gather-grove-booking' ), 'value' => $value ];
+			}
+
+			// A details row rather than the sign-off, so a studio's custom
+			// sign-off text cannot hide it.
+			if ( $anyone_owes ) {
+				$details[] = [
+					'label' => '',
+					'value' => __( '⚠ Owes a waiver: they have not signed yet — please collect a signature at the door before class.', 'gather-grove-booking' ),
+				];
 			}
 		}
 

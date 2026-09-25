@@ -33,6 +33,7 @@ use GatherGrove\Booking\Services\CapacityService;
 use GatherGrove\Booking\Services\ClientService;
 use GatherGrove\Booking\Services\DemoMode;
 use GatherGrove\Booking\Services\PackageService;
+use GatherGrove\Booking\Services\AltPayments;
 use GatherGrove\Booking\Services\PayAtDoor;
 use GatherGrove\Booking\Services\PromoCodeService;
 use GatherGrove\Booking\Services\PromoGrantService;
@@ -779,6 +780,47 @@ final class BookingsController {
 			$payment_required = false;
 		}
 
+		// Alt payment methods (docs/alt-payment-methods-spec.md §4). The booker
+		// chose Venmo / Zelle / Other instead of a card: honoured only on a
+		// plain priced drop-in, and only for a method the studio has enabled.
+		// Anything else is refused outright — never a silent fall-through to a
+		// card charge the booker didn't choose, or to a free booking.
+		$alt_method_raw = sanitize_key( (string) ( $request->get_param( 'alt_method' ) ?? '' ) );
+		$alt_method     = '';
+		if ( '' !== $alt_method_raw ) {
+			$alt_method = AltPayments::requested( $alt_method_raw );
+			// Nothing to pay (a pay-what-you-want class booked at $0, or a promo
+			// that zeroed the price): the booking is simply free, whichever way
+			// the booker said they'd pay. An enabled method is dropped, not
+			// refused — 1.190.0 returned 400 here for a $0 PWYW booking with
+			// Venmo still selected. An unknown / disabled method still is.
+			if ( '' !== $alt_method && $amount <= 0.00 ) {
+				$alt_method_raw = '';
+				$alt_method     = '';
+			}
+		}
+		if ( '' !== $alt_method_raw ) {
+			$alt_plain_dropin = $amount > 0.00
+				&& ! $pay_with_balance
+				&& ! $pay_with_balance_and_card
+				&& 'package' !== $booking_type
+				&& 'package' !== $requested_payment_method
+				&& empty( $client_package_id )
+				&& '' === $payment_intent_id;
+			if ( '' === $alt_method || ! $alt_plain_dropin ) {
+				return new \WP_Error(
+					'gg_alt_method_unavailable',
+					__( 'That payment option isn\'t available for this booking. Please choose another way to pay.', 'gather-grove-booking' ),
+					[ 'status' => 400 ]
+				);
+			}
+			if ( ! DemoMode::should_stamp_demo( $session_id ) ) {
+				// Off the card path: the booking lands owed (pay-at-the-door
+				// shape) with pay_via recording the method.
+				$payment_required = false;
+			}
+		}
+
 		// Owned-credit backstop (rule 153). A card-funded self booking whose
 		// booked person already owns a valid covering pass gets a 409 prompt
 		// instead of a silent charge. The front-end's owned-credit detection is
@@ -931,7 +973,7 @@ final class BookingsController {
 			&& 'package' !== $requested_payment_method
 			&& empty( $client_package_id )
 			&& ! DemoMode::should_stamp_demo( $session_id )
-			&& PayAtDoor::applies( (float) $amount, null !== PaymentManager::get_active() );
+			&& ( '' !== $alt_method || PayAtDoor::applies( (float) $amount, null !== PaymentManager::get_active() ) );
 
 		// Create the booking first (seat is held; payment pending).
 		$service = new BookingService();
@@ -989,6 +1031,7 @@ final class BookingsController {
 					? 'balance'
 					: ( $payment_required ? 'stripe' : ( $pay_at_door ? PayAtDoor::METHOD : null ) ) ),
 			'transaction_id'    => $pay_with_balance_and_card ? $split_card_pi_id : null,
+			'pay_via'           => $pay_at_door && '' !== $alt_method ? $alt_method : null,
 			'notes'             => $notes,
 			'tnc_accepted'      => $tnc_accepted,
 		] );
@@ -1058,28 +1101,18 @@ final class BookingsController {
 
 			// Waiver-required gate: return waiver content so the frontend
 			// can render inline signing UI without a second request.
+			//
+			// Built by the SAME helper the course / pack / appointment rails
+			// use (1.188.0). This site used to assemble the payload by hand and
+			// so never carried `form_url`, which left a form-backed waiver on
+			// a drop-in with a "Review & Sign" that had nowhere to go. The
+			// helper also swaps the gate's internal client_id for the
+			// short-lived signing credential (wp.org Round 7).
 			if ( 'waiver_required' === ( $result['error_code'] ?? '' ) ) {
-				$waivers_for_display = [];
-				foreach ( ( $result['data']['waiver_ids'] ?? [] ) as $wid ) {
-					$waiver = \GatherGrove\Booking\Services\WaiverService::get_waiver_for_display( (int) $wid );
-					if ( null !== $waiver ) {
-						$waivers_for_display[] = $waiver;
-					}
-				}
-
-				return new \WP_Error(
-					'gg_waiver_required',
-					__( 'Please sign the required waiver(s) before booking.', 'gather-grove-booking' ),
-					[
-						'status'  => 403,
-						'waivers' => $waivers_for_display,
-						// Swaps the gate's internal client_id for the short-lived
-						// signing credential the logged-out booker echoes back to
-						// /waivers/{id}/sign (wp.org Round 7).
-						'data'    => \GatherGrove\Booking\Services\WaiverService::attach_sign_token(
-							(array) ( $result['data'] ?? [] )
-						),
-					]
+				return \GatherGrove\Booking\Services\WaiverService::rest_waiver_required_error(
+					array_map( 'intval', (array) ( $result['data']['waiver_ids'] ?? [] ) ),
+					(int) ( $result['data']['class_id'] ?? 0 ),
+					(int) ( $result['data']['client_id'] ?? 0 )
 				);
 			}
 
@@ -1168,6 +1201,17 @@ final class BookingsController {
 		// settles normally (charge-then-refund contract) — only the client
 		// confirmation email defers until approval (F7 guard below).
 		$booking_created = in_array( $result['status'], [ 'confirmed', 'pending_approval' ], true );
+
+		// Alt payment methods (spec §4): hand the browser what to show — the
+		// Venmo link, the Zelle recipient, the Other instructions — so the
+		// success state becomes a pay panel. Read back from the stored row,
+		// so a demo / free resolution inside BookingService yields nothing.
+		if ( $booking_created && '' !== $alt_method ) {
+			$alt_payment = AltPayments::for_booking( (int) $result['booking_id'] );
+			if ( null !== $alt_payment ) {
+				$response_data['alt_payment'] = $alt_payment;
+			}
+		}
 
 		// Split payment success (rule 85): the card was captured pre-booking and
 		// the balance portion was debited inside BookingService's transaction
@@ -2143,6 +2187,15 @@ final class BookingsController {
 				'required'          => false,
 				'sanitize_callback' => 'absint',
 				'default'           => 0,
+			],
+			// Alt payment methods (docs/alt-payment-methods-spec.md §4): pay a
+			// priced drop-in by Venmo / Zelle / the studio's Other method
+			// instead of a card. Validated against the studio's settings in
+			// create_booking(); an unknown or disabled value is a 400.
+			'alt_method' => [
+				'required'          => false,
+				'sanitize_callback' => 'sanitize_key',
+				'default'           => '',
 			],
 			'promo_id' => [
 				'required'          => false,

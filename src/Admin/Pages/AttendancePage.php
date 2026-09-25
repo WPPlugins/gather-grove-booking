@@ -130,6 +130,7 @@ final class AttendancePage {
 				        b.booking_type,
 				        b.payment_status,
 				        b.payment_method,
+				        b.pay_via,
 				        b.amount_paid,
 				        b.total_amount,
 				        b.client_package_id,
@@ -326,12 +327,10 @@ final class AttendancePage {
 			// Who on this roster still owes a signature — asked ONCE for the
 			// whole roster (a handful of statements per active waiver) rather
 			// than per attendee, where it was ~5 statements a head.
-			$owed_waivers = [];
-			if ( class_exists( '\GatherGrove\Booking\Services\WaiverComplianceService' ) ) {
-				$owed_waivers = \GatherGrove\Booking\Services\WaiverComplianceService::waivers_owed_by_many(
-					array_map( static fn( object $a ): int => (int) ( $a->client_id ?? 0 ), $attendees )
-				);
-			}
+			// Shared with the instructor roster + pre-class email (1.188.0).
+			$owing_waiver = \GatherGrove\Booking\Services\WaiverComplianceService::owing_client_ids(
+				array_map( static fn( object $a ): int => (int) ( $a->client_id ?? 0 ), $attendees )
+			);
 
 			foreach ( $attendees as $attendee ) :
 				$name  = ! empty( $attendee->client_id )
@@ -374,7 +373,7 @@ final class AttendancePage {
 				// signatures themselves, so it cannot drift out of step with a waiver
 				// that was signed, superseded, or retired since the booking was made.
 				$owes_waiver = ! empty( $attendee->client_id )
-					&& array() !== ( $owed_waivers[ (int) $attendee->client_id ] ?? array() );
+					&& isset( $owing_waiver[ (int) $attendee->client_id ] );
 
 				try {
 					$checkin_display = ! empty( $attendee->checked_in_at )
@@ -401,6 +400,7 @@ final class AttendancePage {
 							'id'             => $booking_id,
 							'payment_method' => $attendee->payment_method,
 							'payment_status' => $attendee->payment_status,
+							'pay_via'        => $attendee->pay_via ?? null,
 						],
 						$owed_at_door
 					);
@@ -438,9 +438,8 @@ final class AttendancePage {
 						if ( $owed_at_door > 0 ) {
 							printf(
 								'<span class="gg-booking-balance-due">%s</span>',
-								esc_html( sprintf(
-									/* translators: %s: amount owed */
-									__( '%s due at the door', 'gather-grove-booking' ),
+								esc_html( PayAtDoor::due_label(
+									$attendee,
 									CurrencyHelper::format( $owed_at_door, (string) SettingsManager::get( 'general.currency', 'USD' ) )
 								) )
 							);

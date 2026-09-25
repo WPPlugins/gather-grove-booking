@@ -52,6 +52,7 @@ final class SettingsManager {
 		'general.currency'                     => 'USD',
 		'general.date_format'                  => 'F j, Y',
 		'general.time_format'                  => 'g:i a',
+		'general.duration_display'             => 'auto',
 		'general.demo_nightly_cleanup'         => 'off',
 		'general.magic_login'                  => 'members',
 		'booking.cancellation_window_hours'    => 24,
@@ -72,8 +73,20 @@ final class SettingsManager {
 		// before, a nudge an hour ahead. 0 turns the bell one off.
 		'booking.reminder_lead_minutes'        => 60,
 		'payments.currency'                    => 'USD',
+		// Alt payment methods (docs/alt-payment-methods-spec.md §2, §6): the
+		// unpaid-seat release is OFF, and 24 hours once a studio turns it on.
+		'payments.alt_release_enabled'         => '0',
+		'payments.alt_release_hours'           => 24,
+		'payments.alt_in_person_enabled'       => '0',
 		'general.invoice_expiry_days'          => 30,
+		// Waiver reminders (1.188.0): the daily sweep that emails a signing
+		// link to clients booked in the next N days without a valid waiver.
+		'general.waiver_auto_reminders'        => '1',
+		'general.waiver_reminder_days_ahead'   => 7,
 		'invoice.number_sequence'              => '0',
+		// Monthly instructor hours report (1.189.0): on unless the studio
+		// turns it off under Settings → Notifications.
+		'notifications.monthly_instructor_report' => '1',
 	);
 
 	/**

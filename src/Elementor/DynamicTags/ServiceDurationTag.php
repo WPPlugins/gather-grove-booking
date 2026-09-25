@@ -8,6 +8,8 @@ declare( strict_types=1 );
 
 namespace GatherGrove\Booking\Elementor\DynamicTags;
 
+use GatherGrove\Booking\Utilities\DurationFormatter;
+
 defined( 'ABSPATH' ) || exit;
 
 final class ServiceDurationTag extends \Elementor\Core\DynamicTags\Tag {
@@ -48,10 +50,6 @@ final class ServiceDurationTag extends \Elementor\Core\DynamicTags\Tag {
 			return;
 		}
 
-		echo esc_html( sprintf(
-			/* translators: %d: minutes */
-			_n( '%d minute', '%d minutes', $minutes, 'gather-grove-booking' ),
-			$minutes
-		) );
+		echo esc_html( DurationFormatter::format( $minutes ) );
 	}
 }

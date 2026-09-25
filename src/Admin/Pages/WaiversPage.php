@@ -25,6 +25,7 @@ namespace GatherGrove\Booking\Admin\Pages;
 defined( 'ABSPATH' ) || exit;
 
 use GatherGrove\Booking\Admin\Ui;
+use GatherGrove\Booking\Models\WaiverReminder;
 use GatherGrove\Booking\Notifications\WaiverReminderEmail;
 use GatherGrove\Booking\Services\WaiverComplianceService;
 use GatherGrove\Booking\Utilities\Csv;
@@ -38,6 +39,13 @@ final class WaiversPage {
 	private const PER_PAGE = 50;
 
 	private const TABLE_ID = 'gg-booking-waiver-compliance-table';
+
+	/**
+	 * Reminder history for the rows on screen, keyed by client id (1.188.0).
+	 *
+	 * @var array<int, array{count:int, last:string}>
+	 */
+	private array $reminders = [];
 
 	/** Viewing the roster. Same bar as the Clients list it sits beside. */
 	private const CAP_VIEW = 'gg_manage_clients';
@@ -265,6 +273,14 @@ final class WaiversPage {
 			);
 		}
 
+		// One ledger read for the page: who has already been chased for the
+		// waiver's CURRENT version, so staff can see the automatic reminders
+		// (and their own) before sending another.
+		$this->reminders = WaiverReminder::summary_for(
+			array_map( static fn( array $i ): int => (int) $i['client_id'], $items ),
+			$waiver_id
+		);
+
 		foreach ( $items as $item ) {
 			$this->render_row( $item );
 		}
@@ -344,6 +360,7 @@ final class WaiversPage {
 
 		echo '<td>';
 		Ui::muted( WaiverComplianceService::reason_label( (string) $item['reason'] ) );
+		$this->reminder_note( $client_id );
 		echo '</td>';
 
 		echo '<td>';
@@ -433,9 +450,44 @@ final class WaiversPage {
 		}
 	}
 
+	/**
+	 * "Reminded 2× · last Sep 20" — the ledger for this waiver's current
+	 * version, automatic and manual together.
+	 */
+	private function reminder_note( int $client_id ): void {
+		$history = $this->reminders[ $client_id ] ?? null;
+		if ( null === $history || $history['count'] <= 0 ) {
+			return;
+		}
+
+		try {
+			$last = DateTimeHelper::to_local(
+				DateTimeHelper::from_db( $history['last'] ),
+				DateTimeHelper::get_site_timezone()
+			)->format( 'M j' );
+		} catch ( \Throwable ) {
+			$last = substr( $history['last'], 0, 10 );
+		}
+
+		echo '<br />';
+		Ui::muted(
+			sprintf(
+				/* translators: 1: number of reminder emails sent, 2: date of the last one */
+				__( 'Reminded %1$d× · last %2$s', 'gather-grove-booking' ),
+				$history['count'],
+				$last
+			)
+		);
+	}
+
 	private function contact_cell( string $email ): void {
 		if ( '' === $email ) {
 			Ui::badge( __( 'No email on file', 'gather-grove-booking' ), 'error' );
+			// The automatic reminder skips these people, so this list is the
+			// only place they surface. Say so, rather than let staff assume
+			// the daily sweep has it covered.
+			echo '<br />';
+			Ui::muted( __( 'Not reminded by email — collect in person or record a paper signature.', 'gather-grove-booking' ) );
 
 			return;
 		}
@@ -653,11 +705,16 @@ final class WaiversPage {
 				continue;
 			}
 
-			if ( $mail->send() ) {
+			$ok = $mail->send();
+			if ( $ok ) {
 				++$sent;
 			} else {
 				++$failed;
 			}
+
+			// Into the same ledger the daily sweep uses: a hand-sent reminder
+			// holds the automatic one off for the spacing window.
+			WaiverReminder::record( $client_id, $mail->get_waiver_ids(), WaiverReminder::TRIGGER_MANUAL, $ok, $mail->get_recipient() );
 		}
 
 		Logger::info( 'Waiver reminders sent from the compliance screen.', [

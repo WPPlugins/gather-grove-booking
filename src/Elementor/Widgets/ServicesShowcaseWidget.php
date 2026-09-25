@@ -41,6 +41,7 @@ use GatherGrove\Booking\Services\DepositCalculator;
 use GatherGrove\Booking\Utilities\CurrencyHelper;
 use GatherGrove\Booking\Utilities\LabelHelper;
 use GatherGrove\Booking\Utilities\ServiceDescription;
+use GatherGrove\Booking\Utilities\DurationFormatter;
 
 final class ServicesShowcaseWidget extends \Elementor\Widget_Base {
 
@@ -751,11 +752,7 @@ final class ServicesShowcaseWidget extends \Elementor\Widget_Base {
 		// Meta line: duration · price · deposit.
 		$meta = [];
 		if ( 'yes' === ( $settings['show_duration'] ?? 'yes' ) && $duration > 0 ) {
-			$meta[] = sprintf(
-				/* translators: %d: minutes */
-				_n( '%d min', '%d min', $duration, 'gather-grove-booking' ),
-				$duration
-			);
+			$meta[] = DurationFormatter::format( $duration );
 		}
 		if ( 'yes' === ( $settings['show_price'] ?? 'yes' ) ) {
 			$meta[] = $price > 0 ? CurrencyHelper::format( $price, $currency ) : esc_html__( 'Free', 'gather-grove-booking' );
@@ -893,9 +890,9 @@ final class ServicesShowcaseWidget extends \Elementor\Widget_Base {
 		printf( '<div class="%s">', esc_attr( $this->showcase_classes( $mode, $settings ) ) );
 
 		$samples = [
-			[ 'name' => 'Reiki Session',  'duration' => '60 min', 'price' => '$90',  'deposit' => 'Deposit $45', 'desc' => 'A restorative energy-balancing session in a calm, private room with a certified practitioner who tailors each visit to you.' ],
-			[ 'name' => 'Private Lesson', 'duration' => '45 min', 'price' => '$70',  'deposit' => '',            'desc' => 'One-on-one coaching tailored to your goals and pace, building real skills step by step.' ],
-			[ 'name' => 'Discovery Call', 'duration' => '20 min', 'price' => 'Free', 'deposit' => '',            'desc' => 'A quick intro chat to see if we are a good fit before you book anything.' ],
+			[ 'name' => 'Reiki Session',  'duration' => DurationFormatter::format( 60 ), 'price' => '$90',  'deposit' => 'Deposit $45', 'desc' => 'A restorative energy-balancing session in a calm, private room with a certified practitioner who tailors each visit to you.' ],
+			[ 'name' => 'Private Lesson', 'duration' => DurationFormatter::format( 45 ), 'price' => '$70',  'deposit' => '',            'desc' => 'One-on-one coaching tailored to your goals and pace, building real skills step by step.' ],
+			[ 'name' => 'Discovery Call', 'duration' => DurationFormatter::format( 20 ), 'price' => 'Free', 'deposit' => '',            'desc' => 'A quick intro chat to see if we are a good fit before you book anything.' ],
 		];
 		$count = ( 'featured' === $mode ) ? 1 : 3;
 		for ( $i = 0; $i < $count; $i++ ) {

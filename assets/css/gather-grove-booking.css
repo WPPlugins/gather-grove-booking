@@ -260,6 +260,12 @@
 .gg-booking-btn.gg-booking-btn--primary {
 	background-color: var(--gg-color-primary);
 	color: var(--gg-color-surface);
+	/* booking#285: base `.gg-booking-btn` sets this at (0,1,0), which TIES
+	   Hello Elementor's `[type=button] { border: 1px solid #c36 }` and loses on
+	   load order — every primary <button> on a Hello site wore a pink outline
+	   (measured: 5 visible on the dev Memberships page). Re-asserted here at
+	   (0,2,0). The theme-reset audit is bin/audit-theme-reset.py. */
+	border-color: transparent;
 }
 
 /* Editor force-state preview: an ancestor .gg-force-{hover|focus|selected}
@@ -723,6 +729,20 @@
 	font-size: 15px;
 	font-weight: 600;
 	cursor: pointer;
+}
+
+/* booking#285 theme-reset armor. The submit is a <button> that also carries
+   .gg-booking-btn--primary / --secondary (which own its colours at 0,2,0).
+   Its OWN rule above is (0,1,0): on a Hello Elementor site the theme's
+   `[type=submit]` reset out-orders it, so padding, radius, weight and size
+   snapped to Hello's. Same declarations, self-paired to (0,2,0); colours are
+   deliberately NOT repeated here so the secondary variant keeps its own. */
+.gg-booking-booking-form__submit.gg-booking-booking-form__submit {
+	padding: 12px 20px;
+	border: none;
+	border-radius: 4px;
+	font-size: 15px;
+	font-weight: 600;
 }
 
 /* Third instance of the hover-leaves-its-own-hue defect — see the base rule. */
@@ -2564,7 +2584,7 @@ img.gg-booking-package-card__img {
 	gap: 6px;
 }
 
-.gg-booking-package-card__qty-btn {
+.gg-booking-package-card__qty-btn.gg-booking-package-card__qty-btn {
 	width: 34px;
 	height: 34px;
 	border: 1px solid var(--gg-color-border, #d1d5db);
@@ -2576,7 +2596,7 @@ img.gg-booking-package-card__img {
 	cursor: pointer;
 }
 
-.gg-booking-package-card__qty-btn:disabled {
+.gg-booking-package-card__qty-btn.gg-booking-package-card__qty-btn:disabled {
 	opacity: 0.4;
 	cursor: not-allowed;
 }
@@ -3053,7 +3073,7 @@ body.gg-modal-lock {
 	width: 100%;
 }
 
-.gg-booking-btn--outline {
+.gg-booking-btn.gg-booking-btn--outline {
 	background: transparent;
 	color: var(--gg-color-primary);
 	border: 1px solid var(--gg-color-primary);
@@ -3065,7 +3085,7 @@ body.gg-modal-lock {
 	transition: background 0.15s, color 0.15s;
 }
 
-.gg-booking-btn--outline:hover {
+.gg-booking-btn.gg-booking-btn--outline:hover {
 	background: var(--gg-color-primary);
 	color: var(--gg-color-surface);
 }
@@ -3241,7 +3261,7 @@ body.gg-modal-lock {
 	font-style: italic;
 }
 
-.gg-booking-btn--sm {
+.gg-booking-btn.gg-booking-btn--sm {
 	padding: 4px 12px;
 	font-size: 12px;
 }
@@ -3882,24 +3902,37 @@ body.gg-modal-lock {
 	justify-content: var( --gg-tabs-justify, flex-start );
 }
 
-.gg-booking-dashboard__tab {
+/* 🚨 Scoped under the strip (0,2,0), not a bare single class. The tabs are
+   <button type="button">, and Hello Elementor's reset.css — the recommended
+   theme, and it loads AFTER this file — styles `[type=button], button` at
+   (0,1,0): `border: 1px solid #c36`, `color: #c36`, `border-radius: 3px`,
+   `padding: .5rem 1rem`, and a `#c36` background on hover. A single-class
+   rule TIES that and loses on load order, so every tab got a pink outline and
+   a pink hover (booking#285, measured on The Paeony 2026-09-25). The hover
+   below re-asserts the transparent background for the same reason. */
+.gg-booking-dashboard__tabs .gg-booking-dashboard__tab {
 	background: none;
 	border: none;
 	border-bottom: 2px solid transparent;
+	border-radius: 0;
+	box-shadow: none;
 	margin-bottom: 6px;
 	padding: 10px 20px;
 	font-size: 14px;
 	font-weight: 500;
+	text-transform: none;
 	color: var( --gg-color-text-muted );
 	cursor: pointer;
 	transition: color 0.15s ease, border-color 0.15s ease;
 }
 
-.gg-booking-dashboard__tab:hover {
+.gg-booking-dashboard__tabs .gg-booking-dashboard__tab:hover,
+.gg-booking-dashboard__tabs .gg-booking-dashboard__tab:focus {
+	background: none;
 	color: var( --gg-color-text );
 }
 
-.gg-booking-dashboard__tab--active {
+.gg-booking-dashboard__tabs .gg-booking-dashboard__tab--active {
 	color: var( --gg-color-primary );
 	border-bottom-color: var( --gg-color-primary );
 }
@@ -3920,24 +3953,30 @@ body.gg-modal-lock {
 	margin-bottom: 24px;
 }
 
-.gg-booking-instructor-dashboard__tab {
+/* Scoped for the same reason as the client dashboard tabs above (booking#285). */
+.gg-booking-instructor-dashboard__tabs .gg-booking-instructor-dashboard__tab {
 	background: none;
 	border: none;
 	border-bottom: 2px solid transparent;
+	border-radius: 0;
+	box-shadow: none;
 	margin-bottom: 6px;
 	padding: 10px 20px;
 	font-size: 14px;
 	font-weight: 500;
+	text-transform: none;
 	color: var( --gg-color-text-muted );
 	cursor: pointer;
 	transition: color 0.15s ease, border-color 0.15s ease;
 }
 
-.gg-booking-instructor-dashboard__tab:hover {
+.gg-booking-instructor-dashboard__tabs .gg-booking-instructor-dashboard__tab:hover,
+.gg-booking-instructor-dashboard__tabs .gg-booking-instructor-dashboard__tab:focus {
+	background: none;
 	color: var( --gg-color-text );
 }
 
-.gg-booking-instructor-dashboard__tab--active {
+.gg-booking-instructor-dashboard__tabs .gg-booking-instructor-dashboard__tab--active {
 	color: var( --gg-color-primary );
 	border-bottom-color: var( --gg-color-primary );
 }
@@ -4469,6 +4508,25 @@ body.gg-modal-lock {
 	white-space: nowrap;
 }
 
+/* "Owes a waiver" (1.188.0) — the same live verdict as the admin roster's
+   badge. A pill under the name so it survives the ellipsised name line. */
+.gg-booking-roster-row__waiver {
+	align-self: flex-start;
+	font-size: 11px;
+	font-weight: 600;
+	line-height: 1.4;
+	padding: 1px 8px;
+	border-radius: 999px;
+	background: color-mix( in srgb, var( --gg-color-warning ) 18%, transparent );
+	color: var( --gg-color-warning );
+}
+
+.gg-booking-instructor-dashboard__waiver-hint {
+	margin: 8px 0 0;
+	font-size: 12px;
+	color: var( --gg-color-text-muted );
+}
+
 .gg-booking-roster-row__contact {
 	display: flex;
 	flex-wrap: wrap;
@@ -4761,7 +4819,7 @@ a.gg-booking-inbox__main:focus-visible .gg-booking-inbox__title {
 	color: var( --gg-color-text-muted );
 }
 
-.gg-booking-inbox__dismiss {
+.gg-booking-inbox__dismiss.gg-booking-inbox__dismiss {
 	flex: none;
 	border: 0;
 	background: transparent;
@@ -4773,7 +4831,7 @@ a.gg-booking-inbox__main:focus-visible .gg-booking-inbox__title {
 	border-radius: 4px;
 }
 
-.gg-booking-inbox__dismiss:hover {
+.gg-booking-inbox__dismiss.gg-booking-inbox__dismiss:hover {
 	background: var( --gg-color-border );
 	color: var( --gg-color-text );
 }
@@ -4794,7 +4852,7 @@ a.gg-booking-inbox__main:focus-visible .gg-booking-inbox__title {
 	border-top: 1px dashed var( --gg-color-border );
 }
 
-.gg-booking-walkin__toggle {
+.gg-booking-walkin__toggle.gg-booking-walkin__toggle {
 	font-size: 13px;
 }
 
@@ -4887,7 +4945,7 @@ a.gg-booking-inbox__main:focus-visible .gg-booking-inbox__title {
 	border-top: 1px dashed var( --gg-color-border );
 }
 
-.gg-booking-message-class__toggle {
+.gg-booking-message-class__toggle.gg-booking-message-class__toggle {
 	font-size: 13px;
 }
 
@@ -6065,12 +6123,23 @@ a.gg-booking-inbox__main:focus-visible .gg-booking-inbox__title {
 .gg-booking-btn.gg-booking-book-now-button {
 	display: inline-block;
 	width: auto;
+	/* booking#285 theme-reset armor: the DISABLED state renders a <button>, and
+	   on a Hello Elementor site the theme's `[type=button]` reset out-orders the
+	   single-class rule above — a pink-outlined, unpadded "No Upcoming Sessions".
+	   Same declarations as above, at (0,2,0). Hover/disabled rules below are
+	   also (0,2,0) and later, so they still win. */
+	padding: 14px 28px;
+	border: 1px solid transparent;
+	border-radius: 4px;
+	background-color: var(--gg-color-primary);
+	color: var(--gg-color-surface);
+	font-weight: 600;
 }
 
 /* Fourth instance of the hover-leaves-its-own-hue defect — see the base rule.
    This is the one Rob actually reported: the Appointment CTA. */
-.gg-booking-book-now-button:hover,
-.gg-booking-book-now-button:focus {
+.gg-booking-btn.gg-booking-book-now-button:hover,
+.gg-booking-btn.gg-booking-book-now-button:focus {
 	background-color: var(--gg-color-primary-strong, color-mix(in srgb, var(--gg-color-primary) 82%, #000));
 	color: var(--gg-color-surface);
 	text-decoration: none;
@@ -6086,8 +6155,8 @@ a.gg-booking-inbox__main:focus-visible .gg-booking-inbox__title {
 	cursor: not-allowed;
 }
 
-.gg-booking-book-now-button--disabled:hover,
-.gg-booking-book-now-button--disabled:focus {
+.gg-booking-btn.gg-booking-book-now-button--disabled:hover,
+.gg-booking-btn.gg-booking-book-now-button--disabled:focus {
 	background-color: var(--gg-color-primary);
 	transform: none;
 	box-shadow: none;
@@ -6113,7 +6182,8 @@ a.gg-booking-inbox__main:focus-visible .gg-booking-inbox__title {
 }
 
 @media (max-width: 767px) {
-	.gg-booking-book-now-button {
+	/* (0,2,0) to match the armored base above, else this tier would lose its padding. */
+	.gg-booking-btn.gg-booking-book-now-button {
 		min-height: 44px;
 		padding: 12px 24px;
 	}
@@ -9318,4 +9388,135 @@ body.gg-starter-page .gg-starter-cta__sub {
 	display: block;
 	font-size: 0.8em;
 	color: var( --gg-color-text-muted, #6b7280 );
+}
+
+/* ==========================================================================
+   Alt payment methods — "How would you like to pay?" + the pay panel
+   (docs/alt-payment-methods-spec.md)
+   ========================================================================== */
+
+.gg-booking-alt-pay {
+	margin: 12px 0 14px;
+	padding: 0;
+	border: 0;
+}
+
+.gg-booking-alt-pay__legend {
+	margin-bottom: 6px;
+	font-weight: var(--gg-type-weight-bold, 600);
+	font-size: var(--gg-type-size-sm, 0.875rem);
+}
+
+.gg-booking-alt-pay__option {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	margin: 0 16px 6px 0;
+	cursor: pointer;
+}
+
+.gg-booking-alt-pay__hint {
+	margin: 4px 0 0;
+	font-size: var(--gg-type-size-xs, 0.75rem);
+	color: var(--gg-color-text-muted);
+}
+
+.gg-booking-alt-pay-panel {
+	margin-top: 16px;
+	padding: 16px 18px;
+	background-color: var(--gg-color-surface-raised);
+	border: 1px solid var(--gg-color-border);
+	border-left: 3px solid var(--gg-color-primary);
+	border-radius: var(--gg-radius-md, 8px);
+	line-height: var(--gg-type-leading-normal, 1.55);
+}
+
+.gg-booking-alt-pay-panel__title {
+	margin: 0 0 6px;
+	font-size: var(--gg-type-size-lg, 1.125rem);
+}
+
+.gg-booking-alt-pay-panel__intro,
+.gg-booking-alt-pay-panel__instructions,
+.gg-booking-alt-pay-panel__how,
+.gg-booking-alt-pay-panel__scan,
+.gg-booking-alt-pay-panel__qr-caption {
+	margin: 0 0 10px;
+	font-size: var(--gg-type-size-sm, 0.875rem);
+}
+
+.gg-booking-alt-pay-panel__instructions {
+	white-space: pre-line;
+}
+
+.gg-booking-alt-pay-panel__row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px 10px;
+	margin-bottom: 8px;
+}
+
+.gg-booking-alt-pay-panel__label {
+	min-width: 7.5em;
+	font-size: var(--gg-type-size-xs, 0.75rem);
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+	color: var(--gg-color-text-muted);
+}
+
+.gg-booking-alt-pay-panel__value {
+	word-break: break-word;
+}
+
+.gg-booking-alt-pay-panel__open {
+	display: inline-block;
+	margin: 6px 0 10px;
+}
+
+.gg-booking-alt-pay-panel__qr {
+	width: 180px;
+	max-width: 100%;
+	margin: 0 0 8px;
+	padding: 8px;
+	background: white; /* A QR code needs a light quiet zone in every theme — not a token. */
+	border-radius: var(--gg-radius-sm, 4px);
+}
+
+.gg-booking-alt-pay-panel__qr svg {
+	display: block;
+	width: 100%;
+	height: auto;
+}
+
+.gg-booking-alt-pay-panel__qr-image {
+	display: block;
+	width: 180px;
+	max-width: 100%;
+	height: auto;
+	margin: 6px 0;
+	background: white;
+}
+
+.gg-booking-alt-pay-panel__fallback {
+	display: inline-block;
+	margin-bottom: 10px;
+	font-size: var(--gg-type-size-sm, 0.875rem);
+}
+
+.gg-booking-alt-pay-panel__done {
+	display: block;
+	margin-top: 8px;
+}
+
+.gg-booking-alt-pay__group {
+	margin-top: 6px;
+}
+
+.gg-booking-alt-pay__heading {
+	margin: 4px 0 6px;
+	font-size: var(--gg-type-size-xs, 0.75rem);
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+	color: var(--gg-color-text-muted);
 }

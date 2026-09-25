@@ -6,6 +6,10 @@
  * to the configured Booking page with ?session_id=N, so BookingFormWidget
  * pre-selects the session. When no upcoming session exists the button
  * renders disabled.
+ *
+ * Markup and settings resolution live in Render\BookNowButtonRenderer (core
+ * ADR 0015); this class owns the controls, the wrapper, and the
+ * Elementor-only concerns.
  */
 
 declare( strict_types=1 );
@@ -14,9 +18,9 @@ namespace GatherGrove\Booking\Elementor\Widgets;
 
 defined( 'ABSPATH' ) || exit;
 
+use GatherGrove\Booking\Elementor\Render\BookNowButtonRenderer;
 use GatherGrove\Booking\Models\DbTables;
-use GatherGrove\Booking\Admin\Settings\SettingsManager;
-use GatherGrove\Booking\Utilities\DateTimeHelper;
+use GatherGrove\Booking\Utilities\WidgetKses;
 
 final class BookNowButtonWidget extends \Elementor\Widget_Base {
 
@@ -573,7 +577,7 @@ final class BookNowButtonWidget extends \Elementor\Widget_Base {
 		}
 
 		foreach ( $rows as $row ) {
-			$when  = $this->format_session_datetime_short( (string) $row->start_datetime );
+			$when  = BookNowButtonRenderer::format_session_datetime_short( (string) $row->start_datetime );
 			$label = '' === $when
 				? (string) $row->post_title
 				: sprintf( '%s — %s', $row->post_title, $when );
@@ -582,103 +586,6 @@ final class BookNowButtonWidget extends \Elementor\Widget_Base {
 		}
 
 		return $options;
-	}
-
-	private function format_session_datetime_short( string $start_datetime_utc ): string {
-		try {
-			$dt    = DateTimeHelper::from_db( $start_datetime_utc );
-			$local = DateTimeHelper::to_local( $dt, DateTimeHelper::get_site_timezone() );
-		} catch ( \Throwable $e ) {
-			return '';
-		}
-
-		$date_format = (string) get_option( 'date_format', 'M j' );
-		$time_format = (string) get_option( 'time_format', 'g:i a' );
-
-		return $local->format( $date_format . ' · ' . $time_format );
-	}
-
-	/**
-	 * Loads a specific upcoming session row, or null if it's past / cancelled / missing.
-	 */
-	private function fetch_upcoming_session( int $session_id ): ?object {
-		global $wpdb;
-
-		$row = $wpdb->get_row(
-			$wpdb->prepare(
-				"SELECT id, uuid, class_id, start_datetime FROM %i
-					WHERE id = %d AND status = %s AND start_datetime > %s LIMIT 1",
-				DbTables::sessions(),
-				$session_id,
-				'scheduled',
-				current_time( 'mysql', true )
-			)
-		);
-
-		return $row instanceof \stdClass ? $row : null;
-	}
-
-	/**
-	 * Next scheduled session for a class. Mirrors ClassCardWidget::get_next_session().
-	 * Returns the row so callers get both int id and uuid handle in one query;
-	 * null when no upcoming session exists.
-	 */
-	private function get_next_session( int $class_id ): ?object {
-		global $wpdb;
-
-		$row = $wpdb->get_row(
-			$wpdb->prepare(
-				"SELECT id, uuid FROM %i
-					WHERE class_id = %d
-					AND status = %s
-					AND start_datetime > %s
-					ORDER BY start_datetime ASC
-					LIMIT 1",
-				DbTables::sessions(),
-				$class_id,
-				'scheduled',
-				current_time( 'mysql', true )
-			)
-		);
-
-		return $row instanceof \stdClass ? $row : null;
-	}
-
-	/**
-	 * Resolves the URL of the page that hosts the booking form.
-	 *
-	 * Widget setting → SettingsManager booking.booking_page_id → empty string.
-	 */
-	private function resolve_booking_page_url( array $settings ): string {
-		// v0.7.30: widget custom URL only applies when 'use_custom_booking_url'
-		// switcher is on. Default OFF so changing the global Settings →
-		// General → Booking Page URL propagates here automatically.
-		$use_custom = 'yes' === ( $settings['use_custom_booking_url'] ?? '' );
-		if ( $use_custom ) {
-			$widget_url = isset( $settings['booking_page_url']['url'] )
-				? trim( (string) $settings['booking_page_url']['url'] )
-				: '';
-
-			if ( '' !== $widget_url ) {
-				return $widget_url;
-			}
-		}
-
-		$global_url = trim( (string) SettingsManager::get( 'general.booking_page_url', '' ) );
-		if ( '' !== $global_url ) {
-			return $global_url;
-		}
-
-		$page_id = (int) SettingsManager::get( 'booking.booking_page_id', 0 );
-
-		if ( $page_id > 0 ) {
-			$url = get_permalink( $page_id );
-			if ( $url ) {
-				return (string) $url;
-			}
-		}
-
-		return '';
 	}
 
 	// ---------------------------------------------------------------------------
@@ -694,35 +601,6 @@ final class BookNowButtonWidget extends \Elementor\Widget_Base {
 			$this->gg_maybe_enqueue_booking_modal( $settings );
 		}
 
-		$button_text      = '' !== trim( (string) ( $settings['button_text'] ?? '' ) )
-			? (string) $settings['button_text']
-			: esc_html__( 'Book Now', 'gather-grove-booking' );
-		$unavailable_text = '' !== trim( (string) ( $settings['unavailable_text'] ?? '' ) )
-			? (string) $settings['unavailable_text']
-			: esc_html__( 'No Upcoming Sessions', 'gather-grove-booking' );
-		$target           = '_blank' === ( $settings['link_target'] ?? '_self' ) ? '_blank' : '_self';
-		$show_class_name  = 'yes' === ( $settings['show_class_name'] ?? 'no' );
-		$raw_position     = (string) ( $settings['class_name_position'] ?? 'above' );
-		$position         = in_array( $raw_position, [ 'above', 'below', 'inside' ], true ) ? $raw_position : 'above';
-
-		// Explicit session picker wins over class_id. When it resolves, we also
-		// pull class_id from the session row so the label matches.
-		$class_id                = absint( $settings['class_id'] ?? 0 );
-		$explicit_session_id     = absint( $settings['session_id'] ?? 0 );
-		$effective_session_id    = 0;
-		$effective_session_uuid  = '';
-		$explicit_session_when   = '';
-
-		if ( $explicit_session_id > 0 ) {
-			$session_row = $this->fetch_upcoming_session( $explicit_session_id );
-			if ( $session_row ) {
-				$effective_session_id   = (int) $session_row->id;
-				$effective_session_uuid = (string) ( $session_row->uuid ?? '' );
-				$class_id               = (int) $session_row->class_id;
-				$explicit_session_when  = $this->format_session_datetime_short( (string) $session_row->start_datetime );
-			}
-		}
-
 		// Per-placement palette (3c) via the core wrapper-opener seam (payload 3c
 		// follow-on d): one builder bakes the gg-booking--gg marker + scoped
 		// `--gg-color-*` vars into the outer div. Inherit emits neither, so the
@@ -735,164 +613,21 @@ final class BookNowButtonWidget extends \Elementor\Widget_Base {
 				'extra'        => $this->gg_interactive_state_class(),
 				'marker'       => 'gg-booking--gg',
 			)
-		), \GatherGrove\Booking\Utilities\WidgetKses::allowed() );
+		), WidgetKses::allowed() );
 
-		// Nothing picked — editor shows a realistic sample button so styling
-		// is live, front end stays silent.
-		if ( $class_id <= 0 ) {
-			if ( $is_edit ) {
-				$this->render_editor_sample( $settings, $button_text, $show_class_name, $position );
-			}
-			echo '</div>';
-			return;
+		// Nothing bookable picked — the editor shows a realistic sample button
+		// so styling is live (its Preview state decides active vs disabled);
+		// the front end stays silent.
+		$view = BookNowButtonRenderer::live_view( $settings );
+		if ( null === $view && $is_edit ) {
+			$view = BookNowButtonRenderer::sample_view( $settings, $this->gg_preview_state( $settings ) );
 		}
 
-		$class_post = get_post( $class_id );
-		if ( ! $class_post || 'ggrove_class' !== $class_post->post_type || 'publish' !== $class_post->post_status ) {
-			if ( $is_edit ) {
-				$this->render_editor_sample( $settings, $button_text, $show_class_name, $position );
-			}
-			echo '</div>';
-			return;
+		if ( null !== $view ) {
+			$modal_attr = $view['sample'] ? '' : $this->gg_book_button_modal_attr( $settings );
+			echo wp_kses( BookNowButtonRenderer::markup( $view, $modal_attr ), WidgetKses::allowed() );
 		}
-
-		$class_title = get_the_title( $class_post );
-
-		if ( 0 === $effective_session_id ) {
-			$next_row = $this->get_next_session( $class_id );
-			if ( $next_row ) {
-				$effective_session_id   = (int) $next_row->id;
-				$effective_session_uuid = (string) ( $next_row->uuid ?? '' );
-			}
-		}
-
-		// Prefer uuid for the URL handle (Session D alignment); fall back to
-		// int id for any session row that pre-dates the uuid backfill.
-		$session_handle = '' !== $effective_session_uuid ? $effective_session_uuid : $effective_session_id;
-
-		$booking_url = $this->resolve_booking_page_url( $settings );
-		$has_link    = '' !== $booking_url && $effective_session_id > 0;
-		$href        = $has_link ? add_query_arg( 'session_id', $session_handle, $booking_url ) : '';
-
-		// Label shown for the class-name text (above/below/inside).
-		// When the user picked a specific session, append its date/time so visitors know exactly what they're booking.
-		$class_label = $class_title;
-		if ( $show_class_name && '' !== $explicit_session_when ) {
-			$class_label .= ' — ' . $explicit_session_when;
-		}
-
-		$render_class_name = function ( string $pos ) use ( $show_class_name, $position, $class_label ): void {
-			if ( ! $show_class_name || $pos !== $position ) {
-				return;
-			}
-			printf(
-				'<div class="gg-booking-book-now__class-name gg-booking-book-now__class-name--%1$s">%2$s</div>',
-				esc_attr( $pos ),
-				esc_html( $class_label )
-			);
-		};
-
-		$render_class_name( 'above' );
-
-		// Build the button's inner markup — same for both <a> and disabled <button>.
-		$button_inner = '';
-		if ( $show_class_name && 'inside' === $position ) {
-			$button_inner .= '<span class="gg-booking-book-now__class-name gg-booking-book-now__class-name--inside">' . esc_html( $class_label ) . '</span>';
-		}
-		$button_inner .= '<span class="gg-booking-book-now__label">' . esc_html( $has_link ? $button_text : $unavailable_text ) . '</span>';
-
-		if ( ! $has_link ) {
-			$disabled_title = '' === $booking_url
-				? esc_attr__( 'Booking page not configured', 'gather-grove-booking' )
-				: esc_attr( $unavailable_text );
-
-			echo wp_kses( sprintf(
-				'<button type="button" class="gg-booking-btn gg-booking-book-now-button gg-booking-book-now-button--disabled" disabled title="%1$s">%2$s</button>',
-				esc_attr( $disabled_title ),
-				$button_inner
-			), \GatherGrove\Booking\Utilities\WidgetKses::allowed() );
-		} else {
-			echo wp_kses( sprintf(
-				'<a href="%1$s" class="gg-booking-btn gg-booking-btn--primary gg-booking-book-now-button" target="%2$s"%3$s%5$s>%4$s</a>',
-				esc_url( $href ),
-				esc_attr( $target ),
-				'_blank' === $target ? ' rel="noopener noreferrer"' : '',
-				$button_inner,
-				$this->gg_book_button_modal_attr( $settings )
-			), \GatherGrove\Booking\Utilities\WidgetKses::allowed() );
-		}
-
-		$render_class_name( 'below' );
 
 		echo '</div>'; // .gg-booking-widget-inner
-	}
-
-	/**
-	 * Editor-only sample button. Rendered when no class is picked (or the
-	 * picked class isn't available) so the studio can style the button in
-	 * the editor without having to configure a real session first.
-	 * Respects Show Class Name + position and the custom button text.
-	 *
-	 * @param array<string, mixed> $settings        Widget settings.
-	 * @param string               $button_text     Resolved button label.
-	 * @param bool                 $show_class_name Whether class name is shown.
-	 * @param string               $position        'above' | 'below' | 'inside'.
-	 */
-	private function render_editor_sample( array $settings, string $button_text, bool $show_class_name, string $position ): void {
-		// The Editor Preview "Preview state" SELECT (rule 117) decides which
-		// single state to render so the studio styles one at a time, instead of
-		// stacking the active + disabled previews in one canvas. 'disabled'
-		// shows the no-upcoming-sessions <button>; anything else shows the
-		// active sample <a>.
-		$state       = $this->gg_preview_state( $settings );
-		$target      = '_blank' === ( $settings['link_target'] ?? '_self' ) ? '_blank' : '_self';
-		$class_label = esc_html__( 'Sunrise Vinyasa — Mon · 7:00 AM', 'gather-grove-booking' );
-		// Mirror the live render's fallback exactly (see render()): read the real
-		// `unavailable_text` control, not the never-registered `no_session_text`,
-		// so the editor preview reflects the studio's configured text.
-		$no_session_text = '' !== trim( (string) ( $settings['unavailable_text'] ?? '' ) )
-			? (string) $settings['unavailable_text']
-			: esc_html__( 'No Upcoming Sessions', 'gather-grove-booking' );
-
-		$render_class_name = function ( string $pos ) use ( $show_class_name, $position, $class_label ): void {
-			if ( ! $show_class_name || $pos !== $position ) {
-				return;
-			}
-			printf(
-				'<div class="gg-booking-book-now__class-name gg-booking-book-now__class-name--%1$s">%2$s</div>',
-				esc_attr( $pos ),
-				esc_html( $class_label )
-			);
-		};
-
-		$build_inner = function ( string $label ) use ( $show_class_name, $position, $class_label ): string {
-			$inner = '';
-			if ( $show_class_name && 'inside' === $position ) {
-				$inner .= '<span class="gg-booking-book-now__class-name gg-booking-book-now__class-name--inside">' . esc_html( $class_label ) . '</span>';
-			}
-			$inner .= '<span class="gg-booking-book-now__label">' . esc_html( $label ) . '</span>';
-			return $inner;
-		};
-
-		$render_class_name( 'above' );
-
-		if ( 'disabled' === $state ) {
-			// Disabled-state preview — mirrors the live <button disabled> render
-			// (same classes) so the Disabled State Style controls preview live.
-			echo wp_kses( sprintf(
-				'<button type="button" class="gg-booking-btn gg-booking-book-now-button gg-booking-book-now-button--disabled gg-booking-book-now-button--editor-sample" disabled>%1$s</button>',
-				$build_inner( $no_session_text )
-			), \GatherGrove\Booking\Utilities\WidgetKses::allowed() );
-		} else {
-			// Active sample — rendered as a no-op anchor so the hover/link
-			// styling targets (.gg-booking-book-now-button:hover etc.) preview.
-			echo wp_kses( sprintf(
-				'<a href="#" class="gg-booking-btn gg-booking-btn--primary gg-booking-book-now-button gg-booking-book-now-button--editor-sample" aria-disabled="true" target="%1$s">%2$s</a>',
-				esc_attr( $target ),
-				$build_inner( $button_text )
-			), \GatherGrove\Booking\Utilities\WidgetKses::allowed() );
-		}
-
-		$render_class_name( 'below' );
 	}
 }

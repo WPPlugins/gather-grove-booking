@@ -240,7 +240,7 @@ final class Menu {
 		// layer, which is what makes the admin correct out of the box.
 		wp_add_inline_style(
 			'gg-admin-shell',
-			( new \GatherGrove\Core\Brand\StyleBridge() )->admin_css()
+			wp_strip_all_tags( ( new \GatherGrove\Core\Brand\StyleBridge() )->admin_css() )
 		);
 	}
 

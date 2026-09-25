@@ -8,6 +8,8 @@ declare( strict_types=1 );
 
 namespace GatherGrove\Booking\Elementor\DynamicTags;
 
+use GatherGrove\Booking\Utilities\DurationFormatter;
+
 defined( 'ABSPATH' ) || exit;
 
 final class ClassDurationTag extends \Elementor\Core\DynamicTags\Tag {
@@ -35,11 +37,15 @@ final class ClassDurationTag extends \Elementor\Core\DynamicTags\Tag {
 				'label'   => esc_html__( 'Format', 'gather-grove-booking' ),
 				'type'    => \Elementor\Controls_Manager::SELECT,
 				'options' => [
+					'site'    => esc_html__( 'Site setting (Settings → General → Duration Display)', 'gather-grove-booking' ),
 					'minutes' => esc_html__( '60 mins', 'gather-grove-booking' ),
 					'hours'   => esc_html__( '1 hour', 'gather-grove-booking' ),
 					'full'    => esc_html__( '1 hour 30 mins', 'gather-grove-booking' ),
 				],
-				'default' => 'minutes',
+				// Site setting by default, so the hero chip on the starter Class
+				// template follows the studio's Duration Display ("7 hr", not
+				// "420 mins"). An explicit Format chosen here still wins.
+				'default' => 'site',
 			]
 		);
 	}
@@ -66,6 +72,11 @@ final class ClassDurationTag extends \Elementor\Core\DynamicTags\Tag {
 		}
 
 		$format = $this->get_settings( 'format' );
+
+		if ( '' === (string) $format || 'site' === $format ) {
+			echo esc_html( DurationFormatter::format( $duration ) );
+			return;
+		}
 
 		switch ( $format ) {
 			case 'hours':

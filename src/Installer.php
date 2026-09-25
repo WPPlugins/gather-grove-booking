@@ -183,6 +183,7 @@ final class Installer {
 				currency CHAR(3) NOT NULL DEFAULT 'USD',
 				payment_status VARCHAR(20) NOT NULL DEFAULT 'pending',
 				payment_method VARCHAR(30) NULL,
+				pay_via VARCHAR(20) NULL,
 				transaction_id VARCHAR(200) NULL,
 				stripe_payment_intent_id VARCHAR(200) NULL,
 				session_credit_id BIGINT UNSIGNED NULL,
@@ -865,6 +866,32 @@ final class Installer {
 				KEY idx_package (package_id),
 				KEY idx_status (status),
 				KEY idx_client_status (client_id, status)
+			) ENGINE=InnoDB {$charset_collate};"
+		);
+
+		// -----------------------------------------------------------------------
+		// {prefix}gg_waiver_reminders — the waiver-reminder ledger (1.188.0).
+		//
+		// One row per waiver named in a reminder email. `version` is the waiver
+		// version the client was chased for, so a revised waiver starts a fresh
+		// allowance; `trigger_type` separates the daily sweep ('auto') from a
+		// person pressing send on the Waivers screen ('manual'). Only 'auto'
+		// rows count toward the per-version cap, every row counts toward the
+		// spacing. Rows are never deleted (rule 11's audit posture).
+		// -----------------------------------------------------------------------
+		dbDelta(
+			"CREATE TABLE " . DbTables::waiver_reminders() . " (
+				id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+				client_id BIGINT UNSIGNED NOT NULL,
+				waiver_id BIGINT UNSIGNED NOT NULL,
+				version VARCHAR(50) NOT NULL DEFAULT '',
+				trigger_type VARCHAR(10) NOT NULL DEFAULT 'auto',
+				status VARCHAR(10) NOT NULL DEFAULT 'sent',
+				recipient_email VARCHAR(200) NOT NULL DEFAULT '',
+				sent_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+				PRIMARY KEY  (id),
+				KEY idx_client_waiver (client_id, waiver_id, version),
+				KEY idx_sent_at (sent_at)
 			) ENGINE=InnoDB {$charset_collate};"
 		);
 	}

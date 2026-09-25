@@ -260,7 +260,7 @@
 
 		const props      = event.extendedProps;
 		const isMobile   = window.innerWidth < 768;
-		const bookingUrl = buildBookingUrl( config.bookingUrl, props.session_id );
+		const bookingUrl = bookingHref( config, props );
 		const i18n       = config.i18n;
 
 		// Toggle flags from widget Content tab. Default 'yes' for backward
@@ -297,8 +297,15 @@
 			}
 		}
 
-		const durationHtml = ( showDuration && props.duration_mins > 0 )
-			? '<span class="gg-booking-cal-popover__duration">' + escHtml( props.duration_mins + ' ' + i18n.mins ) + '</span>'
+		// duration_label is formatted server-side by DurationFormatter (the
+		// studio's Duration Display: "7 hr" / "1 hr 30 min" / "420 min"), so the
+		// popover reads the same as every other surface. The bare-minutes
+		// fallback only covers a cached payload from before the label existed.
+		const durationText = props.duration_label
+			? props.duration_label
+			: ( props.duration_mins > 0 ? props.duration_mins + ' ' + i18n.mins : '' );
+		const durationHtml = ( showDuration && props.duration_mins > 0 && durationText )
+			? '<span class="gg-booking-cal-popover__duration">' + escHtml( durationText ) + '</span>'
 			: '';
 
 		// Date / Time gate independently (rule 117 / feedback #3). Built from the
@@ -447,6 +454,19 @@
 
 		if ( ! isMobile ) {
 			positionPopover( popover, anchorEl );
+			// Re-place on resize (rotation, window drag) — one per frame.
+			let resizeQueued = false;
+			activePopover.onResize = function () {
+				if ( resizeQueued ) return;
+				resizeQueued = true;
+				requestAnimationFrame( function () {
+					resizeQueued = false;
+					if ( activePopover && activePopover.el === popover && anchorEl.isConnected ) {
+						positionPopover( popover, anchorEl );
+					}
+				} );
+			};
+			window.addEventListener( 'resize', activePopover.onResize );
 		}
 
 		// Defer the --open toggle one frame so the initial state lands in
@@ -496,34 +516,133 @@
 			}
 		}, removeDelay );
 
+		if ( activePopover.onResize ) {
+			window.removeEventListener( 'resize', activePopover.onResize );
+		}
 		activePopover = null;
 		document.removeEventListener( 'click', onOutsideClick );
 		document.removeEventListener( 'keydown', onEscape );
 	}
 
-	function positionPopover( popover, anchorEl ) {
-		const rect    = anchorEl.getBoundingClientRect();
-		const scrollY = window.scrollY;
-		const scrollX = window.scrollX;
-		const vw      = window.innerWidth;
+	// ── Popover placement ────────────────────────────────────────────────
+	//
+	// 🚨 The bug this replaces (The Paeony, 2026-09-25): placement assumed a
+	// 360×300 popover and flipped it ABOVE the event whenever there wasn't room
+	// below — straight under a sticky site header, which then covered the
+	// title and close button. It knew neither the popover's real size nor that
+	// anything sat on top of the viewport.
+	//
+	// Split in two so the decision is testable without faking a layout engine
+	// (tests/js/README.md): computePopoverPlacement() is pure arithmetic over
+	// numbers the caller measured; positionPopover() does the measuring.
 
-		let top  = rect.bottom + scrollY + 8;
-		let left = rect.left   + scrollX;
+	/**
+	 * Where the popover goes, in VIEWPORT coordinates.
+	 *
+	 * Below the event if it fits; else above it if it fits under the top
+	 * obstruction (sticky header / admin bar); else scroll the event up to just
+	 * under the obstruction and place it below — never behind the header.
+	 *
+	 * @param {Object} m
+	 * @param {{top:number,bottom:number,left:number}} m.anchor   Event rect (viewport).
+	 * @param {{width:number,height:number}}           m.popover  Measured popover size.
+	 * @param {{width:number,height:number}}           m.viewport Window inner size.
+	 * @param {number}                                 m.obstruction Bottom edge (viewport px) of whatever is pinned to the top; 0 for nothing.
+	 * @return {{top:number,left:number,scrollBy:number,side:string}}
+	 */
+	function computePopoverPlacement( m ) {
+		const GAP    = 8;
+		const EDGE   = 16;
+		const topMin = m.obstruction + GAP;
+		const botMax = m.viewport.height - GAP;
+		const h      = m.popover.height;
+		const w      = m.popover.width;
 
-		const ph = 360;
-		if ( rect.bottom + ph > window.innerHeight ) {
-			top = rect.top + scrollY - ph - 8;
+		let left = m.anchor.left;
+		if ( left + w > m.viewport.width - EDGE ) {
+			left = m.viewport.width - w - EDGE;
+		}
+		if ( left < GAP ) {
+			left = GAP;
 		}
 
-		const pw = 300;
-		if ( left + pw > vw - 16 ) {
-			left = vw - pw - 16;
+		if ( m.anchor.bottom + GAP + h <= botMax ) {
+			return { top: m.anchor.bottom + GAP, left: left, scrollBy: 0, side: 'below' };
 		}
-		if ( left < 8 ) left = 8;
+		if ( m.anchor.top - GAP - h >= topMin ) {
+			return { top: m.anchor.top - GAP - h, left: left, scrollBy: 0, side: 'above' };
+		}
 
-		popover.style.top  = top  + 'px';
-		popover.style.left = left + 'px';
+		// Neither side fits in the visible band: bring the event up to just under
+		// the obstruction and open below it. The page scrolls; the popover is
+		// document-positioned, so it lands where the event now is.
+		const scrollBy = m.anchor.top - topMin;
+		const anchorH  = m.anchor.bottom - m.anchor.top;
+		return { top: topMin + anchorH + GAP, left: left, scrollBy: scrollBy, side: 'scrolled' };
 	}
+
+	/**
+	 * Bottom edge, in viewport px, of anything fixed/sticky hugging the top of
+	 * the viewport (a theme's sticky header, the WP admin bar). Probed at three
+	 * points along the top edge rather than guessing selectors, so it works for
+	 * any theme. Layout-dependent: exercised in a real browser, not jsdom.
+	 */
+	function topObstruction( ignoreEl ) {
+		let bottom = 0;
+		const vw   = window.innerWidth;
+		const vh   = window.innerHeight;
+		if ( typeof document.elementFromPoint !== 'function' ) {
+			return 0;
+		}
+		[ 8, Math.round( vw / 2 ), Math.max( 8, vw - 8 ) ].forEach( function ( x ) {
+			let el = document.elementFromPoint( x, 1 );
+			while ( el && el !== document.body && el !== document.documentElement ) {
+				if ( ignoreEl && ignoreEl.contains( el ) ) {
+					break;
+				}
+				const pos = window.getComputedStyle( el ).position;
+				if ( 'fixed' === pos || 'sticky' === pos ) {
+					const r = el.getBoundingClientRect();
+					// Only a bar pinned at the top — not a full-screen overlay.
+					if ( r.top <= 1 && r.bottom > bottom && r.height < vh / 2 ) {
+						bottom = r.bottom;
+					}
+					break;
+				}
+				el = el.parentElement;
+			}
+		} );
+		return bottom;
+	}
+
+	function positionPopover( popover, anchorEl ) {
+		const rect = anchorEl.getBoundingClientRect();
+		const placement = computePopoverPlacement( {
+			anchor:      { top: rect.top, bottom: rect.bottom, left: rect.left },
+			// Real size. Transforms used by the open animation don't affect
+			// offsetWidth/Height; the old 360/300 guesses are only a fallback.
+			popover:     { width: popover.offsetWidth || 300, height: popover.offsetHeight || 360 },
+			viewport:    { width: window.innerWidth, height: window.innerHeight },
+			obstruction: topObstruction( popover ),
+		} );
+
+		if ( placement.scrollBy ) {
+			window.scrollBy( 0, placement.scrollBy );
+		}
+
+		// Document coordinates (the popover is position:absolute on <body>), so
+		// it scrolls WITH the event. Deliberately not re-placed on scroll:
+		// chasing the viewport makes it jump under the reader's thumb, and an
+		// outside click / Escape already closes it. Resize re-places it (below).
+		popover.style.top  = ( placement.top + window.scrollY ) + 'px';
+		popover.style.left = ( placement.left + window.scrollX ) + 'px';
+	}
+
+	// Test seam (tests/js/calendar-popover-placement.test.js): the pure
+	// placement decision only — nothing that touches the page.
+	window.GGCalendarPopover = window.GGCalendarPopover || {};
+	window.GGCalendarPopover.computePlacement = computePopoverPlacement;
+	window.GGCalendarPopover.bookingHref      = bookingHref;
 
 	function onOutsideClick( e ) {
 		if ( activePopover && ! activePopover.el.contains( e.target ) ) {
@@ -539,6 +658,24 @@
 		if ( ! base ) return '';
 		const sep = base.indexOf( '?' ) >= 0 ? '&' : '?';
 		return base + sep + 'session_id=' + encodeURIComponent( sessionId );
+	}
+
+	// The popover's Book / Enroll href. 🚨 Modal booking must NOT depend on a
+	// booking page existing: the modal interceptor in gather-grove-booking-core.js
+	// only reads `session_id` off the href and fetches the form itself. The
+	// Paeony (2026-09-25, booking#281) never ran the Starter Page importer, so
+	// `general.booking_page_url` was empty and every popover showed only "View
+	// Class" — a priced, live class nobody could book. With no booking page the
+	// href falls back to the class page, then the current page, which is where a
+	// JS-off visitor lands; 'navigate' mode keeps the class page as its only
+	// fallback because there is no form to navigate to. Exposed for tests.
+	function bookingHref( config, props ) {
+		const behaviour = config.bookButtonBehavior || 'modal';
+		let base = config.bookingUrl || '';
+		if ( ! base ) {
+			base = props.class_url || ( 'modal' === behaviour ? window.location.pathname : '' );
+		}
+		return buildBookingUrl( base, props.session_id );
 	}
 
 	function escHtml( str ) {

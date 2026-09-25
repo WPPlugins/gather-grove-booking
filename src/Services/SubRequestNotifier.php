@@ -437,32 +437,15 @@ final class SubRequestNotifier {
 
 	/**
 	 * Managers and admins with somewhere to send mail — minus the host's
-	 * own system accounts.
-	 *
-	 * 🔑 WP Engine installs carry an administrator named `wpengine`
-	 * (`bitbucket@wpengine.com`). It is a real admin role, so a plain
-	 * role query returns it and every sub request wrote it an inbox row and
-	 * would now mail it. Filter `gather_grove/booking/system_account_logins`
-	 * / `_domains` for other hosts.
+	 * own system accounts. Delegates to {@see StaffRecipients::manager_emails()},
+	 * which (since 1.189.0) includes `gg_admin` — this inline query used to
+	 * ask for `administrator` + `gg_manager` only, so a studio owner holding
+	 * Booking's own admin role never heard about a sub request.
 	 *
 	 * @return array<int, string> user ID → email.
 	 */
 	private function manager_emails(): array {
-		$users = get_users(
-			array(
-				'role__in' => array( 'administrator', 'gg_manager' ),
-			)
-		);
-
-		$out = array();
-		foreach ( is_array( $users ) ? $users : array() as $user ) {
-			if ( ! is_object( $user ) || self::is_system_account( (string) $user->user_login, (string) $user->user_email ) ) {
-				continue;
-			}
-			$out[ (int) $user->ID ] = (string) $user->user_email;
-		}
-
-		return $out;
+		return StaffRecipients::manager_emails();
 	}
 
 	/**
@@ -550,22 +533,10 @@ final class SubRequestNotifier {
 
 	/**
 	 * A hosting platform's own administrator account — never a person to notify.
+	 * Kept as a stable entry point; the rule lives in StaffRecipients.
 	 */
 	public static function is_system_account( string $login, string $email ): bool {
-		$logins  = (array) apply_filters( 'gather_grove/booking/system_account_logins', array( 'wpengine' ) );
-		$domains = (array) apply_filters( 'gather_grove/booking/system_account_domains', array( 'wpengine.com' ) );
-
-		if ( in_array( strtolower( $login ), array_map( 'strtolower', $logins ), true ) ) {
-			return true;
-		}
-
-		$at = strrpos( $email, '@' );
-		if ( false === $at ) {
-			return false;
-		}
-		$domain = strtolower( substr( $email, $at + 1 ) );
-
-		return in_array( $domain, array_map( 'strtolower', $domains ), true );
+		return StaffRecipients::is_system_account( $login, $email );
 	}
 
 	/**

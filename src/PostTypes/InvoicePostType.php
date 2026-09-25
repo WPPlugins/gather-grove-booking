@@ -25,6 +25,13 @@ final class InvoicePostType {
 	public const STATUS_SEND_FAILED = 'gg_send_failed';
 
 	/**
+	 * What an invoice can be linked to (gg_invoice_linked_type). Paying the
+	 * invoice fulfils the link (InvoiceService::maybe_fulfill). 'enrollment'
+	 * (1.187.0) settles a whole invoiced course.
+	 */
+	public const LINKED_TYPES = [ 'package', 'membership', 'booking', 'enrollment', '' ];
+
+	/**
 	 * Registers hooks. Called by Plugin::init().
 	 */
 	public function init(): void {
@@ -258,9 +265,8 @@ final class InvoicePostType {
 	}
 
 	public function sanitize_linked_type( mixed $value ): string {
-		$allowed = [ 'package', 'membership', 'booking', '' ];
-		$value   = sanitize_text_field( (string) $value );
-		return in_array( $value, $allowed, true ) ? $value : '';
+		$value = sanitize_text_field( (string) $value );
+		return in_array( $value, self::LINKED_TYPES, true ) ? $value : '';
 	}
 
 	// ---------------------------------------------------------------------------

@@ -69,9 +69,10 @@ final class ElementorVariablesBridge {
 
 	/**
 	 * True when the Elementor 4 Variables system is usable for writing:
-	 * Elementor active, BOTH gating experiments on (else the module's CSS
-	 * renderer never registered, so written Variables wouldn't emit `:root`),
-	 * the internal service classes loadable, and an active Kit present.
+	 * Elementor active, neither gating experiment registered-but-off (see
+	 * {@see self::experiments_allow()} — else the module's CSS renderer never
+	 * registered, so written Variables wouldn't emit `:root`), the internal
+	 * service classes loadable, and an active Kit present.
 	 */
 	public function is_available(): bool {
 		try {
@@ -82,10 +83,7 @@ final class ElementorVariablesBridge {
 			$elementor = \Elementor\Plugin::$instance;
 			$experiments = $elementor->experiments ?? null;
 
-			if ( ! $experiments
-				|| ! $experiments->is_feature_active( self::EXPERIMENT_VARIABLES )
-				|| ! $experiments->is_feature_active( self::EXPERIMENT_ATOMIC )
-			) {
+			if ( ! $experiments || ! self::experiments_allow( $experiments ) ) {
 				return false;
 			}
 
@@ -102,6 +100,32 @@ final class ElementorVariablesBridge {
 		} catch ( \Throwable $e ) {
 			return false;
 		}
+	}
+
+	/**
+	 * Whether Elementor's experiments manager permits the Variables system.
+	 *
+	 * A gating experiment that Elementor no longer REGISTERS has been promoted
+	 * to core, not switched off — `is_feature_active()` returns false for any
+	 * slug it does not know, which is how Elementor 4.3 (which dropped
+	 * `e_variables` from the experiments list while keeping the Variables
+	 * module) made this bridge report "unavailable" on every site (booking#282).
+	 * So: an unregistered slug allows; a registered slug must be active.
+	 *
+	 * @param object $experiments \Elementor\Core\Experiments\Manager (untyped so
+	 *                            the unit harness can pass a stub).
+	 */
+	public static function experiments_allow( object $experiments ): bool {
+		foreach ( [ self::EXPERIMENT_VARIABLES, self::EXPERIMENT_ATOMIC ] as $slug ) {
+			$registered = method_exists( $experiments, 'get_features' ) ? $experiments->get_features( $slug ) : null;
+			if ( empty( $registered ) ) {
+				continue; // Promoted to core (or unknown to this Elementor) — not a gate.
+			}
+			if ( ! $experiments->is_feature_active( $slug ) ) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	/**

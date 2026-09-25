@@ -4,7 +4,7 @@
  *
  * Option stored as array in 'gather_grove_general'.
  * SettingsManager keys: general.currency, general.date_format,
- * general.time_format
+ * general.time_format, general.duration_display
  *
  * Studio identity fields (studio_name + studio_logo_id) moved to the
  * dedicated Branding tab in v0.7.119 (now the merged "Brand" tab,
@@ -25,6 +25,7 @@ namespace GatherGrove\Booking\Admin\Settings;
 use GatherGrove\Booking\Services\DemoDataService;
 use GatherGrove\Booking\Services\DemoMode;
 use GatherGrove\Booking\Services\DemoSeeder;
+use GatherGrove\Booking\Utilities\DurationFormatter;
 use GatherGrove\Booking\Utilities\LabelHelper;
 
 defined( 'ABSPATH' ) || exit;
@@ -158,6 +159,14 @@ final class GeneralSettings {
 			'time_format',
 			esc_html__( 'Time Format', 'gather-grove-booking' ),
 			[ $this, 'render_time_format_field' ],
+			self::PAGE_SLUG,
+			self::SECTION_ID
+		);
+
+		add_settings_field(
+			'duration_display',
+			esc_html__( 'Duration Display', 'gather-grove-booking' ),
+			[ $this, 'render_duration_display_field' ],
 			self::PAGE_SLUG,
 			self::SECTION_ID
 		);
@@ -446,6 +455,14 @@ final class GeneralSettings {
 			'studio_waiver_id',
 			esc_html__( 'Studio-Wide Waiver', 'gather-grove-booking' ),
 			[ $this, 'render_studio_waiver_field' ],
+			self::PAGE_SLUG,
+			'gg_general_waivers'
+		);
+
+		add_settings_field(
+			'waiver_auto_reminders',
+			esc_html__( 'Automatic Waiver Reminders', 'gather-grove-booking' ),
+			[ $this, 'render_waiver_auto_reminders_field' ],
 			self::PAGE_SLUG,
 			'gg_general_waivers'
 		);
@@ -858,6 +875,33 @@ final class GeneralSettings {
 	}
 
 	/**
+	 * Duration Display select — how class and service lengths read everywhere
+	 * (calendar popover, schedule, class cards, the Class: Duration tag, the
+	 * appointment booker). See Utilities\DurationFormatter.
+	 */
+	public function render_duration_display_field(): void {
+		$options = $this->get_options();
+		$value   = (string) ( $options['duration_display'] ?? DurationFormatter::MODE_AUTO );
+		$choices = [
+			DurationFormatter::MODE_AUTO    => __( 'Hours and minutes — 45 min, 1 hr 30 min, 7 hr', 'gather-grove-booking' ),
+			DurationFormatter::MODE_MINUTES => __( 'Minutes only — 45 min, 90 min, 420 min', 'gather-grove-booking' ),
+		];
+
+		printf( '<select id="gg_duration_display" name="%s">', esc_attr( self::OPTION_NAME . '[duration_display]' ) );
+		foreach ( $choices as $key => $label ) {
+			printf(
+				'<option value="%s"%s>%s</option>',
+				esc_attr( $key ),
+				selected( $value, $key, false ),
+				esc_html( $label )
+			);
+		}
+		echo '</select>';
+
+		echo '<p class="description">' . esc_html__( 'How class and appointment lengths are shown to your clients. A Class: Duration tag with its own Format set keeps that format.', 'gather-grove-booking' ) . '</p>';
+	}
+
+	/**
 	 * My Account Page URL field.
 	 */
 	public function render_my_account_page_url_field(): void {
@@ -1237,6 +1281,38 @@ final class GeneralSettings {
 		echo '<p class="description">' . esc_html__( 'Everyone must sign these before booking anything, whatever they book. Tick more than one when a studio asks for several — a liability waiver and a photo-permission consent, say. Waivers attached to a particular class are set on that class instead.', 'gather-grove-booking' ) . '</p>';
 	}
 
+	/**
+	 * Automatic waiver reminders (1.188.0) — on/off plus how far ahead.
+	 *
+	 * The hidden `0` before the checkbox is load-bearing: an unticked box
+	 * submits nothing, and sanitize_options() treats an ABSENT key as "not on
+	 * this form" (a programmatic save of other keys) and keeps the stored
+	 * value — so without the hidden field the box could never be turned off.
+	 */
+	public function render_waiver_auto_reminders_field(): void {
+		$enabled = '1' === (string) SettingsManager::get( 'general.waiver_auto_reminders', '1' );
+		$days    = (int) SettingsManager::get( 'general.waiver_reminder_days_ahead', 7 );
+
+		printf(
+			'<input type="hidden" name="%1$s" value="0" /><label><input type="checkbox" id="gg_waiver_auto_reminders" name="%1$s" value="1"%2$s /> %3$s</label>',
+			esc_attr( self::OPTION_NAME . '[waiver_auto_reminders]' ),
+			checked( $enabled, true, false ),
+			esc_html__( 'Email a signing link to people booked without a signed waiver', 'gather-grove-booking' )
+		);
+
+		echo '<p style="margin-top:8px"><label for="gg_waiver_reminder_days_ahead">'
+			. esc_html__( 'Look ahead', 'gather-grove-booking' ) . ' '
+			. sprintf(
+				'<input type="number" id="gg_waiver_reminder_days_ahead" name="%s" value="%d" min="1" max="60" step="1" class="small-text" />',
+				esc_attr( self::OPTION_NAME . '[waiver_reminder_days_ahead]' ),
+				(int) $days
+			)
+			. ' ' . esc_html__( 'days', 'gather-grove-booking' )
+			. '</label></p>';
+
+		echo '<p class="description">' . esc_html__( 'Once a day, anyone with a confirmed booking in the next few days who has not signed a required waiver — including people booked by staff, walk-ins, gifted seats, and everyone asked to re-sign after you revise a waiver — is emailed a link to sign. At most two reminders per person per waiver version, at least three days apart. People with no email address are listed on the Waivers screen to collect in person.', 'gather-grove-booking' ) . '</p>';
+	}
+
 	// ---------------------------------------------------------------------------
 	// Sanitization
 	// ---------------------------------------------------------------------------
@@ -1301,6 +1377,7 @@ final class GeneralSettings {
 			'currency'             => in_array( $currency, $allowed_currencies, true ) ? $currency : 'USD',
 			'date_format'          => sanitize_text_field( $input['date_format'] ?? 'F j, Y' ),
 			'time_format'          => sanitize_text_field( $input['time_format'] ?? 'g:i a' ),
+			'duration_display'     => in_array( (string) ( $input['duration_display'] ?? '' ), DurationFormatter::modes(), true ) ? (string) $input['duration_display'] : DurationFormatter::MODE_AUTO,
 			'my_account_page_url'           => esc_url_raw( $input['my_account_page_url'] ?? '' ),
 			'instructor_dashboard_page_url' => esc_url_raw( $input['instructor_dashboard_page_url'] ?? '' ),
 			'schedule_page_url'    => esc_url_raw( $input['schedule_page_url'] ?? '' ),
@@ -1331,6 +1408,12 @@ final class GeneralSettings {
 			// everybody. A bare int is still accepted so a value stored by an
 			// earlier release survives a save that never touched this field.
 			'studio_waiver_id'     => self::sanitize_studio_waiver_ids( $input['studio_waiver_id'] ?? [] ),
+			// Absent key = not on this form (a programmatic save) → keep what
+			// is stored, else the default ON. See render_waiver_auto_reminders_field().
+			'waiver_auto_reminders' => array_key_exists( 'waiver_auto_reminders', $input )
+				? ( ! empty( $input['waiver_auto_reminders'] ) ? '1' : '0' )
+				: (string) ( $old_options['waiver_auto_reminders'] ?? '1' ),
+			'waiver_reminder_days_ahead' => max( 1, min( 60, absint( $input['waiver_reminder_days_ahead'] ?? ( $old_options['waiver_reminder_days_ahead'] ?? 7 ) ) ) ),
 			'invoice_expiry_days'  => max( 1, min( 365, absint( $input['invoice_expiry_days'] ?? 30 ) ) ),
 			'email_verification_enabled' => ! empty( $input['email_verification_enabled'] ) ? '1' : '0',
 			'show_membership_suggestions' => ! empty( $input['show_membership_suggestions'] ) ? '1' : '0',
