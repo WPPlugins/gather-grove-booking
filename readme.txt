@@ -4,7 +4,7 @@ Tags: class booking, yoga, studio, appointments, elementor
 Requires at least: 6.8
 Tested up to: 7.1
 Requires PHP: 8.2
-Stable tag: 1.191.1
+Stable tag: 1.192.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -43,7 +43,7 @@ The free version is fully functional for running a real studio:
 
 = Built for Elementor =
 
-The client-facing pages (booking form, class schedule, appointment booking, client dashboard) are Elementor widgets, so you design them visually alongside the rest of your site. **The free Elementor plugin is required** to display these on your site. Elementor Pro is *optional* — it unlocks dynamic tags and one-click Theme Builder starter pages, but is not required for booking to work.
+The client-facing pages (booking form, class schedule, appointment booking, client dashboard) are Elementor widgets, so you design them visually alongside the rest of your site. **The free Elementor plugin (3.5 or newer) is required** to display these on your site. Elementor Pro is *optional* — it unlocks dynamic tags and one-click Theme Builder starter pages, but is not required for booking to work.
 
 = Part of the Gather Grove suite =
 
@@ -86,7 +86,7 @@ Compare every feature, line by line, at [gathergrove.io/docs/pricing](https://ga
 
 = Do I need Elementor? =
 
-Yes — the free Elementor plugin is required to display the booking form, schedule, and other client-facing pages. The admin and booking engine run without it, but your visitors need the Elementor widgets to book.
+Yes — the free Elementor plugin (version 3.5 or newer) is required to display the booking form, schedule, and other client-facing pages. The admin and booking engine run without it, but your visitors need the Elementor widgets to book. If Elementor is older than 3.5 the widgets stay switched off and a notice asks you to update.
 
 = Do I need the other Gather Grove plugins? =
 
@@ -135,6 +135,10 @@ Terms of service: https://explore.zoom.us/en/terms/ — Privacy policy: https://
 6. Settings — currency, timezone, formats and page URLs, plus the Booking, Notifications, Brand, Email, Payments and Integrations tabs.
 
 == Changelog ==
+
+= 1.192.0 =
+* A clear notice, with an update link, when Elementor is older than 3.5 (the booking widgets need 3.5 or newer).
+* Tells Elementor the plugin is tested up to Elementor 4.3.2 / Elementor Pro 4.3.0 (the Plugins-screen compatibility tag).
 
 = 1.191.1 =
 * Fixed: Book buttons now work even when no booking page is set. Studios that never ran the Starter Page importer had disabled Book buttons and none in the calendar popover; the booking window now opens from any Book button.

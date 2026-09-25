@@ -2,14 +2,14 @@
 # This file is distributed under the GPL-2.0-or-later.
 msgid ""
 msgstr ""
-"Project-Id-Version: Gather Grove Booking 1.191.1\n"
+"Project-Id-Version: Gather Grove Booking 1.192.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/gather-grove-booking\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"POT-Creation-Date: 2026-09-25T21:45:58+00:00\n"
+"POT-Creation-Date: 2026-09-25T22:51:46+00:00\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "X-Generator: WP-CLI 2.12.0\n"
 "X-Domain: gather-grove-booking\n"
@@ -18,9 +18,10 @@ msgstr ""
 #: gather-grove-booking.php
 #: src/Admin/Admin.php:308
 #: src/Admin/Admin.php:309
-#: src/Admin/Notices/ElementorRequiredNotice.php:71
-#: src/Elementor/ElementorManager.php:215
-#: src/Elementor/ElementorManager.php:256
+#: src/Admin/Notices/ElementorRequiredNotice.php:87
+#: src/Admin/Notices/ElementorRequiredNotice.php:114
+#: src/Elementor/ElementorManager.php:268
+#: src/Elementor/ElementorManager.php:309
 #: src/Integrations/Migration/BookingTarget.php:62
 msgid "Gather Grove Booking"
 msgstr ""
@@ -201,7 +202,7 @@ msgstr ""
 #: src/Admin/Pages/SessionsPage.php:1360
 #: src/Admin/Pages/SessionsPage.php:1470
 #: src/Admin/SessionCourseLink.php:239
-#: src/Elementor/ElementorManager.php:600
+#: src/Elementor/ElementorManager.php:653
 #: src/Elementor/Widgets/LoginWidget.php:2911
 #: src/Elementor/Widgets/ScheduleWidget.php:4014
 #: src/Elementor/Widgets/ScheduleWidget.php:4439
@@ -627,7 +628,7 @@ msgstr ""
 #: src/Admin/Pages/BookingsPage.php:939
 #: src/Admin/Pages/SessionsPage.php:530
 #: src/Elementor/DynamicTags/ClassNextSessionStatusTag.php:64
-#: src/Elementor/ElementorManager.php:887
+#: src/Elementor/ElementorManager.php:940
 #: src/Elementor/Widgets/InstructorDashboardWidget.php:1423
 #: src/Elementor/Widgets/InstructorDashboardWidget.php:2110
 #: src/Elementor/Widgets/ScheduleWidget.php:4011
@@ -654,7 +655,7 @@ msgstr ""
 
 #: src/Admin/Admin.php:1630
 #: src/Admin/Admin.php:1832
-#: src/Elementor/ElementorManager.php:1001
+#: src/Elementor/ElementorManager.php:1054
 msgid "Processing…"
 msgstr ""
 
@@ -854,9 +855,9 @@ msgstr ""
 #: src/Admin/Settings/BrandSettings.php:329
 #: src/Admin/Settings/BrandSettings.php:445
 #: src/Admin/Settings/BrandSettings.php:567
-#: src/Elementor/ElementorManager.php:662
-#: src/Elementor/ElementorManager.php:875
-#: src/Elementor/ElementorManager.php:1034
+#: src/Elementor/ElementorManager.php:715
+#: src/Elementor/ElementorManager.php:928
+#: src/Elementor/ElementorManager.php:1087
 msgid "Something went wrong. Please try again."
 msgstr ""
 
@@ -3055,12 +3056,22 @@ msgstr ""
 msgid "Create Your First Package"
 msgstr ""
 
-#: src/Admin/Notices/ElementorRequiredNotice.php:73
+#: src/Admin/Notices/ElementorRequiredNotice.php:89
 msgid "The booking form, schedule, and other client-facing pages are built with Elementor. Install and activate the free Elementor plugin to display them on your site. The admin area and booking engine work without it."
 msgstr ""
 
-#: src/Admin/Notices/ElementorRequiredNotice.php:75
+#: src/Admin/Notices/ElementorRequiredNotice.php:91
 msgid "Install Elementor"
+msgstr ""
+
+#. translators: 1: installed Elementor version, 2: minimum Elementor version.
+#: src/Admin/Notices/ElementorRequiredNotice.php:119
+#, php-format
+msgid "Your Elementor is version %1$s; the booking widgets need Elementor %2$s or newer and are switched off until it is updated. The admin area and booking engine keep working."
+msgstr ""
+
+#: src/Admin/Notices/ElementorRequiredNotice.php:125
+msgid "Update Elementor"
 msgstr ""
 
 #: src/Admin/Notices/EmailDeliverabilityNotice.php:71
@@ -3144,7 +3155,7 @@ msgstr ""
 
 #: src/Admin/Notices/OnboardingNotice.php:202
 #: src/Admin/Settings/BrandSettings.php:565
-#: src/Elementor/ElementorManager.php:877
+#: src/Elementor/ElementorManager.php:930
 msgid "Saving…"
 msgstr ""
 
@@ -3573,7 +3584,7 @@ msgstr ""
 #: src/Admin/Pages/ReportsPage.php:1512
 #: src/Admin/Pages/WaiversPage.php:630
 #: src/Admin/Pages/WaiversPage.php:789
-#: src/Elementor/ElementorManager.php:940
+#: src/Elementor/ElementorManager.php:993
 #: src/Elementor/Widgets/ClientDashboardWidget.php:1630
 #: src/Elementor/Widgets/ClientDashboardWidget.php:2434
 #: src/Elementor/Widgets/InstructorDashboardWidget.php:2826
@@ -3842,7 +3853,7 @@ msgstr ""
 #: src/Admin/Pages/InvoicesPage.php:533
 #: src/Admin/Pages/PromoCodesPage.php:428
 #: src/Admin/Pages/ReportsPage.php:1515
-#: src/Elementor/ElementorManager.php:1055
+#: src/Elementor/ElementorManager.php:1108
 msgid "Amount"
 msgstr ""
 
@@ -4058,7 +4069,7 @@ msgstr ""
 #: src/Admin/Pages/BookingsPage.php:950
 #: src/Admin/Pages/BookingsPage.php:964
 #: src/Elementor/DynamicTags/ServicePriceTag.php:54
-#: src/Elementor/ElementorManager.php:1051
+#: src/Elementor/ElementorManager.php:1104
 #: src/Elementor/Widgets/AppointmentBookingWidget.php:1722
 #: src/Elementor/Widgets/AppointmentBookingWidget.php:1958
 #: src/Elementor/Widgets/AppointmentBookingWidget.php:2649
@@ -4400,7 +4411,7 @@ msgstr ""
 #: src/Admin/Pages/ClientsPage.php:1635
 #: src/Admin/Pages/ClientsPage.php:3470
 #: src/Admin/Pages/ClientsPage.php:3566
-#: src/Elementor/ElementorManager.php:958
+#: src/Elementor/ElementorManager.php:1011
 #: src/Elementor/Widgets/AppointmentBookingWidget.php:1932
 #: src/Elementor/Widgets/BookingFormWidget.php:2103
 #: src/Elementor/Widgets/ClientDashboardWidget.php:1640
@@ -5312,7 +5323,7 @@ msgid "Emergency Contact"
 msgstr ""
 
 #: src/Admin/Pages/ClientsPage.php:3580
-#: src/Elementor/ElementorManager.php:878
+#: src/Elementor/ElementorManager.php:931
 #: src/Elementor/Widgets/ClientDashboardWidget.php:1726
 #: src/Elementor/Widgets/ClientDashboardWidget.php:2447
 #: src/Elementor/Widgets/InstructorDashboardWidget.php:2355
@@ -5459,7 +5470,7 @@ msgid "Version"
 msgstr ""
 
 #: src/Admin/Pages/ClientsPage.php:4174
-#: src/Elementor/ElementorManager.php:896
+#: src/Elementor/ElementorManager.php:949
 #: src/Elementor/Widgets/ClientDashboardWidget.php:3788
 #: src/Elementor/Widgets/ClientDashboardWidget.php:3799
 #: src/Services/WaiverComplianceService.php:551
@@ -6226,7 +6237,7 @@ msgid "Payment Link"
 msgstr ""
 
 #: src/Admin/Pages/InvoicesPage.php:608
-#: src/Elementor/ElementorManager.php:1065
+#: src/Elementor/ElementorManager.php:1118
 msgid "Copy"
 msgstr ""
 
@@ -7903,7 +7914,7 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: src/Admin/Pages/SessionsPage.php:1957
-#: src/Elementor/ElementorManager.php:890
+#: src/Elementor/ElementorManager.php:943
 #: src/REST/Controllers/InstructorController.php:764
 msgid "Subject and message are required."
 msgstr ""
@@ -8419,7 +8430,7 @@ msgid "Sends a test message to your account (%s) and reports exactly how it was 
 msgstr ""
 
 #: src/Admin/Pages/SystemStatusPage.php:514
-#: src/Elementor/ElementorManager.php:889
+#: src/Elementor/ElementorManager.php:942
 msgid "Sending…"
 msgstr ""
 
@@ -11722,7 +11733,7 @@ msgstr ""
 
 #: src/Elementor/DynamicTags/ClassInstructorTag.php:32
 #: src/Elementor/DynamicTags/InstructorNameTag.php:31
-#: src/Elementor/ElementorManager.php:939
+#: src/Elementor/ElementorManager.php:992
 #: src/Elementor/Widgets/InstructorDashboardWidget.php:2284
 #: src/Elementor/Widgets/ScheduleWidget.php:4249
 #: src/Elementor/Widgets/SessionsListWidget.php:1445
@@ -12466,18 +12477,18 @@ msgstr ""
 msgid "Site: Today's Session Count"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:597
+#: src/Elementor/ElementorManager.php:650
 msgid "Login failed. Please try again."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:598
-#: src/Elementor/ElementorManager.php:663
-#: src/Elementor/ElementorManager.php:925
-#: src/Elementor/ElementorManager.php:947
+#: src/Elementor/ElementorManager.php:651
+#: src/Elementor/ElementorManager.php:716
+#: src/Elementor/ElementorManager.php:978
+#: src/Elementor/ElementorManager.php:1000
 msgid "Network error. Please check your connection and try again."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:599
+#: src/Elementor/ElementorManager.php:652
 #: src/Elementor/Widgets/AppointmentBookingWidget.php:2365
 #: src/Elementor/Widgets/AppointmentBookingWidget.php:2848
 #: src/Elementor/Widgets/BookingFormWidget.php:1972
@@ -12493,160 +12504,160 @@ msgstr ""
 msgid "Log In"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:664
+#: src/Elementor/ElementorManager.php:717
 msgid "Passwords don't match. Please try again."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:665
-#: src/Elementor/ElementorManager.php:945
+#: src/Elementor/ElementorManager.php:718
+#: src/Elementor/ElementorManager.php:998
 #: src/REST/Controllers/AuthController.php:443
 #: src/REST/Controllers/AuthController.php:610
 #: src/Services/InstructorSetupService.php:127
 msgid "Password must be at least 8 characters."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:666
+#: src/Elementor/ElementorManager.php:719
 msgid "Success."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:864
+#: src/Elementor/ElementorManager.php:917
 msgid "Cancel this booking?"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:867
+#: src/Elementor/ElementorManager.php:920
 msgid "Remove this payment method?"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:868
+#: src/Elementor/ElementorManager.php:921
 msgid "Card payments are not available right now. Please try again later."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:871
+#: src/Elementor/ElementorManager.php:924
 msgid "Adding a bank account is not available in this browser. Please try a different one, or add a card instead."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:872
-#: src/Elementor/ElementorManager.php:873
+#: src/Elementor/ElementorManager.php:925
+#: src/Elementor/ElementorManager.php:926
 #: src/Services/PaymentMethods.php:416
 msgid "We could not save that. Please try again."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:874
+#: src/Elementor/ElementorManager.php:927
 msgid "Please enter an amount."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:876
+#: src/Elementor/ElementorManager.php:929
 msgid "Cancellation failed. Please try again."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:879
+#: src/Elementor/ElementorManager.php:932
 msgid "Profile saved!"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:880
+#: src/Elementor/ElementorManager.php:933
 #: src/REST/Controllers/AppointmentsController.php:1153
 msgid "Something went wrong."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:881
+#: src/Elementor/ElementorManager.php:934
 msgid "Photo upload failed."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:882
+#: src/Elementor/ElementorManager.php:935
 msgid "Leave the waitlist for this class?"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:883
+#: src/Elementor/ElementorManager.php:936
 msgid "Leaving…"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:884
+#: src/Elementor/ElementorManager.php:937
 msgid "Could not leave the waitlist. Please try again."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:886
+#: src/Elementor/ElementorManager.php:939
 msgid "Cancel this class? Booked clients will be notified. This cannot be undone."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:893
-#: src/Elementor/ElementorManager.php:1036
+#: src/Elementor/ElementorManager.php:946
+#: src/Elementor/ElementorManager.php:1089
 msgid "I have read and agree to this waiver."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:894
+#: src/Elementor/ElementorManager.php:947
 msgid "Agree & Sign"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:895
-#: src/Elementor/ElementorManager.php:1038
+#: src/Elementor/ElementorManager.php:948
+#: src/Elementor/ElementorManager.php:1091
 msgid "Signing…"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:897
+#: src/Elementor/ElementorManager.php:950
 #: src/Elementor/Widgets/ClientDashboardWidget.php:2524
 #: src/Elementor/Widgets/ClientDashboardWidget.php:3815
 msgid "View / Re-sign"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:898
+#: src/Elementor/ElementorManager.php:951
 msgid "Could not record your signature. Please try again."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:901
+#: src/Elementor/ElementorManager.php:954
 msgid "Request membership"
 msgstr ""
 
 #. translators: %s: the studio with its determiner (e.g. "The studio"), or its name alone when the studio is a name (e.g. "Alana")
-#: src/Elementor/ElementorManager.php:902
+#: src/Elementor/ElementorManager.php:955
 #, php-format
 msgid "Request this membership. %s will review it and email you — you won’t be charged until it’s approved."
 msgstr ""
 
 #. translators: %s: the studio with its determiner (e.g. "The studio"), or its name alone when the studio is a name (e.g. "Alana")
-#: src/Elementor/ElementorManager.php:903
+#: src/Elementor/ElementorManager.php:956
 msgid "Sliding scale: "
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:904
+#: src/Elementor/ElementorManager.php:957
 msgid "Leave blank to pay your agreed rate."
 msgstr ""
 
 #. translators: %s: the studio with its determiner (e.g. "the studio"), or its name alone when the studio is a name (e.g. "Alana")
-#: src/Elementor/ElementorManager.php:905
+#: src/Elementor/ElementorManager.php:958
 #, php-format
 msgid "Anything you’d like %s to know? (optional)"
 msgstr ""
 
 #. translators: %s: the studio with its determiner (e.g. "the studio"), or its name alone when the studio is a name (e.g. "Alana")
-#: src/Elementor/ElementorManager.php:906
+#: src/Elementor/ElementorManager.php:959
 msgid "Phone number"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:907
+#: src/Elementor/ElementorManager.php:960
 msgid "Submit request"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:908
+#: src/Elementor/ElementorManager.php:961
 msgid "Your request has been submitted."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:914
+#: src/Elementor/ElementorManager.php:967
 msgid "Log in to continue"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:915
+#: src/Elementor/ElementorManager.php:968
 #: src/Elementor/Widgets/LoginWidget.php:275
 #: src/Elementor/Widgets/LoginWidget.php:1754
 msgid "Username or Email"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:916
+#: src/Elementor/ElementorManager.php:969
 #: src/Elementor/Widgets/LoginWidget.php:284
 msgid "you@example.com or your username"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:917
-#: src/Elementor/ElementorManager.php:942
+#: src/Elementor/ElementorManager.php:970
+#: src/Elementor/ElementorManager.php:995
 #: src/Elementor/Widgets/LoginWidget.php:216
 #: src/Elementor/Widgets/LoginWidget.php:293
 #: src/Elementor/Widgets/LoginWidget.php:1756
@@ -12655,180 +12666,180 @@ msgstr ""
 msgid "Password"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:918
+#: src/Elementor/ElementorManager.php:971
 #: src/Elementor/Widgets/LoginWidget.php:312
 #: src/Elementor/Widgets/LoginWidget.php:1757
 msgid "Keep me signed in"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:919
+#: src/Elementor/ElementorManager.php:972
 #: src/Elementor/Widgets/LoginWidget.php:322
 #: src/Elementor/Widgets/LoginWidget.php:1758
 #: src/Elementor/Widgets/PasswordResetWidget.php:236
 msgid "Sign In"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:920
+#: src/Elementor/ElementorManager.php:973
 #: src/Elementor/Widgets/LoginWidget.php:443
 #: src/Elementor/Widgets/LoginWidget.php:1759
 msgid "Forgot password?"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:924
+#: src/Elementor/ElementorManager.php:977
 msgid "Login failed. Please check your details and try again."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:930
+#: src/Elementor/ElementorManager.php:983
 #: src/Elementor/Widgets/LoginWidget.php:477
 #: src/Elementor/Widgets/LoginWidget.php:1760
 msgid "Don't have an account? Sign up"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:931
+#: src/Elementor/ElementorManager.php:984
 #: src/Elementor/Widgets/LoginWidget.php:570
 #: src/Elementor/Widgets/LoginWidget.php:1936
 msgid "Already have an account? Log in"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:937
+#: src/Elementor/ElementorManager.php:990
 #: src/Elementor/Widgets/LoginWidget.php:530
 #: src/Elementor/Widgets/LoginWidget.php:1929
 msgid "Create your account"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:938
+#: src/Elementor/ElementorManager.php:991
 msgid "Full Name"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:941
+#: src/Elementor/ElementorManager.php:994
 msgid "you@example.com"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:943
+#: src/Elementor/ElementorManager.php:996
 #: src/Frontend/Frontend.php:890
 msgid "At least 8 characters."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:944
+#: src/Elementor/ElementorManager.php:997
 #: src/Elementor/Widgets/LoginWidget.php:560
 #: src/Elementor/Widgets/LoginWidget.php:1935
 msgid "Create Account"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:946
+#: src/Elementor/ElementorManager.php:999
 msgid "Sign-up failed. Please check your details and try again."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:959
+#: src/Elementor/ElementorManager.php:1012
 #: src/REST/Controllers/AuthController.php:454
 msgid "Please enter a phone number."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:997
+#: src/Elementor/ElementorManager.php:1050
 #: src/Elementor/Widgets/AppointmentBookingWidget.php:2199
 #: templates/appointment-confirmed.php:159
 msgid "Total"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:998
+#: src/Elementor/ElementorManager.php:1051
 msgctxt "as in \"Total: $333 for 3 sessions\""
 msgid "for"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:999
+#: src/Elementor/ElementorManager.php:1052
 msgid "session"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1000
+#: src/Elementor/ElementorManager.php:1053
 msgid "sessions"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1002
+#: src/Elementor/ElementorManager.php:1055
 msgid "Booking confirmed!"
 msgstr ""
 
 #. translators: 1: the studio's word for a class, lowercase (e.g. "class"), 2: the studio with its determiner (e.g. "the studio"), or its name alone when the studio is a name (e.g. "Alana")
-#: src/Elementor/ElementorManager.php:1008
+#: src/Elementor/ElementorManager.php:1061
 #: src/Services/BookingService.php:1442
 #, php-format
 msgid "Booking received — this %1$s requires approval from %2$s. You'll get an email as soon as it's reviewed."
 msgstr ""
 
 #. translators: 1: placeholder token {name} kept literally for the script, 2: the studio with its determiner (e.g. "the studio"), or its name alone when the studio is a name (e.g. "Alana")
-#: src/Elementor/ElementorManager.php:1014
+#: src/Elementor/ElementorManager.php:1067
 #, php-format
 msgid "%1$s has been added to your household. Because they have their own account, they choose whether you can book for them — they can turn that on from the Household section of their account, or %2$s can set it up."
 msgstr ""
 
 #. translators: %s: the studio with its determiner (e.g. "the studio"), or its name alone when the studio is a name (e.g. "Alana")
-#: src/Elementor/ElementorManager.php:1020
+#: src/Elementor/ElementorManager.php:1073
 #, php-format
 msgid "Your enrollment request has been received and is awaiting approval from %s. You'll get an email as soon as it's reviewed — if it can't be approved, any payment is refunded in full automatically."
 msgstr ""
 
 #. translators: %s: placeholder token {title} kept literally for the script
-#: src/Elementor/ElementorManager.php:1025
+#: src/Elementor/ElementorManager.php:1078
 #, php-format
 msgid "Cancel your enrollment in \"%s\"?"
 msgstr ""
 
 #. translators: %s: the studio's possessive (e.g. "the studio’s", or "Alana’s" when the studio is a name)
-#: src/Elementor/ElementorManager.php:1029
+#: src/Elementor/ElementorManager.php:1082
 #, php-format
 msgid "Your remaining sessions will be released and any refund will be issued per %s policy."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1032
+#: src/Elementor/ElementorManager.php:1085
 msgid "You've been added to the waitlist. We'll notify you if a spot opens up."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1033
+#: src/Elementor/ElementorManager.php:1086
 msgid "Taking you to your account page…"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1035
+#: src/Elementor/ElementorManager.php:1088
 msgid "Please complete your card details."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1037
+#: src/Elementor/ElementorManager.php:1090
 msgid "Sign & Continue"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1042
+#: src/Elementor/ElementorManager.php:1095
 msgid "One more thing before you book"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1043
+#: src/Elementor/ElementorManager.php:1096
 msgid "Please complete the following, then come back and finish your booking."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1044
+#: src/Elementor/ElementorManager.php:1097
 msgid "Open the form"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1045
+#: src/Elementor/ElementorManager.php:1098
 #: src/Elementor/Widgets/BookingFormWidget.php:1645
 #: src/Elementor/Widgets/BookingFormWidget.php:1869
 #: src/Elementor/Widgets/BookingFormWidget.php:2339
 msgid "Your Credits"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1046
+#: src/Elementor/ElementorManager.php:1099
 #: src/Elementor/Widgets/BookingFormWidget.php:1646
 msgid "Buy a Package"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1048
+#: src/Elementor/ElementorManager.php:1101
 #: src/Elementor/Widgets/BookingFormWidget.php:1647
 #: src/Elementor/Widgets/BookingFormWidget.php:2632
 msgid "Subscribe"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1049
+#: src/Elementor/ElementorManager.php:1102
 msgid "Your membership is being set up. Once the first payment settles you can book this class from the schedule."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1050
+#: src/Elementor/ElementorManager.php:1103
 #: src/Elementor/Widgets/BookingFormWidget.php:1649
 #: src/Elementor/Widgets/BookingFormWidget.php:1872
 #: src/Elementor/Widgets/BookingFormWidget.php:2477
@@ -12838,139 +12849,139 @@ msgstr ""
 msgid "Pay Now"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1053
+#: src/Elementor/ElementorManager.php:1106
 msgid "One more step: send your payment"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1054
+#: src/Elementor/ElementorManager.php:1107
 msgid "Your spot is held. Please pay now so we can confirm it — the same details are in your confirmation email."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1056
+#: src/Elementor/ElementorManager.php:1109
 msgid "Send to"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1057
+#: src/Elementor/ElementorManager.php:1110
 msgid "Include this note"
 msgstr ""
 
 #. translators: %s: payment method name, e.g. "Venmo"
-#: src/Elementor/ElementorManager.php:1059
+#: src/Elementor/ElementorManager.php:1112
 #, php-format
 msgid "Open %s"
 msgstr ""
 
 #. translators: %s: payment method name, e.g. "Venmo"
-#: src/Elementor/ElementorManager.php:1061
+#: src/Elementor/ElementorManager.php:1114
 #, php-format
 msgid "Scan with your phone camera to pay with %s"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1062
+#: src/Elementor/ElementorManager.php:1115
 msgid "Or open the payment page on this device"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1063
+#: src/Elementor/ElementorManager.php:1116
 msgid "Scan in your banking app. It fills in who to pay — enter the amount yourself."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1064
+#: src/Elementor/ElementorManager.php:1117
 #: templates/booking-confirmed.php:223
 msgid "Open your banking app, choose Zelle, and send the amount above."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1066
+#: src/Elementor/ElementorManager.php:1119
 msgid "Copied"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1067
+#: src/Elementor/ElementorManager.php:1120
 msgid "Done"
 msgstr ""
 
 #. translators: %s: amount owed, e.g. "$40.00"
-#: src/Elementor/ElementorManager.php:1069
+#: src/Elementor/ElementorManager.php:1122
 #, php-format
 msgid "You're booked — %s due when you arrive."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1071
+#: src/Elementor/ElementorManager.php:1124
 #: src/Elementor/Widgets/BookingFormWidget.php:1652
 msgid "Credits"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1072
+#: src/Elementor/ElementorManager.php:1125
 #: src/Elementor/Widgets/BookingFormWidget.php:1653
 msgid "use on"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1073
+#: src/Elementor/ElementorManager.php:1126
 #: src/Elementor/Widgets/BookingFormWidget.php:1654
 msgid "Account Balance"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1075
+#: src/Elementor/ElementorManager.php:1128
 msgid "Use my studio credit"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1076
+#: src/Elementor/ElementorManager.php:1129
 msgid "available"
 msgstr ""
 
 #. translators: %s: credit amount applied to the first payment
-#: src/Elementor/ElementorManager.php:1078
+#: src/Elementor/ElementorManager.php:1131
 #, php-format
 msgid "Your credit covers %s of your first payment. Renewals are charged to your card."
 msgstr ""
 
 #. translators: %s: the total
-#: src/Elementor/ElementorManager.php:1080
+#: src/Elementor/ElementorManager.php:1133
 #, php-format
 msgid "Your credit covers the whole %s — no card needed."
 msgstr ""
 
 #. translators: 1: credit applied, 2: amount charged to the card
-#: src/Elementor/ElementorManager.php:1082
+#: src/Elementor/ElementorManager.php:1135
 #, php-format
 msgid "Credit −%1$s · Card %2$s"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1083
+#: src/Elementor/ElementorManager.php:1136
 msgid "Promo codes can't be used on courses — this box takes gift cards."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1084
+#: src/Elementor/ElementorManager.php:1137
 #: src/Elementor/Widgets/BookingFormWidget.php:1655
 msgid "buy for"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1085
+#: src/Elementor/ElementorManager.php:1138
 #: src/Elementor/Widgets/BookingFormWidget.php:1656
 msgid "buy for yourself"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1087
+#: src/Elementor/ElementorManager.php:1140
 #: src/Frontend/HouseholdSelector.php:92
 #: src/Frontend/HouseholdSelector.php:136
 msgid "Myself"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1088
+#: src/Elementor/ElementorManager.php:1141
 msgid "member"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1089
+#: src/Elementor/ElementorManager.php:1142
 msgid "Bookings complete:"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1090
+#: src/Elementor/ElementorManager.php:1143
 msgid "booked"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1091
+#: src/Elementor/ElementorManager.php:1144
 msgid "waitlisted"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1092
+#: src/Elementor/ElementorManager.php:1145
 msgid "needs a waiver — book them on their own to sign it."
 msgstr ""
 

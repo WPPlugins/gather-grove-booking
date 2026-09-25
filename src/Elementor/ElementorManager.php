@@ -164,10 +164,63 @@ final class ElementorManager {
 	public const TOKENS_HANDLE = 'gg-booking-tokens';
 
 	/**
+	 * The oldest Elementor this integration can run on.
+	 *
+	 * 3.5.0 introduced `elementor/widgets/register` and
+	 * `elementor/dynamic_tags/register` — the hooks every widget and tag below
+	 * registers through. On anything older those hooks never fire, so the
+	 * widgets silently do not exist. That is the whole reason for a floor:
+	 * below it the integration does not boot and the Elementor-required notice
+	 * says "update" instead of "install". "Not tested" is a different thing and
+	 * is what the `Elementor tested up to:` plugin header is for — raise this
+	 * only when a widget starts needing a newer API.
+	 */
+	public const MIN_ELEMENTOR_VERSION = '3.5.0';
+
+	/**
+	 * Whether the given Elementor version meets {@see MIN_ELEMENTOR_VERSION}.
+	 *
+	 * Pure so it is unit-testable without Elementor; pass ELEMENTOR_VERSION.
+	 * Pre-release suffixes compare as PHP's version_compare does, so
+	 * 3.5.0-beta1 is below the floor and 4.4.0-beta1 is above it.
+	 */
+	public static function supports_version( string $installed ): bool {
+		return version_compare( $installed, self::MIN_ELEMENTOR_VERSION, '>=' );
+	}
+
+	/**
+	 * The loaded Elementor's version, or null when nothing declares one.
+	 *
+	 * Real Elementor has defined ELEMENTOR_VERSION since 1.0. The integration
+	 * suite's stubs fire `elementor/loaded` without it.
+	 */
+	public static function installed_version(): ?string {
+		return defined( 'ELEMENTOR_VERSION' ) ? (string) ELEMENTOR_VERSION : null;
+	}
+
+	/**
+	 * Whether the loaded Elementor meets the floor.
+	 *
+	 * With no version to compare (the stubbed test host), the answer is yes:
+	 * the floor exists to refuse a KNOWN-old Elementor, never to second-guess
+	 * the `elementor/loaded` action the rest of the plugin trusts.
+	 */
+	public static function installed_version_is_supported(): bool {
+		$installed = self::installed_version();
+		return null === $installed || self::supports_version( $installed );
+	}
+
+	/**
 	 * Registers Elementor hooks. Called from Plugin after 'elementor/loaded'.
 	 */
 	public function init(): void {
 		if ( ! did_action( 'elementor/loaded' ) ) {
+			return;
+		}
+
+		// Below the floor the register hooks do not exist; registering nothing
+		// is honest, and ElementorRequiredNotice tells the admin to update.
+		if ( ! self::installed_version_is_supported() ) {
 			return;
 		}
 

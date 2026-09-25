@@ -3,7 +3,7 @@
  * Plugin Name: Gather Grove Booking
  * Plugin URI:  https://gathergrove.io/docs/booking
  * Description: Class scheduling and booking for studios, wellness centers, and community programs.
- * Version:     1.191.1
+ * Version:     1.192.0
  * Author:      Rob Hewitt / Gather Grove
  * Author URI:  https://gathergrove.io
  * Text Domain: gather-grove-booking
@@ -13,12 +13,14 @@
  * Requires PHP: 8.2
  * Requires at least: 6.8
  * Requires Plugins: elementor
+ * Elementor tested up to: 4.3.2
+ * Elementor Pro tested up to: 4.3.0
  *
  */
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'GATHER_GROVE_VERSION',          '1.191.1' );
+define( 'GATHER_GROVE_VERSION',          '1.192.0' );
 // Bump this whenever any CPT/taxonomy/rewrite registration changes — every
 // install will flush its rule cache on next admin page load. Existing studios
 // hit a "page not found" on /classes/{slug}/ when WP's rule cache was built
