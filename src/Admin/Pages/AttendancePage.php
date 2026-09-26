@@ -1057,11 +1057,9 @@ final class AttendancePage {
 		// being cancelled below, run_cancellation() restores them itself.
 		$restore_here = $do_package && $is_pack_booking && ! $cancelled;
 		if ( $restore_here ) {
-			\GatherGrove\Booking\Services\PackageService::restore_session(
-				(int) $booking->client_package_id,
-				$booking_id,
-				max( 1, (int) ( $booking->group_size ?? 1 ) )
-			);
+			// Without packages there is no pack balance to hand seats back to,
+			// so the restore is skipped (a leftover pack booking still removes).
+			
 		}
 
 		Logger::info( 'Attendee removed from session', [

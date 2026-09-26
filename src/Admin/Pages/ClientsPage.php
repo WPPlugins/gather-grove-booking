@@ -51,9 +51,8 @@ final class ClientsPage {
 		add_action( 'wp_ajax_gather_grove_admin_add_client',         [ $this, 'ajax_add_client' ] );
 		add_action( 'wp_ajax_gather_grove_admin_delete_client',      [ $this, 'ajax_delete_client' ] );
 		add_action( 'wp_ajax_gather_grove_admin_credit_balance',     [ $this, 'ajax_credit_balance' ] );
-		add_action( 'wp_ajax_gather_grove_admin_record_offline_payment', [ $this, 'ajax_record_offline_payment' ] );
-		add_action( 'wp_ajax_gather_grove_admin_preview_founding_cohort', [ $this, 'ajax_preview_founding_cohort' ] );
-		add_action( 'wp_ajax_gather_grove_admin_import_founding_cohort',  [ $this, 'ajax_import_founding_cohort' ] );
+		
+		
 		add_action( 'wp_ajax_gather_grove_admin_debit_balance',      [ $this, 'ajax_debit_balance' ] );
 		add_action( 'wp_ajax_gather_grove_admin_redeem_gift_card',   [ $this, 'ajax_redeem_gift_card' ] );
 		add_action( 'wp_ajax_gather_grove_admin_grant_session_credit', [ $this, 'ajax_grant_session_credit' ] );
@@ -216,94 +215,6 @@ final class ClientsPage {
 	 */
 	public function ajax_debit_balance(): void {
 		$this->handle_balance_mutation( 'debit' );
-	}
-
-	/**
-	 * AJAX: record money received outside the site — a cheque, cash, a bank
-	 * transfer — as a Stripe customer-balance credit plus an
-	 * `offline_payment` ledger row (pwyw spec §14).
-	 *
-	 * Deliberately NOT the studio-credit balance above: studio credit pays
-	 * booking charges, whereas this money should come off the member's next
-	 * *subscription invoice*, and only Stripe's own customer balance is
-	 * applied to those automatically. The service is atomic — if the Stripe
-	 * credit fails, nothing lands in the ledger either, so a clean retry is
-	 * always safe.
-	 */
-	public function ajax_record_offline_payment(): void {
-		check_ajax_referer( 'gather_grove_admin_offline_payment', 'nonce' );
-
-		if ( ! current_user_can( 'gg_manage_bookings' ) && ! current_user_can( 'gg_manage_clients' ) ) {
-			wp_send_json_error(
-				[ 'message' => __( 'Permission denied.', 'gather-grove-booking' ) ],
-				403
-			);
-		}
-
-		$client_id   = absint( $_POST['client_id'] ?? 0 );
-		$amount      = floatval( wp_unslash( $_POST['amount'] ?? 0 ) );
-		$method      = sanitize_text_field( wp_unslash( $_POST['method'] ?? '' ) );
-		$received_on = sanitize_text_field( wp_unslash( $_POST['received_on'] ?? '' ) );
-		$note        = sanitize_text_field( wp_unslash( $_POST['note'] ?? '' ) );
-
-		if ( $client_id <= 0 ) {
-			wp_send_json_error( [ 'message' => __( 'Invalid client ID.', 'gather-grove-booking' ) ], 400 );
-		}
-
-		$result = OfflinePayment::record( $client_id, $amount, [
-			'description'   => $note,
-			'method'        => $method,
-			'received_on'   => $received_on,
-			'credit_stripe' => '1' === (string) ( $_POST['credit_stripe'] ?? '1' ),
-		] );
-
-		if ( is_wp_error( $result ) ) {
-			wp_send_json_error( [ 'message' => $result->get_error_message() ], 400 );
-		}
-
-		wp_send_json_success( [ 'message' => $result['message'] ] );
-	}
-
-	/**
-	 * AJAX: say what importing this list would do, writing nothing.
-	 *
-	 * The preview is not a courtesy — it is the safety mechanism. The import
-	 * creates real accounts and credits real money for a whole cohort at once,
-	 * and a mis-mapped column is invisible until families are already in.
-	 */
-	public function ajax_preview_founding_cohort(): void {
-		check_ajax_referer( 'gather_grove_admin_founding_cohort', 'nonce' );
-
-		if ( ! current_user_can( 'gg_manage_bookings' ) ) {
-			wp_send_json_error( [ 'message' => __( 'Permission denied.', 'gather-grove-booking' ) ], 403 );
-		}
-
-		// The pasted list is CSV, not markup: sanitize_textarea_field() would
-		// mangle quoted cells. It is never echoed raw — the preview escapes
-		// every cell on the way back out.
-		$csv = (string) wp_unslash( $_POST['csv'] ?? '' );
-
-		wp_send_json_success( FoundingCohortImport::preview( $csv ) );
-	}
-
-	/**
-	 * AJAX: run the import, with every notification listener detached.
-	 *
-	 * Requires `gg_manage_bookings` rather than the softer `gg_manage_clients`
-	 * that the one-at-a-time screens accept: this provisions accounts and moves
-	 * money for an entire cohort in one call, which is a different-sized
-	 * mistake to be able to make.
-	 */
-	public function ajax_import_founding_cohort(): void {
-		check_ajax_referer( 'gather_grove_admin_founding_cohort', 'nonce' );
-
-		if ( ! current_user_can( 'gg_manage_bookings' ) ) {
-			wp_send_json_error( [ 'message' => __( 'Permission denied.', 'gather-grove-booking' ) ], 403 );
-		}
-
-		$csv = (string) wp_unslash( $_POST['csv'] ?? '' );
-
-		wp_send_json_success( FoundingCohortImport::run( $csv, get_current_user_id() ) );
 	}
 
 	/**
@@ -1053,63 +964,6 @@ final class ClientsPage {
 
 	// ── List view ────────────────────────────────────────────────────────────
 
-	/**
-	 * The founding-cohort import panel (pwyw spec §14).
-	 *
-	 * Folded shut by default and rendered only for `gg_manage_bookings`: this
-	 * is a once-per-studio action that sits on a screen used every day, and an
-	 * open textarea inviting a paste is the wrong resting state for something
-	 * that provisions a whole cohort.
-	 *
-	 * Paste rather than file upload — the list arrives as a spreadsheet
-	 * selection or a few typed lines, and a paste needs no upload handling, no
-	 * temp file, and no MIME guessing to get wrong.
-	 */
-	private function render_founding_cohort_import(): void {
-		if ( ! current_user_can( 'gg_manage_bookings' ) ) {
-			return;
-		}
-
-		?>
-		<details class="gg-founding-import" id="gg-founding-import"
-		         data-nonce="<?php echo esc_attr( wp_create_nonce( 'gather_grove_admin_founding_cohort' ) ); ?>">
-			<summary><?php esc_html_e( 'Import a founding cohort', 'gather-grove-booking' ); ?></summary>
-
-			<p class="description">
-				<?php esc_html_e( 'Paste your list of families as CSV, with a header row. Accounts are created silently — nobody is emailed, so you can import weeks before you open and send one deliberate welcome when you are ready.', 'gather-grove-booking' ); ?>
-			</p>
-
-			<p class="description">
-				<?php
-				printf(
-					/* translators: %s: comma-separated list of recognised CSV column names */
-					esc_html__( 'Columns: %s. Only parent_email is required. Separate several children with a semicolon.', 'gather-grove-booking' ),
-					'<code>' . esc_html( implode( '</code>, <code>', FoundingCohortImport::COLUMNS ) ) . '</code>'
-				);
-				?>
-			</p>
-
-			<textarea id="gg-founding-import-csv" rows="8" class="large-text code"
-			          placeholder="parent_name,parent_email,children,membership,agreed_amount,already_paid,paid_on,paid_method
-Maya Okonkwo,maya@example.com,Robin;Arthur,Unlimited Monthly,650,200,2026-07-10,cheque"></textarea>
-
-			<p>
-				<button type="button" class="button" id="gg-founding-import-preview">
-					<?php esc_html_e( 'Preview', 'gather-grove-booking' ); ?>
-				</button>
-				<button type="button" class="button button-primary" id="gg-founding-import-run" disabled>
-					<?php esc_html_e( 'Import', 'gather-grove-booking' ); ?>
-				</button>
-				<span class="description">
-					<?php esc_html_e( 'Preview first — Import stays disabled until you have seen what it would do. Re-running the same list is safe.', 'gather-grove-booking' ); ?>
-				</span>
-			</p>
-
-			<div id="gg-founding-import-result" aria-live="polite"></div>
-		</details>
-		<?php
-	}
-
 	/** Allowed client filter values. */
 	private const ALLOWED_FILTERS = [
 		'all',
@@ -1176,7 +1030,7 @@ Maya Okonkwo,maya@example.com,Robin;Arthur,Unlimited Monthly,650,200,2026-07-10,
 			__( 'Everyone with a client record — created automatically by a booking or purchase, or added here by hand.', 'gather-grove-booking' )
 		);
 
-		$this->render_founding_cohort_import();
+		
 
 		if ( $is_empty_state ) {
 			Ui::empty_state(
@@ -2029,7 +1883,7 @@ Maya Okonkwo,maya@example.com,Robin;Arthur,Unlimited Monthly,650,200,2026-07-10,
 
 		if ( $gg_client_id > 0 ) {
 			$this->render_overview_balance( $gg_client_id, $currency, $date_format, $time_format, $timezone );
-			$this->render_overview_offline_payments( $gg_client_id, $currency, $date_format, $timezone );
+			
 			$this->render_overview_session_credits( $gg_client_id, $date_format, $timezone );
 		}
 
@@ -2237,117 +2091,6 @@ Maya Okonkwo,maya@example.com,Robin;Arthur,Unlimited Monthly,650,200,2026-07-10,
 			Ui::table_close();
 		}
 
-		Ui::card_close();
-	}
-
-	/**
-	 * Offline Payments card (pwyw spec §14): money handed over outside the
-	 * site, credited to the member's STRIPE balance so it comes off their
-	 * next subscription invoice automatically — deliberately not the
-	 * studio-credit balance (rule 126: studio credit pays booking charges;
-	 * only Stripe's own balance applies to subscription invoices). Existing
-	 * credit + recent records render beside the form because a double-record
-	 * has no natural idempotency key — showing what is already there IS the
-	 * guard.
-	 */
-	private function render_overview_offline_payments( int $gg_client_id, string $currency, string $date_format, string $timezone ): void {
-		global $wpdb;
-
-		$offline_rows = $wpdb->get_results(
-			$wpdb->prepare(
-				"SELECT created_at, amount, description
-				 FROM %i
-				 WHERE client_id = %d
-				   AND type = 'offline_payment'
-				 ORDER BY created_at DESC
-				 LIMIT 5",
-				DbTables::transactions(),
-				$gg_client_id
-			)
-		);
-		$stripe_credit = OfflinePayment::credit_for( $gg_client_id );
-		$offline_nonce = wp_create_nonce( 'gather_grove_admin_offline_payment' );
-
-		if ( $stripe_credit > 0 ) {
-			$help = sprintf(
-				/* translators: %s: formatted amount */
-				__( 'Credit waiting on their next invoice: %s. It is applied automatically when the invoice is raised.', 'gather-grove-booking' ),
-				CurrencyHelper::format( $stripe_credit, $currency )
-			);
-		} else {
-			$help = __( 'Money received outside the site — a cheque, cash, a bank transfer — recorded here comes off their next membership invoice automatically.', 'gather-grove-booking' );
-		}
-
-		Ui::card_open( __( 'Offline Payments', 'gather-grove-booking' ), $help, '', 'gg-booking-offline-card' );
-
-		if ( ! empty( $offline_rows ) ) {
-			echo '<h3 class="gg-card__subtitle">' . esc_html__( 'Recently recorded', 'gather-grove-booking' ) . '</h3>';
-
-			Ui::table_open( [
-				__( 'Recorded', 'gather-grove-booking' ),
-				__( 'Amount', 'gather-grove-booking' ),
-				__( 'Note', 'gather-grove-booking' ),
-			] );
-
-			foreach ( $offline_rows as $op ) {
-				try {
-					$op_local    = DateTimeHelper::to_local( DateTimeHelper::from_db( $op->created_at ), $timezone );
-					$op_date_str = $op_local->format( $date_format );
-				} catch ( \Exception $e ) {
-					$op_date_str = $op->created_at;
-				}
-
-				echo '<tr>';
-				echo '<td>' . esc_html( $op_date_str ) . '</td>';
-				echo '<td>' . esc_html( CurrencyHelper::format( (float) $op->amount, $currency ) ) . '</td>';
-				echo '<td>' . esc_html( (string) ( $op->description ?? '' ) ) . '</td>';
-				echo '</tr>';
-			}
-
-			Ui::table_close();
-		}
-		?>
-		<details class="gg-booking-offline-form">
-			<summary><?php esc_html_e( 'Record an offline payment', 'gather-grove-booking' ); ?></summary>
-			<p>
-				<label for="gg-booking-offline-amount"><?php esc_html_e( 'Amount received', 'gather-grove-booking' ); ?></label><br>
-				<input type="number" id="gg-booking-offline-amount" min="0.01" step="0.01" placeholder="0.00">
-			</p>
-			<p>
-				<label for="gg-booking-offline-method"><?php esc_html_e( 'How it arrived', 'gather-grove-booking' ); ?></label><br>
-				<select id="gg-booking-offline-method">
-					<option value="cash"><?php esc_html_e( 'Cash', 'gather-grove-booking' ); ?></option>
-					<option value="cheque"><?php esc_html_e( 'Cheque', 'gather-grove-booking' ); ?></option>
-					<option value="bank_transfer"><?php esc_html_e( 'Bank transfer', 'gather-grove-booking' ); ?></option>
-					<option value="other"><?php esc_html_e( 'Other', 'gather-grove-booking' ); ?></option>
-				</select>
-			</p>
-			<p>
-				<label for="gg-booking-offline-received"><?php esc_html_e( 'Received on', 'gather-grove-booking' ); ?></label><br>
-				<input type="date" id="gg-booking-offline-received">
-			</p>
-			<p>
-				<label for="gg-booking-offline-note"><?php esc_html_e( 'Note', 'gather-grove-booking' ); ?></label><br>
-				<input type="text" id="gg-booking-offline-note" maxlength="200" class="large-text" placeholder="<?php esc_attr_e( 'e.g. Deposit received at the studio', 'gather-grove-booking' ); ?>">
-			</p>
-			<p>
-				<label>
-					<input type="checkbox" id="gg-booking-offline-credit-stripe" checked>
-					<?php esc_html_e( 'Also credit their next invoice (recommended — uncheck only if this member is not billed through the site)', 'gather-grove-booking' ); ?>
-				</label>
-			</p>
-			<p>
-				<button type="button"
-					class="button button-primary gg-booking-offline-record-btn"
-					data-client-id="<?php echo esc_attr( (string) $gg_client_id ); ?>"
-					data-currency="<?php echo esc_attr( $currency ); ?>"
-					data-credit="<?php echo esc_attr( (string) $stripe_credit ); ?>"
-					data-nonce="<?php echo esc_attr( $offline_nonce ); ?>">
-					<?php esc_html_e( 'Record Payment', 'gather-grove-booking' ); ?>
-				</button>
-			</p>
-		</details>
-		<?php
 		Ui::card_close();
 	}
 

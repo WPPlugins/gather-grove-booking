@@ -94,11 +94,9 @@ final class AutomationDailySweepJob {
 			Logger::error( 'AutomationDailySweepJob: waitlist_expiry_reminder threw', [ 'error' => $e->getMessage() ] );
 		}
 
-		try {
-			$this->sweep_membership_rate_check_in();
-		} catch ( \Throwable $e ) {
-			Logger::error( 'AutomationDailySweepJob: membership_rate_check_in threw', [ 'error' => $e->getMessage() ] );
-		}
+		// Rate check-ins belong to memberships; without them there is nothing
+		// to sweep, even if old membership rows are still in the database.
+		
 
 		Logger::info( 'AutomationDailySweepJob: finished.' );
 	}
@@ -487,81 +485,6 @@ final class AutomationDailySweepJob {
 
 		if ( $queued > 0 ) {
 			Logger::info( 'AutomationDailySweepJob: queued booking_anniversary rows', [ 'count' => $queued ] );
-		}
-	}
-
-	/**
-	 * Schedules a membership_rate_check_in row for each ACTIVE sliding-scale
-	 * membership whose check-in falls due today (pwyw spec §6): every
-	 * gg_package_pwyw_review_months, counted from the membership's OWN
-	 * activation date — no term calendar exists or is wanted.
-	 *
-	 * The postmeta join keeps the sweep O(sliding-scale rows): a studio with
-	 * no PWYW package scans nothing. Cadence + the review_months=0 opt-out
-	 * resolve per package in PHP (SlidingScale::config applies the blank-vs-
-	 * explicit-zero distinction). Idempotency key carries the due date, so
-	 * each quarter is its own row and a re-run sweep can't double-ask.
-	 */
-	private function sweep_membership_rate_check_in(): void {
-		global $wpdb;
-
-		$type = AutomationType::MEMBERSHIP_RATE_CHECK_IN;
-		if ( ! AutomationConfig::is_enabled( $type ) ) {
-			return;
-		}
-
-		$rows = $wpdb->get_results( $wpdb->prepare(
-			"SELECT cp.id, cp.client_id, cp.package_id, cp.activated_at
-			 FROM %i cp
-			 INNER JOIN {$wpdb->postmeta} pm
-			   ON pm.post_id = cp.package_id
-			  AND pm.meta_key = 'gg_package_pwyw_enabled'
-			  AND pm.meta_value = '1'
-			 WHERE cp.status = 'active'
-			   AND cp.cancelled_at IS NULL
-			   AND cp.activated_at IS NOT NULL", DbTables::client_packages() ));
-
-		if ( empty( $rows ) ) {
-			return;
-		}
-
-		$today  = DateTimeHelper::site_local_date( 'Y-m-d' );
-		$queued = 0;
-
-		foreach ( $rows as $row ) {
-			$client_package_id = (int) ( $row->id ?? 0 );
-			$package_id        = (int) ( $row->package_id ?? 0 );
-			if ( $client_package_id <= 0 || $package_id <= 0 ) {
-				continue;
-			}
-
-			$review_months = \GatherGrove\Booking\Services\SlidingScale::config( $package_id )['review_months'];
-			if ( $review_months <= 0 ) {
-				continue;
-			}
-
-			if ( ! \GatherGrove\Booking\Services\SlidingScale::is_check_in_due( (string) $row->activated_at, $review_months, $today ) ) {
-				continue;
-			}
-
-			$id = AutomationScheduler::schedule(
-				$type,
-				'now',
-				[
-					'client_id'       => ! empty( $row->client_id ) ? (int) $row->client_id : null,
-					'related_id'      => $client_package_id,
-					'related_type'    => 'client_package',
-					'idempotency_key' => $type . ':client_package_' . $client_package_id . ':' . $today,
-				]
-			);
-
-			if ( $id > 0 ) {
-				++$queued;
-			}
-		}
-
-		if ( $queued > 0 ) {
-			Logger::info( 'AutomationDailySweepJob: queued membership_rate_check_in rows', [ 'count' => $queued ] );
 		}
 	}
 

@@ -164,6 +164,10 @@ final class Bootstrap {
 		// three pages plus every folded module page get body.gg-admin, the
 		// same convention each plugin applies to its own screens.
 		add_filter( 'admin_body_class', [ Menu::class, 'add_body_class' ] );
+
+		// Keep every Gather Grove top-level menu together in the sidebar,
+		// whatever positions the plugins registered at (MenuOrder docblock).
+		MenuOrder::register();
 	}
 
 	/**

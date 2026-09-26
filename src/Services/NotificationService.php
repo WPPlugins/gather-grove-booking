@@ -370,78 +370,6 @@ final class NotificationService {
 	}
 
 	/**
-	 * The buyer's receipt when the buyer is not the one in the request — a
-	 * webhook or cron settle (no one logged in) or staff acting in wp-admin.
-	 *
-	 * Resolved entirely from records:
-	 *   - only something that was actually BOUGHT by card: a membership with a
-	 *     real Stripe subscription, or a pack whose purchase txn is a `stripe`
-	 *     `purchase` — not a comp grant, a free pack, an invoice (receipted by
-	 *     InvoiceReceiptEmail) or a payment-plan grant (its own lifecycle);
-	 *   - gifts were already excluded by the caller;
-	 *   - the payer is the account that owns the member's billing
-	 *     (PackageService::resolve_billing_user_id()): the member, or the
-	 *     household parent of a login-less dependent, in which case the
-	 *     receipt is framed "for {member}" like the synchronous household path.
-	 *
-	 * Before 1.175.0 no case reached a receipt with nobody logged in; 1.175.0
-	 * covered webhook-activated memberships; 1.176.0 adds packs fulfilled by
-	 * the payment_intent.succeeded webhook (3DS / SCA checkouts) and every
-	 * activation made while staff were the current user.
-	 *
-	 * @param array{package_id:int,client_id:int,item_name:string,item_type:string,amount:float,currency:string} $details
-	 */
-	private function send_settled_receipt( int $client_package_id, array $details, ?object $purchase_txn ): void {
-		global $wpdb;
-		$row = $wpdb->get_row(
-			$wpdb->prepare(
-				'SELECT payment_status, stripe_subscription_id FROM %i WHERE id = %d',
-				DbTables::client_packages(),
-				$client_package_id
-			)
-		);
-		if ( ! $row || 'comp' === (string) $row->payment_status ) {
-			return;
-		}
-
-		if ( 'membership' === $details['item_type'] ) {
-			if ( '' === (string) $row->stripe_subscription_id ) {
-				return;
-			}
-		} elseif (
-			'paid' !== (string) $row->payment_status
-			|| null === $purchase_txn
-			|| 'purchase' !== (string) $purchase_txn->type
-			|| 'stripe' !== (string) $purchase_txn->payment_method
-			|| ! empty( $purchase_txn->meta['payment_plan'] )
-		) {
-			return;
-		}
-
-		$payer_user_id = PackageService::resolve_billing_user_id( $details['client_id'] );
-		$payer         = $payer_user_id > 0 ? get_userdata( $payer_user_id ) : false;
-		if ( ! $payer || ! is_email( (string) $payer->user_email ) ) {
-			return;
-		}
-
-		$recipient_name = '';
-		if ( $this->user_id_from_client_id( $details['client_id'] ) !== $payer_user_id ) {
-			$recipient_name = $this->client_contact( $details['client_id'] )['name'];
-		}
-
-		( new PurchaseReceiptEmail(
-			(string) $payer->user_email,
-			(string) $payer->display_name,
-			$details['item_name'],
-			$details['item_type'],
-			$details['amount'],
-			$details['currency'],
-			$recipient_name,
-			$payer_user_id
-		) )->send();
-	}
-
-	/**
 	 * Resolves a client_package row into the fields PurchaseReceiptEmail needs.
 	 * Returns [] when the row is missing.
 	 *
@@ -464,7 +392,8 @@ final class NotificationService {
 
 		// Variable quantity (1.150.0): the receipt names the unit count and
 		// unit price — "3 × Coaching Reset Session ($111.00 each)".
-		$qty_details = PackageService::purchase_quantity_details( $client_package_id );
+		$qty_details = null;
+		
 		if ( null !== $qty_details ) {
 			$item_name = sprintf(
 				/* translators: 1: quantity, 2: package title, 3: formatted unit price */
@@ -1259,7 +1188,10 @@ final class NotificationService {
 	 * @param int $member_user_id    WP user id of the membership holder.
 	 */
 	public function send_membership_checkout_expired( int $client_package_id, int $member_user_id ): void {
-		$txn            = PackageService::find_membership_transaction( $client_package_id );
+		// Without the package service there is no purchase record to read a
+		// gift buyer from, so the member is treated as the buyer.
+		$txn = null;
+		
 		$buyer_user_id  = (int) ( $txn->meta['gift_purchaser_user_id'] ?? 0 );
 		if ( $buyer_user_id <= 0 ) {
 			$buyer_user_id = $member_user_id;

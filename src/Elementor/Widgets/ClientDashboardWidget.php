@@ -2888,21 +2888,11 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 
 	/**
 	 * Renders a package's "Included Items" perk list inside a dashboard card
-	 * sole outer guard — no packages/memberships exist in free anyway.
+	 * (Membership Benefits arc — Phase 2). Renders nothing where the package
+	 * service is absent, even for rows left over from an earlier install.
 	 */
 	private function render_included_items( int $package_id ): void {
-					return;
 		
-		$items = \GatherGrove\Booking\Services\PackageService::included_items( $package_id );
-		if ( empty( $items ) ) {
-			return;
-		}
-		echo '<span class="gg-booking-included-items__label">' . esc_html__( 'Includes:', 'gather-grove-booking' ) . '</span>';
-		echo '<ul class="gg-booking-included-items">';
-		foreach ( $items as $item ) {
-			echo '<li>' . esc_html( $item ) . '</li>';
-		}
-		echo '</ul>';
 	}
 
 	private function render_packages_section( int $client_id ): void {
@@ -2956,7 +2946,8 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 
 			// Variable quantity (1.150.0): show how the pack was bought so
 			// "3 of 3 sessions" reads as a deliberate choice, not a fixed size.
-			$qty_details = \GatherGrove\Booking\Services\PackageService::purchase_quantity_details( (int) $row->id );
+			$qty_details = null;
+			
 			if ( null !== $qty_details ) {
 				echo '<br /><span class="gg-booking-dashboard__package-qty">' . esc_html(
 					sprintf(
@@ -3048,17 +3039,7 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 			
 			// and a stripped install simply omits the deposit line.
 			$deposit = '';
-			if ( '' !== (string) ( $row->plan_key ?? '' )
-				&& class_exists( \GatherGrove\Booking\Services\PaymentPlanService::class )
-			) {
-				$option = \GatherGrove\Booking\Services\PaymentPlanService::plan_option_for_package(
-					(int) $row->package_id,
-					(string) $row->plan_key
-				);
-				if ( null !== $option && (float) $option['deposit'] > 0 ) {
-					$deposit = (string) $option['deposit'];
-				}
-			}
+			
 			if ( '' !== $deposit ) {
 				echo '<span>' . esc_html(
 					sprintf(
@@ -3149,14 +3130,10 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 		// manager sees their own cards and nobody else's. They need them —
 		// a workshop or extra day booked by a manager is charged to the card
 		// entered at checkout, not to the payer's subscription method.
-		echo '<details class="gg-booking-dashboard__fold gg-booking-dashboard__fold--cards">';
-		echo '<summary class="gg-booking-dashboard__fold-summary">'
-			. esc_html__( 'Payment methods', 'gather-grove-booking' )
-			. '</summary>';
-		echo '<div class="gg-booking-dashboard__fold-body">';
-		$this->render_payment_methods( $client_id );
-		echo '</div>';
-		echo '</details>';
+		//
+		// The card controls talk to the membership endpoints, so where those
+		// are absent the fold renders nothing rather than a dead end.
+		
 
 		foreach ( $memberships as $m ) {
 			$interval_label = $interval_labels[ $m->billing_interval ] ?? esc_html( (string) $m->billing_interval );
@@ -3239,18 +3216,10 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 			// alone (see the $pays_for_this note above). A manager still sees
 			// the plan name, the member it is for, the allowance and the
 			// renewal date — everything needed to know where a child stands.
+			// Both controls post to the membership endpoints; where those are
+			// absent (a leftover row on a site without them) neither renders.
 			if ( $pays_for_this ) {
-				// How this membership is paid, and the control to change it
-				// (1.76.0). Shown only when the package actually offers an
-				// alternative — otherwise there is nothing to change and the
-				// fold would be a dead end.
-				$this->render_membership_billing_control( $m, $is_cancelling );
-
-				// A sliding-scale membership also states its rate and offers
-				// the in-band change control (pwyw spec §9: the member's own
-				// portal always shows the number they are charged). No-op
-				// otherwise.
-				$this->render_membership_rate_control( $m, $is_cancelling );
+				
 			}
 
 			// ⚠️ SAY WHY, rather than leaving a gap. A manager who simply finds
@@ -3280,365 +3249,14 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 			// payer even though a manager may cancel a BOOKING. The line the
 			// Co-Parent Flow draws is: attendance is shared, the money
 			// arrangement is not.
-			if ( ! $is_cancelling && $pays_for_this ) {
-				echo '<button class="gg-booking-btn gg-booking-btn--secondary gg-booking-cancel-membership" data-id="' . absint( $m->id ) . '">'
-					. esc_html__( 'Cancel Membership', 'gather-grove-booking' )
-					. '</button>';
-			}
+			// The cancel endpoint lives with the other membership endpoints;
+			// without them the button would be a dead end, so it is omitted.
+			
 
 			echo '</div>';
 		}
 
 		echo '</section>';
-	}
-
-	/**
-	 * Renders the cards on file, with controls to add, choose and remove
-	 * (1.77.0).
-	 *
-	 * The gap this closes: the only place a card was ever captured was at
-	 * membership purchase. A member on invoiced billing had no way to add one,
-	 * so "switch to automatic payments" was a dead end — and a member whose
-	 * card expired had to email the studio. Both are ordinary things people
-	 * need to do without a human on the other end.
-	 *
-	 * Rendered even when there are no cards, because "no card on file" plus an
-	 * Add button is the state that most needs saying out loud.
-	 */
-	private function render_payment_methods( int $client_id ): void {
-		// Stripe.js only where it is actually needed (rule 4). Registered in
-		// ElementorManager; enqueuing at render time still lands in the footer
-		// alongside the core script, and the field is only built on click, so
-		// load order cannot race.
-		if ( '' !== (string) SettingsManager::get( 'payments.stripe_publishable_key', '' ) ) {
-			wp_enqueue_script( 'stripe-js' );
-		}
-
-		$cards        = PaymentMethods::for_client( $client_id );
-		$banks_on     = PaymentMethods::bank_payments_enabled();
-		$pending_bank = $banks_on ? PaymentMethods::pending_bank_setups( $client_id ) : [];
-
-		echo '<div class="gg-booking-payment-methods" data-gg-payment-methods'
-			. ( $banks_on ? ' data-gg-bank-payments="1"' : '' ) . '>';
-		echo '<span class="gg-booking-payment-methods__legend">' . esc_html__( 'Payment method', 'gather-grove-booking' ) . '</span>';
-
-		if ( ! $cards && ! $pending_bank ) {
-			echo '<p class="gg-booking-payment-methods__empty">'
-				. esc_html__( 'No payment method on file. Add one if you would like memberships charged automatically.', 'gather-grove-booking' )
-				. '</p>';
-		} elseif ( $cards ) {
-			echo '<ul class="gg-booking-payment-methods__list">';
-			foreach ( $cards as $card ) {
-				$is_bank = 'us_bank_account' === ( $card['type'] ?? 'card' );
-
-				echo '<li class="gg-booking-payment-methods__item' . ( $card['is_default'] ? ' is-default' : '' ) . '">';
-
-				echo '<span class="gg-booking-payment-methods__card">';
-				echo esc_html( sprintf(
-					/* translators: 1: card brand or bank name e.g. Visa, Chase, 2: last four digits */
-					__( '%1$s ending %2$s', 'gather-grove-booking' ),
-					$card['brand'],
-					$card['last4']
-				) );
-				echo '</span>';
-
-				// A bank account has no expiry date; printing the zeroed
-				// card fields here would render a bogus "00/0000".
-				if ( ! $is_bank ) {
-					echo '<span class="gg-booking-payment-methods__exp">';
-					echo esc_html( sprintf( '%02d/%04d', $card['exp_month'], $card['exp_year'] ) );
-					echo '</span>';
-				} else {
-					echo '<span class="gg-badge">' . esc_html__( 'Bank', 'gather-grove-booking' ) . '</span>';
-				}
-
-				// Say an expired card is expired here, rather than letting the
-				// member find out when a payment fails.
-				if ( $card['is_expired'] ) {
-					echo '<span class="gg-badge gg-badge--warning">' . esc_html__( 'Expired', 'gather-grove-booking' ) . '</span>';
-				}
-
-				if ( $card['is_default'] ) {
-					echo '<span class="gg-badge">' . esc_html__( 'Default', 'gather-grove-booking' ) . '</span>';
-				} else {
-					echo '<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-pm-default" data-pm="' . esc_attr( $card['id'] ) . '">'
-						. esc_html( $is_bank
-							? __( 'Use this account', 'gather-grove-booking' )
-							: __( 'Use this card', 'gather-grove-booking' ) )
-						. '</button>';
-				}
-
-				echo '<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-pm-remove" data-pm="' . esc_attr( $card['id'] ) . '">'
-					. esc_html__( 'Remove', 'gather-grove-booking' )
-					. '</button>';
-
-				echo '</li>';
-			}
-			echo '</ul>';
-		}
-
-		// A bank account waiting on micro-deposits is real but not yet
-		// chargeable, so it is absent from for_client(). Saying nothing here
-		// reads as "it didn't save" to the one member who most needs
-		// reassurance — they typed their account numbers by hand and are now
-		// waiting a day or two on something they cannot see.
-		if ( $pending_bank ) {
-			echo '<ul class="gg-booking-payment-methods__list gg-booking-payment-methods__list--pending">';
-			foreach ( $pending_bank as $pending ) {
-				echo '<li class="gg-booking-payment-methods__item is-pending">';
-				echo '<span class="gg-booking-payment-methods__card">';
-				echo esc_html(
-					'' !== $pending['last4']
-						? sprintf(
-							/* translators: 1: bank name, 2: last four digits */
-							__( '%1$s ending %2$s', 'gather-grove-booking' ),
-							'' !== $pending['bank'] ? $pending['bank'] : __( 'Bank account', 'gather-grove-booking' ),
-							$pending['last4']
-						)
-						: __( 'Bank account', 'gather-grove-booking' )
-				);
-				echo '</span>';
-				echo '<span class="gg-badge gg-badge--warning">' . esc_html__( 'Awaiting verification', 'gather-grove-booking' ) . '</span>';
-				echo '</li>';
-			}
-			echo '</ul>';
-
-			echo '<p class="gg-booking-payment-methods__note">'
-				. esc_html__( 'We have sent two small deposits to this account — they usually arrive within one to two business days. Stripe will email you to confirm the amounts, and the account is ready to use as soon as you do.', 'gather-grove-booking' )
-				. '</p>';
-		}
-
-		echo '<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-pm-add" data-pm-type="card">'
-			. esc_html( $cards ? __( 'Add another card', 'gather-grove-booking' ) : __( 'Add a card', 'gather-grove-booking' ) )
-			. '</button>';
-
-		if ( $banks_on ) {
-			echo '<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-pm-add-bank" data-pm-type="us_bank_account">'
-				. esc_html__( 'Add a bank account', 'gather-grove-booking' )
-				. '</button>';
-
-			echo '<p class="gg-booking-payment-methods__note">'
-				. esc_html__( 'Paying by bank transfer costs us far less than a card, so it is the kindest way to pay us — and it costs you nothing either way.', 'gather-grove-booking' )
-				. '</p>';
-		}
-
-		// The card field mounts here on demand — Stripe Elements is only built
-		// when someone actually chooses to add a card, so a dashboard visit
-		// costs no Stripe JS work.
-		echo '<div class="gg-booking-payment-methods__form" hidden>';
-		echo '<div class="gg-booking-payment-methods__card-element"></div>';
-		echo '<div class="gg-booking-payment-methods__card-errors" role="alert"></div>';
-		echo '<button type="button" class="gg-booking-btn gg-booking-btn--primary gg-booking-btn--sm gg-booking-pm-save">'
-			. esc_html__( 'Save card', 'gather-grove-booking' )
-			. '</button>';
-		echo '<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-pm-cancel">'
-			. esc_html__( 'Cancel', 'gather-grove-booking' )
-			. '</button>';
-		echo '</div>';
-
-		echo '<div class="gg-booking-payment-methods__feedback" aria-live="polite"></div>';
-		echo '</div>';
-	}
-
-	/**
-	 * Renders how a membership is paid, and a fold to change it (1.76.0).
-	 *
-	 * Two reasons this lives in the portal rather than only at checkout.
-	 * First, "can I switch to monthly?" was previously answered by cancelling
-	 * and re-subscribing, which loses the enrolment and any prepayment.
-	 * Second, a member who has quietly been on invoices for months should be
-	 * able to see that written down — how you pay is not a detail you should
-	 * have to email someone to confirm.
-	 *
-	 * The current arrangement is always stated. The fold only appears when the
-	 * package genuinely offers an alternative, so nobody opens it to find one
-	 * disabled option.
-	 *
-	 * @param object $m             A gg_client_packages row joined to its package.
-	 * @param bool   $is_cancelling Whether this membership is already winding down.
-	 */
-	private function render_membership_billing_control( object $m, bool $is_cancelling ): void {
-		$package_id = (int) $m->package_id;
-
-		$current_cadence    = PackageService::cadence_of_row( $m );
-		$current_collection = (string) ( $m->collection_method ?? '' ) ?: BillingOptions::COLLECT_AUTOMATIC;
-
-		// State the arrangement plainly, whether or not it can be changed.
-		echo '<span class="gg-booking-membership-card__billing">';
-		echo esc_html(
-			BillingOptions::COLLECT_INVOICE === $current_collection
-				? __( 'Paid by invoice — we email you each time', 'gather-grove-booking' )
-				: __( 'Paid automatically from your card', 'gather-grove-booking' )
-		);
-		echo '</span>';
-
-		if ( $is_cancelling ) {
-			return;
-		}
-
-		$cadences    = BillingOptions::cadences_for( $package_id );
-		$collections = BillingOptions::collection_methods_for( $package_id );
-
-		if ( count( $cadences ) < 2 && count( $collections ) < 2 ) {
-			return;
-		}
-
-		$base_amount = BillingOptions::convert(
-			(float) $m->purchase_price,
-			$current_cadence,
-			BillingOptions::base_cadence( $package_id )
-		);
-
-		$currency = (string) ( $m->currency ?: SettingsManager::get( 'general.currency', 'USD' ) );
-
-		echo '<details class="gg-booking-membership-card__billing-fold gg-booking-billing-options" data-id="' . absint( $m->id ) . '">';
-		echo '<summary>' . esc_html__( 'Change how you pay', 'gather-grove-booking' ) . '</summary>';
-
-		if ( count( $cadences ) > 1 ) {
-			echo '<div class="gg-booking-billing-options__group">';
-			echo '<span class="gg-booking-billing-options__legend">' . esc_html__( 'How often', 'gather-grove-booking' ) . '</span>';
-			echo '<div class="gg-booking-billing-options__choices">';
-			foreach ( $cadences as $cadence ) {
-				$amount = BillingOptions::amount_for( $package_id, $base_amount, $cadence );
-				printf(
-					'<label class="gg-booking-billing-options__choice"><input type="radio" name="gg_billing_cadence_%1$d" value="%2$s" %3$s><span>%4$s — %5$s%6$s</span></label>',
-					absint( $m->id ),
-					esc_attr( $cadence ),
-					checked( $cadence, $current_cadence, false ),
-					esc_html( BillingOptions::cadence_label( $cadence ) ),
-					esc_html( CurrencyHelper::format( $amount, $currency ) ),
-					esc_html( BillingOptions::cadence_suffix( $cadence ) )
-				);
-			}
-			echo '</div></div>';
-		}
-
-		if ( count( $collections ) > 1 ) {
-			echo '<div class="gg-booking-billing-options__group">';
-			echo '<span class="gg-booking-billing-options__legend">' . esc_html__( 'How', 'gather-grove-booking' ) . '</span>';
-			echo '<div class="gg-booking-billing-options__choices">';
-			foreach ( $collections as $method ) {
-				printf(
-					'<label class="gg-booking-billing-options__choice"><input type="radio" name="gg_billing_collection_%1$d" value="%2$s" %3$s><span>%4$s</span></label>',
-					absint( $m->id ),
-					esc_attr( $method ),
-					checked( $method, $current_collection, false ),
-					esc_html( BillingOptions::collection_label( $method ) )
-				);
-			}
-			echo '</div></div>';
-		}
-
-		echo '<p class="gg-booking-billing-options__note">'
-			. esc_html__( 'Changes start at your next payment. Nothing is charged today, and the period you have already paid for is not affected.', 'gather-grove-booking' )
-			. '</p>';
-
-		echo '<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-save-billing-options" data-id="' . absint( $m->id ) . '">'
-			. esc_html__( 'Save', 'gather-grove-booking' )
-			. '</button>';
-		echo '<div class="gg-booking-billing-options__feedback" aria-live="polite"></div>';
-
-		echo '</details>';
-	}
-
-	/**
-	 * Renders a sliding-scale membership's rate, any scheduled change, and
-	 * the fold to change it (pwyw spec §3/§9).
-	 *
-	 * The rate is always STATED — the member is charged this amount, so
-	 * hiding it is both untrustworthy and a support burden — and any pending
-	 * change is announced with its date, or a family who changed their rate
-	 * would see the old number until the invoice lands and reasonably
-	 * conclude the change didn't save.
-	 *
-	 * The input works in the package's BASE cadence — the same terms the
-	 * public band is expressed in — and the server converts to the member's
-	 * own billing cadence. Inside the band this needs no approval (spec §13
-	 * decision 1); below the floor stays a conversation, which is why the
-	 * input's min is the effective floor.
-	 *
-	 * @param object $m             A gg_client_packages row joined to its package.
-	 * @param bool   $is_cancelling Whether this membership is already winding down.
-	 */
-	private function render_membership_rate_control( object $m, bool $is_cancelling ): void {
-		$package_id = (int) $m->package_id;
-
-		if ( ! SlidingScale::is_enabled( $package_id ) ) {
-			return;
-		}
-
-		$currency = (string) ( $m->currency ?: SettingsManager::get( 'general.currency', 'USD' ) );
-		$cadence  = PackageService::cadence_of_row( $m );
-		$suffix   = BillingOptions::cadence_suffix( $cadence );
-
-		echo '<span class="gg-booking-membership-card__rate">' . esc_html( sprintf(
-			/* translators: 1: amount, 2: billing-cadence suffix e.g. "/month" */
-			__( 'Your rate: %1$s%2$s', 'gather-grove-booking' ),
-			CurrencyHelper::format( (float) $m->purchase_price, $currency ),
-			$suffix
-		) ) . '</span>';
-
-		$has_pending = isset( $m->pending_rate ) && null !== $m->pending_rate && '' !== (string) $m->pending_rate;
-
-		if ( $has_pending ) {
-			$when = ! empty( $m->pending_rate_effective )
-				? wp_date( (string) get_option( 'date_format', 'F j, Y' ), strtotime( (string) $m->pending_rate_effective ) )
-				: __( 'your next renewal', 'gather-grove-booking' );
-			echo '<span class="gg-booking-membership-card__rate-pending">' . esc_html( sprintf(
-				/* translators: 1: date or "your next renewal", 2: new amount, 3: current amount */
-				__( 'Renews %1$s at %2$s (you changed this from %3$s).', 'gather-grove-booking' ),
-				$when,
-				CurrencyHelper::format( (float) $m->pending_rate, $currency ),
-				CurrencyHelper::format( (float) $m->purchase_price, $currency )
-			) ) . '</span>';
-		}
-
-		if ( $is_cancelling ) {
-			return;
-		}
-
-		$config = SlidingScale::config( $package_id );
-
-		// Current rate expressed in the band's own (base-cadence) terms, so
-		// the pre-fill and the band the studio published line up.
-		$base_rate = BillingOptions::convert(
-			(float) $m->purchase_price,
-			$cadence,
-			BillingOptions::base_cadence( $package_id )
-		);
-
-		echo '<details class="gg-booking-membership-card__billing-fold gg-booking-rate-change" data-id="' . absint( $m->id ) . '">';
-		echo '<summary>' . esc_html__( 'Change your rate', 'gather-grove-booking' ) . '</summary>';
-
-		echo '<p class="gg-booking-billing-options__note">' . esc_html( SlidingScale::note( $package_id ) ) . '</p>';
-
-		echo '<div class="gg-booking-billing-options__group">';
-		echo '<span class="gg-booking-billing-options__legend">'
-			. esc_html( sprintf(
-				/* translators: %s: the band, e.g. "$500 – $800" */
-				__( 'Sliding scale: %s', 'gather-grove-booking' ),
-				SlidingScale::band_label( $package_id )
-			) )
-			. '</span>';
-		printf(
-			'<input type="number" class="gg-booking-rate-change__amount" inputmode="decimal" step="0.01" min="%1$s"%2$s value="%3$s" aria-label="%4$s">',
-			esc_attr( number_format( SlidingScale::effective_min( $package_id ), 2, '.', '' ) ),
-			$config['max'] > 0.0 ? ' max="' . esc_attr( number_format( $config['max'], 2, '.', '' ) ) . '"' : '',
-			esc_attr( number_format( $base_rate, 2, '.', '' ) ),
-			esc_attr__( 'Your rate', 'gather-grove-booking' )
-		);
-		echo '</div>';
-
-		echo '<p class="gg-booking-billing-options__note">'
-			. esc_html__( 'Your new rate starts at your next renewal. Nothing is charged today, and the period you have already paid for is not affected.', 'gather-grove-booking' )
-			. '</p>';
-
-		echo '<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-save-rate" data-id="' . absint( $m->id ) . '">'
-			. esc_html__( 'Save', 'gather-grove-booking' )
-			. '</button>';
-		echo '<div class="gg-booking-billing-options__feedback" aria-live="polite"></div>';
-
-		echo '</details>';
 	}
 
 	/**

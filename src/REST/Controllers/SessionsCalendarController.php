@@ -377,7 +377,7 @@ final class SessionsCalendarController {
 					// closed" instead of an Enroll CTA that dead-ends in the
 					// panel. Memoized per class inside the helper.
 					'enrollment_open'  => 'enrollment' === (string) ( $row->class_mode ?? '' )
-						? \GatherGrove\Booking\Services\EnrollmentService::is_enrollment_open( (int) $row->class_id )
+						? self::course_enrollment_open( (int) $row->class_id )
 						: true,
 					'capacity'         => $capacity,
 					'seats_taken'      => $seats_taken,
@@ -402,5 +402,17 @@ final class SessionsCalendarController {
 		set_transient( $cache_key, $events, 5 * MINUTE_IN_SECONDS );
 
 		return rest_ensure_response( $events );
+	}
+
+	/**
+	 * Whether a course still takes new self-enrollments (registration window
+	 * + class status). Where the enrollment service is absent a course can't
+	 * be joined from the schedule, so it reads as closed instead of offering
+	 * an Enroll button that dead-ends.
+	 */
+	private static function course_enrollment_open( int $class_id ): bool {
+		$open = false;
+		
+		return $open;
 	}
 }

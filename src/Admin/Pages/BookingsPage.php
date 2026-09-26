@@ -1615,17 +1615,10 @@ final class BookingsPage {
 		// back to the pack — ALL of them, not a hard-coded 1. When the booking
 		// is also being cancelled below, run_cancellation() restores them
 		// itself; only the keep-in-class path restores here.
-		$is_pack_booking = ! empty( $booking->client_package_id ) && 'package' === $booking->payment_method;
-		$will_cancel     = ! $keep_in_class && 'confirmed' === ( $booking->status ?? '' );
-		if ( $is_pack_booking && ! $will_cancel ) {
-			$money_moved = \GatherGrove\Booking\Services\PackageService::restore_session(
-				(int) $booking->client_package_id,
-				$booking_id,
-				max( 1, (int) ( $booking->group_size ?? 1 ) )
-			) || $money_moved;
-		} elseif ( $is_pack_booking ) {
-			$money_moved = true; // The cancellation below returns the seats.
-		}
+		// Without packages there is no pack balance to return seats to, so a
+		// leftover pack booking moves no money here and the free path falls
+		// through to the "nothing was refunded" answer below.
+		
 
 		if ( ! $money_moved ) {
 			wp_send_json_error( [

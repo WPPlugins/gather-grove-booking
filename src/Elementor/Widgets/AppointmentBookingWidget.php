@@ -2024,9 +2024,7 @@ final class AppointmentBookingWidget extends \Elementor\Widget_Base {
 				printf( '<option value="stripe"%s>%s</option>', $has_pack_opt ? '' : ' selected', esc_html( $stripe_label ) );
 			}
 
-			foreach ( $bundle_offers as $pack ) {
-				self::render_bundle_option( (int) $pack->package_id );
-			}
+			
 		}
 
 		echo '</select>';
@@ -2103,37 +2101,6 @@ final class AppointmentBookingWidget extends \Elementor\Widget_Base {
 
 		echo '<div class="gg-booking-appointment-feedback" role="status"></div>';
 		echo '</div>';
-	}
-
-	/**
-	 * One "Buy a session bundle (<Pack>)" payment option (1.151.0). The data-*
-	 * attributes drive the inline quantity block (wireBundlePurchase in
-	 * gg-booking-appointment-booking.js); the server recomputes every figure
-	 * from the package meta and never trusts them (rule 68).
-	 */
-	private static function render_bundle_option( int $package_id ): void {
-		$title       = html_entity_decode( get_the_title( $package_id ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
-		$variable    = PackageService::is_variable_quantity( $package_id );
-		[ $min, $max ] = PackageService::quantity_bounds( $package_id );
-		$unit_price  = (float) get_post_meta( $package_id, 'gg_package_price', true );
-		$per_unit    = absint( get_post_meta( $package_id, 'gg_package_sessions', true ) );
-
-		printf(
-			'<option value="purchase_package" data-purchase-package-id="%d" data-variable-qty="%s" data-qty-min="%d" data-qty-max="%d" data-unit-price="%s" data-sessions-per-unit="%d" data-fixed-sessions="%d" data-fixed-price="%s">%s</option>',
-			absint( $package_id ),
-			$variable ? '1' : '0',
-			absint( $min ),
-			absint( $max ),
-			esc_attr( number_format( $unit_price, 2, '.', '' ) ),
-			absint( $per_unit ),
-			absint( $per_unit ),
-			esc_attr( number_format( $unit_price, 2, '.', '' ) ),
-			esc_html( sprintf(
-				/* translators: %s: pack name */
-				__( 'Buy a session bundle (%s)', 'gather-grove-booking' ),
-				$title
-			) )
-		);
 	}
 
 	/**

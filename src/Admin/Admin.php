@@ -2306,27 +2306,12 @@ final class Admin {
 	 * @return array<int, array{id:int,title:string}>
 	 */
 	private function get_packages_for_manual_booking(): array {
-		$packages = get_posts( [
-			'post_type'   => 'ggrove_package',
-			'post_status' => 'publish',
-			'numberposts' => -1,
-			'orderby'     => 'title',
-			'order'       => 'ASC',
-		] );
-
+		// The comp-package dropdown only exists where packages do. Without
+		// them the list is empty — even when a site still holds package
+		// posts from an earlier install, which is why the query itself sits
+		// inside the guard.
 		$out = [];
-		foreach ( $packages as $pkg ) {
-			// Variable-quantity service packs (1.150.0): the comp dropdown
-			// shows a quantity field for these, defaulting to the minimum.
-			[ $qty_min, $qty_max ] = \GatherGrove\Booking\Services\PackageService::quantity_bounds( (int) $pkg->ID );
-			$out[] = [
-				'id'           => (int) $pkg->ID,
-				'title'        => html_entity_decode( get_the_title( $pkg->ID ), ENT_QUOTES | ENT_HTML5, 'UTF-8' ),
-				'variable_qty' => \GatherGrove\Booking\Services\PackageService::is_variable_quantity( (int) $pkg->ID ),
-				'qty_min'      => $qty_min,
-				'qty_max'      => $qty_max,
-			];
-		}
+		
 		return $out;
 	}
 }

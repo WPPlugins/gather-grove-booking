@@ -1,10 +1,10 @@
 === Gather Grove Booking ===
 Contributors: gturtle108
 Tags: class booking, yoga, studio, appointments, elementor
-Requires at least: 6.8
+Requires at least: 6.9
 Tested up to: 7.1
 Requires PHP: 8.2
-Stable tag: 1.194.1
+Stable tag: 1.195.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -138,6 +138,15 @@ Terms of service: https://postmarkapp.com/terms-of-service — Privacy policy: h
 6. Settings — currency, timezone, formats and page URLs, plus the Booking, Notifications, Brand, Email, Payments and Integrations tabs.
 
 == Changelog ==
+
+= 1.195.0 =
+* Fixed: opening a client's page under Clients no longer shows a critical error.
+* Fixed: the client dashboard no longer shows an error for a member whose membership or pack was set up before the site changed plans; their details show read-only.
+* Fixed: a booking request that can't go ahead is now refused before any account is created for the visitor.
+* Fixed: the class calendar no longer errors on a course left over from an earlier setup.
+* Changed: all your Gather Grove menus now sit together in the WordPress admin sidebar. On a site with other plugins (WooCommerce, Elementor, an SEO plugin) they used to be scattered between them. A menu-editor plugin can still rearrange them.
+* Changed: now requires WordPress 6.9 or later. The bundled Action Scheduler, which runs background tasks such as reminders and is shared across Gather Grove plugins, is updated to its current release, 4.2.0, and that release needs 6.9.
+* Changed: bundled Gather Grove Core updated to 0.64.6.
 
 = 1.194.1 =
 * Email delivery now shows when Postmark last reported back on each stream ("Last report: Delivered, 3 mins ago"), and puts a count on the Gather Grove menu if your site sent email more than 30 minutes ago and no report has come back.
@@ -313,14 +322,6 @@ Terms of service: https://postmarkapp.com/terms-of-service — Privacy policy: h
 
 = 1.171.2 =
 * Fixed: a class scheduled for a different length than usual showed its usual length on the schedule. If you ran a 90-minute class for two hours at a special event, or trimmed one to 75 minutes for the day, the booking, the times and the reminder email were all correct — but the schedule, the class list and the pop-up all still said 90 minutes. Every view now reads the length from the session itself.
-
-= 1.171.1 =
-* Fixed: cancelling a booking that was paid with a pack could fail to give the session back. On packs where the booking had never been counted, the database refused the whole update, so the member's remaining sessions were not credited. Sessions are now always restored.
-* Changed: the public schedule and class-grid renderers close their output buffer on the same straight-line path as every other buffer in the plugin; the exception path discards it explicitly.
-
-= 1.170.4 =
-* Fixed: payments made for a child showed up in Reports with the Client column blank. A family membership is bought for the child, and a child has no login of their own, so there was no name to print — the money was always counted, it just had nobody's name against it. Rows now read the child's name, with a new "Paid By" column naming the parent, in the transactions list and the CSV export alike.
-* Fixed: a parent's own Purchases tab said "No transactions found for this client" even after they had paid, because their children's payments were filed under the children. The tab now shows everything the household has paid, with a Member column saying who each payment was for.
 
 Older releases are listed in changelog.txt, included with the plugin and viewable at https://plugins.svn.wordpress.org/gather-grove-booking/trunk/changelog.txt
 

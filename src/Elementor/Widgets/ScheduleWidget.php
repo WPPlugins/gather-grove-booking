@@ -5590,7 +5590,7 @@ final class ScheduleWidget extends \Elementor\Widget_Base {
 			echo '<span class="gg-badge gg-badge--cancelled">' . esc_html__( 'Cancelled', 'gather-grove-booking' ) . '</span>';
 			echo '</div>';
 		} elseif ( ! $is_past ) {
-			if ( $is_course && ! \GatherGrove\Booking\Services\EnrollmentService::is_enrollment_open( (int) $row->class_id ) ) {
+			if ( $is_course && ! self::course_enrollment_open( (int) $row->class_id ) ) {
 				// Registration window closed — say so up front instead of an
 				// Enroll CTA that dead-ends on "Enrollment for this course has
 				// closed" inside the panel. Mirrors the calendar popover.
@@ -5886,7 +5886,7 @@ final class ScheduleWidget extends \Elementor\Widget_Base {
 
 		if ( $is_cancelled ) {
 			echo '<span class="gg-badge gg-badge--cancelled">' . esc_html__( 'Cancelled', 'gather-grove-booking' ) . '</span>';
-		} elseif ( ! $is_past && $is_course && ! \GatherGrove\Booking\Services\EnrollmentService::is_enrollment_open( (int) $row->class_id ) ) {
+		} elseif ( ! $is_past && $is_course && ! self::course_enrollment_open( (int) $row->class_id ) ) {
 			// Registration window closed — mirror render_session_card(): say so
 			// up front instead of an Enroll CTA that dead-ends in the panel.
 			echo '<button type="button" class="gg-booking-btn gg-booking-btn--secondary" disabled>'
@@ -6076,5 +6076,17 @@ final class ScheduleWidget extends \Elementor\Widget_Base {
 		}
 
 		return '';
+	}
+
+	/**
+	 * Whether a course still takes new self-enrollments (registration window
+	 * + class status). Where the enrollment service is absent a course can't
+	 * be joined from the schedule, so it reads as closed instead of offering
+	 * an Enroll button that dead-ends.
+	 */
+	private static function course_enrollment_open( int $class_id ): bool {
+		$open = false;
+		
+		return $open;
 	}
 }

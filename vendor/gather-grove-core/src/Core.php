@@ -794,8 +794,26 @@ final class Core {
 	 * placeholder in every query (wp.org Round 12 — the vendored copy was the
 	 * last six PreparedSQL findings on Booking's shipped tree). No behaviour
 	 * change.
+	 * 0.64.4: Bundled Action Scheduler 4.0.0 → 4.2.0 (the current release: atomic
+	 *         unique-action inserts, an escaped admin notice, the 4.1.0
+	 *         object-injection guard on stored schedules). 🚨 AS 4.2.0 requires
+	 *         WordPress 6.9, so every consumer that re-vendors this copy raises
+	 *         its "Requires at least" to 6.9 in the same release — the same
+	 *         lockstep the 4.0.0 bump (0.17.0, WP 6.8) needed. WordPress.org
+	 *         reviewers flag a bundled library behind its latest release.
+	 * 0.64.5: The Gather Grove menus stay together in the sidebar
+	 *         (`Admin\Shell\MenuOrder`, on `menu_order` at priority 5). Each
+	 *         plugin registers its own top-level position (Booking and Forms
+	 *         at 30, Courses 31, Pulse 58, …), so on a site with other plugins
+	 *         (WooCommerce, Elementor) the suite was scattered. The block keeps
+	 *         a fixed order and sits where the first Gather Grove item was;
+	 *         a menu-editor plugin still has the last word. Carries AS 4.2.0
+	 *         from 0.64.4, so the WP 6.9 floor applies to any consumer.
+	 * 0.64.6: `MenuOrder` registers `custom_menu_order` with a closure instead of
+	 *         `'__return_true'`, which a consumer's unit-test stubs reject as not
+	 *         callable. No behaviour change on a real site.
 	 */
-	public const VERSION = '0.64.3';
+	public const VERSION = '0.64.6';
 
 	/**
 	 * Whether boot() has already announced readiness.
