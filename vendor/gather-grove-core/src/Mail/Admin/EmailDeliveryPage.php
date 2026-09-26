@@ -481,6 +481,8 @@ final class EmailDeliveryPage {
 			'broadcast' => __( 'Broadcasts (newsletters)', 'gather-grove-core' ),
 		);
 
+		$reports = (array) ( $all['last_reports'] ?? array() );
+
 		echo '<ul class="gg-mail__streams">';
 		foreach ( $webhooks as $stream => $status ) {
 			$state = (string) ( $status['state'] ?? '' );
@@ -493,6 +495,7 @@ final class EmailDeliveryPage {
 				esc_html( $labels[ $stream ] ?? (string) $stream ),
 				$ok || '' === (string) ( $status['message'] ?? '' ) ? '' : ' — ' . esc_html( (string) $status['message'] )
 			);
+			printf( '<li class="gg-mail__last-report">%s</li>', esc_html( self::last_report_line( (array) ( $reports[ $stream ] ?? array() ) ) ) );
 		}
 		echo '</ul>';
 	}
@@ -583,6 +586,35 @@ final class EmailDeliveryPage {
 	private static function form_close( string $label, string $type = 'primary' ): void {
 		submit_button( $label, $type, 'submit', false );
 		echo '</form>';
+	}
+
+	/**
+	 * "Last report: Delivered, 3 minutes ago" — or that none has come yet.
+	 *
+	 * @param array<string, mixed> $report
+	 */
+	public static function last_report_line( array $report ): string {
+		$at = isset( $report['received_at'] ) ? strtotime( (string) $report['received_at'] . ' UTC' ) : false;
+
+		if ( false === $at ) {
+			return __( 'Last report: none yet. One arrives a few seconds after the first email on this stream.', 'gather-grove-core' );
+		}
+
+		$labels = array(
+			'delivered'    => __( 'Delivered', 'gather-grove-core' ),
+			'opened'       => __( 'Opened', 'gather-grove-core' ),
+			'clicked'      => __( 'Clicked', 'gather-grove-core' ),
+			'bounced'      => __( 'Bounced', 'gather-grove-core' ),
+			'complained'   => __( 'Spam complaint', 'gather-grove-core' ),
+			'unsubscribed' => __( 'Unsubscribed', 'gather-grove-core' ),
+		);
+
+		return sprintf(
+			/* translators: 1: an event such as "Delivered", 2: a time span such as "3 minutes". */
+			__( 'Last report: %1$s, %2$s ago', 'gather-grove-core' ),
+			$labels[ (string) ( $report['event'] ?? '' ) ] ?? (string) ( $report['event'] ?? '' ),
+			human_time_diff( $at, time() )
+		);
 	}
 
 	/**

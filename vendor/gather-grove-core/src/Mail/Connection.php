@@ -84,6 +84,7 @@ final class Connection {
 				'routing'             => false,
 				'webhooks'            => array(),
 				'webhooks_checked_at' => '',
+				'last_reports'        => array(),
 			),
 			is_array( $stored ) ? $stored : array()
 		);
@@ -267,6 +268,45 @@ final class Connection {
 	 */
 	public function routes_all_mail(): bool {
 		return (bool) filter_var( $this->all()['routing'], FILTER_VALIDATE_BOOLEAN );
+	}
+
+	/**
+	 * Remembers the latest report the provider sent back for a stream.
+	 *
+	 * 🔑 This is the proof a webhook's CONFIGURATION cannot give: that
+	 * reports actually reach the site. Postmark can hold a perfectly
+	 * configured webhook whose posts a firewall or a stale cache drops.
+	 *
+	 * ⚠ **Throttled, but never while a report is owed.** A broadcast's opens
+	 * arrive by the thousand, so a report within a minute of the last one is
+	 * not written — unless the last one is older than the last send, in which
+	 * case this report is the answer the health check is waiting for.
+	 */
+	public function note_report( string $stream, string $event, string $occurred_at ): void {
+		if ( '' === $stream ) {
+			return;
+		}
+
+		$all     = $this->all();
+		$reports = (array) ( $all['last_reports'] ?? array() );
+		$last    = (array) ( $reports[ $stream ] ?? array() );
+		$now     = time();
+
+		$last_at = isset( $last['received_at'] ) ? strtotime( (string) $last['received_at'] . ' UTC' ) : false;
+		$sent_at = '' !== (string) $all['last_sent_at'] ? strtotime( (string) $all['last_sent_at'] . ' UTC' ) : false;
+		$owed    = false !== $sent_at && ( false === $last_at || $last_at < $sent_at );
+
+		if ( false !== $last_at && ( $now - $last_at ) < MINUTE_IN_SECONDS && ! $owed ) {
+			return;
+		}
+
+		$reports[ $stream ] = array(
+			'event'       => $event,
+			'occurred_at' => $occurred_at,
+			'received_at' => gmdate( 'Y-m-d H:i:s', $now ),
+		);
+
+		$this->update( array( 'last_reports' => $reports ) );
 	}
 
 	/**

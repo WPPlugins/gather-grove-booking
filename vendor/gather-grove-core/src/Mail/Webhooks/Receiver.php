@@ -152,6 +152,8 @@ final class Receiver {
 		$events    = ( new PostmarkEvents() )->normalise( $body );
 		$failed    = 0;
 
+		self::note_reports( $events );
+
 		foreach ( $events as $event ) {
 			$message_id = (string) $event['provider_message_id'];
 			$context    = array(
@@ -181,6 +183,29 @@ final class Receiver {
 			'events' => count( $events ),
 			'failed' => $failed,
 		);
+	}
+
+	/**
+	 * Keeps "last report received" per stream for the card and the health
+	 * check. ⚠ Never allowed to fail the request: this is bookkeeping, and
+	 * the provider must still get its 200.
+	 *
+	 * @param array<int, array<string, mixed>> $events
+	 */
+	private static function note_reports( array $events ): void {
+		if ( array() === $events ) {
+			return;
+		}
+
+		try {
+			$connection = new \GatherGrove\Core\Mail\Connection();
+
+			foreach ( $events as $event ) {
+				$connection->note_report( (string) ( $event['stream'] ?? '' ), (string) $event['event'], (string) ( $event['occurred_at'] ?? '' ) );
+			}
+		} catch ( Throwable $e ) {
+			Logger::warning( 'Could not note a mail report.', array( 'error' => $e->getMessage() ) );
+		}
 	}
 
 	/**

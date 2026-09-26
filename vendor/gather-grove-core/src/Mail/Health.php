@@ -47,6 +47,10 @@ final class Health {
 			);
 		}
 
+		if ( $this->reports_overdue( $all ) ) {
+			$problems[] = __( 'Your site sent email more than 30 minutes ago and Postmark has not reported back on it. Delivery reports may not be reaching your site. Open Email delivery and choose Repair.', 'gather-grove-core' );
+		}
+
 		if ( $this->connection->is_verified() ) {
 			foreach ( (array) ( $all['webhooks'] ?? array() ) as $stream => $status ) {
 				$state = (string) ( $status['state'] ?? '' );
@@ -62,6 +66,34 @@ final class Health {
 		}
 
 		return $problems;
+	}
+
+	/**
+	 * Whether transactional mail went out and no report came back for it.
+	 *
+	 * ⚠ Only while routing is on (that is when core sends and the reports are
+	 * its to expect), and only after 30 minutes, so a quiet minute is not an
+	 * alarm. `last_sent_at` is refreshed at most every five minutes and
+	 * `note_report()` always writes when a report is owed, so the two can be
+	 * compared directly.
+	 *
+	 * @param array<string, mixed> $all
+	 */
+	private function reports_overdue( array $all ): bool {
+		if ( ! $this->connection->routes_all_mail() || '' === (string) $all['last_sent_at'] ) {
+			return false;
+		}
+
+		$sent = strtotime( (string) $all['last_sent_at'] . ' UTC' );
+
+		if ( false === $sent || ( time() - $sent ) < 30 * MINUTE_IN_SECONDS ) {
+			return false;
+		}
+
+		$report = (array) ( ( (array) ( $all['last_reports'] ?? array() ) )['outbound'] ?? array() );
+		$got    = isset( $report['received_at'] ) ? strtotime( (string) $report['received_at'] . ' UTC' ) : false;
+
+		return false === $got || $got < $sent;
 	}
 
 	/**

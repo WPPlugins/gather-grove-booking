@@ -614,6 +614,14 @@ final class Core {
 	 * `gather_grove/admin_shell/settings_fallback_parent`) while a `settings`
 	 * tab is registered. Settings tabs now sort by `order`; Integrations lists
 	 * plugins only.
+	 * 0.64.3: "Last report received" per stream (ADR 0017 spec §5.7). The
+	 * webhook receiver remembers the latest report per stream on the
+	 * connection (`last_reports`, via `Connection::note_report()`: at most one
+	 * write a minute per stream, but always when a report is owed for a send).
+	 * The Email delivery card shows "Last report: Delivered, 3 minutes ago"
+	 * under each stream, and `Health` raises the menu count when site mail
+	 * went out more than 30 minutes ago with no report back — the failure a
+	 * webhook's configuration cannot show.
 	 * 0.64.2: Gather Grove → Settings → Email delivery (ADR 0017 step 5). NEW
 	 * `Mail\Admin\EmailDeliveryPage`, a core-owned `settings` tab (id
 	 * `email-delivery`, meta cap `gather_grove_manage_email_delivery` =
@@ -787,7 +795,7 @@ final class Core {
 	 * last six PreparedSQL findings on Booking's shipped tree). No behaviour
 	 * change.
 	 */
-	public const VERSION = '0.64.2';
+	public const VERSION = '0.64.3';
 
 	/**
 	 * Whether boot() has already announced readiness.
