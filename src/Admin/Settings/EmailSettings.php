@@ -15,7 +15,7 @@ declare( strict_types=1 );
 
 namespace GatherGrove\Booking\Admin\Settings;
 
-use GatherGrove\Booking\Admin\Brand\ElementorVariablesBridge;
+use GatherGrove\Core\Brand\ElementorVariables;
 use GatherGrove\Core\Email\Styles;
 
 defined( 'ABSPATH' ) || exit;
@@ -926,7 +926,7 @@ final class EmailSettings {
 		}
 
 		$maps = [
-			'vars'   => ( new ElementorVariablesBridge() )->read_all(),
+			'vars'   => ( new ElementorVariables() )->read_all(),
 			'colors' => $colors,
 			'fonts'  => $fonts,
 		];

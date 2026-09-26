@@ -258,7 +258,7 @@ final class Admin {
 		( new BookingSettings() )->init();
 		( new NotificationSettings() )->init();
 		( new EmailSettings() )->init();
-		( new \GatherGrove\Booking\Admin\Settings\BrandSettings() )->init();
+		( new \GatherGrove\Booking\Admin\Settings\BrandTab() )->init();
 		( new AutomationSettings() )->init();
 		( new PaymentSettings() )->init();
 		( new IntegrationsSettings() )->init();

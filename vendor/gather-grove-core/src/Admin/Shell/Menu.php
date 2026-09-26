@@ -5,8 +5,11 @@
  * Builds the adaptive-hybrid menu defined by the contract's §13 policy:
  *
  *   - **R1** — the `Gather Grove` parent menu appears only at **2+ registered
- *     modules**. A solo install (Booking alone) shows no parent and keeps the
- *     plugin's own top-level menu. Gated on `Registry::all()` count.
+ *     plugin modules**. A solo install (Booking alone) shows no parent and keeps
+ *     the plugin's own top-level menu. Gated on `Registry::plugins()`, so a
+ *     core-owned `settings` tab (Brand) never counts (0.64.0, ADR 0016 §7).
+ *     With no parent, the Settings page moves to Settings → Gather Grove while
+ *     any `settings` tab is registered, so a core tab is reachable everywhere.
  *   - **R2** — `top_level` modules (Booking, Forms) keep their OWN top-level WP
  *     menu and are skipped here; only `submenu` modules fold under the parent.
  *   - **R3** — Dashboard / Integrations / Settings are unified surfaces every
@@ -49,6 +52,9 @@ final class Menu {
 	 */
 	public const MIN_MODULES = 2;
 
+	/** Filter: where the Settings page lives when there is no parent menu. */
+	public const FILTER_FALLBACK_PARENT = 'gather_grove/admin_shell/settings_fallback_parent';
+
 	/**
 	 * Builds the unified Gather Grove menu from the assembled registry.
 	 *
@@ -76,14 +82,17 @@ final class Menu {
 
 		// R1 + the per-viewer gate (see renders_parent()).
 		if ( ! self::renders_parent( $registry, $can ) ) {
+			self::add_settings_fallback( $registry, $add_submenu, $can );
 			return;
 		}
+
+		$attention = self::attention_count( $registry, $can );
 
 		// The parent. Capability is 'read' — the viewer already cleared the
 		// visible-module gate above, and each sub-page re-gates on its own cap.
 		$add_menu(
 			__( 'Gather Grove', 'gather-grove-core' ),
-			__( 'Gather Grove', 'gather-grove-core' ),
+			self::with_count( __( 'Gather Grove', 'gather-grove-core' ), $attention ),
 			'read',
 			self::PARENT_SLUG,
 			[ DashboardShellPage::class, 'render' ],
@@ -153,7 +162,7 @@ final class Menu {
 		$add_submenu(
 			self::PARENT_SLUG,
 			__( 'Settings', 'gather-grove-core' ),
-			__( 'Settings', 'gather-grove-core' ),
+			self::with_count( __( 'Settings', 'gather-grove-core' ), $attention ),
 			'read',
 			self::SLUG_SETTINGS,
 			[ SettingsPage::class, 'render' ]
@@ -173,11 +182,97 @@ final class Menu {
 	 * @param callable|null $can      Capability checker; defaults to `current_user_can`.
 	 */
 	public static function renders_parent( Registry $registry, ?callable $can = null ): bool {
-		if ( count( $registry->all() ) < self::MIN_MODULES ) {
+		if ( count( $registry->plugins() ) < self::MIN_MODULES ) {
 			return false;
 		}
 
 		return self::viewer_has_visible_module( $registry, $can ?? '\\current_user_can' );
+	}
+
+	/**
+	 * With no parent menu, puts the Settings page under WordPress's Settings
+	 * menu (same slug, so `admin.php?page=gather-grove-settings&tab=<id>` works
+	 * on every site), but only when a core `settings` tab the viewer can see is
+	 * registered. A plugin's own tab never needs this: the plugin keeps its
+	 * own menu. The Notion Sync solo-install fix, generalised.
+	 *
+	 * @param callable $add_submenu The `add_submenu_page` registrar.
+	 * @param callable $can         Capability checker.
+	 * @return string The parent slug used, or '' when nothing was added.
+	 */
+	private static function add_settings_fallback( Registry $registry, callable $add_submenu, callable $can ): string {
+		$visible = false;
+		foreach ( $registry->all() as $module ) {
+			if ( Contract::PLACEMENT_SETTINGS === ( $module['placement'] ?? '' ) && $can( (string) $module['capability'] ) ) {
+				$visible = true;
+				break;
+			}
+		}
+		if ( ! $visible ) {
+			return '';
+		}
+
+		/**
+		 * Where the Gather Grove Settings page lives when there is no Gather
+		 * Grove parent menu (a single-plugin install).
+		 *
+		 * @param string $parent Parent menu slug. Default 'options-general.php'.
+		 */
+		$parent = (string) apply_filters( self::FILTER_FALLBACK_PARENT, 'options-general.php' );
+
+		$add_submenu(
+			$parent,
+			__( 'Gather Grove', 'gather-grove-core' ),
+			self::with_count( __( 'Gather Grove', 'gather-grove-core' ), self::attention_count( $registry, $can ) ),
+			'read',
+			self::SLUG_SETTINGS,
+			array( SettingsPage::class, 'render' )
+		);
+
+		return $parent;
+	}
+
+	/**
+	 * Problems the viewer should see, summed over the modules they can open.
+	 *
+	 * 🔑 A module reports through its optional `attention` callable (an int).
+	 * Email delivery is the first: a studio whose mail has quietly stopped is
+	 * not on the Settings page, so the count has to reach the menu they do
+	 * see — the same bubble WordPress puts on Plugins and Updates (§3.3).
+	 *
+	 * ⚠ A module the viewer cannot open never contributes: a bubble that
+	 * leads to a page they are refused would be worse than none.
+	 */
+	public static function attention_count( Registry $registry, ?callable $can = null ): int {
+		$can   = $can ?? '\\current_user_can';
+		$total = 0;
+
+		foreach ( $registry->all() as $module ) {
+			$attention = $module['attention'] ?? null;
+
+			if ( ! is_callable( $attention ) || ! $can( (string) ( $module['capability'] ?? 'manage_options' ) ) ) {
+				continue;
+			}
+
+			$total += max( 0, (int) $attention() );
+		}
+
+		return $total;
+	}
+
+	/**
+	 * A menu label with WordPress's count bubble, or the label alone at zero.
+	 */
+	public static function with_count( string $label, int $count ): string {
+		if ( $count <= 0 ) {
+			return $label;
+		}
+
+		return sprintf(
+			'%1$s <span class="awaiting-mod count-%2$d"><span class="pending-count">%2$d</span></span>',
+			$label,
+			$count
+		);
 	}
 
 	/**
@@ -261,8 +356,11 @@ final class Menu {
 		$screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
 		$id     = $screen ? (string) $screen->id : '';
 
+		// The Settings page's single-plugin fallback ends in the same slug
+		// under any parent (`settings_page_gather-grove-settings`).
 		$owns = 'toplevel_page_' . self::PARENT_SLUG === $id
-			|| 0 === strncmp( $id, self::PARENT_SLUG . '_page_', strlen( self::PARENT_SLUG . '_page_' ) );
+			|| 0 === strncmp( $id, self::PARENT_SLUG . '_page_', strlen( self::PARENT_SLUG . '_page_' ) )
+			|| str_ends_with( $id, '_page_' . self::SLUG_SETTINGS );
 
 		if ( $owns && false === strpos( ' ' . $classes . ' ', ' gg-admin ' ) ) {
 			$classes .= ' gg-admin';

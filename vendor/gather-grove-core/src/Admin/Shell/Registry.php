@@ -49,8 +49,9 @@ final class Registry {
 	 * @param array<string, mixed> $module Module shape per contract §3.
 	 *
 	 * @throws InvalidModuleException When a required key is missing/empty,
-	 *         id is not kebab-case, placement is not 'top_level'|'submenu',
-	 *         or menu_callback is not callable.
+	 *         id is not kebab-case, placement is not a Contract::VALID_PLACEMENTS
+	 *         value, menu_callback is not callable, or a `settings` module
+	 *         has no callable settings_tab.
 	 */
 	public function add( array $module ): void {
 		$this->validate( $module );
@@ -87,6 +88,19 @@ final class Registry {
 	}
 
 	/**
+	 * The registered plugin modules: every module except core-owned
+	 * `settings`-placement tabs. What R1 counts and what Integrations lists.
+	 *
+	 * @return array<string, array<string, mixed>>
+	 */
+	public function plugins(): array {
+		return array_filter(
+			$this->modules,
+			static fn( array $module ): bool => Contract::PLACEMENT_SETTINGS !== $module['placement']
+		);
+	}
+
+	/**
 	 * Indicates whether a module with the given id is registered.
 	 */
 	public function has( string $id ): bool {
@@ -105,7 +119,13 @@ final class Registry {
 	 * @throws InvalidModuleException
 	 */
 	private function validate( array $module ): void {
+		$settings_only = Contract::PLACEMENT_SETTINGS === ( $module['placement'] ?? null );
+
 		foreach ( Contract::REQUIRED_FIELDS as $field ) {
+			if ( $settings_only && 'menu_callback' === $field ) {
+				continue;
+			}
+
 			if ( ! array_key_exists( $field, $module ) ) {
 				throw new InvalidModuleException(
 					esc_html( sprintf( 'Admin Shell module is missing required field: %s', $field ) )
@@ -134,6 +154,15 @@ final class Registry {
 			);
 		}
 
+		if ( $settings_only ) {
+			if ( ! is_callable( $module['settings_tab'] ?? null ) ) {
+				throw new InvalidModuleException(
+					esc_html( sprintf( 'Admin Shell module "%s" has placement "settings" but no callable settings_tab', $id ) )
+				);
+			}
+			return;
+		}
+
 		if ( ! is_callable( $module['menu_callback'] ) ) {
 			throw new InvalidModuleException(
 				esc_html( sprintf( 'Admin Shell module "%s" menu_callback is not callable', $id ) )
@@ -157,7 +186,7 @@ final class Registry {
 			'version'           => (string) $module['version'],
 			'capability'        => (string) $module['capability'],
 			'placement'         => (string) $module['placement'],
-			'menu_callback'     => $module['menu_callback'],
+			'menu_callback'     => $module['menu_callback'] ?? null,
 			'icon'              => $module['icon']              ?? null,
 			'order'             => isset( $module['order'] ) ? (int) $module['order'] : Contract::DEFAULT_ORDER,
 			'settings_tab'      => $module['settings_tab']      ?? null,
@@ -165,6 +194,7 @@ final class Registry {
 			'dashboard_panel'   => $module['dashboard_panel']   ?? null,
 			'rest_namespace'    => $module['rest_namespace']    ?? null,
 			'description'       => $module['description']       ?? null,
+			'attention'         => is_callable( $module['attention'] ?? null ) ? $module['attention'] : null,
 		];
 	}
 }

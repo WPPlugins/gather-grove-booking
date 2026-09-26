@@ -1671,7 +1671,6 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 		initQuickAddModal();
 
 		// Studio logo uploader (Settings page).
-		initStudioLogoUploader();
 
 		// Class Media pickers — Featured / Flyer / Gallery (ggrove_class edit screen).
 		initClassMediaPickers();
@@ -2832,59 +2831,6 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 				box.addEventListener( 'change', syncCohortOptions );
 			} );
 			syncCohortOptions();
-		}
-	}
-
-	// -------------------------------------------------------------------------
-	// Studio Logo Uploader — Settings page
-	// -------------------------------------------------------------------------
-
-	function initStudioLogoUploader() {
-		var uploadBtn = document.getElementById( 'gg-booking-upload-logo' );
-		var removeBtn = document.getElementById( 'gg-booking-remove-logo' );
-		if ( ! uploadBtn ) {
-			return;
-		}
-
-		uploadBtn.addEventListener( 'click', function ( e ) {
-			e.preventDefault();
-			if ( typeof wp === 'undefined' || ! wp.media ) {
-				return;
-			}
-			var frame = wp.media( {
-				title: 'Select Studio Logo',
-				button: { text: 'Use this image' },
-				multiple: false,
-			} );
-			frame.on( 'select', function () {
-				var attachment = frame.state().get( 'selection' ).first().toJSON();
-				var input   = document.getElementById( 'gg_studio_logo_id' );
-				var preview = document.getElementById( 'gg-booking-logo-preview' );
-				if ( input ) {
-					input.value = attachment.id;
-				}
-				if ( preview ) {
-					preview.innerHTML = '<img src="' + attachment.url + '" style="max-height:80px;max-width:300px;" />';
-				}
-				if ( removeBtn ) {
-					removeBtn.style.display = '';
-				}
-			} );
-			frame.open();
-		} );
-
-		if ( removeBtn ) {
-			removeBtn.addEventListener( 'click', function () {
-				var input   = document.getElementById( 'gg_studio_logo_id' );
-				var preview = document.getElementById( 'gg-booking-logo-preview' );
-				if ( input ) {
-					input.value = '0';
-				}
-				if ( preview ) {
-					preview.innerHTML = '';
-				}
-				removeBtn.style.display = 'none';
-			} );
 		}
 	}
 

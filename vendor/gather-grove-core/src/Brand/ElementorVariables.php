@@ -1,13 +1,15 @@
 <?php
 /**
  * The single, defensive boundary between Gather Grove and Elementor 4's
- * Variables system (v1.0 Phase 1B PR-1B-3).
+ * Variables system. Moved from Booking's `Admin\Brand\ElementorVariablesBridge`
+ * in core 0.64.0 (ADR 0016; ADR 0015 §3: one place touches Elementor
+ * internals, and it lives in core). Behaviour unchanged.
  *
  * Why a dedicated adapter: Elementor's Variables module ships in *free* core
  * (4.0+) but is gated behind the ALPHA experiments `e_variables` +
  * `e_atomic_elements` and exposes only INTERNAL classes
  * (`Elementor\Modules\Variables\…`) with no stable public facade. This class is
- * the ONLY place in the plugin that names those internals or assumes that
+ * the ONLY place in the suite that names those internals or assumes that
  * shape — so if a future Elementor release moves or renames them, this is a
  * one-file patch, and everything above it degrades cleanly via
  * {@see self::is_available()} to the legacy `gather_grove_style` override path.
@@ -22,15 +24,17 @@
  *
  * Every public method is wrapped so a Throwable from the ALPHA internals can
  * never bubble into product code — reads return null/[], writes return false.
+ *
+ * @package GatherGrove\Core\Brand
  */
 
 declare( strict_types=1 );
 
-namespace GatherGrove\Booking\Admin\Brand;
+namespace GatherGrove\Core\Brand;
 
 defined( 'ABSPATH' ) || exit;
 
-final class ElementorVariablesBridge {
+final class ElementorVariables {
 
 	/** Elementor Variable type keys (see Color_/Font_Variable_Prop_Type::get_key()). */
 	public const TYPE_COLOR = 'global-color-variable';
@@ -41,24 +45,45 @@ final class ElementorVariablesBridge {
 	private const EXPERIMENT_ATOMIC    = 'e_atomic_elements';
 
 	/**
-	 * The 7 canonical brand Variables. Keyed by the BrandSettings field key
+	 * The 7 canonical brand Variables. Keyed by the Brand screen's field key
 	 * (so the same key resolves a legacy `gather_grove_style` override and the
 	 * Variable), each mapping to the Elementor Variable label + type.
 	 *
 	 * @var array<string, array{label: string, type: string}>
 	 */
-	private const MAP = [
-		'primary'      => [ 'label' => 'gg-brand-primary',      'type' => self::TYPE_COLOR ],
-		'primary_dark' => [ 'label' => 'gg-brand-secondary',    'type' => self::TYPE_COLOR ],
-		'accent'       => [ 'label' => 'gg-brand-accent',       'type' => self::TYPE_COLOR ],
-		'text'         => [ 'label' => 'gg-brand-text',         'type' => self::TYPE_COLOR ],
-		'background'   => [ 'label' => 'gg-brand-background',    'type' => self::TYPE_COLOR ],
-		'font_base'    => [ 'label' => 'gg-brand-font-body',    'type' => self::TYPE_FONT ],
-		'font_heading' => [ 'label' => 'gg-brand-font-heading', 'type' => self::TYPE_FONT ],
-	];
+	private const MAP = array(
+		'primary'      => array(
+			'label' => 'gg-brand-primary',
+			'type'  => self::TYPE_COLOR,
+		),
+		'primary_dark' => array(
+			'label' => 'gg-brand-secondary',
+			'type'  => self::TYPE_COLOR,
+		),
+		'accent'       => array(
+			'label' => 'gg-brand-accent',
+			'type'  => self::TYPE_COLOR,
+		),
+		'text'         => array(
+			'label' => 'gg-brand-text',
+			'type'  => self::TYPE_COLOR,
+		),
+		'background'   => array(
+			'label' => 'gg-brand-background',
+			'type'  => self::TYPE_COLOR,
+		),
+		'font_base'    => array(
+			'label' => 'gg-brand-font-body',
+			'type'  => self::TYPE_FONT,
+		),
+		'font_heading' => array(
+			'label' => 'gg-brand-font-heading',
+			'type'  => self::TYPE_FONT,
+		),
+	);
 
 	/**
-	 * The brand-key → {label, type} map. Public so the Brand tab UI can render
+	 * The brand-key → {label, type} map. Public so the Brand screen can render
 	 * the Variable label next to each row.
 	 *
 	 * @return array<string, array{label: string, type: string}>
@@ -80,7 +105,7 @@ final class ElementorVariablesBridge {
 				return false;
 			}
 
-			$elementor = \Elementor\Plugin::$instance;
+			$elementor   = \Elementor\Plugin::$instance;
 			$experiments = $elementor->experiments ?? null;
 
 			if ( ! $experiments || ! self::experiments_allow( $experiments ) ) {
@@ -116,7 +141,7 @@ final class ElementorVariablesBridge {
 	 *                            the unit harness can pass a stub).
 	 */
 	public static function experiments_allow( object $experiments ): bool {
-		foreach ( [ self::EXPERIMENT_VARIABLES, self::EXPERIMENT_ATOMIC ] as $slug ) {
+		foreach ( array( self::EXPERIMENT_VARIABLES, self::EXPERIMENT_ATOMIC ) as $slug ) {
 			$registered = method_exists( $experiments, 'get_features' ) ? $experiments->get_features( $slug ) : null;
 			if ( empty( $registered ) ) {
 				continue; // Promoted to core (or unknown to this Elementor) — not a gate.
@@ -159,10 +184,10 @@ final class ElementorVariablesBridge {
 	 */
 	public function read_all(): array {
 		if ( ! $this->is_available() ) {
-			return [];
+			return array();
 		}
 
-		$by_label = [];
+		$by_label = array();
 		foreach ( $this->list_raw() as $variable ) {
 			if ( self::is_tombstone( $variable ) ) {
 				continue;
@@ -173,7 +198,7 @@ final class ElementorVariablesBridge {
 			}
 		}
 
-		$out = [];
+		$out = array();
 		foreach ( self::MAP as $brand_key => $cfg ) {
 			if ( array_key_exists( $cfg['label'], $by_label ) ) {
 				$out[ $brand_key ] = $by_label[ $cfg['label'] ];
@@ -195,29 +220,29 @@ final class ElementorVariablesBridge {
 	 */
 	public function read_site_globals(): array {
 		if ( ! $this->is_available() ) {
-			return [];
+			return array();
 		}
 
 		try {
 			$kit = \Elementor\Plugin::$instance->kits_manager->get_active_kit();
-			$out = [];
+			$out = array();
 
 			// System colors: Elementor's canonical global ids are
 			// primary / secondary / accent / text. (No "background" global.)
 			$colors = $kit->get_settings_for_display( 'system_colors' );
 			if ( is_array( $colors ) ) {
-				$by_id = [];
+				$by_id = array();
 				foreach ( $colors as $entry ) {
 					if ( isset( $entry['_id'], $entry['color'] ) && '' !== (string) $entry['color'] ) {
 						$by_id[ (string) $entry['_id'] ] = (string) $entry['color'];
 					}
 				}
-				$color_map = [
+				$color_map = array(
 					'primary'   => 'primary',
 					'secondary' => 'primary_dark',
 					'accent'    => 'accent',
 					'text'      => 'text',
-				];
+				);
 				foreach ( $color_map as $global_id => $brand_key ) {
 					if ( isset( $by_id[ $global_id ] ) ) {
 						$out[ $brand_key ] = $by_id[ $global_id ];
@@ -244,7 +269,7 @@ final class ElementorVariablesBridge {
 
 			return $out;
 		} catch ( \Throwable $e ) {
-			return [];
+			return array();
 		}
 	}
 
@@ -275,14 +300,14 @@ final class ElementorVariablesBridge {
 				if ( $skip_if_exists ) {
 					return true;
 				}
-				$service->update( $existing_id, [ 'value' => $value ] );
+				$service->update( $existing_id, array( 'value' => $value ) );
 			} else {
 				$service->create(
-					[
+					array(
 						'type'  => $type,
 						'label' => $label,
 						'value' => $value,
-					]
+					)
 				);
 			}
 
@@ -317,10 +342,10 @@ final class ElementorVariablesBridge {
 			}
 		}
 
-		return [
+		return array(
 			'written' => $written,
 			'failed'  => $failed,
-		];
+		);
 	}
 
 	/**
@@ -368,9 +393,9 @@ final class ElementorVariablesBridge {
 	private function list_raw(): array {
 		try {
 			$list = $this->service()->get_variables_list();
-			return is_array( $list ) ? $list : [];
+			return is_array( $list ) ? $list : array();
 		} catch ( \Throwable $e ) {
-			return [];
+			return array();
 		}
 	}
 

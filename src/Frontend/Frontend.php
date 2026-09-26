@@ -699,7 +699,7 @@ final class Frontend {
 	 * Blank settings are skipped; the var falls through to the existing
 	 * `--gg-color-*: var(--e-global-*, hardcoded)` chain defined in
 	 * gather-grove-booking.css. Field registry is the single source of truth in
-	 * `BrandSettings::FIELDS` — adding a new COLOR var there auto-surfaces it
+	 * `BrandSettingsPage::fields()` (core) — adding a new COLOR var there auto-surfaces it
 	 * here as `--gg-color-{key}` without touching this method.
 	 *
 	 * The widget CSS converged onto the categorized `--gg-color-*` / `--gg-type-*`
@@ -728,7 +728,7 @@ final class Frontend {
 			return;
 		}
 
-		$fields = \GatherGrove\Booking\Admin\Settings\BrandSettings::get_fields();
+		$fields = \GatherGrove\Core\Brand\Admin\BrandSettingsPage::fields();
 		$lines  = [];
 
 		// Irregular stored-key → canonical var-name remaps (Booking's historical

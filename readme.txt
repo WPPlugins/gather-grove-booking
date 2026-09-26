@@ -4,7 +4,7 @@ Tags: class booking, yoga, studio, appointments, elementor
 Requires at least: 6.8
 Tested up to: 7.1
 Requires PHP: 8.2
-Stable tag: 1.192.0
+Stable tag: 1.194.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -125,6 +125,9 @@ Terms of service: https://policies.google.com/terms — Privacy policy: https://
 **Zoom** — used to automatically create, update, and delete Zoom meetings for virtual class and appointment sessions, only after you connect your own Zoom Server-to-Server OAuth app under Settings → Integrations. When a virtual booking is confirmed (and on reschedule or cancellation), your server sends the session's topic, start time, duration, timezone, and the host's email address to api.zoom.us / zoom.us using your own credentials. Nothing is sent unless you enable the integration, and visitors' browsers never contact Zoom through this plugin.
 Terms of service: https://explore.zoom.us/en/terms/ — Privacy policy: https://explore.zoom.us/en/privacy/
 
+**Postmark** — used to send your site's email through your own Postmark account, only after you connect one under Gather Grove → Settings → Email delivery. When connected, your server sends Postmark your key, your sending domain (to register it and check its DNS records), and each email it is asked to send: sender, recipients, subject, body and any attachments. If you also switch on "Send all your site's email through Postmark", every email your site sends goes this way. Postmark then posts delivery, bounce, open, click, spam-complaint and unsubscribe reports back to a secret address on your site. Nothing is sent unless you connect an account.
+Terms of service: https://postmarkapp.com/terms-of-service — Privacy policy: https://postmarkapp.com/privacy-policy
+
 == Screenshots ==
 
 1. The public schedule — month view, filterable by category, instructor and location, built as an Elementor widget.
@@ -135,6 +138,14 @@ Terms of service: https://explore.zoom.us/en/terms/ — Privacy policy: https://
 6. Settings — currency, timezone, formats and page URLs, plus the Booking, Notifications, Brand, Email, Payments and Integrations tabs.
 
 == Changelog ==
+
+= 1.194.0 =
+* New: Gather Grove → Settings → Email delivery. Connect your own Postmark account once and your site's email — booking confirmations, reminders, receipts and password resets — can go through it instead of your web server, with delivery and bounce reports, a test email, and DNS records that show whether each one is live. Nothing changes until you connect an account and switch it on.
+* If another email plugin (FluentSMTP, WP Mail SMTP, Post SMTP or Easy WP SMTP) sends your site's mail today, the screen says so and leaves it in charge until you choose to switch.
+
+= 1.193.0 =
+* Your studio's brand — name, logo, palette, colors and fonts — now lives in Gather Grove → Settings → Brand, shared by every Gather Grove plugin, so a studio can set it even without Booking. Nothing to re-enter: your saved brand carries over as it is.
+* Booking → Settings → Brand keeps the Reports chart color and links to the new Brand screen.
 
 = 1.192.0 =
 * A clear notice, with an update link, when Elementor is older than 3.5 (the booking widgets need 3.5 or newer).
@@ -307,15 +318,6 @@ Terms of service: https://explore.zoom.us/en/terms/ — Privacy policy: https://
 = 1.170.4 =
 * Fixed: payments made for a child showed up in Reports with the Client column blank. A family membership is bought for the child, and a child has no login of their own, so there was no name to print — the money was always counted, it just had nobody's name against it. Rows now read the child's name, with a new "Paid By" column naming the parent, in the transactions list and the CSV export alike.
 * Fixed: a parent's own Purchases tab said "No transactions found for this client" even after they had paid, because their children's payments were filed under the children. The tab now shows everything the household has paid, with a Member column saying who each payment was for.
-
-= 1.170.3 =
-* Fixed: nobody could create an account from the sign-up pop-up. If you ask new members for a phone number — which is the default — the pop-up never showed a phone box but still refused to continue without one, so anyone signing up from a class page or an RSVP hit "Please enter a phone number" with nowhere to type it. The box is now there. The separate Login and Register pages were never affected.
-
-= 1.170.2 =
-* Fixed: two membership and household lookups rebuilt so the WordPress.org security scanner can verify them. No change to what they return.
-
-= 1.170.1 =
-* Changed: updated the bundled Gather Grove core to 0.55.0.
 
 Older releases are listed in changelog.txt, included with the plugin and viewable at https://plugins.svn.wordpress.org/gather-grove-booking/trunk/changelog.txt
 

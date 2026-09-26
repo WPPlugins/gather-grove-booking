@@ -592,6 +592,68 @@ final class Core {
 	 * #fff. Dark detection also reads the site's gg-brand-* Elementor 4 Variables
 	 * (ElementorGlobals::brand_variables(), straight from the kit meta) when the
 	 * Brand tab is empty. Light sites and wp-admin output are byte-identical.
+	 * 0.64.0: the studio's Brand settings move into core (ADR 0016). NEW
+	 * `Brand\Admin\BrandSettingsPage` is Gather Grove → Settings → Brand:
+	 * studio name and logo, the palette picker, the Elementor 4 brand
+	 * Variables (first-run adopt, edit, re-sync), the --gg-* overrides and
+	 * the swatch reference, moved from Booking with storage untouched (same
+	 * options, settings group, AJAX actions and nonce; no migration). NEW
+	 * `Brand\ElementorVariables`, Booking's Variables bridge, unchanged.
+	 * The sanitisers MERGE over the stored value: a key left out of a save is
+	 * kept, a blank one is cleared, and another screen's key survives only
+	 * when `gather_grove/brand/sanitize_extra_key` claims it — so Booking's
+	 * chart color and this screen can share `gather_grove_branding` without
+	 * either being silently write-only. Access is the meta capability
+	 * `gather_grove_manage_brand` (manage_options or gg_manage_settings,
+	 * filterable). Everything stands down while an older Booking still ships
+	 * `Admin\Settings\BrandSettings`. The Admin Shell gains a third placement,
+	 * `settings` (Contract::PLACEMENT_SETTINGS): a tab-only core module with
+	 * no menu_callback that R1 does not count (Registry::plugins()), so a
+	 * Booking-only site keeps its own menu. With no parent menu, the Settings
+	 * page moves to Settings → Gather Grove (same slug; filter
+	 * `gather_grove/admin_shell/settings_fallback_parent`) while a `settings`
+	 * tab is registered. Settings tabs now sort by `order`; Integrations lists
+	 * plugins only.
+	 * 0.64.2: Gather Grove → Settings → Email delivery (ADR 0017 step 5). NEW
+	 * `Mail\Admin\EmailDeliveryPage`, a core-owned `settings` tab (id
+	 * `email-delivery`, meta cap `gather_grove_manage_email_delivery` =
+	 * manage_options by default, filter `gather_grove/mail/capabilities`):
+	 * connect the Postmark key, register the domain with a Live? column per
+	 * DNS record, the sender, the test send, delivery-report health per
+	 * stream with Repair, and the switch that sends all site email through
+	 * the provider (refused while a plugin replaces wp_mail()). NEW
+	 * `Mail\Onboarding` (Pulse's setup rules: key checked before stored,
+	 * .local/.test refused, only an OFF-domain test finishes setup; webhooks
+	 * registered as soon as a key is saved) and `Mail\Health`. The Admin
+	 * Shell gains an optional module field `attention` (callable → int): the
+	 * sum over modules the viewer can open puts WordPress's count bubble on
+	 * the Gather Grove menu, on Settings and on the module's tab, or on
+	 * Settings → Gather Grove on a single-plugin site (contract §3.3).
+	 * 0.64.1: one email delivery connection for the suite (ADR 0017, steps
+	 * 1–4; the first three already sit inside the 0.64.0 tree, unused).
+	 * NEW `Security\CredentialVault` — Pulse's (itself Companion's) encrypt-
+	 * then-MAC vault, construction unchanged, now namespaced by owner: the
+	 * owner picks the option (`gather_grove_vault_{owner}`) and is part of the
+	 * HKDF context, so one owner cannot decrypt another's blobs. NEW
+	 * `Mail\Connection` (Pulse's TransportSettings state machine, in
+	 * `gather_grove_mail_connection`, key in the vault's `mail` owner),
+	 * `Mail\Provider\PostmarkProvider` + `ProviderClient`/`WpHttpClient`/
+	 * `MessageHeaders`, `Mail\Dns\*`, `Mail\ProviderRegistry` (Postmark only
+	 * until P2). NEW `Mail\Webhooks\Receiver` at
+	 * `gather-grove/core/v1/mail/webhook/{provider}?token=` — Pulse's Postmark
+	 * normaliser moved verbatim into `PostmarkEvents`, each listener on
+	 * `gather_grove/mail/event` called in its own try/catch, always 200 once
+	 * authenticated; `PostmarkWebhooks::ensure()` creates or re-points core's
+	 * webhook per stream and never touches anyone else's. NEW `Mail\Router`
+	 * on `pre_wp_mail`: every wp_mail() through the provider, but ONLY when
+	 * the connection is verified AND routing is switched on (off everywhere
+	 * today). A bad key falls back to WordPress; a provider refusal is loud
+	 * (wp_mail_failed) and never re-sent through server mail. wp_mail_from /
+	 * _from_name run with WordPress's own defaults so Booking's sender filter
+	 * still wins. NEW `Mail\MailerDetector` names FluentSMTP, WP Mail SMTP,
+	 * Post SMTP and Easy WP SMTP, and reports a replaced wp_mail(). Nothing
+	 * sends, receives or registers anything until the Email delivery card
+	 * (step 5) connects a provider.
 	 * 0.62.0: the marketing footer's closing sentence stops assuming the site
 	 * is a studio. 🚨 "Class reminders and booking confirmations are separate
 	 * and will keep arriving" was hardcoded, and on 2026-09-17 it went out
@@ -725,7 +787,7 @@ final class Core {
 	 * last six PreparedSQL findings on Booking's shipped tree). No behaviour
 	 * change.
 	 */
-	public const VERSION = '0.63.3';
+	public const VERSION = '0.64.2';
 
 	/**
 	 * Whether boot() has already announced readiness.

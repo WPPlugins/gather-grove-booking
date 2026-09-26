@@ -71,9 +71,9 @@ final class SettingsPage {
 			'page_slug'    => 'gg-booking-settings-email',
 		],
 		'brand'         => [
-			// Both gather_grove_style + gather_grove_branding register under the
-			// shared 'gather_grove_brand' group (see BrandSettings), so one form
-			// + one Save persists both option stores. Decision 4.K.
+			// Core registers the shared 'gather_grove_brand' group and owns the
+			// brand screen (ADR 0016); this tab keeps only the Reports chart
+			// color (BrandTab), posted through the same group.
 			'option_group' => 'gather_grove_brand',
 			'page_slug'    => 'gg-booking-settings-brand',
 		],
@@ -412,7 +412,7 @@ final class SettingsPage {
 			<?php endif; ?>
 
 			<?php if ( 'brand' === $active_tab ) : ?>
-				<?php \GatherGrove\Booking\Admin\Settings\BrandSettings::render_brand_tab_top(); ?>
+				<?php \GatherGrove\Booking\Admin\Settings\BrandTab::render_top(); ?>
 			<?php endif; ?>
 
 			<?php Ui::card_open( '', '', '', 'gg-booking-settings-card' ); ?>

@@ -4,7 +4,7 @@
 
 namespace Composer\Autoload;
 
-class ComposerStaticInit19980ceca6f6569e6212436b7aeb0cde
+class ComposerStaticInit1ed4c25ec8b341768d01baa85ab6a054
 {
     public static $files = array (
         'd92f49fe138fde4e7a3ec6f988960524' => __DIR__ . '/..' . '/stripe/stripe-php/lib/version_check.php',
@@ -40,7 +40,6 @@ class ComposerStaticInit19980ceca6f6569e6212436b7aeb0cde
         'GatherGrove\\Booking\\Admin\\Ajax\\ManualBookingAjax' => __DIR__ . '/../..' . '/src/Admin/Ajax/ManualBookingAjax.php',
         'GatherGrove\\Booking\\Admin\\Ajax\\StripeSettingsAjax' => __DIR__ . '/../..' . '/src/Admin/Ajax/StripeSettingsAjax.php',
         'GatherGrove\\Booking\\Admin\\BookingModule' => __DIR__ . '/../..' . '/src/Admin/BookingModule.php',
-        'GatherGrove\\Booking\\Admin\\Brand\\ElementorVariablesBridge' => __DIR__ . '/../..' . '/src/Admin/Brand/ElementorVariablesBridge.php',
         'GatherGrove\\Booking\\Admin\\ClassDuplicate\\ClassDuplicateService' => __DIR__ . '/../..' . '/src/Admin/ClassDuplicate/ClassDuplicateService.php',
         'GatherGrove\\Booking\\Admin\\MetaBoxes\\ClassMetaBox' => __DIR__ . '/../..' . '/src/Admin/MetaBoxes/ClassMetaBox.php',
         'GatherGrove\\Booking\\Admin\\MetaBoxes\\CollapseCustomFieldsBox' => __DIR__ . '/../..' . '/src/Admin/MetaBoxes/CollapseCustomFieldsBox.php',
@@ -73,7 +72,7 @@ class ComposerStaticInit19980ceca6f6569e6212436b7aeb0cde
         'GatherGrove\\Booking\\Admin\\SessionCourseLink' => __DIR__ . '/../..' . '/src/Admin/SessionCourseLink.php',
         'GatherGrove\\Booking\\Admin\\Settings\\AutomationSettings' => __DIR__ . '/../..' . '/src/Admin/Settings/AutomationSettings.php',
         'GatherGrove\\Booking\\Admin\\Settings\\BookingSettings' => __DIR__ . '/../..' . '/src/Admin/Settings/BookingSettings.php',
-        'GatherGrove\\Booking\\Admin\\Settings\\BrandSettings' => __DIR__ . '/../..' . '/src/Admin/Settings/BrandSettings.php',
+        'GatherGrove\\Booking\\Admin\\Settings\\BrandTab' => __DIR__ . '/../..' . '/src/Admin/Settings/BrandTab.php',
         'GatherGrove\\Booking\\Admin\\Settings\\EmailSettings' => __DIR__ . '/../..' . '/src/Admin/Settings/EmailSettings.php',
         'GatherGrove\\Booking\\Admin\\Settings\\GeneralSettings' => __DIR__ . '/../..' . '/src/Admin/Settings/GeneralSettings.php',
         'GatherGrove\\Booking\\Admin\\Settings\\IntegrationsSettings' => __DIR__ . '/../..' . '/src/Admin/Settings/IntegrationsSettings.php',
@@ -968,9 +967,9 @@ class ComposerStaticInit19980ceca6f6569e6212436b7aeb0cde
     public static function getInitializer(ClassLoader $loader)
     {
         return \Closure::bind(function () use ($loader) {
-            $loader->prefixLengthsPsr4 = ComposerStaticInit19980ceca6f6569e6212436b7aeb0cde::$prefixLengthsPsr4;
-            $loader->prefixDirsPsr4 = ComposerStaticInit19980ceca6f6569e6212436b7aeb0cde::$prefixDirsPsr4;
-            $loader->classMap = ComposerStaticInit19980ceca6f6569e6212436b7aeb0cde::$classMap;
+            $loader->prefixLengthsPsr4 = ComposerStaticInit1ed4c25ec8b341768d01baa85ab6a054::$prefixLengthsPsr4;
+            $loader->prefixDirsPsr4 = ComposerStaticInit1ed4c25ec8b341768d01baa85ab6a054::$prefixDirsPsr4;
+            $loader->classMap = ComposerStaticInit1ed4c25ec8b341768d01baa85ab6a054::$classMap;
 
         }, null, ClassLoader::class);
     }

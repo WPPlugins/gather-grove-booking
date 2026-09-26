@@ -151,6 +151,22 @@ if ( function_exists( 'add_action' ) ) {
 	\GatherGrove\Core\Vocabulary\WordingPage::register_hooks();
 
 	/*
+	 * The studio's Brand settings (0.64.0, ADR 0016) — Gather Grove →
+	 * Settings → Brand, moved from Booking so any GG plugin can set the
+	 * brand they all read. A core-owned `settings` tab (§7). Stands down
+	 * while an older Booking still ships its own Brand screen (§6).
+	 */
+	\GatherGrove\Core\Brand\Admin\BrandSettingsPage::register_hooks();
+
+	/*
+	 * Gather Grove → Settings → Email delivery (0.64.2, ADR 0017 step 5) — the
+	 * one screen where a studio connects its own email provider. A core-owned
+	 * `settings` tab (ADR 0016 §7) that puts a count on the menu when mail that
+	 * was working stops (admin-shell-contract §3.3).
+	 */
+	\GatherGrove\Core\Mail\Admin\EmailDeliveryPage::register_hooks();
+
+	/*
 	 * The studio own pages, marked as members area (0.35.0, spec §7.3). A
 	 * checkbox on the page editor, so a page a studio assembled themselves --
 	 * a GG widget, a members-only shortcode, their own layout -- can join the
@@ -216,4 +232,20 @@ if ( function_exists( 'add_action' ) ) {
 	\GatherGrove\Core\Pwa\Push\Rest::register_hooks();
 	\GatherGrove\Core\Pwa\Push\Sender::register_hooks();
 	\GatherGrove\Core\Pwa\Push\Notifier::register_hooks();
+
+	/*
+	 * ADR 0017 step 3: the mail webhook receiver. A token-guarded guest route
+	 * that answers 403 until a connection registers webhooks against it (the
+	 * token does not exist before then). It announces provider events on
+	 * `gather_grove/mail/event`; nothing in core listens yet.
+	 */
+	\GatherGrove\Core\Mail\Webhooks\Receiver::register_hooks();
+
+	/*
+	 * ADR 0017 step 4: the router. Every wp_mail() through the studio's own
+	 * provider -- but only once the connection is verified AND the studio has
+	 * switched routing on (both off on every site today). Until then it
+	 * returns null and WordPress sends exactly as before.
+	 */
+	\GatherGrove\Core\Mail\Router::register_hooks();
 }

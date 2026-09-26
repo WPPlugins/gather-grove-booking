@@ -2,14 +2,14 @@
 # This file is distributed under the GPL-2.0-or-later.
 msgid ""
 msgstr ""
-"Project-Id-Version: Gather Grove Booking 1.192.0\n"
+"Project-Id-Version: Gather Grove Booking 1.194.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/gather-grove-booking\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"POT-Creation-Date: 2026-09-25T22:51:46+00:00\n"
+"POT-Creation-Date: 2026-09-26T07:06:13+00:00\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "X-Generator: WP-CLI 2.12.0\n"
 "X-Domain: gather-grove-booking\n"
@@ -852,9 +852,6 @@ msgstr ""
 
 #: src/Admin/Admin.php:1850
 #: src/Admin/Pages/DashboardPage.php:415
-#: src/Admin/Settings/BrandSettings.php:329
-#: src/Admin/Settings/BrandSettings.php:445
-#: src/Admin/Settings/BrandSettings.php:567
 #: src/Elementor/ElementorManager.php:715
 #: src/Elementor/ElementorManager.php:928
 #: src/Elementor/ElementorManager.php:1087
@@ -1300,7 +1297,6 @@ msgstr ""
 #: src/Admin/MetaBoxes/ClassMetaBox.php:304
 #: src/Admin/Pages/PromoCodesPage.php:317
 #: src/Admin/Pages/PromoCodesPage.php:649
-#: src/Admin/Settings/BrandSettings.php:416
 #: src/Elementor/DynamicTags/ClassStatusTag.php:34
 #: src/Elementor/DynamicTags/ClassStatusTag.php:74
 #: src/Elementor/Widgets/ClientDashboardWidget.php:2336
@@ -1608,7 +1604,6 @@ msgstr ""
 #: src/Admin/Pages/PromoCodesPage.php:674
 #: src/Admin/Pages/PromoCodesPage.php:799
 #: src/Admin/QuickEdit/QuickEditService.php:155
-#: src/Admin/Settings/BrandSettings.php:1040
 #: src/Admin/Settings/PaymentSettings.php:450
 #: src/Elementor/Widgets/ClientDashboardWidget.php:3372
 #: src/Elementor/Widgets/ClientDashboardWidget.php:4316
@@ -3145,7 +3140,6 @@ msgid "Studio basics"
 msgstr ""
 
 #: src/Admin/Notices/OnboardingNotice.php:182
-#: src/Admin/Settings/BrandSettings.php:154
 msgid "Studio name"
 msgstr ""
 
@@ -3154,7 +3148,6 @@ msgid "Save studio basics"
 msgstr ""
 
 #: src/Admin/Notices/OnboardingNotice.php:202
-#: src/Admin/Settings/BrandSettings.php:565
 #: src/Elementor/ElementorManager.php:930
 msgid "Saving…"
 msgstr ""
@@ -8948,224 +8941,24 @@ msgstr ""
 msgid "Space ID of your staff room. When set, a \"needs a sub\" post is added there alongside the email and notification. Leave at 0 to skip it."
 msgstr ""
 
-#: src/Admin/Settings/BrandSettings.php:150
-msgid "Studio identity"
-msgstr ""
-
-#: src/Admin/Settings/BrandSettings.php:155
-msgid "Studio logo"
-msgstr ""
-
-#: src/Admin/Settings/BrandSettings.php:160
+#: src/Admin/Settings/BrandTab.php:49
 msgid "Reports chart"
 msgstr ""
 
-#: src/Admin/Settings/BrandSettings.php:164
+#: src/Admin/Settings/BrandTab.php:55
 msgid "Chart primary color"
 msgstr ""
 
-#: src/Admin/Settings/BrandSettings.php:173
-msgid "Brand color reference"
+#: src/Admin/Settings/BrandTab.php:100
+msgid "Your studio name, logo, colors and fonts are shared by every Gather Grove plugin, so they now live in Gather Grove → Settings → Brand."
 msgstr ""
 
-#: src/Admin/Settings/BrandSettings.php:195
-msgid "Booking-specific overrides"
+#: src/Admin/Settings/BrandTab.php:102
+msgid "Open Brand settings"
 msgstr ""
 
-#: src/Admin/Settings/BrandSettings.php:214
-msgid "Colors"
-msgstr ""
-
-#: src/Admin/Settings/BrandSettings.php:215
-#: src/Elementor/Widgets/BookingFormWidget.php:527
-#: src/Elementor/Widgets/BookNowButtonWidget.php:403
-#: src/Elementor/Widgets/ClassCardWidget.php:772
-#: src/Elementor/Widgets/ClientDashboardWidget.php:695
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:478
-#: src/Elementor/Widgets/InstructorProfileWidget.php:656
-#: src/Elementor/Widgets/ScheduleWidget.php:3246
-#: src/Elementor/Widgets/ServicesShowcaseWidget.php:475
-#: src/Elementor/Widgets/SessionsListWidget.php:1119
-msgid "Typography"
-msgstr ""
-
-#: src/Admin/Settings/BrandSettings.php:216
-msgid "Advanced colors"
-msgstr ""
-
-#: src/Admin/Settings/BrandSettings.php:286
-msgid "Brand colors and fonts below are saved as Gather Grove plugin overrides. Activate Elementor 4 (with the Variables experiment) to also sync them as site-wide Variables you can reuse across your whole site."
-msgstr ""
-
-#: src/Admin/Settings/BrandSettings.php:313
-msgid "Brand for Gather Grove"
-msgstr ""
-
-#: src/Admin/Settings/BrandSettings.php:314
-msgid "Your Gather Grove plugins share one brand. Pick a starting palette below — or adopt your site’s existing brand. Either way you can fine-tune every color and font afterward."
-msgstr ""
-
-#: src/Admin/Settings/BrandSettings.php:318
-msgid "✨ Adopt my site brand"
-msgstr ""
-
-#: src/Admin/Settings/BrandSettings.php:321
-msgid "Uses your existing Elementor global colors and fonts as the starting point instead of a palette."
-msgstr ""
-
-#: src/Admin/Settings/BrandSettings.php:328
-msgid "Creating your brand Variables…"
-msgstr ""
-
-#: src/Admin/Settings/BrandSettings.php:396
-msgid "Color theme"
-msgstr ""
-
-#: src/Admin/Settings/BrandSettings.php:398
-msgid "Apply a ready-made Gather Grove palette as your brand starting point. Picking one sets your brand colors; you can still fine-tune any field afterward."
-msgstr ""
-
-#. translators: %s: palette name, e.g. "Stone".
-#: src/Admin/Settings/BrandSettings.php:433
-#, php-format
-msgid "Based on the %s palette (customized — your brand colors no longer match the palette exactly)."
-msgstr ""
-
-#: src/Admin/Settings/BrandSettings.php:444
-msgid "Applying palette…"
-msgstr ""
-
-#: src/Admin/Settings/BrandSettings.php:446
-msgid "Apply this palette as your brand? It replaces your current brand colors (you can fine-tune afterward)."
-msgstr ""
-
-#: src/Admin/Settings/BrandSettings.php:508
-msgid "Brand Variables"
-msgstr ""
-
-#: src/Admin/Settings/BrandSettings.php:512
-msgid "synced to Elementor — click to edit"
-msgstr ""
-
-#: src/Admin/Settings/BrandSettings.php:516
-msgid "Your brand lives in Elementor 4 Variables — these drive colors and fonts across every Gather Grove plugin. Edit a value and Save, or re-pull from your site’s Elementor globals."
-msgstr ""
-
-#: src/Admin/Settings/BrandSettings.php:517
-msgid "Re-sync from site"
-msgstr ""
-
-#: src/Admin/Settings/BrandSettings.php:542
-msgid "Save brand Variables"
-msgstr ""
-
-#: src/Admin/Settings/BrandSettings.php:566
-msgid "Re-syncing from your site…"
-msgstr ""
-
-#: src/Admin/Settings/BrandSettings.php:568
-msgid "Replace your brand Variables with the current values from your Elementor site globals? Any Booking-specific pinned overrides below are kept."
-msgstr ""
-
-#: src/Admin/Settings/BrandSettings.php:638
-#: src/Admin/Settings/BrandSettings.php:670
-#: src/Admin/Settings/BrandSettings.php:713
-#: src/Admin/Settings/BrandSettings.php:749
-msgid "You do not have permission to do this."
-msgstr ""
-
-#: src/Admin/Settings/BrandSettings.php:643
-#: src/Admin/Settings/BrandSettings.php:675
-#: src/Admin/Settings/BrandSettings.php:718
-msgid "Elementor 4 Variables are not available."
-msgstr ""
-
-#: src/Admin/Settings/BrandSettings.php:660
-msgid "Brand Variables created."
-msgstr ""
-
-#: src/Admin/Settings/BrandSettings.php:703
-msgid "Brand Variables saved."
-msgstr ""
-
-#: src/Admin/Settings/BrandSettings.php:726
-msgid "Re-synced from your site."
-msgstr ""
-
-#: src/Admin/Settings/BrandSettings.php:754
-msgid "Unknown palette."
-msgstr ""
-
-#: src/Admin/Settings/BrandSettings.php:781
-msgid "Palette applied."
-msgstr ""
-
-#: src/Admin/Settings/BrandSettings.php:789
-msgid "Your studio name and logo appear on the public invoice header, email greetings, and the Revenue Trend PNG export from the Reports page."
-msgstr ""
-
-#: src/Admin/Settings/BrandSettings.php:817
-msgid "Set your brand colors. Blank fields fall through to your Elementor global colors (when Elementor is active) and then to the plugin defaults. Each field placeholder shows the current default."
-msgstr ""
-
-#: src/Admin/Settings/BrandSettings.php:821
-msgid "Optional studio-wide font overrides. Leave blank to inherit your Elementor typography globals. Use a full CSS font-family stack with multi-word names quoted, e.g. \"Open Sans\", sans-serif."
-msgstr ""
-
-#: src/Admin/Settings/BrandSettings.php:832
-msgid "Optional — most studios never need these. Leave a field blank to use your brand Variable above (its placeholder shows the value you’ll get). Fill one only to pin a Booking-specific color or font that overrides your brand for Booking widgets."
-msgstr ""
-
-#: src/Admin/Settings/BrandSettings.php:834
-msgid "Optional. Set up your brand above first. Fill a field here only to pin a Booking-specific color or font for Booking widgets — leave them blank otherwise."
-msgstr ""
-
-#: src/Admin/Settings/BrandSettings.php:840
+#: src/Admin/Settings/BrandTab.php:108
 msgid "Color used for the Revenue Trend line on the Reports page and the matching trend line in the PNG export. Leave blank to use the default Forest tone."
-msgstr ""
-
-#: src/Admin/Settings/BrandSettings.php:844
-msgid "Semantic UI colors. Most studios never need to change these — they default to readable success / error / warning conventions. Blank = use the plugin default."
-msgstr ""
-
-#: src/Admin/Settings/BrandSettings.php:882
-msgid "Your brand colors currently in use, resolved through your overrides, Variables, and defaults. Click any swatch to copy its hex code."
-msgstr ""
-
-#. translators: %s: hex color code.
-#: src/Admin/Settings/BrandSettings.php:904
-#, php-format
-msgid "Copy %s"
-msgstr ""
-
-#. translators: %s: the color value that was copied to the clipboard.
-#: src/Admin/Settings/BrandSettings.php:915
-#, php-format
-msgid "Copied %s to your clipboard"
-msgstr ""
-
-#: src/Admin/Settings/BrandSettings.php:916
-msgid "Couldn’t copy — press Ctrl/Cmd-C to copy the highlighted value."
-msgstr ""
-
-#: src/Admin/Settings/BrandSettings.php:995
-msgid "inherit"
-msgstr ""
-
-#: src/Admin/Settings/BrandSettings.php:1021
-msgid "Your studio or business name. Leave blank to fall back to your WordPress site title."
-msgstr ""
-
-#: src/Admin/Settings/BrandSettings.php:1039
-msgid "Select logo"
-msgstr ""
-
-#: src/Admin/Settings/BrandSettings.php:1041
-msgid "Used in the public invoice header, email header, and the Revenue Trend PNG export header. Recommended max height: 80px."
-msgstr ""
-
-#: src/Admin/Settings/BrandSettings.php:1056
-msgid "Used for the Revenue Trend line on the Reports page and the matching trend line in the PNG export. Blank = use the default Forest tone."
 msgstr ""
 
 #. translators: %s: studio name
@@ -9419,7 +9212,7 @@ msgid "Delete data on uninstall"
 msgstr ""
 
 #: src/Admin/Settings/GeneralSettings.php:569
-msgid "Your studio name and logo live on the Brand tab."
+msgid "Your studio name and logo live in Gather Grove → Settings → Brand."
 msgstr ""
 
 #: src/Admin/Settings/GeneralSettings.php:571
@@ -14210,6 +14003,18 @@ msgstr ""
 
 #: src/Elementor/Widgets/BookingFormWidget.php:487
 msgid "Form Padding"
+msgstr ""
+
+#: src/Elementor/Widgets/BookingFormWidget.php:527
+#: src/Elementor/Widgets/BookNowButtonWidget.php:403
+#: src/Elementor/Widgets/ClassCardWidget.php:772
+#: src/Elementor/Widgets/ClientDashboardWidget.php:695
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:478
+#: src/Elementor/Widgets/InstructorProfileWidget.php:656
+#: src/Elementor/Widgets/ScheduleWidget.php:3246
+#: src/Elementor/Widgets/ServicesShowcaseWidget.php:475
+#: src/Elementor/Widgets/SessionsListWidget.php:1119
+msgid "Typography"
 msgstr ""
 
 #: src/Elementor/Widgets/BookingFormWidget.php:536

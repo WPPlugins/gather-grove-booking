@@ -65,7 +65,13 @@ final class SettingsPage {
 					admin_url( 'admin.php' )
 				) ),
 				$id === $active ? ' nav-tab-active' : '',
-				esc_html( Contract::resolve( $module['label'] ?? $id ) )
+				wp_kses(
+					Menu::with_count(
+						esc_html( Contract::resolve( $module['label'] ?? $id ) ),
+						is_callable( $module['attention'] ?? null ) ? (int) call_user_func( $module['attention'] ) : 0
+					),
+					array( 'span' => array( 'class' => true ) )
+				)
 			);
 		}
 		echo '</nav>';
@@ -125,7 +131,8 @@ final class SettingsPage {
 
 	/**
 	 * Registered modules the viewer can see that expose a settings_tab, keyed
-	 * by id in registry (insertion) order.
+	 * by id, ordered by `order` (0.64.0: core's Brand tab, order 10, leads);
+	 * equal weights keep registration order.
 	 *
 	 * @return array<string, array<string, mixed>>
 	 */
@@ -143,6 +150,12 @@ final class SettingsPage {
 				$tabs[ (string) $id ] = $module;
 			}
 		}
+
+		uasort(
+			$tabs,
+			static fn( array $a, array $b ): int =>
+				( (int) ( $a['order'] ?? Contract::DEFAULT_ORDER ) ) <=> ( (int) ( $b['order'] ?? Contract::DEFAULT_ORDER ) )
+		);
 
 		return $tabs;
 	}

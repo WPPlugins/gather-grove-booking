@@ -2,6 +2,15 @@
 
 Gather Grove Booking: releases older than those listed in readme.txt.
 
+= 1.170.3 =
+* Fixed: nobody could create an account from the sign-up pop-up. If you ask new members for a phone number — which is the default — the pop-up never showed a phone box but still refused to continue without one, so anyone signing up from a class page or an RSVP hit "Please enter a phone number" with nowhere to type it. The box is now there. The separate Login and Register pages were never affected.
+
+= 1.170.2 =
+* Fixed: two membership and household lookups rebuilt so the WordPress.org security scanner can verify them. No change to what they return.
+
+= 1.170.1 =
+* Changed: updated the bundled Gather Grove core to 0.55.0.
+
 = 1.170.0 =
 * Fixed: a studio that started using Pulse after it had already been selling could never get its membership history across. Booking has always told Pulse about a purchase as it happens, but it had no way to hand over the ones that came before — so "everyone on the $99 tier" or "when someone buys a membership" simply had nothing to work with, and the import said it had finished. Past purchases, memberships and renewals now come across with the rest of the history.
 * Fixed: a renewal now arrives as its own event on the day it was paid, rather than everything folding back onto the day the member first joined. Without that, a member who has paid every month since 2023 looked like they last bought something two years ago — which is exactly the kind of member a win-back campaign should never be mailing.

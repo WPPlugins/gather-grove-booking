@@ -27,7 +27,7 @@ final class IntegrationsPage {
 	 */
 	public static function render(): void {
 		$registry = Bootstrap::registry();
-		$modules  = $registry->all();
+		$modules  = $registry->plugins(); // Core-owned settings tabs aren't plugins.
 
 		echo '<div class="wrap gg-shell-page gg-shell-integrations">';
 		printf( '<h1>%s</h1>', esc_html__( 'Integrations', 'gather-grove-core' ) );

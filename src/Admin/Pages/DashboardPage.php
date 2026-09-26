@@ -332,7 +332,7 @@ final class DashboardPage {
 				// site title. Warn-only — never blocks the import.
 				$studio_name = trim( (string) SettingsManager::get( 'branding.studio_name', '' ) );
 				if ( '' === $studio_name ) :
-					$branding_url = admin_url( 'admin.php?page=gg-booking-settings&tab=branding' );
+					$branding_url = \GatherGrove\Booking\Admin\Settings\BrandTab::core_brand_url();
 					Ui::banner(
 						sprintf(
 							/* translators: %s: the WordPress site title used as a fallback. */

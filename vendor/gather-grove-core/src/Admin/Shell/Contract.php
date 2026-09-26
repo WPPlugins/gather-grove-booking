@@ -54,13 +54,25 @@ final class Contract {
 	public const PLACEMENT_TOP_LEVEL = 'top_level';
 	public const PLACEMENT_SUBMENU   = 'submenu';
 
+	/**
+	 * A core-owned, tab-only module (0.64.0, ADR 0016 §7): a Settings tab and
+	 * nothing else. No menu entry, no `menu_callback`, and it does not count
+	 * toward R1, so a core module can never tip a single-plugin site into the
+	 * unified menu. Requires a `settings_tab` callback.
+	 */
+	public const PLACEMENT_SETTINGS = 'settings';
+
 	/** @var list<string> Allowed values for the placement field. */
 	public const VALID_PLACEMENTS = [
 		self::PLACEMENT_TOP_LEVEL,
 		self::PLACEMENT_SUBMENU,
+		self::PLACEMENT_SETTINGS,
 	];
 
-	/** @var list<string> Required keys on every module registration. */
+	/**
+	 * @var list<string> Required keys on every module registration.
+	 *                   `menu_callback` is waived for {@see PLACEMENT_SETTINGS}.
+	 */
 	public const REQUIRED_FIELDS = [
 		'id',
 		'label',

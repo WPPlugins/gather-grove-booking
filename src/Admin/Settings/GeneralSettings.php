@@ -557,16 +557,16 @@ final class GeneralSettings {
 	// ---------------------------------------------------------------------------
 
 	/**
-	 * Studio section intro — points to the Brand tab, which owns studio
-	 * name + logo since rule 146 (v0.7.119; the tab was renamed "Branding" →
-	 * "Brand" and merged with Style in v1.0 Phase 1B, Decision 4.K). Avoids the
-	 * "where did the studio name field go?" confusion when looking in General.
+	 * Studio section intro — points to where studio name + logo are set:
+	 * core's Gather Grove → Settings → Brand since ADR 0016 (Booking's own
+	 * Brand tab before that). Avoids the "where did the studio name field
+	 * go?" confusion when looking in General.
 	 */
 	public function render_studio_section_intro(): void {
-		$branding_url = admin_url( 'admin.php?page=gg-booking-settings&tab=brand' );
+		$branding_url = BrandTab::core_brand_url();
 		printf(
 			'<p class="description" style="max-width:680px;">%s <a href="%s">%s</a></p>',
-			esc_html__( 'Your studio name and logo live on the Brand tab.', 'gather-grove-booking' ),
+			esc_html__( 'Your studio name and logo live in Gather Grove → Settings → Brand.', 'gather-grove-booking' ),
 			esc_url( $branding_url ),
 			esc_html__( 'Open Brand settings →', 'gather-grove-booking' )
 		);
