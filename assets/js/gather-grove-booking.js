@@ -4712,9 +4712,13 @@
 		// Clear existing options.
 		select.innerHTML = '';
 
+		// Rule 168: sessions_remaining is the total across every pack of this
+		// package the client holds (the server spends them oldest-first), so
+		// "5 left across 2 packs" — never one pack's count.
 		function packLabel( pkg ) {
+			var packs     = parseInt( pkg.pack_count || 1, 10 );
 			var remaining = pkg.sessions_remaining !== null
-				? ' \u2014 ' + pkg.sessions_remaining + ' left'
+				? ' \u2014 ' + pkg.sessions_remaining + ' left' + ( packs > 1 ? ' across ' + packs + ' packs' : '' )
 				: ' \u2014 Unlimited';
 			return pkg.title + remaining;
 		}

@@ -13,6 +13,7 @@ namespace GatherGrove\Booking\Admin;
 defined( 'ABSPATH' ) || exit;
 
 use GatherGrove\Booking\Admin\Ajax\DocumentsAjax;
+use GatherGrove\Booking\Capabilities;
 use GatherGrove\Booking\Admin\Ajax\EmailExportAjax;
 use GatherGrove\Booking\Admin\Ajax\ManualBookingAjax;
 use GatherGrove\Booking\Admin\Ajax\StripeSettingsAjax;
@@ -272,13 +273,14 @@ final class Admin {
 	 *
 	 * Sub-menu layout (visible entries):
 	 *   Dashboard   → admin.php?page=gg-booking-dashboard
-	 *   Classes     → edit.php?post_type=ggrove_class
-	 *   Instructors → edit.php?post_type=ggrove_instructor
-	 *   Locations   → edit.php?post_type=ggrove_location
-	 *   Packages    → edit.php?post_type=ggrove_package
 	 *   Sessions    → admin.php?page=gg-booking-sessions
 	 *   Bookings    → admin.php?page=gg-booking-bookings
 	 *   Clients     → admin.php?page=gg-booking-clients
+	 *   Classes     → edit.php?post_type=ggrove_class
+	 *   Packages    → edit.php?post_type=ggrove_package
+	 *   Instructors → edit.php?post_type=ggrove_instructor
+	 *   Locations   → edit.php?post_type=ggrove_location
+	 *   Waivers     → edit.php?post_type=ggrove_waiver, then Waiver Compliance
 	 *   Settings    → admin.php?page=gg-booking-settings
 	 *
 	 * Hidden pages (registered but not in nav):
@@ -314,10 +316,15 @@ final class Admin {
 			30
 		);
 
-		// Submenu order follows studio-owner workflow: daily operations first
-		// (Sessions/Bookings/Clients), then setup/reference data (Classes,
-		// Instructors, Locations, Packages, Waivers), then commerce (Invoices,
-		// Promo Codes), then analysis + config (Reports, Settings).
+		// Submenu order follows studio-owner workflow (1.198.0): daily
+		// operations first (Sessions, Bookings, Enrollments, Clients), then the
+		// catalog (Classes, Appointments, Packages, Instructors, Locations,
+		// Rooms), then waivers (Waivers, Waiver Compliance), then commerce
+		// (Invoices, Promo Codes, Gift Cards, Membership Requests), then
+		// analysis + config (Reports, Settings). Catalog links are gated on
+		// gg_manage_catalog and Waivers on gg_manage_waivers — the same caps
+		// the CPTs demand, so a link is shown only to someone it will open
+		// for (rule 169).
 
 		// Replace the auto-created "Gather Grove" first submenu with "Dashboard".
 		add_submenu_page(
@@ -355,31 +362,6 @@ final class Admin {
 		// removed from the free WordPress.org build along with EnrollmentsPage.
 		
 
-		// Clients.
-		add_submenu_page(
-			self::MENU_SLUG,
-			esc_html__( 'Clients', 'gather-grove-booking' ),
-			esc_html__( 'Clients', 'gather-grove-booking' ),
-			'gg_manage_clients',
-			'gg-booking-clients',
-			[ $this->clients_page, 'render' ]
-		);
-
-		// Waiver compliance. Sits beside Clients because it answers a question
-		// about the roster, not about revenue — and is free in both builds:
-		// a studio that can't see who is unsigned can't act on the one thing a
-		// waiver is for. Labeled "Waiver Compliance" (matching its own H1) to
-		// distinguish it from the waiver-documents CPT entry further down,
-		// which is also titled "Waivers" in the sidebar.
-		add_submenu_page(
-			self::MENU_SLUG,
-			esc_html__( 'Waiver Compliance', 'gather-grove-booking' ),
-			esc_html__( 'Waiver Compliance', 'gather-grove-booking' ),
-			'gg_manage_clients',
-			'gg-booking-waivers',
-			[ $this->waivers_page, 'render' ]
-		);
-
 		// Attendance — registered under the Gather Grove parent so its hookname
 		// resolves correctly (gather-grove_page_gg-booking-attendance), then hidden from
 		// the sidebar via CSS in hide_hidden_menu_items(). It must remain in
@@ -391,6 +373,16 @@ final class Admin {
 			'gg_checkin_attendance',
 			'gg-booking-attendance',
 			[ $this->attendance_page, 'render' ]
+		);
+
+		// Clients.
+		add_submenu_page(
+			self::MENU_SLUG,
+			esc_html__( 'Clients', 'gather-grove-booking' ),
+			esc_html__( 'Clients', 'gather-grove-booking' ),
+			'gg_manage_clients',
+			'gg-booking-clients',
+			[ $this->clients_page, 'render' ]
 		);
 
 		// ── Setup / reference data ──────────────────────────────────────────
@@ -406,8 +398,32 @@ final class Admin {
 			self::MENU_SLUG,
 			$classes_label,
 			$classes_label,
-			'gg_manage_classes',
+			Capabilities::MANAGE_CATALOG,
 			'edit.php?post_type=ggrove_class',
+			''
+		);
+
+		// Services — appointments / reservations primitive (Appointments arc).
+		// Submenu label honours the Custom Labels service override (rule 124),
+		// matching the Classes / Instructors submenus.
+		// CPT registered with show_in_menu=false; manual submenu mirrors the
+		// Rooms + Waivers pattern.
+		add_submenu_page(
+			self::MENU_SLUG,
+			$services_label,
+			$services_label,
+			Capabilities::MANAGE_CATALOG,
+			'edit.php?post_type=ggrove_service',
+			''
+		);
+
+		// Packages — links to the built-in CPT list table.
+		add_submenu_page(
+			self::MENU_SLUG,
+			esc_html__( 'Packages', 'gather-grove-booking' ),
+			esc_html__( 'Packages', 'gather-grove-booking' ),
+			Capabilities::MANAGE_CATALOG,
+			'edit.php?post_type=ggrove_package',
 			''
 		);
 
@@ -416,7 +432,7 @@ final class Admin {
 			self::MENU_SLUG,
 			$instructors_label,
 			$instructors_label,
-			'gg_manage_classes',
+			Capabilities::MANAGE_CATALOG,
 			'edit.php?post_type=ggrove_instructor',
 			''
 		);
@@ -426,7 +442,7 @@ final class Admin {
 			self::MENU_SLUG,
 			esc_html__( 'Locations', 'gather-grove-booking' ),
 			esc_html__( 'Locations', 'gather-grove-booking' ),
-			'gg_manage_classes',
+			Capabilities::MANAGE_CATALOG,
 			'edit.php?post_type=ggrove_location',
 			''
 		);
@@ -439,32 +455,8 @@ final class Admin {
 			self::MENU_SLUG,
 			esc_html__( 'Rooms', 'gather-grove-booking' ),
 			esc_html__( 'Rooms', 'gather-grove-booking' ),
-			'gg_manage_classes',
+			Capabilities::MANAGE_CATALOG,
 			'edit.php?post_type=ggrove_room',
-			''
-		);
-
-		// Services — appointments / reservations primitive (Appointments arc).
-		// Submenu label honours the Custom Labels service override (rule 124),
-		// matching the Classes / Instructors submenus above.
-		// CPT registered with show_in_menu=false; manual submenu mirrors the
-		// Rooms + Waivers pattern.
-		add_submenu_page(
-			self::MENU_SLUG,
-			$services_label,
-			$services_label,
-			'gg_manage_classes',
-			'edit.php?post_type=ggrove_service',
-			''
-		);
-
-		// Packages — links to the built-in CPT list table.
-		add_submenu_page(
-			self::MENU_SLUG,
-			esc_html__( 'Packages', 'gather-grove-booking' ),
-			esc_html__( 'Packages', 'gather-grove-booking' ),
-			'gg_manage_classes',
-			'edit.php?post_type=ggrove_package',
 			''
 		);
 
@@ -473,9 +465,25 @@ final class Admin {
 			self::MENU_SLUG,
 			esc_html__( 'Waivers', 'gather-grove-booking' ),
 			esc_html__( 'Waivers', 'gather-grove-booking' ),
-			'gg_manage_classes',
+			Capabilities::MANAGE_WAIVERS,
 			'edit.php?post_type=ggrove_waiver',
 			''
+		);
+
+		// Waiver compliance — directly after the Waivers documents it reports
+		// on (1.198.0). Free in both builds: a studio that can't see who is
+		// unsigned can't act on the one thing a waiver is for. Labeled "Waiver
+		// Compliance" (matching its own H1) to distinguish it from the
+		// waiver-documents entry above. Stays on gg_manage_clients, NOT
+		// gg_manage_waivers: it is the front desk's roster (paper signatures,
+		// reminders), and gg_manager must keep it (rule 169).
+		add_submenu_page(
+			self::MENU_SLUG,
+			esc_html__( 'Waiver Compliance', 'gather-grove-booking' ),
+			esc_html__( 'Waiver Compliance', 'gather-grove-booking' ),
+			'gg_manage_clients',
+			'gg-booking-waivers',
+			[ $this->waivers_page, 'render' ]
 		);
 
 		// ── Commerce ────────────────────────────────────────────────────────
@@ -1215,7 +1223,9 @@ final class Admin {
 			wp_send_json_error( [ 'message' => __( 'Security check failed.', 'gather-grove-booking' ) ] );
 		}
 
-		if ( ! current_user_can( 'gg_manage_classes' ) ) {
+		// Creates catalog posts (instructors, locations, rooms) from the
+		// class editor, so it asks what that editor asks (rule 169).
+		if ( ! current_user_can( Capabilities::MANAGE_CATALOG ) ) {
 			wp_send_json_error( [ 'message' => __( 'Permission denied.', 'gather-grove-booking' ) ] );
 		}
 
@@ -1931,7 +1941,8 @@ final class Admin {
 			wp_send_json_error( [ 'message' => __( 'Security check failed.', 'gather-grove-booking' ) ], 403 );
 		}
 
-		if ( ! current_user_can( 'gg_manage_classes' ) ) {
+		// Instructor editor action — same bar as editing the instructor (rule 169).
+		if ( ! current_user_can( Capabilities::MANAGE_CATALOG ) ) {
 			wp_send_json_error( [ 'message' => __( 'Permission denied.', 'gather-grove-booking' ) ], 403 );
 		}
 
@@ -1977,7 +1988,8 @@ final class Admin {
 			wp_send_json_error( [ 'message' => __( 'Security check failed.', 'gather-grove-booking' ) ], 403 );
 		}
 
-		if ( ! current_user_can( 'gg_manage_classes' ) ) {
+		// Instructor editor action — same bar as editing the instructor (rule 169).
+		if ( ! current_user_can( Capabilities::MANAGE_CATALOG ) ) {
 			wp_send_json_error( [ 'message' => __( 'Permission denied.', 'gather-grove-booking' ) ], 403 );
 		}
 

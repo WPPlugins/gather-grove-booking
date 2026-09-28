@@ -812,8 +812,24 @@ final class Core {
 	 * 0.64.6: `MenuOrder` registers `custom_menu_order` with a closure instead of
 	 *         `'__return_true'`, which a consumer's unit-test stubs reject as not
 	 *         callable. No behaviour change on a real site.
+	 * 0.65.0: Security hardening on by default for every GG site.
+	 *         `Security\UserEnumeration`: logged-out visitors no longer get
+	 *         the account list — `/wp/v2/users` answers 401, `?author=N`
+	 *         goes home, the core users sitemap is dropped (signed-in
+	 *         editors are untouched). `Security\LoginThrottle`: after 10
+	 *         failed logins from one address in 15 minutes, WordPress's own
+	 *         login (wp-login.php, XML-RPC, wp_signon) refuses that address
+	 *         until the window ends. Found on chakrabreathing.org: Tor exit
+	 *         nodes read the owner's login names off `/wp/v2/users`
+	 *         (2026-09-26). Opt-outs: `gather_grove/security/hide_user_list`,
+	 *         `gather_grove/security/throttle_logins`. `Support\ClientIp`
+	 *         now recognises Cloudflare by itself: a request arriving FROM a
+	 *         Cloudflare edge range is attributed to its `CF-Connecting-IP`
+	 *         (a forged header from a direct client is still ignored), so
+	 *         orange-cloud studios get per-visitor limits with no setup.
+	 *         Ranges: `gather_grove/cloudflare_ip_ranges`.
 	 */
-	public const VERSION = '0.64.6';
+	public const VERSION = '0.65.0';
 
 	/**
 	 * Whether boot() has already announced readiness.

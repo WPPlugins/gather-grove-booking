@@ -6230,3 +6230,27 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 			} );
 	} );
 } )();
+
+// =============================================================================
+// Clients → Packages: a pack's usage history opens inline (rule 168).
+// The history row is rendered with the tab, hidden; the pack name is a
+// button (aria-expanded / aria-controls) that shows and hides it.
+// =============================================================================
+( function () {
+	'use strict';
+
+	document.addEventListener( 'click', function ( e ) {
+		var btn = e.target && e.target.closest && e.target.closest( '.gg-booking-pack-history-toggle' );
+		if ( ! btn ) {
+			return;
+		}
+		var row = document.getElementById( btn.getAttribute( 'aria-controls' ) || '' );
+		if ( ! row ) {
+			return;
+		}
+		e.preventDefault();
+		var open = btn.getAttribute( 'aria-expanded' ) === 'true';
+		btn.setAttribute( 'aria-expanded', open ? 'false' : 'true' );
+		row.hidden = open;
+	} );
+} )();

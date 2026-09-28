@@ -450,7 +450,7 @@ final class Installer {
 				code VARCHAR(50) NOT NULL,
 				type VARCHAR(10) NOT NULL DEFAULT 'percent',
 				amount DECIMAL(10,2) NOT NULL DEFAULT 0.00,
-				applies_to VARCHAR(20) NOT NULL DEFAULT 'all',
+				applies_to VARCHAR(64) NOT NULL DEFAULT 'all',
 				uses_limit SMALLINT UNSIGNED NULL,
 				uses_count SMALLINT UNSIGNED NOT NULL DEFAULT 0,
 				per_client_limit SMALLINT UNSIGNED NULL,
@@ -892,6 +892,40 @@ final class Installer {
 				PRIMARY KEY  (id),
 				KEY idx_client_waiver (client_id, waiver_id, version),
 				KEY idx_sent_at (sent_at)
+			) ENGINE=InnoDB {$charset_collate};"
+		);
+
+		// -----------------------------------------------------------------------
+		// {prefix}gg_package_draws — which pack paid for which booking (1.197.0,
+		// rule 168).
+		//
+		// One row per pack a package-funded booking drew from: `seats` debited
+		// from that pack, `restored_seats` handed back so far. A group booking
+		// larger than the client's oldest pack spans two or more packs of the
+		// same package, and gg_bookings.client_package_id can only name one, so
+		// the ledger is what lets a cancel return every seat to the pack it
+		// came from. Written inside the deduction's own transaction. Bookings
+		// made before 1.197.0 have no rows here and restore to
+		// gg_bookings.client_package_id as before.
+		//
+		// `booking_uuid` is part of the key: a booking id is reused after a
+		// table is dropped or truncated (a factory reset, a test run), and a
+		// draw row must never be read as belonging to a different booking
+		// that happens to get the same id. Readers match id AND uuid.
+		// -----------------------------------------------------------------------
+		dbDelta(
+			"CREATE TABLE " . DbTables::package_draws() . " (
+				id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+				booking_id BIGINT UNSIGNED NOT NULL,
+				booking_uuid CHAR(36) NOT NULL DEFAULT '',
+				client_package_id BIGINT UNSIGNED NOT NULL,
+				seats SMALLINT UNSIGNED NOT NULL DEFAULT 1,
+				restored_seats SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+				created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+				restored_at DATETIME NULL,
+				PRIMARY KEY  (id),
+				KEY idx_booking (booking_id),
+				KEY idx_client_package (client_package_id)
 			) ENGINE=InnoDB {$charset_collate};"
 		);
 	}

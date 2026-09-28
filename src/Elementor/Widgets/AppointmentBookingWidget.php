@@ -2123,14 +2123,13 @@ final class AppointmentBookingWidget extends \Elementor\Widget_Base {
 
 	/**
 	 * True when at least one active promo code can apply to appointments
-	 * (applies_to 'all' or 'appointments'). One cheap COUNT — gates the promo
-	 * row so a studio with no codes never renders an empty field.
+	 * ('all', or a set that includes 'appointments' — rule 170). Gates the
+	 * promo row so a studio with no codes never renders an empty field.
 	 */
 	private static function appointment_promos_available(): bool {
-		global $wpdb;
-		$table = \GatherGrove\Booking\Models\DbTables::promo_codes();
-		return (int) $wpdb->get_var( $wpdb->prepare(
-			"SELECT COUNT(*) FROM %i WHERE active = 1 AND applies_to IN ('all', 'appointments')", $table )) > 0;
+		return \GatherGrove\Booking\Models\PromoCode::any_active_for_context(
+			\GatherGrove\Booking\Services\PromoCodeService::CONTEXT_APPOINTMENTS
+		);
 	}
 
 	/**

@@ -165,6 +165,15 @@ final class DbTables {
 	}
 
 	/**
+	 * The pack-draw ledger (1.197.0, rule 168) — one row per client package a
+	 * package-funded booking drew seats from, so a booking that spans two
+	 * packs of the same package returns each seat to the pack it came from.
+	 */
+	public static function package_draws(): string {
+		return self::resolve( 'package_draws' );
+	}
+
+	/**
 	 * True after the RENAME TABLE migration has flipped the flag.
 	 *
 	 * Intended for the migration runner itself + Installer + tests.
@@ -213,6 +222,7 @@ final class DbTables {
 			'sub_requests'       => self::sub_requests(),
 			'membership_requests' => self::membership_requests(),
 			'waiver_reminders'   => self::waiver_reminders(),
+			'package_draws'      => self::package_draws(),
 		);
 	}
 

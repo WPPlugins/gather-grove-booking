@@ -2483,6 +2483,24 @@ img.gg-booking-package-card__img {
 	vertical-align: middle;
 }
 
+/* Several packs of one package on one card (rule 168, 1.197.0): the combined
+   count on top, each pack below in the order bookings spend them. */
+.gg-booking-dashboard__package-total {
+	font-weight: 600;
+}
+
+.gg-booking-dashboard__pack-list {
+	margin: var(--gg-space-2) 0;
+	padding-left: var(--gg-space-5);
+	color: var(--gg-color-text-muted);
+	font-size: 13px;
+}
+
+.gg-booking-dashboard__package-note {
+	color: var(--gg-color-text-muted);
+	font-size: 12px;
+}
+
 /* Member-facing documents list (Profile → Documents fold). */
 .gg-booking-dashboard__docs {
 	margin: 0;

@@ -80,7 +80,10 @@ final class ClassSearch {
 			)
 		);
 
-		// 3. Category / Type / Level term names → classes in matching terms.
+		// 3. Category / Type / Level term names → classes in matching terms,
+		// or in any term BELOW a matching hierarchical term (rule 171 —
+		// "Yoga" finds a Vinyasa-only class). Descendant ids come from
+		// SessionSearch so the schedule and the class grid agree.
 		// Taxonomy slugs are a fixed class constant, bound as one
 		// comma-separated %s and matched with FIND_IN_SET so the statement
 		// stays a single literal (no interpolated placeholder list).
@@ -92,10 +95,11 @@ final class ClassSearch {
 				 INNER JOIN {$wpdb->terms} t ON t.term_id = tt.term_id
 				 INNER JOIN {$wpdb->posts} cp
 				   ON cp.ID = tr.object_id AND cp.post_type = %s AND cp.post_status = 'publish'
-				 WHERE FIND_IN_SET( tt.taxonomy, %s ) AND t.name LIKE %s",
+				 WHERE FIND_IN_SET( tt.taxonomy, %s ) AND ( t.name LIKE %s OR FIND_IN_SET( tt.term_id, %s ) )",
 				$cpt,
 				implode( ',', self::SEARCHABLE_TAXONOMIES ),
-				$like
+				$like,
+				SessionSearch::descendant_term_csv( $term )
 			)
 		);
 

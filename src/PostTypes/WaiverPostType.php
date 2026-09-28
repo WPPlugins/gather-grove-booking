@@ -139,6 +139,8 @@ final class WaiverPostType {
 			'supports'            => [ 'title', 'editor' ],
 			'capability_type'     => 'post',
 			'map_meta_cap'        => true,
+			// Rule 169: one GG cap owns editing, not core edit_posts.
+			'capabilities'        => \GatherGrove\Booking\Capabilities::post_type_capabilities( self::POST_TYPE ),
 		] );
 	}
 

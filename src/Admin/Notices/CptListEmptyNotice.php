@@ -112,7 +112,10 @@ final class CptListEmptyNotice {
 			return;
 		}
 
-		if ( ! current_user_can( 'edit_posts' ) ) {
+		// The CTA is "Add New" on this post type — ask its own create cap
+		// (gg_manage_catalog / gg_manage_waivers, rule 169), not core's.
+		$cpt_object = get_post_type_object( $cpt );
+		if ( ! $cpt_object || ! current_user_can( $cpt_object->cap->create_posts ) ) {
 			return;
 		}
 

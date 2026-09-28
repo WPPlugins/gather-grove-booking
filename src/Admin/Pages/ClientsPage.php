@@ -2456,8 +2456,28 @@ final class ClientsPage {
 			$can_pkg_adjust = null !== $pkg->sessions_remaining
 				&& in_array( $pkg->status ?? '', [ 'active', 'pending', 'exhausted' ], true );
 
+			// Usage history (rule 168): the pack name is a disclosure button
+			// that opens an inline row listing every booking that drew from
+			// this pack, every seat handed back and every staff adjustment.
+			// Rendered with the tab (same capability), toggled by
+			// gather-grove-admin.js — no extra request.
+			$show_history = false;
+			
+			$history_id = 'gg-booking-pack-history-' . (int) $pkg->id;
+
 			echo '<tr>';
-			echo '<td class="gg-booking-table__primary">' . esc_html( $pkg->package_name ?? '—' ) . '</td>';
+			echo '<td class="gg-booking-table__primary">';
+			if ( $show_history ) {
+				printf(
+					'<button type="button" class="gg-booking-pack-history-toggle" aria-expanded="false" aria-controls="%1$s"><span class="gg-booking-pack-history-toggle__caret" aria-hidden="true"></span>%2$s<span class="screen-reader-text"> %3$s</span></button>',
+					esc_attr( $history_id ),
+					esc_html( $pkg->package_name ?? '—' ),
+					esc_html__( '(show usage history)', 'gather-grove-booking' )
+				);
+			} else {
+				echo esc_html( $pkg->package_name ?? '—' );
+			}
+			echo '</td>';
 
 			echo '<td>';
 			Ui::badge( '' === $pkg_type ? '—' : ucwords( str_replace( '_', ' ', $pkg_type ) ), 'neutral' );
@@ -2512,6 +2532,12 @@ final class ClientsPage {
 			echo '</td>';
 
 			echo '</tr>';
+
+			if ( $show_history ) {
+				printf( '<tr id="%s" class="gg-booking-pack-history-row" hidden><td colspan="9">', esc_attr( $history_id ) );
+				
+				echo '</td></tr>';
+			}
 		}
 
 		Ui::table_close();

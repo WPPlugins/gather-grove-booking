@@ -131,6 +131,13 @@ if ( function_exists( 'add_action' ) ) {
 	\GatherGrove\Core\REST\Nonce::register_hooks();
 	\GatherGrove\Core\REST\PublicRoutes::register_hooks();
 
+	// Security hardening every GG site gets by default (0.65.0): logged-out
+	// visitors no longer receive the account list (REST users, ?author=N,
+	// the users sitemap), and WordPress's own login locks an address out
+	// after repeated failures. Each has an opt-out filter; see the classes.
+	\GatherGrove\Core\Security\UserEnumeration::register_hooks();
+	\GatherGrove\Core\Security\LoginThrottle::register_hooks();
+
 	/*
 	 * Portal Shell — sections as nav-menu items (0.30.0, slice S2). Two hooks,
 	 * both dormant until WordPress asks: a metabox on Appearance → Menus, and

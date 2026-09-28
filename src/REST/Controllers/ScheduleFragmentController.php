@@ -19,6 +19,7 @@ use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\Utilities\DateTimeHelper;
 use GatherGrove\Booking\Utilities\RowCachePrimer;
 use GatherGrove\Booking\Utilities\SessionQuery;
+use GatherGrove\Booking\Utilities\SessionSearch;
 
 final class ScheduleFragmentController {
 
@@ -167,7 +168,8 @@ final class ScheduleFragmentController {
 		// count and rows queries LEFT JOIN postmeta as pm_private, so the
 		// private-listing exclusion applies to both. Free-text search (D1)
 		// spans class name + description, instructor / location / room name,
-		// and Category/Type/Level term names (SessionSearch's clause, behind
+		// and Category/Type/Level term names — or an ANCESTOR's name, rule 171
+		// (SessionSearch's clause, behind
 		// ( %s = '' OR … )). Taxonomy filters resolve through
 		// SessionQuery::class_ids_for_term() (cascading to child terms) to a
 		// class-id list; an active filter with no classes matches nothing
@@ -183,6 +185,9 @@ final class ScheduleFragmentController {
 		$type_csv     = implode( ',', SessionQuery::class_ids_for_term( $q_type, 'ggrove_class_type' ) );
 		$level_csv    = implode( ',', SessionQuery::class_ids_for_term( $q_level, 'ggrove_class_level' ) );
 		$like         = '' === $search_term ? '' : '%' . $wpdb->esc_like( $search_term ) . '%';
+		// Terms BELOW a matching hierarchical term (rule 171): "Yoga" also finds
+		// Movement › Yoga › Vinyasa classes. '' when none / no search.
+		$search_desc  = SessionSearch::descendant_term_csv( $search_term );
 
 		$total = (int) $wpdb->get_var(
 			$wpdb->prepare(
@@ -210,7 +215,8 @@ final class ScheduleFragmentController {
 				              SELECT tr.object_id FROM {$wpdb->term_relationships} tr
 				              INNER JOIN {$wpdb->term_taxonomy} tt ON tr.term_taxonomy_id = tt.term_taxonomy_id
 				              INNER JOIN {$wpdb->terms} t ON tt.term_id = t.term_id
-				              WHERE tt.taxonomy IN ( 'ggrove_class_category', 'ggrove_class_type', 'ggrove_class_level' ) AND t.name LIKE %s
+				              WHERE tt.taxonomy IN ( 'ggrove_class_category', 'ggrove_class_type', 'ggrove_class_level' )
+				                AND ( t.name LIKE %s OR FIND_IN_SET( tt.term_id, %s ) )
 				         ) ) )
 				   AND ( pm_private.meta_value IS NULL OR pm_private.meta_value != '1' )",
 				DbTables::sessions(),
@@ -235,7 +241,8 @@ final class ScheduleFragmentController {
 				$like,
 				$like,
 				$like,
-				$like
+				$like,
+				$search_desc
 			)
 		);
 
@@ -284,7 +291,8 @@ final class ScheduleFragmentController {
 				              SELECT tr.object_id FROM {$wpdb->term_relationships} tr
 				              INNER JOIN {$wpdb->term_taxonomy} tt ON tr.term_taxonomy_id = tt.term_taxonomy_id
 				              INNER JOIN {$wpdb->terms} t ON tt.term_id = t.term_id
-				              WHERE tt.taxonomy IN ( 'ggrove_class_category', 'ggrove_class_type', 'ggrove_class_level' ) AND t.name LIKE %s
+				              WHERE tt.taxonomy IN ( 'ggrove_class_category', 'ggrove_class_type', 'ggrove_class_level' )
+				                AND ( t.name LIKE %s OR FIND_IN_SET( tt.term_id, %s ) )
 				         ) ) )
 				   AND ( pm_private.meta_value IS NULL OR pm_private.meta_value != '1' )
 				 ORDER BY s.start_datetime ASC
@@ -312,6 +320,7 @@ final class ScheduleFragmentController {
 				$like,
 				$like,
 				$like,
+				$search_desc,
 				$per_page,
 				$offset
 			)

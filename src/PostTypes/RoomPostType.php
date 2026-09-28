@@ -55,6 +55,8 @@ final class RoomPostType {
 				],
 				'capability_type'    => 'post',
 				'map_meta_cap'       => true,
+				// Rule 169: one GG cap owns editing, not core edit_posts.
+				'capabilities'       => \GatherGrove\Booking\Capabilities::post_type_capabilities( self::POST_TYPE ),
 			]
 		);
 
@@ -145,7 +147,7 @@ final class RoomPostType {
 	 * @param int    $post_id  The post ID.
 	 */
 	public function auth_callback( bool $allowed, string $meta_key, int $post_id ): bool {
-		return current_user_can( 'gg_manage_classes', $post_id );
+		return current_user_can( \GatherGrove\Booking\Capabilities::MANAGE_CATALOG, $post_id );
 	}
 
 	/**

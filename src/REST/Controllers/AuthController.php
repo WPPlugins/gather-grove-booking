@@ -27,6 +27,7 @@ use GatherGrove\Booking\Notifications\MagicLinkEmail;
 use GatherGrove\Booking\Services\ClientService;
 use GatherGrove\Booking\Services\LoginRedirectService;
 use GatherGrove\Core\Auth\MagicLink;
+use GatherGrove\Core\Support\ClientIp;
 use WP_Error;
 use WP_REST_Request;
 use WP_REST_Response;
@@ -43,6 +44,12 @@ final class AuthController {
 	// from a single source.
 	private const RL_MAX_ATTEMPTS = 8;
 	private const RL_WINDOW_SECS  = 300;
+
+	// The error code core's `Security\LoginThrottle` (gather-grove-core
+	// 0.65.0) returns from `wp_signon()` when an address has failed too many
+	// logins. A literal, not the class constant: the vendored core may predate
+	// the class, and a studio's own security plugin can be the one refusing.
+	private const CORE_LOCKOUT_CODE = 'gg_too_many_login_attempts';
 
 	// Token partition for \GatherGrove\Core\Auth\MagicLink (ADR 0013) — a
 	// token minted by this surface can never be consumed by another (.io glue,
@@ -311,7 +318,7 @@ final class AuthController {
 		}
 
 		// --- Rate limit by IP. Sliding window via transient. ----------------
-		$ip_hash       = md5( sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0' ) ) );
+		$ip_hash       = ClientIp::bucket();
 		$transient_key = 'gather_grove_login_rl_' . $ip_hash;
 		$attempts      = (int) get_transient( $transient_key );
 
@@ -354,6 +361,21 @@ final class AuthController {
 		set_transient( $transient_key, $attempts + 1, self::RL_WINDOW_SECS );
 
 		if ( is_wp_error( $signon_result ) ) {
+			// 🐛 Core's failed-login lock refuses a locked address even with
+			// the RIGHT password. Folded into the generic message below, a
+			// member who typed their password correctly was told it was
+			// wrong — and reset it for nothing. Say what is really going on,
+			// with this endpoint's own rate-limit wording. The lock answers
+			// the same way whatever password was sent, so this reveals
+			// nothing about the account.
+			if ( self::CORE_LOCKOUT_CODE === $signon_result->get_error_code() ) {
+				return new WP_Error(
+					'gg_login_rate_limited',
+					__( 'Too many login attempts. Please wait a few minutes and try again.', 'gather-grove-booking' ),
+					[ 'status' => 429 ]
+				);
+			}
+
 			// Normalise WP's specific error codes into a single generic
 			// message so we don't tell an attacker "username doesn't
 			// exist" vs. "wrong password". Studios who actually want
@@ -415,7 +437,7 @@ final class AuthController {
 		}
 
 		// --- Rate limit by IP. Sliding window via transient. ----------------
-		$ip_hash       = md5( sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0' ) ) );
+		$ip_hash       = ClientIp::bucket();
 		$transient_key = 'gather_grove_register_rl_' . $ip_hash;
 		$attempts      = (int) get_transient( $transient_key );
 
@@ -526,7 +548,7 @@ final class AuthController {
 	 * @return WP_REST_Response|WP_Error
 	 */
 	public function reset_request( WP_REST_Request $request ) {
-		$ip_hash       = md5( sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0' ) ) );
+		$ip_hash       = ClientIp::bucket();
 		$transient_key = 'gather_grove_reset_rl_' . $ip_hash;
 		$attempts      = (int) get_transient( $transient_key );
 
@@ -571,7 +593,7 @@ final class AuthController {
 	 * @return WP_REST_Response|WP_Error
 	 */
 	public function reset( WP_REST_Request $request ) {
-		$ip_hash       = md5( sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0' ) ) );
+		$ip_hash       = ClientIp::bucket();
 		$transient_key = 'gather_grove_reset_rl_' . $ip_hash;
 		$attempts      = (int) get_transient( $transient_key );
 
@@ -668,7 +690,7 @@ final class AuthController {
 	 */
 	public function magic_request( WP_REST_Request $request ) {
 		// --- Rate limit by IP. Sliding window via transient. ----------------
-		$ip_hash       = md5( sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0' ) ) );
+		$ip_hash       = ClientIp::bucket();
 		$transient_key = 'gather_grove_magic_rl_' . $ip_hash;
 		$attempts      = (int) get_transient( $transient_key );
 

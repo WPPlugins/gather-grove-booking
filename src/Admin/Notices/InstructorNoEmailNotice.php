@@ -104,7 +104,8 @@ final class InstructorNoEmailNotice {
 	 * Renders the notice if conditions are met.
 	 */
 	public function maybe_render(): void {
-		if ( ! $this->is_gg_screen() || ! current_user_can( 'edit_posts' ) ) {
+		// The fix is editing an instructor, so ask what that editor asks (rule 169).
+		if ( ! $this->is_gg_screen() || ! current_user_can( \GatherGrove\Booking\Capabilities::MANAGE_CATALOG ) ) {
 			return;
 		}
 

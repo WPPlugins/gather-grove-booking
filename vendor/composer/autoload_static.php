@@ -4,7 +4,7 @@
 
 namespace Composer\Autoload;
 
-class ComposerStaticInit1ed4c25ec8b341768d01baa85ab6a054
+class ComposerStaticInit19980ceca6f6569e6212436b7aeb0cde
 {
     public static $files = array (
         'd92f49fe138fde4e7a3ec6f988960524' => __DIR__ . '/..' . '/stripe/stripe-php/lib/version_check.php',
@@ -479,6 +479,7 @@ class ComposerStaticInit1ed4c25ec8b341768d01baa85ab6a054
         'GatherGrove\\Booking\\Utilities\\LocationAddress' => __DIR__ . '/../..' . '/src/Utilities/LocationAddress.php',
         'GatherGrove\\Booking\\Utilities\\Logger' => __DIR__ . '/../..' . '/src/Utilities/Logger.php',
         'GatherGrove\\Booking\\Utilities\\MailAddress' => __DIR__ . '/../..' . '/src/Utilities/MailAddress.php',
+        'GatherGrove\\Booking\\Utilities\\PackStack' => __DIR__ . '/../..' . '/src/Utilities/PackStack.php',
         'GatherGrove\\Booking\\Utilities\\RateLimiter' => __DIR__ . '/../..' . '/src/Utilities/RateLimiter.php',
         'GatherGrove\\Booking\\Utilities\\RecurrenceRule' => __DIR__ . '/../..' . '/src/Utilities/RecurrenceRule.php',
         'GatherGrove\\Booking\\Utilities\\RowCachePrimer' => __DIR__ . '/../..' . '/src/Utilities/RowCachePrimer.php',
@@ -962,9 +963,9 @@ class ComposerStaticInit1ed4c25ec8b341768d01baa85ab6a054
     public static function getInitializer(ClassLoader $loader)
     {
         return \Closure::bind(function () use ($loader) {
-            $loader->prefixLengthsPsr4 = ComposerStaticInit1ed4c25ec8b341768d01baa85ab6a054::$prefixLengthsPsr4;
-            $loader->prefixDirsPsr4 = ComposerStaticInit1ed4c25ec8b341768d01baa85ab6a054::$prefixDirsPsr4;
-            $loader->classMap = ComposerStaticInit1ed4c25ec8b341768d01baa85ab6a054::$classMap;
+            $loader->prefixLengthsPsr4 = ComposerStaticInit19980ceca6f6569e6212436b7aeb0cde::$prefixLengthsPsr4;
+            $loader->prefixDirsPsr4 = ComposerStaticInit19980ceca6f6569e6212436b7aeb0cde::$prefixDirsPsr4;
+            $loader->classMap = ComposerStaticInit19980ceca6f6569e6212436b7aeb0cde::$classMap;
 
         }, null, ClassLoader::class);
     }

@@ -554,6 +554,15 @@ final class Upgrader {
 			update_option( 'gather_grove_migration_waiver_reminders_v1', '1' );
 		}
 
+		// Pack-draw ledger (1.197.0, rule 168). Creates gg_package_draws on
+		// existing installs; dbDelta is idempotent. No backfill — a booking
+		// with no draw rows restores to gg_bookings.client_package_id, which is
+		// exactly how every pre-1.197.0 booking was debited.
+		if ( ! get_option( 'gather_grove_migration_package_draws_v1' ) ) {
+			Installer::install_tables();
+			update_option( 'gather_grove_migration_package_draws_v1', '1' );
+		}
+
 		// Me + Guests (rule 130 extension): parent_booking_id links a named
 		// guest's $0 child booking row to the buyer's charged group booking.
 		// NULL = a normal standalone booking; existing rows need no backfill.
@@ -715,6 +724,16 @@ final class Upgrader {
 			}
 		}
 
+		// Promo codes on several purchase types (1.199.0, rule 170):
+		// applies_to now holds a comma-separated set ("dropin,packages,
+		// memberships,appointments" is 40 chars), so widen VARCHAR(20) → 64.
+		// Existing single values are already valid sets of one — no backfill.
+		if ( ! get_option( 'gather_grove_migration_promo_applies_to_set_v1' ) ) {
+			if ( self::widen_promo_applies_to_column() ) {
+				update_option( 'gather_grove_migration_promo_applies_to_set_v1', '1' );
+			}
+		}
+
 		// Regular meeting room: gg_sessions.virtual_url_source — which level
 		// (manual / class / facilitator / location / zoom) put the session's
 		// online link there (OnlineLinkResolver). NULL on every existing row
@@ -746,6 +765,13 @@ final class Upgrader {
 				update_option( 'gather_grove_migration_pay_via_v1', '1' );
 			}
 		}
+
+		// Role definitions (rule 169): Studio Director + the catalog / waiver
+		// caps on administrator, gg_admin and gg_studio_director. Keyed on
+		// Capabilities::ROLES_VERSION, so a role change reaches sites that
+		// UPDATE — register_roles() runs on activation only and add_role()
+		// is a no-op on an existing role. Additive; never removes a cap.
+		Capabilities::maybe_sync_roles();
 
 		// Flush rewrite rules when GATHER_GROVE_REWRITE_VERSION bumps. Runs at
 		// init priority 20, after Frontend::register_rewrite_rules() at priority
@@ -2255,6 +2281,34 @@ final class Upgrader {
 			return false;
 		}
 
+		return true;
+	}
+
+	/**
+	 * Widens gg_promo_codes.applies_to to VARCHAR(64) so it can hold a set of
+	 * purchase types (rule 170). Idempotent: only ALTERs while the column is
+	 * narrower; a missing table (fresh install mid-activation) is left to
+	 * Installer, whose CREATE already says 64.
+	 */
+	private static function widen_promo_applies_to_column(): bool {
+		global $wpdb;
+		$table = DbTables::promo_codes();
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$col = $wpdb->get_row( $wpdb->prepare( 'SHOW COLUMNS FROM %i LIKE %s', $table, 'applies_to' ) );
+		if ( ! $col || ! isset( $col->Type ) ) {
+			return true;
+		}
+		if ( preg_match( '/varchar\((\d+)\)/i', (string) $col->Type, $m ) && (int) $m[1] >= 64 ) {
+			return true;
+		}
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$wpdb->query( $wpdb->prepare( "ALTER TABLE %i MODIFY applies_to VARCHAR(64) NOT NULL DEFAULT 'all'", $table ) );
+		if ( $wpdb->last_error ) {
+			Logger::error( 'Promo applies_to widen failed', [ 'error' => $wpdb->last_error ] );
+			return false;
+		}
 		return true;
 	}
 

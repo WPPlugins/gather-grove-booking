@@ -19,6 +19,7 @@ use GatherGrove\Booking\Utilities\ClassTerms;
 use GatherGrove\Booking\Utilities\DateTimeHelper;
 use GatherGrove\Booking\Utilities\RowCachePrimer;
 use GatherGrove\Booking\Utilities\SessionQuery;
+use GatherGrove\Booking\Utilities\SessionSearch;
 use GatherGrove\Booking\Utilities\DurationFormatter;
 
 final class SessionsCalendarController {
@@ -174,7 +175,8 @@ final class SessionsCalendarController {
 		// calendar matches the card/list views. The query JOINs postmeta as
 		// pm_private so the private-listing exclusion applies. Free-text search
 		// (D1) spans class name + description, instructor / location / room
-		// name, and Category/Type/Level term names (SessionSearch's clause,
+		// name, and Category/Type/Level term names — or an ANCESTOR's name, rule 171 —
+		// (SessionSearch's clause,
 		// behind ( %s = '' OR … )); the transient cache key (md5 of all request
 		// params) varies per term automatically. Taxonomy filters resolve
 		// through SessionQuery::class_ids_for_term() (cascading to child terms)
@@ -191,6 +193,9 @@ final class SessionsCalendarController {
 		$type_csv     = implode( ',', SessionQuery::class_ids_for_term( $q_type, 'ggrove_class_type' ) );
 		$level_csv    = implode( ',', SessionQuery::class_ids_for_term( $q_level, 'ggrove_class_level' ) );
 		$like         = '' === $search ? '' : '%' . $wpdb->esc_like( $search ) . '%';
+		// Terms BELOW a matching hierarchical term (rule 171): "Yoga" also finds
+		// Movement › Yoga › Vinyasa classes. '' when none / no search.
+		$search_desc  = SessionSearch::descendant_term_csv( $search );
 
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
@@ -240,7 +245,8 @@ final class SessionsCalendarController {
 				              SELECT tr.object_id FROM {$wpdb->term_relationships} tr
 				              INNER JOIN {$wpdb->term_taxonomy} tt ON tr.term_taxonomy_id = tt.term_taxonomy_id
 				              INNER JOIN {$wpdb->terms} t ON tt.term_id = t.term_id
-				              WHERE tt.taxonomy IN ( 'ggrove_class_category', 'ggrove_class_type', 'ggrove_class_level' ) AND t.name LIKE %s
+				              WHERE tt.taxonomy IN ( 'ggrove_class_category', 'ggrove_class_type', 'ggrove_class_level' )
+				                AND ( t.name LIKE %s OR FIND_IN_SET( tt.term_id, %s ) )
 				         ) ) )
 				   AND ( pm_private.meta_value IS NULL OR pm_private.meta_value != '1' )
 				 ORDER BY s.start_datetime ASC",
@@ -266,7 +272,8 @@ final class SessionsCalendarController {
 				$like,
 				$like,
 				$like,
-				$like
+				$like,
+				$search_desc
 			)
 		);
 		if ( ! is_array( $rows ) ) {

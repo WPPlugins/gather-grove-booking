@@ -4625,6 +4625,52 @@ select.large-text {
 	text-align: left;
 }
 
+/* Packages tab: a pack's name opens its usage history inline (rule 168). */
+.gg-booking-pack-history-toggle {
+	display: inline-flex;
+	align-items: center;
+	gap: var( --gg-space-1, 4px );
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var( --gg-color-primary );
+	font: inherit;
+	font-weight: var( --gg-type-weight-semibold, 600 );
+	text-align: left;
+	cursor: pointer;
+}
+
+.gg-booking-pack-history-toggle:hover,
+.gg-booking-pack-history-toggle:focus-visible {
+	text-decoration: underline;
+}
+
+.gg-booking-pack-history-toggle__caret::before {
+	content: "\25B8";
+	display: inline-block;
+	transition: transform 0.15s ease;
+}
+
+.gg-booking-pack-history-toggle[aria-expanded="true"] .gg-booking-pack-history-toggle__caret::before {
+	transform: rotate( 90deg );
+}
+
+.gg-booking-pack-history-row[hidden] {
+	display: none;
+}
+
+.gg-booking-pack-history-row > td {
+	background: var( --gg-color-background );
+}
+
+.gg-booking-pack-history {
+	padding: var( --gg-space-2, 8px ) 0;
+}
+
+.gg-booking-pack-history__title {
+	margin: 0 0 var( --gg-space-2, 8px );
+}
+
 /* ==========================================================================
    Gift Cards screen (src/Admin/Pages/GiftCardsPage.php) — 1.159.0
    One stat tile (the liability) should not stretch the whole row.

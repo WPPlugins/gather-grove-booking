@@ -4,7 +4,7 @@ Tags: class booking, yoga, studio, appointments, elementor
 Requires at least: 6.9
 Tested up to: 7.1
 Requires PHP: 8.2
-Stable tag: 1.195.0
+Stable tag: 1.200.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -108,6 +108,10 @@ Yes. You can run free classes, complimentary (comp) bookings, and offline/invoic
 
 No. Uninstalling leaves your studio data intact by default so you can reinstall safely. You can opt in to full data deletion under Settings → General → Danger Zone.
 
+= Does it change anything about my site's login or security? =
+
+Two small protections are on by default, shared by every Gather Grove plugin. Visitors who are not logged in can no longer read your site's list of account names (WordPress normally publishes it at /wp-json/wp/v2/users and through ?author= links). And after 10 failed logins from one address in 15 minutes, that address has to wait before trying again, on the WordPress login page and on Gather Grove's own sign-in form. Logged-in editors are not affected, and sites behind Cloudflare are recognised automatically. If you already use a security plugin, or need the public account list, return false from the `gather_grove/security/throttle_logins` or `gather_grove/security/hide_user_list` filter to turn either off.
+
 = Can I style the widgets using my real classes in the Elementor editor? =
 
 Yes. Gather Grove widgets show a styleable sample by default in the Elementor editor. To style against your actual content, open the widget's Content tab, find the "Editor Preview" section, and set "Preview in editor" to "Real data" (for the Class Card widget, also pick a specific class). The editor canvas then renders your real class so you can style it without switching to the live page. This is rolling out across the widgets — the Class Card and Sessions List widgets have it today, with more on the way. It only affects the editor; your published page always shows live data.
@@ -138,6 +142,36 @@ Terms of service: https://postmarkapp.com/terms-of-service — Privacy policy: h
 6. Settings — currency, timezone, formats and page URLs, plus the Booking, Notifications, Brand, Email, Payments and Integrations tabs.
 
 == Changelog ==
+
+= 1.200.0 =
+* Fixed: searching the schedule or calendar for a category now also finds classes filed under its subcategories. A search for "Yoga" finds a class that is only in Yoga › Vinyasa; a search for "Vinyasa" still does not bring up every Yoga class.
+
+= 1.199.0 =
+* New: a promo code can now apply to several purchase types at once. Under Promo Codes → Applies To, tick any of Drop-in classes, Class packs, Memberships and Appointments, or tick Everything. Existing codes keep working exactly as before.
+* New: the category limit on a promo code is now labelled "Only for these categories (optional)" and combines with the purchase types: "Class packs" + Ceramics means Ceramics class packs only.
+* Changed: a promo code limited to some categories now also checks class packs and memberships. A pack or membership qualifies only when every class it can be used for is in those categories, so a Ceramics code no longer discounts a studio-wide pack. A category includes its subcategories: a Ceramics code covers Wheel Throwing classes. Before, the category limit was not checked on pack and membership purchases at all.
+* Changed: the Promo Codes list shows each code's purchase types and category limit, for example "Drop-in + Class packs · Ceramics".
+
+= 1.198.0 =
+* New: a Studio Director role for your front-desk lead. A Studio Director can do everything a Gather Grove Manager can, and can also add and edit classes, appointments, packages, instructors, locations, rooms and waivers. They still cannot change Settings or manage the WordPress site. Give someone the role under Users (add it alongside their existing roles).
+* Fixed: Gather Grove Managers no longer see Classes, Packages, Instructors, Locations, Rooms, Appointments and Waivers links that only led to "Sorry, you are not allowed to access this page." Those screens are for Studio Directors, Gather Grove Admins and site administrators.
+* Changed: the Gather Grove Booking menu is reordered: daily work first, then your catalog, then Waivers with Waiver Compliance right after it, then sales, Reports and Settings.
+* Changed: editing classes and the rest of the catalog now needs the Gather Grove catalog permission instead of WordPress's general "edit posts" permission. Site administrators keep full access. If an Editor or Author on your site used to edit classes, give them the Studio Director role.
+
+= 1.197.0 =
+* Fixed: a client who owns two or more packs of the same package now sees the total left across all of them on the booking form ("5 sessions remaining across 2 packs"), not just one pack's count. Before, someone with an old pack (1 left) and a new pack (3 left) was shown "1 left" and could not book a group of 3.
+* Fixed: a group booking can now use seats from more than one pack of the same package. Bookings always use the pack that expires first, then the oldest one.
+* Fixed: when a booking that used several packs is cancelled, each seat goes back to the pack it came from.
+* Changed: My Account shows packs of the same package on one card, with the total on top and each pack (bought date, seats left, expiry) listed underneath.
+* Fixed: the "sessions remaining" shown by the Package: Sessions Remaining widget tag, on the appointment booking form and in the "your pack expires soon" email now counts all of a client's packs of that package. The "you finished your package" email is no longer sent while the client still has another pack of the same package with sessions left.
+* New: in Clients → a client → Packages, click a pack's name to see its history: every booking that used it (class, date, who came, how many seats, whether they were returned), plus staff adjustments, with the balance after each line.
+
+= 1.196.0 =
+* New: your site's list of account names is hidden from visitors who are not logged in. WordPress normally publishes it, which hands password-guessers half of what they need. Logged-in editors are not affected.
+* New: after 10 failed logins from one address in 15 minutes, that address has to wait before trying again, on the WordPress login page and on the sign-in form. Someone who mistypes is never locked out for longer than 15 minutes. Both protections can be turned off (see the FAQ).
+* Fixed: a member caught by that limit is now told "Too many login attempts. Please wait a few minutes and try again." instead of being told their password is wrong.
+* Fixed: on sites behind Cloudflare, sign-in, sign-up and promo-code limits now count each visitor separately. Before, every visitor shared one count, so one person's failed attempts could block everyone.
+* Changed: bundled Gather Grove Core updated to 0.65.0.
 
 = 1.195.0 =
 * Fixed: opening a client's page under Clients no longer shows a critical error.
@@ -285,43 +319,6 @@ Terms of service: https://postmarkapp.com/terms-of-service — Privacy policy: h
 
 = 1.177.1 =
 * Fixed: Membership Requests no longer tells staff that approving always emails a link to pay. Each waiting request or application now says what Approve will do: a free membership is granted straight away; a paid request emails a link to complete the purchase; a paid application emails the applicant that they are approved so they can buy it. Nobody is charged by approving.
-
-= 1.177.0 =
-* Added: Membership Requests now shows membership applications sent through an application form, next to the requests made on the site, so everyone waiting for a decision is on one page. Each shows who applied, for which membership, when, how long they have been waiting, and a link to their full application. Approve or Decline works exactly as it does in Forms — the applicant gets the same email, and a free membership is granted the same way. The menu count includes them. Needs Gather Grove Forms 1.30.0 or newer; staff also need permission to manage forms to see and decide applications.
-
-= 1.176.0 =
-* Fixed: a membership switched on by the daily payment check (when Stripe's notification was missed or late) now sends the member their "Purchase confirmed" receipt and is recorded as a purchase — once, whichever check notices the payment first.
-* Fixed: a member's receipt is no longer skipped when the payment is confirmed while a staff member is logged in. Gifts are still receipted only to the person who bought them.
-* Fixed: class packs paid with a card that needed extra verification now send the buyer a receipt.
-* Fixed: a membership agreement form can no longer be signed on someone else's login. If the email typed on the agreement isn't the signed-in person's, the form asks them to sign in as that person instead of filing the signature to the wrong account. Parents signing for a child from the family link are unaffected.
-
-= 1.175.0 =
-* Fixed: approving an application now grants a free package to the applicant named by the email on the form, not to whoever happened to be logged in on the device it was filled in on. If that email has no account yet, nothing is granted to anyone (as for any guest applicant).
-* Fixed: members whose card payment is confirmed after checkout now get their "Purchase confirmed" receipt. Every membership is receipted exactly once, however it activates; gifts are still receipted to the giver, and renewals are not receipted as purchases.
-* Fixed: a membership activated after checkout is now recorded as a purchase in the activity stream, so purchase history and tier-based member tagging see it.
-
-= 1.174.2 =
-* Fixed: a package's "What's included" lines (and every other list the plugin stores as JSON) kept accented letters, dashes and other non-ASCII characters intact. An em dash used to be saved as the four characters "u2014" and show that way in the shop.
-
-= 1.174.1 =
-* Security: the instructor profile's intro-video embed is now filtered through wp_kses at output (an iframe allow-list on top of the plugin's widget allow-list).
-* Changed: the JSON-LD class schema is encoded at the echo.
-
-= 1.174.0 =
-* Fixed: signing in through the Login widget from a link that names a page — "sign in to continue" — now takes you to that page. It used to send everyone to their usual page (My Account, the Instructor Dashboard, or home), so a member invited to a community room who already had an account accepted, signed in, and landed on My Account instead of the room. Only pages on your own site are followed; anything else still goes to the usual page.
-
-= 1.173.0 =
-* Fixed: a demo fixture (seeded instructor, its linked user, or seeded member) is never mailed — judged by record, not by domain, and regardless of Demo Mode, booking scope, or the release filter.
-
-= 1.172.0 =
-* Fixed: co-teachers did not get the pre-class roster email listing who is coming. If the lead teacher had no email address saved, nobody got it — the roster was dropped silently, with nothing in the plugin to say so. Everyone teaching a session now gets their own copy.
-
-= 1.171.3 =
-* Fixed: if you renamed Appointments to your own word under Settings → Custom Labels, the word never appeared anywhere — the Services menu ignored it. It now uses your wording, the same way Classes and Instructors already did.
-* Fixed: the Gather Grove dashboard tile always said "Today's classes", even for studios who call them events, gatherings or ceremonies. It now uses your own word.
-
-= 1.171.2 =
-* Fixed: a class scheduled for a different length than usual showed its usual length on the schedule. If you ran a 90-minute class for two hours at a special event, or trimmed one to 75 minutes for the day, the booking, the times and the reminder email were all correct — but the schedule, the class list and the pop-up all still said 90 minutes. Every view now reads the length from the session itself.
 
 Older releases are listed in changelog.txt, included with the plugin and viewable at https://plugins.svn.wordpress.org/gather-grove-booking/trunk/changelog.txt
 

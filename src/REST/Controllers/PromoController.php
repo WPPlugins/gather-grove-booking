@@ -15,11 +15,13 @@ defined( 'ABSPATH' ) || exit;
 
 use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\Models\GiftCard;
+use GatherGrove\Booking\Models\PromoCode;
 use GatherGrove\Booking\Utilities\CurrencyHelper;
 use GatherGrove\Booking\Services\GiftCardService;
 use GatherGrove\Booking\Services\ClientService;
 use GatherGrove\Booking\Services\PromoCodeService;
 use GatherGrove\Booking\Services\PromoGrantService;
+use GatherGrove\Core\Support\ClientIp;
 
 final class PromoController {
 
@@ -49,7 +51,10 @@ final class PromoController {
 						'required'          => true,
 						'sanitize_callback' => 'sanitize_key',
 						'validate_callback' => function ( $value ): bool {
-							return in_array( $value, [ 'dropin', 'packages', 'memberships', 'appointments' ], true );
+							// The PURCHASE being made — always one type. The code's
+							// own applies_to may be a set (rule 170); validate()
+							// asks PromoCode::applies_to_context() whether it admits this.
+							return in_array( $value, PromoCode::TYPES, true );
 						},
 					],
 					// Appointments (#181): the ggrove_service being booked. Carried
@@ -143,7 +148,7 @@ final class PromoController {
 	 */
 	public function validate( \WP_REST_Request $request ) {
 		// Rate limiting by IP — max 10 attempts per 60 seconds.
-		$ip_hash       = md5( sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0' ) ) );
+		$ip_hash       = ClientIp::bucket();
 		$transient_key = 'gather_grove_promo_rl_' . $ip_hash;
 		$attempts      = (int) get_transient( $transient_key );
 
@@ -229,7 +234,7 @@ final class PromoController {
 	 */
 	public function family_grant( \WP_REST_Request $request ) {
 		// Shared IP rate limit with /promo/validate (anti brute-force).
-		$ip_hash       = md5( sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0' ) ) );
+		$ip_hash       = ClientIp::bucket();
 		$transient_key = 'gather_grove_promo_rl_' . $ip_hash;
 		$attempts      = (int) get_transient( $transient_key );
 

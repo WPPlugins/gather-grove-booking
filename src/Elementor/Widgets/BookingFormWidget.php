@@ -2339,13 +2339,24 @@ final class BookingFormWidget extends \Elementor\Widget_Base {
 			echo '<optgroup label="' . esc_attr__( 'Your Credits', 'gather-grove-booking' ) . '">';
 
 			foreach ( $owned_valid as $pkg ) {
+				// Rule 168: sessions_remaining is the total across every pack
+				// the client holds of this package; the server spends them
+				// FIFO, so the option is one line per package, not per pack.
+				$pack_count     = (int) ( $pkg->pack_count ?? 1 );
 				$sessions_label = null === $pkg->sessions_remaining
 					? esc_html__( 'Unlimited', 'gather-grove-booking' )
-					: sprintf(
-						/* translators: %d: number of sessions remaining */
-						esc_html( _n( '%d session remaining', '%d sessions remaining', (int) $pkg->sessions_remaining, 'gather-grove-booking' ) ),
-						(int) $pkg->sessions_remaining
-					);
+					: ( $pack_count > 1
+						? sprintf(
+							/* translators: 1: sessions remaining across all packs, 2: number of packs (always 2 or more) */
+							esc_html( _n( '%1$d session remaining across %2$d packs', '%1$d sessions remaining across %2$d packs', (int) $pkg->sessions_remaining, 'gather-grove-booking' ) ),
+							(int) $pkg->sessions_remaining,
+							$pack_count
+						)
+						: sprintf(
+							/* translators: %d: number of sessions remaining */
+							esc_html( _n( '%d session remaining', '%d sessions remaining', (int) $pkg->sessions_remaining, 'gather-grove-booking' ) ),
+							(int) $pkg->sessions_remaining
+						) );
 
 				printf(
 					'<option value="package" data-package-id="%d" data-client-package-id="%d" data-is-owned="1" data-price="0" selected>%s &mdash; %s</option>',

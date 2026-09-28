@@ -201,20 +201,98 @@ final class PromoCodesPage {
 	}
 
 	private function applies_to_cell( object $item ): void {
-		$map = [
-			'all'          => __( 'All', 'gather-grove-booking' ),
-			'packages'     => __( 'Packages', 'gather-grove-booking' ),
-			'dropin'       => __( 'Drop-in', 'gather-grove-booking' ),
-			'memberships'  => __( 'Memberships', 'gather-grove-booking' ),
-			'appointments' => __( 'Appointments', 'gather-grove-booking' ),
-		];
-
 		echo '<div class="gg-booking-table__stack">';
-		echo '<span>' . esc_html( $map[ $item->applies_to ] ?? (string) $item->applies_to ) . '</span>';
+		echo '<span>' . esc_html( self::applies_to_summary(
+			(string) ( $item->applies_to ?? '' ),
+			self::category_limit_names( $item->restrictions ?? null )
+		) ) . '</span>';
 		if ( ! empty( $item->applies_to_renewals ) ) {
 			Ui::muted( __( 'incl. every renewal', 'gather-grove-booking' ) );
 		}
 		echo '</div>';
+	}
+
+	/**
+	 * Short labels for the applies_to values (rule 170), keyed like
+	 * PromoCode::APPLIES_ALL + PromoCode::TYPES.
+	 *
+	 * @return array<string,string>
+	 */
+	public static function type_labels(): array {
+		return [
+			PromoCode::APPLIES_ALL => __( 'Everything', 'gather-grove-booking' ),
+			'dropin'               => __( 'Drop-in', 'gather-grove-booking' ),
+			'packages'             => __( 'Class packs', 'gather-grove-booking' ),
+			'memberships'          => __( 'Memberships', 'gather-grove-booking' ),
+			'appointments'         => __( 'Appointments', 'gather-grove-booking' ),
+		];
+	}
+
+	/**
+	 * One line for the list's Applies To column: "Everything",
+	 * "Drop-in + Class packs", plus " · Ceramics" when a category limit exists.
+	 *
+	 * @param string   $applies_to     Stored applies_to value.
+	 * @param string[] $category_names Names of the code's category limit, if any.
+	 */
+	public static function applies_to_summary( string $applies_to, array $category_names = [] ): string {
+		$labels = self::type_labels();
+		$parts  = [];
+		foreach ( PromoCode::applies_to_types( $applies_to ) as $type ) {
+			$parts[] = $labels[ $type ] ?? $type;
+		}
+		$line = $parts
+			? implode( ' + ', $parts )
+			: __( 'Nothing — edit to choose', 'gather-grove-booking' );
+
+		$category_names = array_values( array_filter( array_map( 'strval', $category_names ), 'strlen' ) );
+		if ( $category_names ) {
+			$line .= ' · ' . implode( ', ', $category_names );
+		}
+		return $line;
+	}
+
+	/**
+	 * Validates the posted Applies To checkboxes (rule 170). Returns the
+	 * canonical stored value ('all' or "dropin,packages"…), or null when
+	 * nothing was ticked or an unknown value was posted — the save refuses.
+	 *
+	 * @param mixed $raw The unslashed $_POST['applies_to'] (array; a legacy
+	 *                   single string is accepted too).
+	 */
+	public static function sanitize_applies_to_input( mixed $raw ): ?string {
+		$tokens = is_array( $raw ) ? $raw : ( is_scalar( $raw ) ? explode( ',', (string) $raw ) : [] );
+		$known  = array_merge( [ PromoCode::APPLIES_ALL ], PromoCode::TYPES );
+		$clean  = [];
+		foreach ( $tokens as $token ) {
+			$token = is_scalar( $token ) ? sanitize_key( (string) $token ) : '';
+			if ( '' === $token ) {
+				continue;
+			}
+			if ( ! in_array( $token, $known, true ) ) {
+				return null;
+			}
+			$clean[] = $token;
+		}
+		$value = PromoCode::normalize_applies_to( $clean );
+		return '' === $value ? null : $value;
+	}
+
+	/**
+	 * Category names in a code's class limit (the include side), for display.
+	 *
+	 * @param mixed $restrictions Stored restrictions JSON / array / null.
+	 * @return string[]
+	 */
+	private static function category_limit_names( mixed $restrictions ): array {
+		$names = [];
+		foreach ( ClassTargeting::for_promo( $restrictions )->include_categories() as $term_id ) {
+			$term = get_term( (int) $term_id, 'ggrove_class_category' );
+			if ( $term instanceof \WP_Term ) {
+				$names[] = $term->name;
+			}
+		}
+		return $names;
 	}
 
 	/**
@@ -376,7 +454,8 @@ final class PromoCodesPage {
 			}
 		}
 		$is_tiered        = ( 'tiered' === $type );
-		$applies_to       = $is_edit ? $promo->applies_to : 'all';
+		$applies_types    = $is_edit ? PromoCode::applies_to_types( (string) $promo->applies_to ) : [ PromoCode::APPLIES_ALL ];
+		$applies_all      = in_array( PromoCode::APPLIES_ALL, $applies_types, true );
 		$uses_limit       = $is_edit && null !== $promo->uses_limit ? (int) $promo->uses_limit : '';
 		$per_client_limit = $is_edit && isset( $promo->per_client_limit ) && null !== $promo->per_client_limit
 			? (int) $promo->per_client_limit
@@ -453,21 +532,38 @@ final class PromoCodesPage {
 		echo '</td>';
 		echo '</tr>';
 
-		// Applies to.
+		// Applies to — one or more purchase types (rule 170). "Everything"
+		// wins and greys the rest out (the inline JS); the save re-checks.
+		$type_labels = [
+			'dropin'       => [ __( 'Drop-in classes', 'gather-grove-booking' ), __( 'also a whole course booked on its class', 'gather-grove-booking' ) ],
+			'packages'     => [ __( 'Class packs', 'gather-grove-booking' ), __( 'also course-access packages', 'gather-grove-booking' ) ],
+			'memberships'  => [ __( 'Memberships', 'gather-grove-booking' ), '' ],
+			'appointments' => [ __( 'Appointments (1:1 services)', 'gather-grove-booking' ), '' ],
+		];
 		echo '<tr>';
-		echo '<th scope="row"><label for="gg-booking-promo-applies">' . esc_html__( 'Applies To', 'gather-grove-booking' ) . '</label></th>';
-		echo '<td><select id="gg-booking-promo-applies" name="applies_to">';
-		echo '<option value="all"' . selected( $applies_to, 'all', false ) . '>' . esc_html__( 'All', 'gather-grove-booking' ) . '</option>';
-		echo '<option value="packages"' . selected( $applies_to, 'packages', false ) . '>' . esc_html__( 'Packages', 'gather-grove-booking' ) . '</option>';
-		echo '<option value="dropin"' . selected( $applies_to, 'dropin', false ) . '>' . esc_html__( 'Drop-in', 'gather-grove-booking' ) . '</option>';
-		echo '<option value="memberships"' . selected( $applies_to, 'memberships', false ) . '>' . esc_html__( 'Memberships', 'gather-grove-booking' ) . '</option>';
-		echo '<option value="appointments"' . selected( $applies_to, 'appointments', false ) . '>' . esc_html__( 'Appointments (1:1 services)', 'gather-grove-booking' ) . '</option>';
-		echo '</select></td>';
+		echo '<th scope="row">' . esc_html__( 'Applies To', 'gather-grove-booking' ) . '</th>';
+		echo '<td><fieldset id="gg-booking-promo-applies">';
+		echo '<legend class="screen-reader-text">' . esc_html__( 'Applies To', 'gather-grove-booking' ) . '</legend>';
+		echo '<label><input type="checkbox" id="gg-promo-applies-all" name="applies_to[]" value="all"' . checked( $applies_all, true, false ) . '> ';
+		echo '<strong>' . esc_html__( 'Everything', 'gather-grove-booking' ) . '</strong></label><br>';
+		foreach ( $type_labels as $type_key => $type_label ) {
+			echo '<label style="margin-left:1.5em;"><input type="checkbox" class="gg-promo-applies-type" name="applies_to[]" value="' . esc_attr( $type_key ) . '"'
+				. checked( ! $applies_all && in_array( $type_key, $applies_types, true ), true, false )
+				. disabled( $applies_all, true, false ) . '> '
+				. esc_html( $type_label[0] ) . '</label>';
+			if ( '' !== $type_label[1] ) {
+				echo ' <span class="description">(' . esc_html( $type_label[1] ) . ')</span>';
+			}
+			echo '<br>';
+		}
+		echo '</fieldset>';
+		echo '<p class="description">' . esc_html__( 'Tick one or more. "Everything" covers every purchase type, including ones added later.', 'gather-grove-booking' ) . '</p></td>';
 		echo '</tr>';
 
 		// Membership renewals — only meaningful when the code can hit a
-		// membership checkout, so the row hides for Packages/Drop-in scopes.
-		$renewals_row_hidden = ! in_array( $applies_to, [ 'all', 'memberships' ], true );
+		// membership checkout, so the row hides unless Everything or
+		// Memberships is ticked.
+		$renewals_row_hidden = ! PromoCode::can_discount_renewals( $applies_types );
 		echo '<tr id="gg-promo-renewals-row"' . ( $renewals_row_hidden ? ' style="display:none;"' : '' ) . '>';
 		echo '<th scope="row">' . esc_html__( 'Membership Renewals', 'gather-grove-booking' ) . '</th>';
 		echo '<td><label><input type="checkbox" name="applies_to_renewals" value="1"' . checked( $applies_to_renewals, 1, false ) . '> ';
@@ -524,7 +620,7 @@ final class PromoCodesPage {
 		] );
 
 		echo '<tr>';
-		echo '<th scope="row">' . esc_html__( 'Applies to', 'gather-grove-booking' ) . '</th>';
+		echo '<th scope="row">' . esc_html__( 'Only for these categories (optional)', 'gather-grove-booking' ) . '</th>';
 		\GatherGrove\Booking\Admin\Support\TargetingFields::render_group( [
 			'field_prefix'     => 'targeting_include',
 			'open'             => true,
@@ -536,7 +632,7 @@ final class PromoCodesPage {
 			],
 			'classes'          => $all_classes,
 			'selected_classes' => $targeting->include_classes(),
-			'help'             => __( 'Leave both empty to apply to all classes.', 'gather-grove-booking' ),
+			'help'             => __( 'Leave empty for no category limit. A category includes its subcategories (Ceramics covers Wheel Throwing). A limit combines with Applies To using AND: "Class packs" + Ceramics means Ceramics class packs only, and "Drop-in" + Ceramics means Ceramics drop-ins only. A class pack or membership counts only when every class it can be used for is in the limit, so a studio-wide pack does not qualify. Appointments never match a category limit. Levels, types and specific classes narrow the same way.', 'gather-grove-booking' ),
 		] );
 		echo '</tr>';
 
@@ -665,6 +761,7 @@ final class PromoCodesPage {
 		$saving_msg     = __( 'Saving...', 'gather-grove-booking' );
 		$error_msg      = __( 'Error saving promo code.', 'gather-grove-booking' );
 		$save_label_msg = __( 'Save Promo Code', 'gather-grove-booking' );
+		$applies_required_msg = __( 'Choose at least one purchase type under Applies To.', 'gather-grove-booking' );
 		// Translation-ready labels for the JS-built (dynamically added) tier rows.
 		$tier_labels = [
 			'minQty'   => __( 'Min qty', 'gather-grove-booking' ),
@@ -696,15 +793,27 @@ final class PromoCodesPage {
 			}
 			typeSel.addEventListener('change', toggle);
 
-			// Membership-renewals row: only shown when the code's scope can
-			// reach a membership checkout (server ignores the flag otherwise).
-			var appliesSel  = document.getElementById('gg-booking-promo-applies');
+			// Applies To checkboxes (rule 170): "Everything" greys out the
+			// individual types (disabled boxes are not posted). The renewals
+			// row shows only when the code can reach a membership checkout
+			// (server ignores the flag otherwise).
+			var appliesSet  = document.getElementById('gg-booking-promo-applies');
+			var appliesAll  = document.getElementById('gg-promo-applies-all');
 			var renewalsRow = document.getElementById('gg-promo-renewals-row');
-			if ( appliesSel && renewalsRow ) {
-				appliesSel.addEventListener('change', function(){
-					var canRenew = ( appliesSel.value === 'memberships' || appliesSel.value === 'all' );
-					renewalsRow.style.display = canRenew ? '' : 'none';
-				});
+			if ( appliesSet && appliesAll ) {
+				var typeBoxes = appliesSet.querySelectorAll('.gg-promo-applies-type');
+				var syncApplies = function(){
+					var memberships = false;
+					for ( var i = 0; i < typeBoxes.length; i++ ) {
+						typeBoxes[i].disabled = appliesAll.checked;
+						if ( appliesAll.checked ) { typeBoxes[i].checked = false; }
+						if ( typeBoxes[i].value === 'memberships' && typeBoxes[i].checked ) { memberships = true; }
+					}
+					if ( renewalsRow ) {
+						renewalsRow.style.display = ( appliesAll.checked || memberships ) ? '' : 'none';
+					}
+				};
+				appliesSet.addEventListener('change', syncApplies);
 			}
 
 			function rowHtml(i){
@@ -740,6 +849,12 @@ final class PromoCodesPage {
 				e.preventDefault();
 				var btn      = document.getElementById('gg-booking-promo-save');
 				var feedback = document.getElementById('gg-booking-promo-feedback');
+				if ( ! form.querySelector('input[name="applies_to[]"]:checked') ) {
+					feedback.textContent = <?php echo wp_json_encode( $applies_required_msg ); ?>;
+					feedback.style.display = 'block';
+					feedback.style.color = '#b91c1c';
+					return;
+				}
 				btn.disabled = true;
 				btn.textContent = <?php echo wp_json_encode( $saving_msg ); ?>;
 				feedback.style.display = 'none';
@@ -830,7 +945,9 @@ final class PromoCodesPage {
 		$code             = strtolower( sanitize_text_field( wp_unslash( $_POST['code'] ?? '' ) ) );
 		$type             = sanitize_key( $_POST['type'] ?? 'percent' );
 		$amount           = floatval( wp_unslash( $_POST['amount'] ?? 0 ) );
-		$applies_to       = sanitize_key( $_POST['applies_to'] ?? 'all' );
+		// A checkbox set since 1.199.0 (rule 170); validated below.
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- sanitize_applies_to_input() sanitize_key()s each token and allow-lists it.
+		$applies_to       = self::sanitize_applies_to_input( isset( $_POST['applies_to'] ) ? wp_unslash( $_POST['applies_to'] ) : [] );
 		$uses_limit       = absint( $_POST['uses_limit'] ?? 0 );
 		$per_client_limit = absint( $_POST['per_client_limit'] ?? 0 );
 		$new_clients_only = isset( $_POST['new_clients_only'] ) ? 1 : 0;
@@ -839,7 +956,7 @@ final class PromoCodesPage {
 		$min_quantity     = max( 1, absint( $_POST['min_quantity'] ?? 1 ) );
 		// Renewal flag only makes sense where a membership checkout can occur.
 		$applies_to_renewals = isset( $_POST['applies_to_renewals'] )
-			&& in_array( $applies_to, [ 'all', 'memberships' ], true ) ? 1 : 0;
+			&& null !== $applies_to && PromoCode::can_discount_renewals( $applies_to ) ? 1 : 0;
 		$expires_at       = sanitize_text_field( wp_unslash( $_POST['expires_at'] ?? '' ) );
 		$active           = isset( $_POST['active'] ) ? 1 : 0;
 
@@ -862,8 +979,8 @@ final class PromoCodesPage {
 		} elseif ( $amount <= 0 ) {
 			wp_send_json_error( [ 'message' => __( 'Amount must be greater than zero.', 'gather-grove-booking' ) ] );
 		}
-		if ( ! in_array( $applies_to, [ 'all', 'packages', 'dropin', 'memberships', 'appointments' ], true ) ) {
-			wp_send_json_error( [ 'message' => __( 'Invalid applies-to value.', 'gather-grove-booking' ) ] );
+		if ( null === $applies_to ) {
+			wp_send_json_error( [ 'message' => __( 'Choose at least one purchase type under Applies To.', 'gather-grove-booking' ) ] );
 		}
 
 		// Convert expires_at date to UTC datetime.

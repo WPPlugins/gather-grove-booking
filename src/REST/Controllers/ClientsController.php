@@ -15,6 +15,7 @@ use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\Services\BirthdayMonth;
 use GatherGrove\Booking\Services\PackageService;
 use GatherGrove\Booking\Utilities\Logger;
+use GatherGrove\Core\Support\ClientIp;
 
 final class ClientsController {
 
@@ -120,7 +121,7 @@ final class ClientsController {
 		// Rate limiting by IP — max 20 lookups per 60 seconds. Closes the
 		// email-enumeration vector while leaving ample headroom for the
 		// legitimate gift / household-link flows (which check 1–2 emails).
-		$ip_hash       = md5( sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0' ) ) );
+		$ip_hash       = ClientIp::bucket();
 		$transient_key = 'gather_grove_checkemail_rl_' . $ip_hash;
 		$attempts      = (int) get_transient( $transient_key );
 

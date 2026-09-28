@@ -740,7 +740,9 @@ final class ElementorManager {
 		// loading its own copy). Sibling plugins ship the same file; reuse whichever
 		// handle is already registered so the tokens are printed once.
 		$tokens = self::TOKENS_HANDLE;
-		foreach ( [ 'gg-communities-tokens', 'gg-courses-tokens' ] as $sibling ) {
+		// Courses 1.39.0 renamed its handle to the full prefix; the old name is
+		// kept for sites still running an earlier Courses.
+		foreach ( [ 'gg-communities-tokens', 'gather-grove-courses-tokens', 'gg-courses-tokens' ] as $sibling ) {
 			if ( wp_style_is( $sibling, 'registered' ) ) {
 				$tokens = $sibling;
 				break;

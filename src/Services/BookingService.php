@@ -589,61 +589,24 @@ final class BookingService {
 		// appointment. The appointment controller runs the same check before
 		// reserving the slot; this is the engine-level backstop for every
 		// caller (admin manual booking, tests, future rails). BOTH rails refuse
-		// an expired / exhausted / inactive row and a pack whose targeting does
-		// not cover this subject: the class rail used to rely on the booking
-		// form's offer list for that, but the submitted client_package_id is
-		// client input — the controller only ever checked ownership, so a
-		// stale form (or a crafted request) could book a class on an expired,
-		// exhausted or wrongly-targeted pack. memberships-and-packs
+		// an expired / exhausted / inactive pack and a pack whose targeting does
+		// not cover this subject: the submitted client_package_id is client
+		// input, so a stale form (or a crafted request) must never book on it
+		// unchecked.
+		//
+		// Several packs of one package (rule 168, 1.197.0): the submitted id
+		// means "pay with this PACKAGE". resolve_booking_pack() gathers every
+		// usable row the same owner holds of it, spends them FIFO (soonest
+		// expiry, then oldest purchase) and checks the COMBINED count against
+		// the group — so a 3-seat group books across a 1-left pack and a
+		// 2-left pack, and a form that still names an exhausted pack books on
+		// its sibling. Group booking gate (v0.7.65, rule 130) folded in: too
+		// few seats across all of them is `insufficient_package_sessions`.
+		// Pre-transaction fail-fast; deduct_for_booking() below re-plans under
+		// row locks and is the authority. memberships-and-packs
 		
 		// where client_package_id is always null.
 		
-
-		// Group booking package gate (v0.7.65, rule 130). When the booker is
-		// paying with a package AND requesting more than one seat, the
-		// package needs to have at least $group_size sessions remaining.
-		// Unlimited packages (sessions_remaining IS NULL) always pass. This
-		// check is pre-transaction; the post-commit deduct_session call
-		// double-checks atomically via its WHERE clause but failing there
-		// after a successful booking insert would leave a free seat — so
-		// we want to fail-fast here.
-		if ( $group_size > 1 && null !== $client_package_id && $client_package_id > 0 ) {
-			$remaining = $wpdb->get_var( $wpdb->prepare(
-				"SELECT sessions_remaining FROM %i
-				 WHERE id = %d AND status IN ( 'active', 'pending' ) LIMIT 1",
-				DbTables::client_packages(),
-				$client_package_id
-			) );
-
-			// null result = package not found OR not active. null sessions_remaining
-			// = unlimited (no check needed).
-			if ( null === $remaining ) {
-				return $this->error_result(
-					__( 'The selected package is no longer available.', 'gather-grove-booking' ),
-					'package_unavailable'
-				);
-			}
-			if ( '' !== (string) $remaining && (int) $remaining < $group_size ) {
-				return $this->error_result(
-					sprintf(
-						/* translators: 1: seats requested  2: sessions left on the package */
-						_n(
-							'You requested %1$d seat but your package only has %2$d session left.',
-							'You requested %1$d seats but your package only has %2$d sessions left.',
-							(int) $remaining,
-							'gather-grove-booking'
-						),
-						$group_size,
-						(int) $remaining
-					),
-					'insufficient_package_sessions',
-					[
-						'requested' => $group_size,
-						'remaining' => (int) $remaining,
-					]
-				);
-			}
-		}
 
 		// -----------------------------------------------------------------------
 		// Steps 3–8 — DB transaction (concurrency-safe critical section).
@@ -1330,7 +1293,10 @@ final class BookingService {
 
 		// Deduct from package if applicable — also post-commit per CLAUDE.md.
 		// Group booking (v0.7.65, rule 130): debit N sessions for an N-seat
-		// booking. The package gate above already validated the package has
+		// booking. Rule 168: deduct_for_booking() debits the client's packs of
+		// this package FIFO in one locked transaction, spanning packs when the
+		// first cannot cover the group, and records each pack's share in
+		// gg_package_draws. The package gate above already validated the
 		
 		// PackageService is stripped from the free build and client_package_id is
 		// always null there (no package payment option), so the call is guarded.

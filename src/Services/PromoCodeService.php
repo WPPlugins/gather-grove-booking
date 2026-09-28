@@ -33,14 +33,17 @@ final class PromoCodeService {
 	 * for acquisition-style codes to behave correctly.
 	 *
 	 * Context 'appointments' (1:1 services, #181) — the applicability rule:
-	 * a code applies to an appointment when its applies_to is 'all' or
-	 * 'appointments' AND it carries no class restriction. Class restrictions
+	 * a code applies to an appointment when its applies_to is 'all' or a set
+	 * containing 'appointments' AND it carries no class restriction. Class restrictions
 	 * are a targeting model over ggrove_class posts (rule 72); an appointment
 	 * has no class, so a code scoped to "Yoga Basics only" is treated as NOT
-	 * valid for appointments rather than silently matching everything (the
-	 * class_id=0 skip below exists for standalone package purchases, not for
-	 * this). There is no per-service restriction yet; $class_id is ignored
-	 * for this context.
+	 * valid for appointments rather than silently matching everything. A
+	 * category limit applies to EVERY type a code covers (AND, rule 170), so
+	 * "Drop-in + Appointments + Ceramics" works on Ceramics drop-ins only.
+	 * There is no per-service restriction yet; $class_id is ignored here.
+	 *
+	 * applies_to may be a set of purchase types ("dropin,packages", rule 170);
+	 * $context is the single type of THIS purchase.
 	 *
 	 * @param string $code            The promo code entered by the user.
 	 * @param string $context         Purchase context: 'dropin' | 'packages' | 'memberships' | 'appointments'.
@@ -89,7 +92,9 @@ final class PromoCodeService {
 			return [ 'valid' => false, 'message' => __( 'This promo code has reached its usage limit.', 'gather-grove-booking' ) ];
 		}
 
-		if ( 'all' !== $promo->applies_to && $promo->applies_to !== $context ) {
+		// applies_to is 'all' or a SET of purchase types (rule 170) — read only
+		// through PromoCode::applies_to_context(), never compared as a string.
+		if ( ! PromoCode::applies_to_context( (string) ( $promo->applies_to ?? '' ), $context ) ) {
 			return [ 'valid' => false, 'message' => __( 'This promo code is not valid for this purchase type.', 'gather-grove-booking' ) ];
 		}
 
@@ -178,9 +183,7 @@ final class PromoCodeService {
 			}
 		}
 
-		// Class / category restrictions. The restriction check is skipped when no
-		// class context is supplied (class_id = 0, e.g. a standalone package
-		// purchase) — see rule 72.
+		// Class / category restrictions (rule 72; applied below — rule 170).
 		$restrictions = null;
 		if ( ! empty( $promo->restrictions ) ) {
 			$decoded = json_decode( $promo->restrictions, true );
@@ -223,55 +226,33 @@ final class PromoCodeService {
 			];
 		}
 
-		if ( null !== $restrictions && $class_id > 0 ) {
-			if ( ClassTargeting::is_unified_shape( $restrictions ) ) {
-				// Unified include/exclude model — shared with packages/memberships
-				// (rule 72; the same ClassTargeting used by PackageService).
-				if ( ! ClassTargeting::from_array( $restrictions )->matches( $class_id ) ) {
-					return [
-						'valid'   => false,
-						'message' => __( 'This promo code is not valid for this class.', 'gather-grove-booking' ),
-					];
-				}
-			} else {
-				// Legacy {class_ids, term_ids, taxonomy} shape — preserved verbatim
-				// so existing codes (including Type/Level taxonomies, which the
-				// unified UI no longer offers) keep enforcing until re-saved.
-				$passes = false;
-
-				if ( ! empty( $restrictions['class_ids'] )
-					&& is_array( $restrictions['class_ids'] ) ) {
-					if ( in_array( $class_id, array_map( 'intval', $restrictions['class_ids'] ), true ) ) {
-						$passes = true;
-					}
-				}
-
-				if ( ! $passes
-					&& ! empty( $restrictions['term_ids'] )
-					&& ! empty( $restrictions['taxonomy'] )
-					&& is_array( $restrictions['term_ids'] ) ) {
-					$class_terms = wp_get_post_terms(
-						$class_id,
-						sanitize_key( $restrictions['taxonomy'] ),
-						[ 'fields' => 'ids' ]
-					);
-					if ( is_array( $class_terms ) ) {
-						$overlap = array_intersect(
-							array_map( 'intval', $restrictions['term_ids'] ),
-							$class_terms
-						);
-						if ( ! empty( $overlap ) ) {
-							$passes = true;
-						}
-					}
-				}
-
-				if ( ! $passes ) {
-					return [
-						'valid'   => false,
-						'message' => __( 'This promo code is not valid for this class.', 'gather-grove-booking' ),
-					];
-				}
+		// Class / category limit (rule 170) — combines with applies_to by AND:
+		// "Class packs + Ceramics" is a Ceramics class pack, nothing else.
+		//   - a drop-in (or an enrollment-mode class) is checked against the
+		//     class being booked;
+		//   - a pack / membership purchase is checked against the PACKAGE: it
+		//     qualifies when every class it can be used for is inside the code's
+		
+		//     pack therefore never picks up a Ceramics-only code.
+		// A code that also lists packages (`package_ids`) lets that list answer
+		// the package rail. With neither a class nor a package in hand (a
+		// preview that sent neither) the check is skipped, as it always was;
+		// every server-side purchase path passes one of the two.
+		if ( null !== $restrictions && self::has_class_scope( $restrictions ) ) {
+			$is_package_purchase = $package_id > 0 && in_array( $context, [ 'packages', 'memberships' ], true );
+			if ( $is_package_purchase ) {
+				
+				
+				
+				// a free build has no packages to buy anyway.
+				// An explicit package list (1.164.0) already answered the package
+				// rail above, so only a code WITHOUT one is checked here.
+				
+			} elseif ( $class_id > 0 && ! self::restrictions_match_class( $restrictions, $class_id ) ) {
+				return [
+					'valid'   => false,
+					'message' => __( 'This promo code is not valid for this class.', 'gather-grove-booking' ),
+				];
 			}
 		}
 
@@ -286,6 +267,83 @@ final class PromoCodeService {
 			],
 			self::compute_discount( $promo, $original_amount, max( 1, $quantity ) )
 		);
+	}
+
+	/**
+	 * Whether a decoded restrictions blob limits WHICH CLASSES a code covers
+	 * (as opposed to carrying only `package_ids`, which has its own gate).
+	 *
+	 * @param array<string,mixed> $restrictions Decoded restrictions JSON.
+	 */
+	public static function has_class_scope( array $restrictions ): bool {
+		if ( ClassTargeting::is_unified_shape( $restrictions ) ) {
+			return ! ClassTargeting::from_array( $restrictions )->is_unrestricted();
+		}
+		// Legacy {class_ids, term_ids, taxonomy} shape.
+		return ! empty( $restrictions['class_ids'] )
+			|| ( ! empty( $restrictions['term_ids'] ) && ! empty( $restrictions['taxonomy'] ) );
+	}
+
+	/**
+	 * Whether one class is inside a code's class / category limit. The unified
+	 * include/exclude model (rule 72 — the same ClassTargeting packages and
+	 * memberships use; a category limit includes its subcategories) or, for a
+	 * never-re-saved older code, the legacy
+	 * {class_ids, term_ids, taxonomy} shape (kept verbatim so Type/Level codes
+	 * keep enforcing until re-saved).
+	 *
+	 * @param array<string,mixed> $restrictions Decoded restrictions JSON.
+	 * @param int                 $class_id     ggrove_class post ID.
+	 */
+	public static function restrictions_match_class( array $restrictions, int $class_id ): bool {
+		if ( $class_id <= 0 ) {
+			return false;
+		}
+		if ( ClassTargeting::is_unified_shape( $restrictions ) ) {
+			return ClassTargeting::from_array( $restrictions )->matches( $class_id );
+		}
+
+		if ( ! empty( $restrictions['class_ids'] ) && is_array( $restrictions['class_ids'] )
+			&& in_array( $class_id, array_map( 'intval', $restrictions['class_ids'] ), true ) ) {
+			return true;
+		}
+
+		if ( ! empty( $restrictions['term_ids'] ) && ! empty( $restrictions['taxonomy'] )
+			&& is_array( $restrictions['term_ids'] ) ) {
+			$taxonomy    = sanitize_key( (string) $restrictions['taxonomy'] );
+			$class_terms = wp_get_post_terms( $class_id, $taxonomy, [ 'fields' => 'ids' ] );
+			if ( is_array( $class_terms )
+				&& array_intersect( array_map( 'intval', $restrictions['term_ids'] ), self::with_ancestors( $class_terms, $taxonomy ) ) ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * A class's term IDs plus every ancestor of each, so a limit on a parent
+	 * category covers its subcategories: a "Wheel Throwing" class (child of
+	 * Ceramics) is inside a Ceramics limit, while a plain-Ceramics class is NOT
+	 * inside a Wheel Throwing limit. The same cascade ClassTargeting::matches()
+	 * applies to the unified shape (1.33.1), which is equivalent to expanding
+	 * the code's terms with their descendants. get_ancestors() is [] for a flat
+	 * taxonomy; WordPress caches the term hierarchy per request.
+	 *
+	 * @param array<mixed> $term_ids Term IDs a class is tagged with.
+	 * @return int[]
+	 */
+	private static function with_ancestors( array $term_ids, string $taxonomy ): array {
+		$ids = array_map( 'intval', $term_ids );
+		foreach ( $ids as $term_id ) {
+			$ancestors = get_ancestors( $term_id, $taxonomy, 'taxonomy' );
+			if ( is_array( $ancestors ) ) {
+				foreach ( $ancestors as $ancestor_id ) {
+					$ids[] = (int) $ancestor_id;
+				}
+			}
+		}
+		return array_values( array_unique( $ids ) );
 	}
 
 	/**

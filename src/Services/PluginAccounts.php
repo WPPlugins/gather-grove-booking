@@ -26,7 +26,7 @@ final class PluginAccounts {
 	 * Roles this plugin registers. Mirrors FactoryResetService::ROLES, which
 	 * applies the same rule to the opt-in wipe.
 	 */
-	public const ROLES = [ 'gg_admin', 'gg_manager', 'gg_instructor', 'gg_client' ];
+	public const ROLES = [ 'gg_admin', 'gg_manager', 'gg_studio_director', 'gg_instructor', 'gg_client' ];
 
 	/**
 	 * True when every role on the account is a Gather Grove role (and it has

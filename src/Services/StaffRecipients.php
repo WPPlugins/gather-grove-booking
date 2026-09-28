@@ -24,9 +24,10 @@ final class StaffRecipients {
 	 * Roles whose holders are "managers" for staff email.
 	 *
 	 * `gg_admin` is Booking's own owner role; `gg_manager` is front desk;
+	 * `gg_studio_director` is the front-desk lead (1.198.0, rule 169);
 	 * `administrator` is the WordPress site owner.
 	 */
-	public const MANAGER_ROLES = array( 'administrator', 'gg_admin', 'gg_manager' );
+	public const MANAGER_ROLES = array( 'administrator', 'gg_admin', 'gg_studio_director', 'gg_manager' );
 
 	/**
 	 * Managers and admins with somewhere to send mail, minus the host's own

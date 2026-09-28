@@ -29,6 +29,7 @@ use GatherGrove\Booking\Services\BalanceService;
 use GatherGrove\Booking\Utilities\CurrencyHelper;
 use GatherGrove\Booking\Utilities\DateTimeHelper;
 use GatherGrove\Booking\Utilities\LabelHelper;
+use GatherGrove\Booking\Utilities\PackStack;
 use GatherGrove\Core\Elementor\Kit\ButtonControls;
 use GatherGrove\Core\Elementor\Kit\LayoutControls;
 use GatherGrove\Core\Elementor\Kit\TabControls;
@@ -2925,62 +2926,162 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 			return;
 		}
 
-		foreach ( $rows as $row ) {
-			echo '<div class="gg-booking-dashboard__booking-card gg-booking-dashboard__package-card">';
-			echo '<strong>' . esc_html( (string) $row->package_name ) . '</strong>';
-			$this->render_member_badge( $row, $client_id );
-			echo '<br />';
-
-			if ( null === $row->sessions_remaining ) {
-				echo '<span>' . esc_html__( 'Unlimited sessions', 'gather-grove-booking' ) . '</span>';
-			} else {
-				echo '<span>' . esc_html(
-					sprintf(
-						/* translators: 1: remaining, 2: total */
-						__( '%1$d of %2$d sessions remaining', 'gather-grove-booking' ),
-						(int) $row->sessions_remaining,
-						(int) $row->sessions_total
-					)
-				) . '</span>';
+		// Rule 168: several packs of the same package are ONE supply — the
+		// booking form spends them oldest-first and shows the total — so they
+		// share a card here too: the combined count on top, each pack below.
+		foreach ( PackStack::group_by_package( $rows ) as $group ) {
+			if ( 1 === count( $group['rows'] ) ) {
+				$this->render_package_card( $group['rows'][0], $client_id );
+				continue;
 			}
-
-			// Variable quantity (1.150.0): show how the pack was bought so
-			// "3 of 3 sessions" reads as a deliberate choice, not a fixed size.
-			$qty_details = null;
-			
-			if ( null !== $qty_details ) {
-				echo '<br /><span class="gg-booking-dashboard__package-qty">' . esc_html(
-					sprintf(
-						/* translators: 1: quantity bought, 2: formatted unit price */
-						__( 'Bought as %1$d × %2$s', 'gather-grove-booking' ),
-						$qty_details['quantity'],
-						CurrencyHelper::format( $qty_details['unit_price'], (string) ( $row->currency ?? 'USD' ) )
-					)
-				) . '</span>';
-			}
-
-			$this->render_included_items( (int) $row->package_id );
-
-			if ( ! empty( $row->expires_at ) ) {
-				try {
-					$expires = DateTimeHelper::to_local( DateTimeHelper::from_db( (string) $row->expires_at ), DateTimeHelper::get_site_timezone() );
-					echo '<br /><span>' . esc_html(
-						sprintf(
-							/* translators: %s: expiry date */
-							__( 'Expires %s', 'gather-grove-booking' ),
-							$expires->format( (string) get_option( 'date_format', 'F j, Y' ) )
-						)
-					) . '</span>';
-				} catch ( \Throwable $e ) {
-					// Skip the expiry line if the date can't be parsed.
-				}
-			}
-
-			echo ' <span class="gg-badge gg-badge--success">' . esc_html__( 'Active', 'gather-grove-booking' ) . '</span>';
-			echo '</div>';
+			$this->render_package_stack_card( $group, $client_id );
 		}
 
 		echo '</section>';
+	}
+
+	/**
+	 * One active pack, on its own card.
+	 */
+	private function render_package_card( object $row, int $client_id ): void {
+		echo '<div class="gg-booking-dashboard__booking-card gg-booking-dashboard__package-card">';
+		echo '<strong>' . esc_html( (string) $row->package_name ) . '</strong>';
+		$this->render_member_badge( $row, $client_id );
+		echo '<br />';
+
+		if ( null === $row->sessions_remaining ) {
+			echo '<span>' . esc_html__( 'Unlimited sessions', 'gather-grove-booking' ) . '</span>';
+		} else {
+			echo '<span>' . esc_html(
+				sprintf(
+					/* translators: 1: remaining, 2: total */
+					__( '%1$d of %2$d sessions remaining', 'gather-grove-booking' ),
+					(int) $row->sessions_remaining,
+					(int) $row->sessions_total
+				)
+			) . '</span>';
+		}
+
+		// Variable quantity (1.150.0): show how the pack was bought so
+		// "3 of 3 sessions" reads as a deliberate choice, not a fixed size.
+		$qty_details = null;
+		
+		if ( null !== $qty_details ) {
+			echo '<br /><span class="gg-booking-dashboard__package-qty">' . esc_html(
+				sprintf(
+					/* translators: 1: quantity bought, 2: formatted unit price */
+					__( 'Bought as %1$d × %2$s', 'gather-grove-booking' ),
+					$qty_details['quantity'],
+					CurrencyHelper::format( $qty_details['unit_price'], (string) ( $row->currency ?? 'USD' ) )
+				)
+			) . '</span>';
+		}
+
+		$this->render_included_items( (int) $row->package_id );
+
+		if ( ! empty( $row->expires_at ) ) {
+			try {
+				$expires = DateTimeHelper::to_local( DateTimeHelper::from_db( (string) $row->expires_at ), DateTimeHelper::get_site_timezone() );
+				echo '<br /><span>' . esc_html(
+					sprintf(
+						/* translators: %s: expiry date */
+						__( 'Expires %s', 'gather-grove-booking' ),
+						$expires->format( (string) get_option( 'date_format', 'F j, Y' ) )
+					)
+				) . '</span>';
+			} catch ( \Throwable $e ) {
+				// Skip the expiry line if the date can't be parsed.
+			}
+		}
+
+		echo ' <span class="gg-badge gg-badge--success">' . esc_html__( 'Active', 'gather-grove-booking' ) . '</span>';
+		echo '</div>';
+	}
+
+	/**
+	 * Several active packs of the same package (rule 168): one card with the
+	 * combined count, and each pack listed underneath in the order the
+	 * booking form spends them (soonest expiry, then oldest purchase).
+	 *
+	 * @param array{package_id:int, client_id:int, rows:list<object>, remaining:?int, total:?int} $group From PackStack::group_by_package().
+	 */
+	private function render_package_stack_card( array $group, int $client_id ): void {
+		$first       = $group['rows'][0];
+		$date_format = (string) get_option( 'date_format', 'F j, Y' );
+		$timezone    = DateTimeHelper::get_site_timezone();
+		$pack_count  = count( $group['rows'] );
+
+		echo '<div class="gg-booking-dashboard__booking-card gg-booking-dashboard__package-card gg-booking-dashboard__package-card--stack">';
+		echo '<strong>' . esc_html( (string) $first->package_name ) . '</strong>';
+		$this->render_member_badge( $first, $client_id );
+		echo '<br />';
+
+		if ( null === $group['remaining'] ) {
+			echo '<span>' . esc_html__( 'Unlimited sessions', 'gather-grove-booking' ) . '</span>';
+		} else {
+			echo '<span class="gg-booking-dashboard__package-total">' . esc_html(
+				sprintf(
+					/* translators: 1: sessions remaining across all packs, 2: number of packs (always 2 or more) */
+					_n(
+						'%1$d session remaining across %2$d packs',
+						'%1$d sessions remaining across %2$d packs',
+						(int) $group['remaining'],
+						'gather-grove-booking'
+					),
+					(int) $group['remaining'],
+					$pack_count
+				)
+			) . '</span>';
+		}
+
+		$this->render_included_items( (int) $group['package_id'] );
+
+		echo '<ul class="gg-booking-dashboard__pack-list">';
+		foreach ( $group['rows'] as $row ) {
+			$parts = [];
+
+			try {
+				$bought  = DateTimeHelper::to_local( DateTimeHelper::from_db( (string) $row->purchased_at ), $timezone );
+				$parts[] = sprintf(
+					/* translators: %s: purchase date */
+					__( 'Bought %s', 'gather-grove-booking' ),
+					$bought->format( $date_format )
+				);
+			} catch ( \Throwable $e ) {
+				// Leave the purchase date off if it can't be parsed.
+			}
+
+			if ( null === $row->sessions_remaining ) {
+				$parts[] = __( 'Unlimited', 'gather-grove-booking' );
+			} else {
+				$parts[] = sprintf(
+					/* translators: 1: sessions left in this pack, 2: sessions the pack started with */
+					__( '%1$d of %2$d left', 'gather-grove-booking' ),
+					(int) $row->sessions_remaining,
+					(int) $row->sessions_total
+				);
+			}
+
+			if ( ! empty( $row->expires_at ) ) {
+				try {
+					$expires = DateTimeHelper::to_local( DateTimeHelper::from_db( (string) $row->expires_at ), $timezone );
+					$parts[] = sprintf(
+						/* translators: %s: expiry date */
+						__( 'Expires %s', 'gather-grove-booking' ),
+						$expires->format( $date_format )
+					);
+				} catch ( \Throwable $e ) {
+					// Skip the expiry if the date can't be parsed.
+				}
+			}
+
+			echo '<li>' . esc_html( implode( ' · ', $parts ) ) . '</li>';
+		}
+		echo '</ul>';
+
+		echo '<span class="gg-booking-dashboard__package-note">' . esc_html__( 'Bookings use the pack that expires first, then the oldest.', 'gather-grove-booking' ) . '</span>';
+		echo ' <span class="gg-badge gg-badge--success">' . esc_html__( 'Active', 'gather-grove-booking' ) . '</span>';
+		echo '</div>';
 	}
 
 	/**

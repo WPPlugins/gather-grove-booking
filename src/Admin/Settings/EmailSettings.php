@@ -330,7 +330,7 @@ final class EmailSettings {
 			'cta_label'    => 'Book {class_label_with_article}',
 			'cta_url'      => '',
 			'has_cta'      => true,
-			'placeholders' => '{client_name}, {package_name}, {sessions_remaining}, {expires_date}, {studio_name}, {class_label_singular}, {class_label_plural}, {class_label_singular_lower}, {class_label_plural_lower}, {class_label_with_article}',
+			'placeholders' => '{client_name}, {package_name}, {sessions_remaining}, {sessions_remaining_total}, {expires_date}, {studio_name}, {class_label_singular}, {class_label_plural}, {class_label_singular_lower}, {class_label_plural_lower}, {class_label_with_article}',
 		],
 		'membership_renewal_reminder' => [
 			'label'        => 'Membership Renewal Reminder',

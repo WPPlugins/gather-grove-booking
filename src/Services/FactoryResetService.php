@@ -81,7 +81,7 @@ final class FactoryResetService {
 	/**
 	 * Plugin role slugs.
 	 */
-	public const ROLES = [ 'gg_admin', 'gg_manager', 'gg_instructor', 'gg_client' ];
+	public const ROLES = [ 'gg_admin', 'gg_manager', 'gg_studio_director', 'gg_instructor', 'gg_client' ];
 
 	/**
 	 * Plugin capabilities granted to the administrator role.
@@ -94,6 +94,8 @@ final class FactoryResetService {
 		'gg_view_reports',
 		'gg_manage_sessions',
 		'gg_checkin_attendance',
+		'gg_manage_catalog',
+		'gg_manage_waivers',
 	];
 
 	/**

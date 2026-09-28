@@ -71,6 +71,117 @@ final class PromoCode {
 		return self::PERIOD_YEAR === $value ? self::PERIOD_YEAR : self::PERIOD_LIFETIME;
 	}
 
+	/** applies_to value meaning "every purchase type" (rule 170). */
+	public const APPLIES_ALL = 'all';
+
+	/**
+	 * The purchase types a code can be limited to, in canonical storage order.
+	 * Each is also a validate() context. Course enrollments ride these too: a
+	 * course-access package (CourseCheckout) validates as 'packages', and an
+	 * enrollment-mode class booked on the booking form validates as 'dropin'.
+	 */
+	public const TYPES = [ 'dropin', 'packages', 'memberships', 'appointments' ];
+
+	/**
+	 * Parses a stored / posted applies_to value into its purchase types — the
+	 * ONE reader of that column (rule 170). The column holds either 'all' or a
+	 * comma-separated set of TYPES ("dropin,packages"); a pre-1.199.0 single
+	 * value ("dropin") is simply a set of one, so no data migration was needed.
+	 *
+	 * Returns [ 'all' ] when 'all' is present (it wins over anything beside it),
+	 * otherwise the known TYPES in canonical order, de-duplicated. Unknown
+	 * tokens are dropped; junk-only input returns [] — a code that applies to
+	 * nothing, never one that applies to everything.
+	 *
+	 * @param mixed $applies_to Stored string, posted array, or a promo row object.
+	 * @return string[]
+	 */
+	public static function applies_to_types( mixed $applies_to ): array {
+		if ( is_object( $applies_to ) ) {
+			$applies_to = $applies_to->applies_to ?? '';
+		}
+		$tokens = is_array( $applies_to )
+			? $applies_to
+			: explode( ',', is_scalar( $applies_to ) ? (string) $applies_to : '' );
+
+		$seen = [];
+		foreach ( $tokens as $token ) {
+			if ( ! is_scalar( $token ) ) {
+				continue;
+			}
+			$seen[ strtolower( trim( (string) $token ) ) ] = true;
+		}
+
+		if ( isset( $seen[ self::APPLIES_ALL ] ) ) {
+			return [ self::APPLIES_ALL ];
+		}
+
+		return array_values( array_filter(
+			self::TYPES,
+			static fn ( string $type ): bool => isset( $seen[ $type ] )
+		) );
+	}
+
+	/**
+	 * Whether a code's applies_to admits a purchase context (a TYPES key).
+	 * 'all' admits every context; otherwise the context must be in the set.
+	 *
+	 * @param mixed  $applies_to Stored string, array, or a promo row object.
+	 * @param string $context    'dropin' | 'packages' | 'memberships' | 'appointments'.
+	 */
+	public static function applies_to_context( mixed $applies_to, string $context ): bool {
+		$types = self::applies_to_types( $applies_to );
+		if ( [ self::APPLIES_ALL ] === $types ) {
+			return true;
+		}
+		return '' !== $context && in_array( $context, $types, true );
+	}
+
+	/**
+	 * Canonical storage string for an applies_to input: 'all', a comma-joined
+	 * set in TYPES order, or '' when nothing valid was given (callers treat ''
+	 * as a validation error — PromoCodesPage refuses the save).
+	 *
+	 * @param mixed $applies_to Stored string or posted array.
+	 */
+	public static function normalize_applies_to( mixed $applies_to ): string {
+		return implode( ',', self::applies_to_types( $applies_to ) );
+	}
+
+	/**
+	 * Whether the code can reach a membership checkout — the only place the
+	 * "discount every renewal" flag means anything.
+	 *
+	 * @param mixed $applies_to Stored string, array, or a promo row object.
+	 */
+	public static function can_discount_renewals( mixed $applies_to ): bool {
+		return self::applies_to_context( $applies_to, 'memberships' );
+	}
+
+	/**
+	 * Whether any ACTIVE code admits a purchase context. The appointment booker
+	 * uses it to decide whether to render a promo box at all. Reads the (tiny)
+	 * applies_to column and filters in PHP so the answer comes from
+	 * applies_to_context() — never a second, SQL-side reading of the set.
+	 *
+	 * @param string $context A TYPES key.
+	 */
+	public static function any_active_for_context( string $context ): bool {
+		global $wpdb;
+
+		$values = $wpdb->get_col( $wpdb->prepare(
+			'SELECT applies_to FROM %i WHERE active = 1',
+			DbTables::promo_codes()
+		) );
+
+		foreach ( is_array( $values ) ? $values : [] as $value ) {
+			if ( self::applies_to_context( (string) $value, $context ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	/**
 	 * Returns all promo codes ordered by creation date descending.
 	 *
@@ -89,7 +200,8 @@ final class PromoCode {
 	/**
 	 * Creates a new promo code.
 	 *
-	 * @param array $data Column values: code, type, amount, applies_to, uses_limit, expires_at, active.
+	 * @param array $data Column values: code, type, amount, applies_to (string or
+	 *                    array of TYPES; normalized — rule 170), uses_limit, expires_at, active.
 	 * @return int The new row ID.
 	 */
 	public static function create( array $data ): int {
@@ -108,7 +220,7 @@ final class PromoCode {
 			'code'                => strtolower( $data['code'] ),
 			'type'                => $data['type'] ?? 'percent',
 			'amount'              => (float) ( $data['amount'] ?? 0.00 ),
-			'applies_to'          => $data['applies_to'] ?? 'all',
+			'applies_to'          => self::normalize_applies_to( $data['applies_to'] ?? self::APPLIES_ALL ),
 			'new_clients_only'    => ! empty( $data['new_clients_only'] ) ? 1 : 0,
 			'min_quantity'        => max( 1, (int) ( $data['min_quantity'] ?? 1 ) ),
 			'applies_to_renewals' => ! empty( $data['applies_to_renewals'] ) ? 1 : 0,
@@ -194,7 +306,7 @@ final class PromoCode {
 		$code                = $has['code'] ? strtolower( (string) $data['code'] ) : '';
 		$type                = $has['type'] ? (string) $data['type'] : '';
 		$amount              = $has['amount'] ? (float) $data['amount'] : 0.0;
-		$applies_to          = $has['applies_to'] ? (string) $data['applies_to'] : '';
+		$applies_to          = $has['applies_to'] ? self::normalize_applies_to( $data['applies_to'] ) : '';
 		$uses_limit          = ( $has['uses_limit'] && $data['uses_limit'] > 0 ) ? (int) $data['uses_limit'] : 0;
 		$per_client_limit    = ( $has['per_client_limit'] && $data['per_client_limit'] > 0 ) ? (int) $data['per_client_limit'] : 0;
 		$new_clients_only    = ( $has['new_clients_only'] && ! empty( $data['new_clients_only'] ) ) ? 1 : 0;

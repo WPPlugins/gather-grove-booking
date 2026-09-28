@@ -452,6 +452,7 @@ return array(
     'GatherGrove\\Booking\\Utilities\\LocationAddress' => $baseDir . '/src/Utilities/LocationAddress.php',
     'GatherGrove\\Booking\\Utilities\\Logger' => $baseDir . '/src/Utilities/Logger.php',
     'GatherGrove\\Booking\\Utilities\\MailAddress' => $baseDir . '/src/Utilities/MailAddress.php',
+    'GatherGrove\\Booking\\Utilities\\PackStack' => $baseDir . '/src/Utilities/PackStack.php',
     'GatherGrove\\Booking\\Utilities\\RateLimiter' => $baseDir . '/src/Utilities/RateLimiter.php',
     'GatherGrove\\Booking\\Utilities\\RecurrenceRule' => $baseDir . '/src/Utilities/RecurrenceRule.php',
     'GatherGrove\\Booking\\Utilities\\RowCachePrimer' => $baseDir . '/src/Utilities/RowCachePrimer.php',
