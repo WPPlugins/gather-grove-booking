@@ -96,6 +96,7 @@ final class FactoryResetService {
 		'gg_checkin_attendance',
 		'gg_manage_catalog',
 		'gg_manage_waivers',
+		'gg_manage_closures',
 	];
 
 	/**

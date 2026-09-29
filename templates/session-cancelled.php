@@ -9,6 +9,10 @@
  *   string $session_time         Formatted local time.
  *   string $cancellation_reason  Human-readable reason, or '' if not provided.
  *   bool   $credit_issued        Whether studio credit was issued as compensation.
+ *   array  $refund_lines         What happened to this booking's money, one
+ *                                sentence per outcome (rule 172), or [] when unknown.
+ *   string $booked_for           Household member the booking was for, when the
+ *                                email goes to the household's address, or ''.
  *   string $schedule_url         Link to the studio's class schedule.
  *   string $intro                Editable intro paragraph from SettingsManager, or ''.
  *   array  $styles               Resolved email.* style values.
@@ -89,6 +93,17 @@ $gg_font_size  = absint( $styles['base_font_size']         ?? 15 );
 				</tr>
 				<?php endif; ?>
 
+				<?php if ( ! empty( $booked_for ) ) : ?>
+				<tr>
+					<td style="color:<?php echo esc_attr( $gg_muted ); ?>;font-size:13px;vertical-align:top;text-transform:uppercase;letter-spacing:0.5px;">
+						<?php esc_html_e( 'Booked for', 'gather-grove-booking' ); ?>
+					</td>
+					<td style="color:<?php echo esc_attr( $gg_body_text ); ?>;font-size:<?php echo (int) $gg_font_size; ?>px;vertical-align:top;">
+						<?php echo esc_html( (string) $booked_for ); ?>
+					</td>
+				</tr>
+				<?php endif; ?>
+
 				<?php if ( ! empty( $session_time ) ) : ?>
 				<tr>
 					<td style="color:<?php echo esc_attr( $gg_muted ); ?>;font-size:13px;vertical-align:top;text-transform:uppercase;letter-spacing:0.5px;">
@@ -131,6 +146,25 @@ $gg_font_size  = absint( $styles['base_font_size']         ?? 15 );
 			<p style="margin:0;font-size:<?php echo (int) $gg_font_size; ?>px;color:<?php echo esc_attr( $gg_body_text ); ?>;">
 				<?php echo esc_html( $cancellation_reason ); ?>
 			</p>
+		</td>
+	</tr>
+</table>
+<?php endif; ?>
+
+<?php if ( ! empty( $refund_lines ) && is_array( $refund_lines ) ) : ?>
+<!-- What happens to your payment (rule 172) -->
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
+	style="background-color:#e8f4ee;border-left:4px solid <?php echo esc_attr( $gg_btn_bg ); ?>;border-radius:0 6px 6px 0;margin:0 0 28px;">
+	<tr>
+		<td style="padding:16px 20px;">
+			<p style="margin:0 0 4px;font-size:13px;color:<?php echo esc_attr( $gg_muted ); ?>;font-weight:600;text-transform:uppercase;letter-spacing:0.5px;">
+				<?php esc_html_e( 'Your payment', 'gather-grove-booking' ); ?>
+			</p>
+			<?php foreach ( $refund_lines as $gg_refund_line ) : ?>
+			<p style="margin:0 0 4px;font-size:<?php echo (int) $gg_font_size; ?>px;color:<?php echo esc_attr( $gg_body_text ); ?>;">
+				<?php echo esc_html( (string) $gg_refund_line ); ?>
+			</p>
+			<?php endforeach; ?>
 		</td>
 	</tr>
 </table>

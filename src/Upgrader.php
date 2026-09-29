@@ -563,6 +563,14 @@ final class Upgrader {
 			update_option( 'gather_grove_migration_package_draws_v1', '1' );
 		}
 
+		// Closed for Business (1.202.0, rule 173). Creates gg_closures and
+		// gg_closure_items on existing installs; dbDelta is idempotent. No
+		// backfill — no closure has ever run before this release.
+		if ( ! get_option( 'gather_grove_migration_closures_v1' ) ) {
+			Installer::install_tables();
+			update_option( 'gather_grove_migration_closures_v1', '1' );
+		}
+
 		// Me + Guests (rule 130 extension): parent_booking_id links a named
 		// guest's $0 child booking row to the buyer's charged group booking.
 		// NULL = a normal standalone booking; existing rows need no backfill.
@@ -763,6 +771,17 @@ final class Upgrader {
 		if ( ! get_option( 'gather_grove_migration_pay_via_v1' ) ) {
 			if ( self::add_pay_via_column() ) {
 				update_option( 'gather_grove_migration_pay_via_v1', '1' );
+			}
+		}
+
+		// Cancel paths fixed (1.201.0, rule 172): a session's cancellation
+		// reason lives in its own column. The series cancel used to write it
+		// into `notes`, overwriting the staff note. NULL on every existing row
+		// is correct — nothing to backfill (old reasons stay where they were
+		// written).
+		if ( ! get_option( 'gather_grove_migration_session_cancel_reason_v1' ) ) {
+			if ( self::add_session_cancellation_columns() ) {
+				update_option( 'gather_grove_migration_session_cancel_reason_v1', '1' );
 			}
 		}
 
@@ -1325,6 +1344,19 @@ final class Upgrader {
 	 * Adds gg_sessions.virtual_url_source (regular meeting room). See
 	 * OnlineLinkResolver for the values; NULL = written before the column.
 	 */
+	/**
+	 * Adds cancellation_reason / cancelled_at / cancelled_by to gg_sessions
+	 * (1.201.0, rule 172). SHOW COLUMNS pattern (rule 26); false leaves the
+	 * flag unset so the migration retries on the next load.
+	 */
+	private static function add_session_cancellation_columns(): bool {
+		return self::apply_column_migration( DbTables::sessions(), [
+			'cancellation_reason' => 'TEXT NULL AFTER `notes`',
+			'cancelled_at'        => 'DATETIME NULL AFTER `cancellation_reason`',
+			'cancelled_by'        => 'BIGINT UNSIGNED NULL AFTER `cancelled_at`',
+		], 'Session cancellation columns' );
+	}
+
 	private static function add_session_virtual_url_source_column(): bool {
 		return self::apply_column_migration( DbTables::sessions(), [
 			'virtual_url_source' => 'VARCHAR(20) NULL',

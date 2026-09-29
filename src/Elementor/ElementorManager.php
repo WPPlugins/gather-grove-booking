@@ -560,10 +560,21 @@ final class ElementorManager {
 			true
 		);
 
+		// Inline form-waiver step (#308): window.GGWaiverFormStep, shared by
+		// the class flow, the appointment widget and the portal's Review &
+		// Sign modal. Small, config-free; rides along with the core script.
+		wp_register_script(
+			'gather-grove-waiver-form',
+			GATHER_GROVE_PLUGIN_URL . 'assets/js/gg-booking-waiver-form.js',
+			[],
+			GATHER_GROVE_VERSION,
+			true
+		);
+
 		wp_register_script(
 			'gather-grove-booking-core',
 			GATHER_GROVE_PLUGIN_URL . 'assets/js/gather-grove-booking-core.js',
-			[ Nonce::HANDLE, 'gather-grove-modal' ],
+			[ Nonce::HANDLE, 'gather-grove-modal', 'gather-grove-waiver-form' ],
 			GATHER_GROVE_VERSION,
 			true
 		);
@@ -951,6 +962,16 @@ final class ElementorManager {
 					'waiverSigned'         => __( 'Signed', 'gather-grove-booking' ),
 					'waiverResign'         => __( 'View / Re-sign', 'gather-grove-booking' ),
 					'waiverError'          => __( 'Could not record your signature. Please try again.', 'gather-grove-booking' ),
+					// Inline form waivers in the Review & Sign modal (#308).
+					'waiverFormInline'        => __( 'Please complete this form. Your booking carries on as soon as you submit it.', 'gather-grove-booking' ),
+					'waiverFormLoading'       => __( 'Loading the form…', 'gather-grove-booking' ),
+					'waiverFormBack'          => __( 'Back', 'gather-grove-booking' ),
+					'waiverFormUnavailable'   => __( 'This class needs a waiver we can\'t show right now. Please contact the studio.', 'gather-grove-booking' ),
+					'waiverFormRefused'       => __( 'We couldn\'t accept that form for this booking. Please go back and try again, or contact the studio.', 'gather-grove-booking' ),
+					'waiverFormEmailMismatch' => __( 'The email on the form has to match the email you are booking with. Go back, check both, and try again.', 'gather-grove-booking' ),
+					'waiverFormExpired'       => __( 'That form was filled in too long ago. Please go back and book again to fill it in fresh.', 'gather-grove-booking' ),
+					'waiverFormNotFound'      => __( 'We couldn\'t find your form submission. Please go back and complete the form again.', 'gather-grove-booking' ),
+					'waiverFormDone'          => __( 'Thanks — your form is in.', 'gather-grove-booking' ),
 					// Approval-gated membership request flow. Plain __() per rule 92
 					// — all written via textContent.
 					'membershipRequestTitle'  => __( 'Request membership', 'gather-grove-booking' ),
@@ -1091,12 +1112,17 @@ final class ElementorManager {
 				'waiverAgree'   => __( 'I have read and agree to this waiver.', 'gather-grove-booking' ),
 				'waiverSign'    => __( 'Sign & Continue', 'gather-grove-booking' ),
 				'signing'       => __( 'Signing…', 'gather-grove-booking' ),
-				// Form-as-Waiver: an agreement that needs answers is completed
-				// on its own page, not inside checkout. Written via textContent
-				// — plain __() per rule 92.
-				'waiverFormTitle' => __( 'One more thing before you book', 'gather-grove-booking' ),
-				'waiverFormIntro' => __( 'Please complete the following, then come back and finish your booking.', 'gather-grove-booking' ),
-				'waiverFormOpen'  => __( 'Open the form', 'gather-grove-booking' ),
+				// Form-as-Waiver, inline (#308): the waiver's form is completed
+				// inside checkout (gg-booking-waiver-form.js). Written via
+				// textContent — plain __() per rule 92.
+				'waiverFormInline'        => __( 'Please complete this form. Your booking carries on as soon as you submit it.', 'gather-grove-booking' ),
+				'waiverFormLoading'       => __( 'Loading the form…', 'gather-grove-booking' ),
+				'waiverFormBack'          => __( 'Back', 'gather-grove-booking' ),
+				'waiverFormUnavailable'   => __( 'This class needs a waiver we can\'t show right now. Please contact the studio.', 'gather-grove-booking' ),
+				'waiverFormRefused'       => __( 'We couldn\'t accept that form for this booking. Please go back and try again, or contact the studio.', 'gather-grove-booking' ),
+				'waiverFormEmailMismatch' => __( 'The email on the form has to match the email you are booking with. Go back, check both, and try again.', 'gather-grove-booking' ),
+				'waiverFormExpired'       => __( 'That form was filled in too long ago. Please go back and book again to fill it in fresh.', 'gather-grove-booking' ),
+				'waiverFormNotFound'      => __( 'We couldn\'t find your form submission. Please go back and complete the form again.', 'gather-grove-booking' ),
 				'yourCredits'   => __( 'Your Credits', 'gather-grove-booking' ),
 				'buyAPackage'   => __( 'Buy a Package', 'gather-grove-booking' ),
 				// Subscribe-and-book (1.147.0) — the in-flow membership group.

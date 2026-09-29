@@ -122,7 +122,9 @@ final class GuestWaiverController {
 
 			foreach ( $unsigned as $wid ) {
 				$display = WaiverService::get_waiver_for_display( (int) $wid );
-				if ( null === $display ) {
+				// #307: a form waiver is never signed by this agree box — its
+				// text is an introduction, not the agreement.
+				if ( null === $display || ! empty( $display['form_backed'] ) ) {
 					continue;
 				}
 				$row_id = WaiverService::sign(
@@ -277,13 +279,20 @@ final class GuestWaiverController {
 					wp_nonce_field( 'wp_rest', '_wpnonce', false );
 				}
 				?>
+				<?php $has_plain = false; ?>
 				<?php foreach ( $waivers as $waiver ) : ?>
 					<div class="gg-waiver-doc">
 						<h3><?php echo esc_html( (string) $waiver['title'] ); ?></h3>
 						<?php echo wp_kses_post( (string) $waiver['content'] ); ?>
+						<?php if ( ! empty( $waiver['form_backed'] ) ) : ?>
+							<p><em><?php esc_html_e( 'This one is completed as a form — the studio will help you with it at your visit.', 'gather-grove-booking' ); ?></em></p>
+						<?php else : ?>
+							<?php $has_plain = true; ?>
+						<?php endif; ?>
 					</div>
 				<?php endforeach; ?>
 
+				<?php if ( $has_plain ) : ?>
 				<label class="gg-waiver-agree">
 					<input type="checkbox" required>
 					<span><?php esc_html_e( 'I have read, understood, and agree to the waiver(s) above, and I am signing on my own behalf.', 'gather-grove-booking' ); ?></span>
@@ -294,6 +303,7 @@ final class GuestWaiverController {
 						<?php esc_html_e( 'Sign waiver', 'gather-grove-booking' ); ?>
 					</button>
 				</p>
+				<?php endif; ?>
 			</form>
 		<?php endif; ?>
 	</div>

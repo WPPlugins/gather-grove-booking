@@ -234,7 +234,7 @@ final class WaiverPostType {
 		<p>
 			<strong><?php esc_html_e( 'Sign by completing a form', 'gather-grove-booking' ); ?></strong><br>
 			<span class="description">
-				<?php esc_html_e( 'Optional. A waiver on its own shows your text and takes one signature. If what people agree to needs answers — initials beside each clause, consent choices, a child\'s details — build it in Gather Grove Forms and name it here. Members then see this waiver in their portal as usual, and "Review & Sign" opens your form.', 'gather-grove-booking' ); ?>
+				<?php esc_html_e( 'Optional. A waiver on its own shows your text and takes one signature. If what people agree to needs answers — initials beside each clause, consent choices, a child\'s details — build it in Gather Grove Forms and name it here. People then fill the form in right inside checkout, and the booking carries on when they submit it.', 'gather-grove-booking' ); ?>
 			</span>
 		</p>
 		<p>
@@ -249,17 +249,52 @@ final class WaiverPostType {
 			<input type="url" id="gg_waiver_form_page_url" name="gg_waiver_form_page_url"
 				   value="<?php echo esc_attr( $form_page_url ); ?>"
 				   placeholder="https://" style="width:100%;">
-			<span class="description"><?php esc_html_e( 'The page your form is embedded on. Both fields are needed — a form with nowhere to open it cannot be signed.', 'gather-grove-booking' ); ?></span>
+			<span class="description"><?php esc_html_e( 'Optional — used only for emailed reminder links and the member portal. Checkout shows the form itself.', 'gather-grove-booking' ); ?></span>
 		</p>
 		<?php
-		// Fail loudly in the editor rather than quietly at signing time. Half a
-		// configuration reads as an ordinary waiver everywhere else, so this is
-		// the only place a studio can find out.
-		if ( $is_form_backed && '' === $form_page_url ) {
-			echo '<p class="notice notice-warning" style="padding:6px 10px;margin:0;">'
-				. esc_html__( 'This waiver names a form but no page to open it on, so it will behave as an ordinary waiver until you add one.', 'gather-grove-booking' )
-				. '</p>';
+		// Fail loudly in the editor rather than quietly at checkout (#308): a
+		// form waiver that cannot be shown BLOCKS every booking that needs it.
+		if ( $is_form_backed ) {
+			foreach ( self::form_warnings( $form_uuid ) as $warning ) {
+				echo '<p class="notice notice-warning" style="padding:6px 10px;margin:0 0 6px;">' . esc_html( $warning ) . '</p>';
+			}
 		}
+	}
+
+	/**
+	 * What is wrong with a waiver's form for inline checkout, as staff-facing
+	 * sentences ([] = nothing). Payment → checkout refuses the form; redirect →
+	 * checkout ignores it (the booking carries on instead); Forms off / form
+	 * missing → checkout blocks.
+	 *
+	 * @return string[]
+	 */
+	public static function form_warnings( string $form_uuid ): array {
+		if ( '' === $form_uuid ) {
+			return [];
+		}
+
+		if ( ! \GatherGrove\Booking\Services\FormsBridge::inline_supported() ) {
+			return [ \GatherGrove\Booking\Services\FormsBridge::status_label( \GatherGrove\Booking\Services\FormsBridge::STATUS_FORMS_UNAVAILABLE ) ];
+		}
+
+		$traits = \GatherGrove\Booking\Services\FormsBridge::form_traits( $form_uuid );
+		if ( null === $traits ) {
+			return [ \GatherGrove\Booking\Services\FormsBridge::status_label( \GatherGrove\Booking\Services\FormsBridge::STATUS_FORMS_UNAVAILABLE ) ];
+		}
+
+		$warnings = [];
+		if ( ! $traits['exists'] ) {
+			$warnings[] = \GatherGrove\Booking\Services\FormsBridge::status_label( \GatherGrove\Booking\Services\FormsBridge::STATUS_FORM_MISSING );
+		}
+		if ( $traits['payment'] ) {
+			$warnings[] = \GatherGrove\Booking\Services\FormsBridge::status_label( \GatherGrove\Booking\Services\FormsBridge::STATUS_FORM_TAKES_PAYMENT );
+		}
+		if ( $traits['redirect'] ) {
+			$warnings[] = __( 'The form sends people to another page when they finish. Inside checkout that redirect is skipped and the booking carries on — make sure nothing important lives on that page.', 'gather-grove-booking' );
+		}
+
+		return $warnings;
 	}
 
 	public function save_meta( int $post_id ): void {

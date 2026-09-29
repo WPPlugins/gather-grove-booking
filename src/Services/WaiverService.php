@@ -225,7 +225,9 @@ final class WaiverService {
 			// signature against this text would record an attestation to nothing
 			// while making the person look compliant, which for a legally
 			// operative agreement is worse than having no portal surface at all.
-			'form_backed' => self::is_form_backed( $waiver_id ),
+			// Since #307/#308 this is {@see self::delegates_to_form()}: a form
+			// with no page is still a form waiver, completed inline at checkout.
+			'form_backed' => self::delegates_to_form( $waiver_id ),
 		];
 	}
 
@@ -338,43 +340,389 @@ final class WaiverService {
 	 *                         the guest signing credential back to the browser
 	 *                         (see issue_sign_token()); 0 for logged-in-only
 	 *                         surfaces, which authenticate by session instead.
+	 * @param string $message  Refusal text; '' = the standard one. The
+	 *                         appointment rail passes BookingService's own.
 	 */
-	public static function rest_waiver_required_error( array $unsigned_waiver_ids, int $class_id, int $client_id = 0 ): \WP_Error {
+	public static function rest_waiver_required_error( array $unsigned_waiver_ids, int $class_id, int $client_id = 0, string $message = '', array $entry_refusals = [] ): \WP_Error {
 		$waivers_for_display = [];
+		$unavailable         = [];
 		foreach ( $unsigned_waiver_ids as $wid ) {
 			$waiver = self::get_waiver_for_display( (int) $wid );
-			if ( null !== $waiver ) {
-				// A form-backed waiver cannot be signed inline — completing an
-				// agreement with initials and consent choices is not something
-				// that happens inside a checkout modal. Send the booker to the
-				// form instead, addressed to the client the gate already
-				// resolved, so the submission names them.
-				//
-				// The booking deliberately does NOT auto-resume afterwards: the
-				// intercept-and-replay arc assumes signing takes seconds, and
-				// pretending a multi-step agreement fits that shape would strand
-				// people mid-checkout. They come back and book.
-				$waiver['form_url'] = $waiver['form_backed']
-					? self::signing_url_for( (int) $wid, $client_id )
-					: '';
-
-				$waivers_for_display[] = $waiver;
+			if ( null === $waiver ) {
+				continue;
 			}
+
+			if ( $waiver['form_backed'] ) {
+				// #308: a form waiver is completed INLINE — the checkout fetches
+				// the form (GET /waivers/{id}/form), waits for the submission
+				// and replays with `waiver_entries`. When that cannot happen
+				// (Forms off / too old, form gone, form takes a payment) the
+				// booking is BLOCKED; it never falls back to a checkbox.
+				$status = FormsBridge::waiver_form_status( (int) $wid );
+				if ( FormsBridge::STATUS_OK !== $status ) {
+					$unavailable[ (int) $wid ] = $status;
+					continue;
+				}
+
+				$waiver['form_uuid'] = self::form_uuid( (int) $wid );
+			}
+
+			// 🚨 #307: the emailed/portal link carries a PERMANENT per-client
+			// credential (gg_for_token). It is handed out only to a request
+			// that is authenticated as that client, or as someone who manages
+			// them — never to a guest checkout, where the client row was
+			// resolved from a typed email. Checkout itself no longer needs it:
+			// the form is completed inline.
+			$waiver['form_url'] = $waiver['form_backed'] && self::may_receive_form_link( $client_id )
+				? self::signing_url_for( (int) $wid, $client_id )
+				: '';
+
+			$waivers_for_display[] = $waiver;
+		}
+
+		if ( [] !== $unavailable ) {
+			return self::rest_waiver_unavailable_error( $unavailable );
+		}
+
+		$data = [
+			'waiver_ids' => array_map( 'absint', $unsigned_waiver_ids ),
+			'class_id'   => $class_id,
+			'client_id'  => $client_id,
+		];
+		if ( [] !== $entry_refusals ) {
+			// Why a presented form entry was not accepted, per waiver id — the
+			// checkout's loop guard shows this instead of the form again.
+			$data['entry_refusals'] = array_map( 'sanitize_key', $entry_refusals );
 		}
 
 		return new \WP_Error(
 			'gg_waiver_required',
-			__( 'Please sign the required waiver(s) before booking.', 'gather-grove-booking' ),
+			'' !== $message ? $message : __( 'Please sign the required waiver(s) before booking.', 'gather-grove-booking' ),
 			[
 				'status'  => 403,
 				'waivers' => $waivers_for_display,
-				'data'    => self::attach_sign_token( [
-					'waiver_ids' => array_map( 'absint', $unsigned_waiver_ids ),
-					'class_id'   => $class_id,
-					'client_id'  => $client_id,
-				] ),
+				'data'    => self::attach_sign_token( $data ),
 			]
 		);
+	}
+
+	/**
+	 * The refusal when a required form waiver cannot be shown in checkout
+	 * (#308, owner decision: block, never the checkbox). Logged with the
+	 * waiver and form so staff can find it; the live admin notice
+	 * ({@see \GatherGrove\Booking\Admin\Notices\WaiverFormUnavailableNotice})
+	 * names them too.
+	 *
+	 * @param array<int, string> $unavailable waiver_id => FormsBridge status.
+	 */
+	public static function rest_waiver_unavailable_error( array $unavailable ): \WP_Error {
+		foreach ( $unavailable as $waiver_id => $status ) {
+			\GatherGrove\Booking\Utilities\Logger::warning( 'Form waiver could not be shown in checkout — booking blocked', [
+				'waiver_id' => (int) $waiver_id,
+				'form_uuid' => self::form_uuid( (int) $waiver_id ),
+				'status'    => $status,
+			] );
+		}
+
+		return new \WP_Error(
+			'gg_waiver_unavailable',
+			FormsBridge::unavailable_message(),
+			[
+				'status'     => 403,
+				'waiver_ids' => array_map( 'absint', array_keys( $unavailable ) ),
+			]
+		);
+	}
+
+	/* ---------------------------------------------------------------------
+	 * Inline form waivers (#308) — redeeming a Forms entry at checkout.
+	 * ------------------------------------------------------------------ */
+
+	/**
+	 * Entry-context key carrying the email a guest typed at checkout, set by
+	 * GET /waivers/{id}/form. See {@see self::entry_refusal()}.
+	 */
+	public const SIGNER_EMAIL_CONTEXT = 'gg_signer_email';
+
+	/** How old a presented form entry may be (owner decision, #308). */
+	public const FORM_ENTRY_MAX_AGE = DAY_IN_SECONDS;
+
+	/** At most this many entries are considered per request. */
+	private const MAX_ENTRIES = 10;
+
+	/**
+	 * `waiver_entries` off a request, normalised to
+	 * `[ [ 'waiver_id' => int, 'entry_uuid' => string ], … ]`. Anything
+	 * malformed is dropped; the browser is never trusted to shape it.
+	 *
+	 * @param mixed $raw
+	 * @return array<int, array{waiver_id: int, entry_uuid: string}>
+	 */
+	public static function normalize_form_entries( $raw ): array {
+		if ( is_string( $raw ) && '' !== $raw ) {
+			$decoded = json_decode( $raw, true );
+			$raw     = is_array( $decoded ) ? $decoded : [];
+		}
+		if ( ! is_array( $raw ) ) {
+			return [];
+		}
+
+		$out = [];
+		foreach ( $raw as $item ) {
+			if ( ! is_array( $item ) ) {
+				continue;
+			}
+			$waiver_id  = absint( $item['waiver_id'] ?? 0 );
+			$entry_uuid = strtolower( trim( sanitize_text_field( (string) ( $item['entry_uuid'] ?? '' ) ) ) );
+			if ( $waiver_id <= 0 || ! preg_match( '/^[a-f0-9-]{8,64}$/', $entry_uuid ) ) {
+				continue;
+			}
+			$out[ $waiver_id ] = [ 'waiver_id' => $waiver_id, 'entry_uuid' => $entry_uuid ];
+			if ( count( $out ) >= self::MAX_ENTRIES ) {
+				break;
+			}
+		}
+
+		return array_values( $out );
+	}
+
+	/**
+	 * Who is presenting form entries on this request: the account it
+	 * AUTHENTICATED as ({@see self::authenticated_user_id()}), else the email
+	 * the guest typed at checkout.
+	 *
+	 * @return array{user_id: int, email: string}
+	 */
+	public static function entry_identity( string $guest_email ): array {
+		$user_id = self::authenticated_user_id();
+
+		return [
+			'user_id' => $user_id,
+			'email'   => $user_id > 0 ? '' : strtolower( trim( sanitize_email( $guest_email ) ) ),
+		];
+	}
+
+	/**
+	 * Redeem the Forms entries a checkout presents as signatures for
+	 * `$client_id`, BEFORE the waiver gate runs. Called by every rail
+	 * (BookingService Step 2d — drop-ins and appointments —, purchase-and-book,
+	 * subscribe-and-book, enrollment, the appointment bundle).
+	 *
+	 * Each entry is accepted only when ALL hold (possession of the uuid is the
+	 * proof of submission, the rest binds it to this waiver and this person):
+	 *   1. the waiver is published, active and delegates to a form;
+	 *   2. Forms knows the entry and it belongs to THAT form;
+	 *   3. its context names this waiver (`gg_waiver_id`);
+	 *   4. it is less than 24h old;
+	 *   5. no signature has been recorded from it yet;
+	 *   6. identity: a signed-in request must be the entry's submitter
+	 *      (`user_id`) AND be, or manage, the client being signed for; a guest's
+	 *      typed email must equal the entry's email (case-insensitive).
+	 * The entry is never looked up by email — only by the uuid presented.
+	 *
+	 * A waiver the client already holds a valid signature for is skipped (a
+	 * member's own submission was recorded on `entry_created` already).
+	 *
+	 * @param array<int, array{waiver_id: int, entry_uuid: string}> $entries Normalised.
+	 * @param array{user_id: int, email: string}                     $identity {@see self::entry_identity()}.
+	 * @return array{signed: int[], refused: array<int, string>} refused = waiver_id => reason code.
+	 */
+	public static function redeem_form_entries( int $client_id, array $entries, array $identity ): array {
+		$result = [ 'signed' => [], 'refused' => [] ];
+		if ( $client_id <= 0 || [] === $entries ) {
+			return $result;
+		}
+
+		foreach ( self::normalize_form_entries( $entries ) as $entry ) {
+			$waiver_id = $entry['waiver_id'];
+
+			if ( self::has_valid_signature( $client_id, $waiver_id ) ) {
+				continue;
+			}
+
+			$reason = self::entry_refusal( $client_id, $waiver_id, $entry['entry_uuid'], $identity );
+			if ( '' === $reason ) {
+				$version = (string) get_post_meta( $waiver_id, 'gg_waiver_version', true );
+				$ip      = sanitize_text_field( wp_unslash( (string) ( $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0' ) ) );
+				$row_id  = self::sign( $client_id, $waiver_id, $version, $ip, $entry['entry_uuid'] );
+				if ( $row_id > 0 ) {
+					$result['signed'][] = $waiver_id;
+					\GatherGrove\Booking\Utilities\Logger::info( 'Form waiver redeemed at checkout', [
+						'waiver_id'  => $waiver_id,
+						'client_id'  => $client_id,
+						'entry_uuid' => $entry['entry_uuid'],
+					] );
+					continue;
+				}
+				$reason = 'sign_failed';
+			}
+
+			$result['refused'][ $waiver_id ] = $reason;
+			\GatherGrove\Booking\Utilities\Logger::warning( 'Form waiver entry refused at checkout', [
+				'waiver_id'  => $waiver_id,
+				'client_id'  => $client_id,
+				'entry_uuid' => $entry['entry_uuid'],
+				'reason'     => $reason,
+			] );
+		}
+
+		return $result;
+	}
+
+	/**
+	 * Why an entry cannot sign this waiver for this client, or '' when it can.
+	 * See {@see self::redeem_form_entries()} for the rules.
+	 *
+	 * @param array{user_id?: int, email?: string} $identity
+	 */
+	private static function entry_refusal( int $client_id, int $waiver_id, string $entry_uuid, array $identity ): string {
+		$post = get_post( $waiver_id );
+		if ( null === $post || 'ggrove_waiver' !== $post->post_type || 'publish' !== $post->post_status
+			|| '1' !== get_post_meta( $waiver_id, 'gg_waiver_active', true )
+			|| ! self::delegates_to_form( $waiver_id )
+		) {
+			return 'not_form_waiver';
+		}
+
+		if ( false === has_filter( FormsBridge::LOOKUP_FILTER ) ) {
+			return 'forms_unavailable';
+		}
+
+		/** Forms' entry lookup — see {@see IntakeService::LOOKUP_FILTER}. */
+		$summary = apply_filters( FormsBridge::LOOKUP_FILTER, null, $entry_uuid );
+		if ( ! is_array( $summary ) ) {
+			return 'not_found';
+		}
+
+		if ( (string) ( $summary['form_uuid'] ?? '' ) !== self::form_uuid( $waiver_id ) ) {
+			return 'form_mismatch';
+		}
+
+		$context = is_array( $summary['context'] ?? null ) ? $summary['context'] : [];
+		if ( absint( $context['gg_waiver_id'] ?? 0 ) !== $waiver_id ) {
+			return 'waiver_mismatch';
+		}
+
+		$created = strtotime( (string) ( $summary['created_at'] ?? '' ) . ' UTC' );
+		if ( false === $created || $created < time() - self::FORM_ENTRY_MAX_AGE || $created > time() + HOUR_IN_SECONDS ) {
+			return 'expired';
+		}
+
+		if ( null !== WaiverSignature::find_by_entry_uuid( $entry_uuid ) ) {
+			return 'already_redeemed';
+		}
+
+		$user_id = (int) ( $identity['user_id'] ?? 0 );
+		if ( $user_id > 0 ) {
+			if ( (int) ( $summary['user_id'] ?? 0 ) !== $user_id ) {
+				return 'identity_mismatch';
+			}
+			$actor_client_id = ClientService::find_by_user_id( $user_id );
+			if ( $actor_client_id <= 0 ) {
+				return 'identity_mismatch';
+			}
+			if ( $actor_client_id !== $client_id
+				&& ! ( ClientService::household_enabled() && ClientService::can_manage( $actor_client_id, $client_id ) )
+			) {
+				return 'identity_mismatch';
+			}
+			// A household link on the entry names whom it is about; it must be
+			// the person being booked, so one child's agreement never signs
+			// for a sibling.
+			$named = absint( $context[ ChildFormLinkBridge::CONTEXT_KEY ] ?? 0 );
+			if ( $named > 0 && $named !== $client_id ) {
+				return 'identity_mismatch';
+			}
+			return '';
+		}
+
+		// Guest. The signer email is the entry's email-field value when the form
+		// has one (what the person actually typed on the agreement), else the
+		// `gg_signer_email` the form route put in the entry's context from the
+		// checkout email — a waiver form need not ask for an email at all
+		// (The Paeony's does not). Either way it must equal the email typed at
+		// THIS checkout, and an empty one is refused.
+		//
+		// Why a context value is enough: holding the random entry uuid —
+		// returned by Forms only to the submitting browser — is the real proof
+		// of submission, exactly as for intake forms (rule 154). The email
+		// binding only stops an entry being moved to a different identity, and
+		// a context value is no weaker than the typed checkout email it is
+		// compared against, which is itself only typed.
+		$email        = strtolower( trim( (string) ( $identity['email'] ?? '' ) ) );
+		$entry_email  = strtolower( trim( (string) ( $summary['email'] ?? '' ) ) );
+		$signer_email = '' !== $entry_email
+			? $entry_email
+			: strtolower( trim( (string) ( $context[ self::SIGNER_EMAIL_CONTEXT ] ?? '' ) ) );
+		if ( '' === $email || '' === $signer_email || $email !== $signer_email ) {
+			return 'email_mismatch';
+		}
+
+		return '';
+	}
+
+	/**
+	 * The WP user this REST request was AUTHENTICATED as, captured before any
+	 * callback ran.
+	 *
+	 * Several guest rails (enrollment, pack purchase, the appointment bundle)
+	 * create an account from the typed email and then `wp_set_current_user()`
+	 * to it so receipts reach the buyer. After that, `is_user_logged_in()` is
+	 * true for a person who never proved anything — so any "is this request
+	 * the client?" question that matters for a credential or a legal record
+	 * must ask what the request authenticated as, not what the session says
+	 * now. Null = not captured (a direct call outside a REST dispatch), in
+	 * which case the live session is the answer.
+	 */
+	private static ?int $request_user_id = null;
+
+	/**
+	 * `rest_pre_dispatch` (priority 0): remember who the request authenticated
+	 * as. Pass-through filter.
+	 *
+	 * @param mixed $result
+	 * @return mixed
+	 */
+	public static function capture_request_user( $result ) {
+		self::$request_user_id = get_current_user_id();
+
+		return $result;
+	}
+
+	/** Test seam: forget the captured request user. */
+	public static function reset_request_user_for_testing(): void {
+		self::$request_user_id = null;
+	}
+
+	/** See {@see self::$request_user_id}. 0 = a logged-out request. */
+	public static function authenticated_user_id(): int {
+		return null !== self::$request_user_id ? self::$request_user_id : get_current_user_id();
+	}
+
+	/**
+	 * May this request be handed a LONG-LIVED per-client form link
+	 * ({@see ChildFormLinkBridge::form_url()}) for `$client_id`?
+	 *
+	 * Only when the request authenticated as that client, or as someone who
+	 * manages them (a guardian booking for a dependent). A guest checkout never
+	 * qualifies: its client row came from a typed email (#307).
+	 */
+	public static function may_receive_form_link( int $client_id ): bool {
+		$user_id = self::authenticated_user_id();
+		if ( $client_id <= 0 || $user_id <= 0 ) {
+			return false;
+		}
+
+		$actor_client_id = ClientService::find_by_user_id( $user_id );
+		if ( $actor_client_id <= 0 ) {
+			return false;
+		}
+
+		if ( $actor_client_id === $client_id ) {
+			return true;
+		}
+
+		return ClientService::household_enabled() && ClientService::can_manage( $actor_client_id, $client_id );
 	}
 
 	/**
@@ -453,7 +801,7 @@ final class WaiverService {
 		foreach ( WaiverComplianceService::waivers_owed_by( $client_id ) as $waiver_id ) {
 			$waiver_id = (int) $waiver_id;
 
-			if ( self::is_form_backed( $waiver_id ) ) {
+			if ( self::delegates_to_form( $waiver_id ) ) {
 				continue;
 			}
 
@@ -489,13 +837,30 @@ final class WaiverService {
 	}
 
 	/**
-	 * Is this waiver signed by completing a form rather than by the ordinary
-	 * content+signature modal?
+	 * Does this waiver delegate its agreement to a Gather Grove Forms form?
 	 *
-	 * Requires BOTH the form and the page it lives on. A waiver naming a form
-	 * with nowhere to reach it cannot be signed at all, and answering true would
-	 * render a "Review & Sign" control that goes nowhere — so an incomplete
-	 * configuration reads as an ordinary waiver instead of a broken one.
+	 * 🔑 THE predicate for everything that decides HOW a waiver may be
+	 * satisfied: the checkout gates, the sign endpoint's refusal (409
+	 * `gg_waiver_form_required`), bulk signing and every agree-and-sign
+	 * surface. It asks only whether a form is named — the form PAGE is
+	 * optional and matters only for emailed / portal links
+	 * ({@see self::signing_url_for()}). A waiver naming a form is never
+	 * signed by a checkbox, whether or not it also names a page.
+	 */
+	public static function delegates_to_form( int $waiver_id ): bool {
+		return '' !== self::form_uuid( $waiver_id );
+	}
+
+	/**
+	 * Can this form waiver be reached by a LINK — does it name both a form and
+	 * the page that form is embedded on?
+	 *
+	 * ⚠ Not the "how is it signed" question — that is
+	 * {@see self::delegates_to_form()}. Before #307 a waiver naming a form but
+	 * no page read as an ORDINARY waiver, so the sign endpoint and bulk signing
+	 * would record a checkbox signature against its introduction. Now the page
+	 * only decides whether an emailed / portal link can be built; without one
+	 * the form is completed inline at checkout.
 	 */
 	public static function is_form_backed( int $waiver_id ): bool {
 		return '' !== self::form_uuid( $waiver_id ) && '' !== self::form_page_url( $waiver_id );

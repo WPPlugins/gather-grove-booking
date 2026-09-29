@@ -73,7 +73,10 @@ final class NotificationService {
 		add_action( 'gather_grove_invoice_paid',       [ $this, 'on_invoice_paid' ], 10, 1 );
 		add_action( 'gather_grove_waitlist_joined',    [ $this, 'on_waitlist_joined'   ], 10, 3 );
 		add_action( 'gather_grove_waitlist_promoted', [ $this, 'on_waitlist_promoted' ], 10, 1 );
-		add_action( 'gather_grove_session_cancelled',  [ $this, 'on_session_cancelled'  ], 10, 1 );
+		// 3 args (rule 172): ( $session_id, $reason, $result ). Registered with
+		// accepted_args = 1 until 1.201.0, so the reason never reached the
+		// client email.
+		add_action( 'gather_grove_session_cancelled',  [ $this, 'on_session_cancelled'  ], 10, 3 );
 		add_action( 'gather_grove_send_reminders',     [ $this, 'send_upcoming_reminders' ] );
 		// Instructor notification also waits for payment to settle — no point
 		// pinging the instructor about a pending booking that might be swept.
@@ -962,14 +965,42 @@ final class NotificationService {
 	}
 
 	/**
-	 * Fires on gather_grove_session_cancelled.
+	 * Fires on gather_grove_session_cancelled — only for a hook fired WITHOUT
+	 * SessionService::cancel_session() (rule 172).
 	 *
-	 * SessionCancelledEmail::send() loops over all confirmed bookings internally.
+	 * cancel_session() mails clients, instructors and the waitlist itself,
+	 * after the refunds, and passes its result as the third argument — so a
+	 * result here means the mail is already done (or deliberately suppressed).
+	 * For a bare hook, SessionService's priority-5 fallback has already
+	 * retired and refunded the bookings; mail its outcomes the same way.
 	 *
-	 * @param int $session_id  Row ID in gg_sessions.
+	 * @param int        $session_id Row ID in gg_sessions.
+	 * @param string     $reason     The canceller's reason ('' when none).
+	 * @param array|null $result     cancel_session()'s result, when it fired the hook.
 	 */
-	public function on_session_cancelled( int $session_id ): void {
-		( new SessionCancelledEmail( $session_id ) )->send();
+	public function on_session_cancelled( int $session_id, $reason = '', $result = null ): void {
+		if ( is_array( $result ) ) {
+			return;
+		}
+
+		$suppress_key = SessionCancelNotifier::SUPPRESS_PREFIX . $session_id;
+		if ( get_transient( $suppress_key ) ) {
+			delete_transient( $suppress_key );
+			return;
+		}
+
+		$fallback = SessionService::fallback_result( $session_id );
+		if ( null === $fallback ) {
+			// Nothing retired (SessionService not booted): the old behaviour —
+			// every confirmed booking, with the reason, no money line.
+			( new SessionCancelledEmail( $session_id, (string) $reason ) )->send();
+			return;
+		}
+
+		$fallback['reason'] = (string) $reason;
+		SessionCancelNotifier::notify_clients( $fallback );
+		SessionCancelNotifier::notify_instructors( [ $fallback ], (string) $reason, (int) get_current_user_id() );
+		SessionCancelNotifier::notify_waitlist( [ $fallback ], (string) $reason );
 	}
 
 	// -------------------------------------------------------------------------

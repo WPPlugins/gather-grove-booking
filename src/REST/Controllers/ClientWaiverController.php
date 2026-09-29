@@ -343,7 +343,10 @@ final class ClientWaiverController {
 			$inline_waivers = [];
 			$linked_waivers = [];
 			foreach ( $waivers as $waiver ) {
-				if ( ! empty( $waiver['form_backed'] ) && '' !== (string) ( $waiver['form_url'] ?? '' ) ) {
+				if ( ! empty( $waiver['form_backed'] ) ) {
+					// A form waiver is NEVER in the agree block, link or not
+					// (#307): with no form page configured it is completed at
+					// checkout instead, and says so below.
 					$linked_waivers[] = $waiver;
 				} else {
 					$inline_waivers[] = $waiver;
@@ -358,9 +361,13 @@ final class ClientWaiverController {
 							<h3><?php echo esc_html( (string) $waiver['title'] ); ?></h3>
 							<?php echo wp_kses_post( (string) $waiver['content'] ); ?>
 							<p>
-								<a class="gg-booking-btn" href="<?php echo esc_url( (string) $waiver['form_url'] ); ?>">
-									<?php esc_html_e( 'Review & Sign', 'gather-grove-booking' ); ?>
-								</a>
+								<?php if ( '' !== (string) ( $waiver['form_url'] ?? '' ) ) : ?>
+									<a class="gg-booking-btn" href="<?php echo esc_url( (string) $waiver['form_url'] ); ?>">
+										<?php esc_html_e( 'Review & Sign', 'gather-grove-booking' ); ?>
+									</a>
+								<?php else : ?>
+									<?php esc_html_e( 'This one is completed as a short form the next time you book.', 'gather-grove-booking' ); ?>
+								<?php endif; ?>
 							</p>
 						</div>
 					<?php endforeach; ?>

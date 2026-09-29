@@ -61,6 +61,39 @@ final class WaiversController {
 			],
 		] );
 
+		// Inline form waivers (#308): the checkout fetches a form waiver's form
+		// here and renders it in place of the agree-and-sign step. Public like
+		// the booking routes (a guest has no session); it returns only what the
+		// form's public embed would, plus — for a signed-in guardian booking a
+		// member they manage — the household link that names that member.
+		register_rest_route( self::NAMESPACE, '/waivers/(?P<id>\d+)/form', [
+			[
+				'methods'             => \WP_REST_Server::READABLE,
+				'callback'            => [ $this, 'get_form' ],
+				'permission_callback' => '__return_true',
+				'args'                => [
+					'id' => [
+						'validate_callback' => fn( $v ) => is_numeric( $v ) && (int) $v > 0,
+						'sanitize_callback' => 'absint',
+					],
+					'book_for_client_id' => [
+						'required'          => false,
+						'sanitize_callback' => 'absint',
+						'default'           => 0,
+					],
+					// The email a GUEST typed at checkout. Carried into the
+					// entry as `gg_signer_email` and pre-filled into the form's
+					// email field(s), so a form with no email question can
+					// still be redeemed (WaiverService::entry_refusal()).
+					'email' => [
+						'required'          => false,
+						'sanitize_callback' => 'sanitize_email',
+						'default'           => '',
+					],
+				],
+			],
+		] );
+
 		register_rest_route( self::NAMESPACE, '/waivers/(?P<id>\d+)', [
 			[
 				'methods'             => \WP_REST_Server::READABLE,
@@ -74,6 +107,109 @@ final class WaiversController {
 				],
 			],
 		] );
+	}
+
+	/**
+	 * GET /gather-grove/v1/waivers/{id}/form — a form waiver's form, rendered
+	 * for checkout: `{waiver_id, form_uuid, html}`.
+	 *
+	 * The shortcode carries `gg_waiver_id` (so the entry names the waiver it
+	 * was filled in for — WaiverService::redeem_form_entries() checks it) and
+	 * `gg_host=checkout` (Forms suppresses outcome / payment redirects). A
+	 * signed-in guardian booking a member they can_manage() also gets the
+	 * household link (`gg_for` + token), so the entry names the member.
+	 * Guests never do (#307).
+	 */
+	public function get_form( \WP_REST_Request $request ): \WP_REST_Response|\WP_Error {
+		if ( \GatherGrove\Booking\Utilities\RateLimiter::exceeded( 'waiver_form', 30, 300 ) ) {
+			return new \WP_Error(
+				'gg_rate_limited',
+				__( 'Too many requests. Please wait a moment and try again.', 'gather-grove-booking' ),
+				[ 'status' => 429 ]
+			);
+		}
+
+		$waiver_id = absint( $request['id'] );
+		$post      = get_post( $waiver_id );
+
+		if ( null === $post
+			|| 'ggrove_waiver' !== $post->post_type
+			|| 'publish' !== $post->post_status
+			|| '1' !== get_post_meta( $waiver_id, 'gg_waiver_active', true )
+			|| ! WaiverService::delegates_to_form( $waiver_id )
+		) {
+			return new \WP_Error(
+				'gg_waiver_not_found',
+				__( 'Waiver not found.', 'gather-grove-booking' ),
+				[ 'status' => 404 ]
+			);
+		}
+
+		$status = \GatherGrove\Booking\Services\FormsBridge::waiver_form_status( $waiver_id );
+		if ( \GatherGrove\Booking\Services\FormsBridge::STATUS_OK !== $status ) {
+			return WaiverService::rest_waiver_unavailable_error( [ $waiver_id => $status ] );
+		}
+
+		$extra      = [];
+		$book_for   = absint( $request->get_param( 'book_for_client_id' ) );
+		$link_ready = false !== has_filter( 'gather_grove/forms/submission_context' );
+		if ( $book_for > 0 && $link_ready && WaiverService::may_receive_form_link( $book_for ) ) {
+			$extra = \GatherGrove\Booking\Services\ChildFormLinkBridge::link_params( $book_for );
+		}
+
+		// Guests only: a signed-in person is identified by their session, and
+		// their signer email is checked against their account by
+		// FormWaiverBridge — never taken from here.
+		$signer_email = '';
+		$typed        = strtolower( trim( (string) $request->get_param( 'email' ) ) );
+		if ( WaiverService::authenticated_user_id() <= 0 && '' !== $typed && is_email( $typed ) ) {
+			$signer_email = $typed;
+			$extra[ WaiverService::SIGNER_EMAIL_CONTEXT ] = $signer_email;
+		}
+
+		// Pre-fill the form's email question(s) with the checkout email through
+		// Forms' own seam (`gather_grove/forms/render_values`, keyed by field
+		// key). Registered for THIS render only. Still editable — which is why
+		// redeem compares the entry's email-field value when the form has one.
+		$prefill = null;
+		if ( '' !== $signer_email ) {
+			$prefill = static function ( $values, $form, $context ) use ( $waiver_id, $signer_email ) {
+				$values  = (array) $values;
+				$context = (array) $context;
+				if ( absint( $context['gg_waiver_id'] ?? 0 ) !== $waiver_id ) {
+					return $values;
+				}
+				foreach ( \GatherGrove\Booking\Services\FormsBridge::email_field_keys( $form ) as $key ) {
+					if ( ! isset( $values[ $key ] ) || '' === (string) $values[ $key ] ) {
+						$values[ $key ] = $signer_email;
+					}
+				}
+				return $values;
+			};
+			add_filter( 'gather_grove/forms/render_values', $prefill, 20, 3 );
+		}
+
+		$html = (string) do_shortcode(
+			\GatherGrove\Booking\Services\FormsBridge::checkout_shortcode( $waiver_id, $extra )
+		);
+
+		if ( null !== $prefill ) {
+			remove_filter( 'gather_grove/forms/render_values', $prefill, 20 );
+		}
+
+		if ( '' === trim( $html ) ) {
+			return WaiverService::rest_waiver_unavailable_error( [ $waiver_id => \GatherGrove\Booking\Services\FormsBridge::STATUS_FORM_MISSING ] );
+		}
+
+		$response = new \WP_REST_Response( [
+			'waiver_id' => $waiver_id,
+			'form_uuid' => WaiverService::form_uuid( $waiver_id ),
+			'html'      => $html,
+		], 200 );
+		// Per-visitor (Turnstile, the household link): never cache.
+		$response->header( 'Cache-Control', 'no-store, private' );
+
+		return $response;
 	}
 
 	/**
@@ -98,6 +234,19 @@ final class WaiversController {
 
 		if ( '' === $version ) {
 			return new \WP_Error( 'missing_version', __( 'Version is required.', 'gather-grove-booking' ), [ 'status' => 400 ] );
+		}
+
+		// #307 B: a waiver that delegates to a form is satisfied ONLY by a
+		// matching Forms entry. Its text here is an introduction, not the
+		// agreement, so an agree-and-sign POST would attest to nothing while
+		// marking the person compliant. Refused before any identity work, for
+		// members and guests alike.
+		if ( WaiverService::delegates_to_form( $waiver_id ) ) {
+			return new \WP_Error(
+				'gg_waiver_form_required',
+				__( 'This waiver is signed by completing its form.', 'gather-grove-booking' ),
+				[ 'status' => 409 ]
+			);
 		}
 
 		if ( is_user_logged_in() ) {

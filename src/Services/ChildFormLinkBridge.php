@@ -292,24 +292,46 @@ final class ChildFormLinkBridge {
 	 * @param int    $client_id The client the link is about (usually a dependent).
 	 */
 	public static function form_url( string $page_url, int $client_id ): string {
-		if ( '' === $page_url || $client_id <= 0 ) {
+		if ( '' === $page_url ) {
 			return '';
+		}
+
+		$params = self::link_params( $client_id );
+		if ( [] === $params ) {
+			return '';
+		}
+
+		$params[ self::PARAM_TOKEN ] = rawurlencode( $params[ self::PARAM_TOKEN ] );
+
+		return add_query_arg( $params, $page_url );
+	}
+
+	/**
+	 * The raw `gg_for` / `gg_for_token` pair addressing a form embed to a
+	 * client, or [] when the client does not exist. Used by form_url() and,
+	 * as shortcode atts, by the inline checkout form (#308) for a managed
+	 * household member — the submit half re-verifies the token exactly as it
+	 * does for a link.
+	 *
+	 * 🚨 A permanent credential: callers must have already decided the
+	 * requester may hold it ({@see WaiverService::may_receive_form_link()}).
+	 *
+	 * @return array<string, int|string>
+	 */
+	public static function link_params( int $client_id ): array {
+		if ( $client_id <= 0 ) {
+			return [];
 		}
 
 		$client = self::find_client( $client_id );
 		if ( null === $client ) {
-			return '';
+			return [];
 		}
 
-		return add_query_arg(
-			[
-				self::PARAM_CLIENT => (int) $client->id,
-				self::PARAM_TOKEN  => rawurlencode(
-					ClientWaiverController::generate_token( (int) $client->id, (string) $client->created_at )
-				),
-			],
-			$page_url
-		);
+		return [
+			self::PARAM_CLIENT => (int) $client->id,
+			self::PARAM_TOKEN  => ClientWaiverController::generate_token( (int) $client->id, (string) $client->created_at ),
+		];
 	}
 
 	/**

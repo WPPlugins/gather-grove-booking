@@ -293,15 +293,17 @@ final class SessionGenerator {
 			return 0;
 		}
 
-		// Per-block MAX anchor. Excluding 'archived' and 'cancelled' matches
-		// the class-level behaviour: trashed-and-restored sessions stay tagged
-		// archived and must not be used as the regeneration anchor.
+		// Per-block MAX anchor (rules 14 + 172). 'cancelled' COUNTS: a
+		// cancelled last date used to drop out of the anchor, so the next run
+		// started from the date before it and re-inserted it as scheduled —
+		// the class the studio had just cancelled came back. 'archived' stays
+		// out: trashed-and-restored sessions must not anchor regeneration.
 		$max_start = $wpdb->get_var(
 			$wpdb->prepare(
 				"SELECT MAX(start_datetime) FROM %i
 				 WHERE class_id = %d
 				   AND schedule_block_id = %s
-				   AND status IN ( 'scheduled', 'completed', 'postponed' )",
+				   AND status IN ( 'scheduled', 'completed', 'postponed', 'cancelled' )",
 				DbTables::sessions(),
 				$class_id,
 				$block_id
@@ -403,6 +405,17 @@ final class SessionGenerator {
 			);
 			return 0;
 		}
+
+		// Rule 172: never re-create a slot this class already has (in ANY
+		// status but archived — a cancelled date stays cancelled, even when
+		// another block or a re-saved block produced it), and never create
+		// one that has already started (a past ONCE / start-date block used
+		// to re-insert its date on every run).
+		$occurrences = self::fresh_occurrences(
+			$occurrences,
+			$this->taken_starts( $class_id, DateTimeHelper::format_for_db( $from ) ),
+			$now
+		);
 
 		// Insert each occurrence. Rows with is_overridden = 1 are never
 		// touched by the generator. Because this method only INSERTs new rows
@@ -575,14 +588,18 @@ final class SessionGenerator {
 		}
 
 		// ------------------------------------------------------------------
-		// Idempotency: skip when N sessions already exist.
+		// Idempotency: skip when N sessions already exist. A cancelled date
+		// COUNTS (rule 172) — it is one of the course's N, not a gap to
+		// refill; counting only live rows made the next run append a make-up
+		// date nobody was booked into (or, for the last date, re-create the
+		// cancelled one).
 		// ------------------------------------------------------------------
 		$existing = (int) $wpdb->get_var(
 			$wpdb->prepare(
 				"SELECT COUNT(*) FROM %i
 				 WHERE class_id = %d
 				   AND schedule_block_id = %s
-				   AND status IN ( 'scheduled', 'completed', 'postponed' )",
+				   AND status IN ( 'scheduled', 'completed', 'postponed', 'cancelled' )",
 				DbTables::sessions(),
 				$class_id,
 				'course'
@@ -599,36 +616,28 @@ final class SessionGenerator {
 		}
 
 		// ------------------------------------------------------------------
-		// Generation window. Start either from the day after the latest
-		// existing session (resume mid-course) or from course_start_date.
-		// Generate forward enough to capture `needed` occurrences.
+		// Generation window (rule 172). The course's dates are the FIRST N
+		// occurrences of its rule from course_start_date — a fixed list, so a
+		// re-run can only fill a canonical date that is missing, never walk
+		// past the end. Each candidate is kept only when it is later than
+		// the latest session on file in ANY status but archived (so a date
+		// moved earlier by hand is not re-created), is not already taken, and
+		// has not started yet.
 		// ------------------------------------------------------------------
 		$utc       = new \DateTimeZone( 'UTC' );
-		$max_start = $wpdb->get_var(
+		$max_start = (string) $wpdb->get_var(
 			$wpdb->prepare(
 				"SELECT MAX(start_datetime) FROM %i
 				 WHERE class_id = %d
 				   AND schedule_block_id = %s
-				   AND status IN ( 'scheduled', 'completed', 'postponed' )",
+				   AND status IN ( 'scheduled', 'completed', 'postponed', 'cancelled' )",
 				DbTables::sessions(),
 				$class_id,
 				'course'
 			)
 		);
 
-		if ( ! empty( $max_start ) ) {
-			try {
-				$from = DateTimeHelper::add_days(
-					DateTimeHelper::from_db( $max_start ),
-					1
-				)->setTime( 0, 0, 0 );
-			} catch ( \RuntimeException $e ) {
-				$from = ( new \DateTimeImmutable( $course_start_raw, $utc ) )->setTime( 0, 0, 0 );
-			}
-		} else {
-			$from = ( new \DateTimeImmutable( $course_start_raw, $utc ) )->setTime( 0, 0, 0 );
-		}
-
+		$from  = ( new \DateTimeImmutable( $course_start_raw, $utc ) )->setTime( 0, 0, 0 );
 		// Walk forward up to ~3 years. Caps the search window so a
 		// misconfigured rule (e.g. WEEKLY with no byday) cannot loop forever.
 		$until = DateTimeHelper::add_days( $from, 3 * 365 )->setTime( 23, 59, 59 );
@@ -647,7 +656,19 @@ final class SessionGenerator {
 			return 0;
 		}
 
-		// Take only `needed` to honour total_sessions cap exactly.
+		// The canonical N dates, then only those after the anchor.
+		$occurrences = array_slice( $occurrences, 0, $total_sessions );
+		if ( '' !== $max_start ) {
+			$occurrences = array_values( array_filter(
+				$occurrences,
+				static fn( \DateTimeImmutable $o ): bool => DateTimeHelper::format_for_db( $o ) > $max_start
+			) );
+		}
+		$occurrences = self::fresh_occurrences(
+			$occurrences,
+			$this->taken_starts( $class_id, DateTimeHelper::format_for_db( $from ) ),
+			DateTimeHelper::now_utc()
+		);
 		$occurrences = array_slice( $occurrences, 0, $needed );
 
 		// ------------------------------------------------------------------
@@ -864,14 +885,20 @@ final class SessionGenerator {
 				continue;
 			}
 
-			// Idempotency: skip if this exact slot already has a course
-			// row for this class. Studios who edit a saved class to add a
-			// new date won't double-insert existing sessions.
+			// Rule 172: never create a date that has already started — a
+			// past custom date used to come back whenever its row was gone.
+			if ( $start_u < $now_for_db ) {
+				continue;
+			}
+
+			// Idempotency: skip if this class already has a session at this
+			// exact start, in ANY status (a cancelled date stays cancelled)
+			// and under any block id. Studios who edit a saved class to add
+			// a new date won't double-insert existing sessions.
 			$existing_id = (int) $wpdb->get_var(
 				$wpdb->prepare(
 					"SELECT id FROM %i
 					 WHERE class_id = %d
-					   AND schedule_block_id = 'course'
 					   AND start_datetime = %s
 					 LIMIT 1",
 					$sessions,
@@ -965,6 +992,60 @@ final class SessionGenerator {
 		);
 
 		return $inserted;
+	}
+
+	/**
+	 * Start times (UTC, 'Y-m-d H:i:s') this class already has on or after
+	 * $from_utc, in any status except archived (rule 172). One query per
+	 * block/course pass rather than one per occurrence.
+	 *
+	 * @return array<string, true> Set keyed by start_datetime.
+	 */
+	private function taken_starts( int $class_id, string $from_utc ): array {
+		global $wpdb;
+
+		$starts = $wpdb->get_col(
+			$wpdb->prepare(
+				"SELECT start_datetime FROM %i
+				 WHERE class_id = %d
+				   AND start_datetime >= %s
+				   AND status <> 'archived'",
+				DbTables::sessions(),
+				$class_id,
+				$from_utc
+			)
+		);
+
+		$set = [];
+		foreach ( (array) $starts as $start ) {
+			$set[ (string) $start ] = true;
+		}
+		return $set;
+	}
+
+	/**
+	 * The occurrences the generator may insert (rule 172): drops any whose
+	 * start is already taken for the class and any that has already started.
+	 * Pure — the unit tests drive it directly.
+	 *
+	 * @param \DateTimeImmutable[] $occurrences UTC occurrences from the rule.
+	 * @param array<string, true>  $taken       taken_starts() set.
+	 * @param \DateTimeImmutable   $now         Current time, UTC.
+	 *
+	 * @return \DateTimeImmutable[]
+	 */
+	public static function fresh_occurrences( array $occurrences, array $taken, \DateTimeImmutable $now ): array {
+		$now_db = DateTimeHelper::format_for_db( $now );
+		$out    = [];
+		foreach ( $occurrences as $occurrence ) {
+			$start = DateTimeHelper::format_for_db( $occurrence );
+			if ( $start < $now_db || isset( $taken[ $start ] ) ) {
+				continue;
+			}
+			$taken[ $start ] = true; // Two blocks producing one slot → one row.
+			$out[]           = $occurrence;
+		}
+		return $out;
 	}
 
 	/**

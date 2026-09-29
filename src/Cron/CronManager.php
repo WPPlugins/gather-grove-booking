@@ -245,6 +245,13 @@ final class CronManager {
 		// and the app tier it feeds is free by decision (PWA spec §10 Q4).
 		add_action( self::HOOK_SESSION_REMINDERS, [ \GatherGrove\Booking\Services\SessionReminders::class, 'sweep' ] );
 
+		// Studio closures (1.202.0, rule 173) — free in both builds. The batch
+		// callback runs in a LATER Action Scheduler request, so it is
+		// registered on this 'init' boot like the webhook worker above; the
+		// hourly reminder tick is kept to exactly one chain by
+		// JobRunner::ensure_recurring() on wp_loaded (schedule_events()).
+		\GatherGrove\Booking\Services\ClosureService::register_hooks();
+
 		// Schedule the events on wp_loaded (cron_schedules filter must fire
 		// before wp_schedule_event so the custom interval is available).
 		add_action( 'wp_loaded', [ $this, 'schedule_events' ] );
@@ -364,6 +371,11 @@ final class CronManager {
 		if ( ! wp_next_scheduled( self::HOOK_DEMO_RESET ) ) {
 			wp_schedule_event( time(), 'daily', self::HOOK_DEMO_RESET );
 		}
+
+		// Closure day-before reminders: an Action Scheduler recurring chain,
+		// converged by JobRunner::ensure_recurring() (never the leaky
+		// is_scheduled() guard).
+		\GatherGrove\Booking\Services\ClosureService::ensure_schedules();
 	}
 
 	/**
@@ -424,6 +436,9 @@ final class CronManager {
 		wp_clear_scheduled_hook( self::HOOK_RELEASE_ALT_PAYMENTS );
 		ReminderDispatcher::deactivate();
 		InstructorDigestDispatcher::deactivate();
+		if ( class_exists( \GatherGrove\Core\Async\JobRunner::class ) ) {
+			\GatherGrove\Core\Async\JobRunner::cancel( \GatherGrove\Booking\Services\ClosureService::HOOK_REMINDERS, [], \GatherGrove\Booking\Services\ClosureService::GROUP );
+		}
 	}
 
 	/**

@@ -909,7 +909,18 @@
 			// and a guest on a waiver-required service could never book (#180).
 			var gate = ( body && body.data ) || {};
 			if ( 'gg_waiver_required' === code && gate.waivers && gate.waivers.length && state.lastPayload ) {
-				startWaiverFlow( gate.waivers, ( gate.data && gate.data.sign_token ) || gate.sign_token || '' );
+				// #310: a guest bundle purchase created the account before the
+				// gate; the replay proves it is this checkout's own by echoing
+				// the gate's sign token.
+				var apptSignToken = ( gate.data && gate.data.sign_token ) || gate.sign_token || '';
+				if ( 'purchase_package' === state.lastPayload.payment_method && apptSignToken ) {
+					state.lastPayload.sign_token = apptSignToken;
+				}
+				startWaiverFlow(
+					gate.waivers,
+					( gate.data && gate.data.sign_token ) || gate.sign_token || '',
+					( gate.data && gate.data.entry_refusals ) || gate.entry_refusals || {}
+				);
 				return;
 			}
 
@@ -942,13 +953,16 @@
 		 * class flow's renderWaiverSigningInto() (gather-grove-booking.js) —
 		 * same markup classes so the shared stylesheet applies — but lives here
 		 * because that bundle is not enqueued on appointment pages and rule 81
-		 * keeps the IIFEs self-contained.
+		 * keeps the IIFEs self-contained. The form-waiver step itself is the
+		 * shared window.GGWaiverFormStep (gg-booking-waiver-form.js, #308).
 		 *
-		 * @param {Array}  waivers   [{id, title, content, version, form_backed, form_url}]
+		 * @param {Array}  waivers   [{id, title, content, version, form_backed, form_uuid}]
 		 * @param {string} signToken Server-issued credential authorising a
 		 *                           logged-out signature ('' when logged in).
+		 * @param {Object} refusals  data.entry_refusals — why a presented form
+		 *                           entry was refused, {waiverId: code}.
 		 */
-		function startWaiverFlow( waivers, signToken ) {
+		function startWaiverFlow( waivers, signToken, refusals ) {
 			var flowEl = root.querySelector( '.gg-booking-appointment-waiver-flow' );
 			if ( ! flowEl ) {
 				flowEl = document.createElement( 'div' );
@@ -962,20 +976,26 @@
 			if ( bookPanel ) { bookPanel.style.display = 'none'; }
 			showFeedback( '', false );
 
-			// A form-backed waiver is signed by completing a Forms form, not by
-			// ticking a box — its content is only an introduction. Those are
-			// listed last as links; no replay, the person books again after.
-			var pending    = [];
-			var formBacked = [];
-			waivers.forEach( function ( w ) {
-				if ( w && w.form_backed && w.form_url ) {
-					formBacked.push( w );
-				} else if ( w && w.id ) {
-					pending.push( w );
-				}
-			} );
+			// A form waiver (form_backed) is completed as a form, never by
+			// ticking a box — its content is only an introduction (#307). Since
+			// #308 it is a step of this flow: the form renders here and the
+			// booking replays with `waiver_entries` once it is submitted.
+			var pending    = ( waivers || [] ).filter( function ( w ) { return w && w.id; } );
+			var payload    = state.lastPayload || {};
+			// Rides the replayed payload (set in finish()): it is also the
+			// loop guard's memory of which entries were already sent.
+			var entries    = payload.waiver_entries || [];
+			var formStep   = window.GGWaiverFormStep;
+			var i18n       = config.i18n || {};
+			var isLoggedIn = ( undefined !== config.isLoggedIn ) ? !! config.isLoggedIn : ! payload.guest_email;
+			var activeStep = null;
 
 			function finish() {
+				if ( entries.length ) {
+					payload.waiver_entries = entries;
+				} else {
+					delete payload.waiver_entries;
+				}
 				if ( flowEl.parentNode ) { flowEl.parentNode.removeChild( flowEl ); }
 				if ( bookPanel ) { bookPanel.style.display = 'block'; }
 				state.busy = true;
@@ -984,44 +1004,85 @@
 				sendBooking( state.lastPayload );
 			}
 
-			function showFormBacked() {
+			// Back to the book panel with everything as it was: the gate refused
+			// before any seat or charge.
+			function leave() {
+				if ( activeStep ) {
+					activeStep.destroy();
+					activeStep = null;
+				}
+				entries.length = 0;
+				delete payload.waiver_entries;
+				if ( flowEl.parentNode ) { flowEl.parentNode.removeChild( flowEl ); }
+				if ( bookPanel ) { bookPanel.style.display = 'block'; }
+				state.busy = false;
+				setBookBusy( false );
+			}
+
+			function showStopped( message ) {
 				flowEl.innerHTML = '';
-				var titleEl = document.createElement( 'h3' );
-				titleEl.className   = 'gg-booking-waiver-title';
-				titleEl.textContent = 'One more thing before you book';
-				var introEl = document.createElement( 'p' );
-				introEl.className   = 'gg-booking-waiver-form-intro';
-				introEl.textContent = 'Please complete the following, then come back and finish your booking.';
-				flowEl.appendChild( titleEl );
-				flowEl.appendChild( introEl );
-				formBacked.forEach( function ( waiver ) {
-					var row  = document.createElement( 'div' );
-					row.className = 'gg-booking-waiver-form-item';
-					var name = document.createElement( 'strong' );
-					name.textContent = waiver.title;
-					var link = document.createElement( 'a' );
-					link.className   = 'gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-waiver-form-link';
-					link.href        = waiver.form_url;
-					link.target      = '_blank';
-					link.rel         = 'noopener';
-					link.textContent = 'Open the form';
-					row.appendChild( name );
-					row.appendChild( link );
-					flowEl.appendChild( row );
+				var msgEl = document.createElement( 'p' );
+				msgEl.className   = 'gg-booking-waiver-form-stopped';
+				msgEl.setAttribute( 'role', 'alert' );
+				msgEl.textContent = message;
+				var backBtn = document.createElement( 'button' );
+				backBtn.type        = 'button';
+				backBtn.className   = 'gg-booking-btn gg-booking-btn--secondary gg-booking-waiver-form-back';
+				backBtn.textContent = i18n.waiverFormBack || 'Back';
+				backBtn.addEventListener( 'click', leave );
+				flowEl.appendChild( msgEl );
+				flowEl.appendChild( backBtn );
+				backBtn.focus();
+			}
+
+			function showFormWaiver( waiver ) {
+				if ( ! formStep ) {
+					showStopped( i18n.waiverFormUnavailable || 'This class needs a waiver we can\u2019t show right now. Please contact the studio.' );
+					return;
+				}
+
+				var decision = formStep.plan( waiver, entries, { email: payload.guest_email || '', isLoggedIn: isLoggedIn } );
+				if ( decision.action === 'reused' ) {
+					showNext();
+					return;
+				}
+				if ( decision.action === 'refused' ) {
+					// Loop guard: the entry just sent was refused — stop, say
+					// why, offer Back. Never re-show the form automatically.
+					showStopped( formStep.refusalMessage( ( refusals || {} )[ waiver.id ], i18n ) );
+					return;
+				}
+
+				activeStep = formStep.render( flowEl, {
+					waiver:          waiver,
+					restUrl:         restUrl,
+					nonce:           nonce,
+					bookForClientId: payload.book_for_client_id || 0,
+					email:           isLoggedIn ? '' : ( payload.guest_email || '' ),
+					i18n:            i18n,
+					onBack:          leave,
+					onSubmitted:     function ( entryUuid ) {
+						activeStep = null;
+						entries.push( { waiver_id: Number( waiver.id ), entry_uuid: entryUuid, source: 'fresh' } );
+						if ( ! isLoggedIn && payload.guest_email ) {
+							formStep.remember( waiver.id, waiver.form_uuid || '', entryUuid, payload.guest_email );
+						}
+						showNext();
+					}
 				} );
 			}
 
 			function showNext() {
 				if ( pending.length === 0 ) {
-					if ( formBacked.length ) {
-						showFormBacked();
-						return;
-					}
 					finish();
 					return;
 				}
 
 				var waiver = pending.shift();
+				if ( waiver.form_backed ) {
+					showFormWaiver( waiver );
+					return;
+				}
 				flowEl.innerHTML = '';
 
 				var titleEl = document.createElement( 'h3' );

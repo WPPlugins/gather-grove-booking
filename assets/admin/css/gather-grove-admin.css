@@ -4837,3 +4837,88 @@ select.large-text {
 	padding: var( --gg-space-2, 8px );
 	background: var( --gg-color-background );
 }
+
+/* ----------------------------------------------------------------------- */
+/* Sessions → Closures (1.202.0, rule 173)                                  */
+/* ----------------------------------------------------------------------- */
+
+.gg-closure-steps {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var( --gg-space-2, 8px );
+	margin: var( --gg-space-3, 12px ) 0 var( --gg-space-4, 16px );
+	padding: 0;
+	list-style: none;
+	counter-reset: gg-closure-step;
+}
+
+.gg-closure-steps__step {
+	counter-increment: gg-closure-step;
+	margin: 0;
+	padding: 4px 12px;
+	border: 1px solid var( --gg-color-border );
+	border-radius: 999px;
+	color: var( --gg-color-text-muted );
+	background: var( --gg-color-surface );
+	font-size: 12px;
+}
+
+.gg-closure-steps__step::before {
+	content: counter( gg-closure-step ) ". ";
+}
+
+.gg-closure-steps__step.is-done {
+	color: var( --gg-color-success );
+	border-color: var( --gg-color-success );
+}
+
+.gg-closure-steps__step.is-current {
+	color: var( --gg-color-primary-strong );
+	border-color: var( --gg-color-primary );
+	background: var( --gg-color-primary-soft );
+	font-weight: var( --gg-type-weight-semibold, 600 );
+}
+
+.gg-closure-scope__list {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var( --gg-space-1, 4px ) var( --gg-space-4, 16px );
+	max-height: 200px;
+	overflow-y: auto;
+	margin: 0 0 var( --gg-space-3, 12px ) 24px;
+	padding: var( --gg-space-2, 8px );
+	border: 1px solid var( --gg-color-border );
+	border-radius: var( --gg-radius-sm, 3px );
+	background: var( --gg-color-background );
+}
+
+.gg-closure-day {
+	margin: var( --gg-space-4, 16px ) var( --gg-space-4, 16px ) var( --gg-space-2, 8px );
+	font-size: 14px;
+}
+
+.gg-closure-refund {
+	margin-top: var( --gg-space-3, 12px );
+}
+
+.gg-closure-refund legend {
+	font-weight: var( --gg-type-weight-semibold, 600 );
+}
+
+.gg-closure-progress__bar {
+	height: 10px;
+	border-radius: 999px;
+	background: var( --gg-color-border );
+	overflow: hidden;
+}
+
+.gg-closure-progress__bar span {
+	display: block;
+	height: 100%;
+	background: var( --gg-color-primary );
+	transition: width 0.4s ease;
+}
+
+.gg-closure-retry {
+	padding: var( --gg-space-3, 12px ) var( --gg-space-4, 16px );
+}

@@ -417,6 +417,72 @@ final class WaitlistService {
 	}
 
 	/**
+	 * Closes every open waitlist row on a session the studio cancelled
+	 * (1.201.0, rule 172).
+	 *
+	 * `waiting` and `notified` rows flip to `cancelled` in one conditional
+	 * UPDATE, so a pending offer's claim link stops working (the token check
+	 * requires `notified`) and the queue no longer lists a class that is not
+	 * happening. Nobody is promoted — there is no seat to offer. The rows are
+	 * returned so the caller can tell each person, once, that the class is off.
+	 *
+	 * @param int $session_id Row ID in gg_sessions.
+	 *
+	 * @return list<array{waitlist_id:int, client_id:int, guest_email:string, guest_name:string, status:string}>
+	 */
+	public function close_for_cancelled_session( int $session_id ): array {
+		global $wpdb;
+
+		if ( $session_id <= 0 ) {
+			return [];
+		}
+
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT id, client_id, guest_email, guest_name, status
+				 FROM %i
+				 WHERE session_id = %d
+				   AND status IN ( 'waiting', 'notified' )
+				 ORDER BY position ASC",
+				DbTables::waitlist(),
+				$session_id
+			)
+		);
+		if ( empty( $rows ) ) {
+			return [];
+		}
+
+		$wpdb->query(
+			$wpdb->prepare(
+				"UPDATE %i
+				 SET status = 'cancelled', updated_at = UTC_TIMESTAMP()
+				 WHERE session_id = %d
+				   AND status IN ( 'waiting', 'notified' )",
+				DbTables::waitlist(),
+				$session_id
+			)
+		);
+
+		$closed = [];
+		foreach ( (array) $rows as $row ) {
+			$closed[] = [
+				'waitlist_id' => (int) $row->id,
+				'client_id'   => (int) ( $row->client_id ?? 0 ),
+				'guest_email' => (string) ( $row->guest_email ?? '' ),
+				'guest_name'  => (string) ( $row->guest_name ?? '' ),
+				'status'      => (string) $row->status,
+			];
+		}
+
+		Logger::info( 'Waitlist closed on a cancelled session', [
+			'session_id' => $session_id,
+			'entries'    => count( $closed ),
+		] );
+
+		return $closed;
+	}
+
+	/**
 	 * Offers any seats a session now has open to the people waiting for it
 	 * (#255). Called after a studio edit that can raise capacity — Edit
 	 * Session, and a class save that applies capacity to upcoming sessions.

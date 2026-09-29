@@ -135,6 +135,9 @@ final class Installer {
 				zoom_meeting_id BIGINT UNSIGNED NULL,
 				virtual_url_source VARCHAR(20) NULL,
 				notes TEXT NULL,
+				cancellation_reason TEXT NULL,
+				cancelled_at DATETIME NULL,
+				cancelled_by BIGINT UNSIGNED NULL,
 				schedule_block_id VARCHAR(36) NULL,
 				course_lesson_id BIGINT UNSIGNED NULL,
 				cohort_id BIGINT UNSIGNED NULL,
@@ -926,6 +929,92 @@ final class Installer {
 				PRIMARY KEY  (id),
 				KEY idx_booking (booking_id),
 				KEY idx_client_package (client_package_id)
+			) ENGINE=InnoDB {$charset_collate};"
+		);
+
+		// -----------------------------------------------------------------------
+		// {prefix}gg_closures — "Closed for Business" (1.202.0, rule 173).
+		//
+		// One row per studio closure. The window is kept as the studio TYPED it:
+		// a local wall clock (`start_local` inclusive, `end_local` exclusive — an
+		// all-day closure of Jan 13 is 2027-01-13 00:00 → 2027-01-14 00:00) plus
+		// the `timezone` it was typed in. Each session is matched in ITS
+		// location's timezone, so a window never slides an hour across a DST
+		// change. `start_utc` / `end_utc` are that window read in `timezone`,
+		// kept only for cheap "what is coming up" lookups (reminders, portal).
+		// `scope` is JSON {"type":"all"|"locations"|"rooms"|"classes"|
+		// "instructors","ids":[…]}; `excluded_sessions` is the JSON list of
+		// session ids staff unticked on the preview; `counts` is the run's
+		// totals (bookings, people, money by destination, failures).
+		// -----------------------------------------------------------------------
+		dbDelta(
+			"CREATE TABLE " . DbTables::closures() . " (
+				id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+				uuid CHAR(36) NOT NULL DEFAULT '',
+				title VARCHAR(200) NOT NULL DEFAULT '',
+				reason TEXT NULL,
+				internal_note TEXT NULL,
+				start_local DATETIME NOT NULL,
+				end_local DATETIME NOT NULL,
+				timezone VARCHAR(64) NOT NULL DEFAULT '',
+				all_day TINYINT(1) NOT NULL DEFAULT 1,
+				start_utc DATETIME NULL,
+				end_utc DATETIME NULL,
+				scope TEXT NULL,
+				excluded_sessions TEXT NULL,
+				block_appointments TINYINT(1) NOT NULL DEFAULT 0,
+				refund_override VARCHAR(10) NOT NULL DEFAULT 'card',
+				status VARCHAR(20) NOT NULL DEFAULT 'draft',
+				counts TEXT NULL,
+				created_by BIGINT UNSIGNED NULL,
+				started_at DATETIME NULL,
+				completed_at DATETIME NULL,
+				notice_sent_at DATETIME NULL,
+				reminder_sent_at DATETIME NULL,
+				lifted_at DATETIME NULL,
+				lifted_by BIGINT UNSIGNED NULL,
+				created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+				updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+				PRIMARY KEY  (id),
+				KEY idx_status (status),
+				KEY idx_window (start_utc,end_utc)
+			) ENGINE=InnoDB {$charset_collate};"
+		);
+
+		// -----------------------------------------------------------------------
+		// {prefix}gg_closure_items — what a closure did (1.202.0, rule 173).
+		//
+		// A session row (`booking_id` = 0, action `cancel_session`) per session
+		// the closure takes out, written `pending` on confirm and flipped to
+		// `done` / `failed` by the batch that cancels it; then one row per
+		// booking that cancel retired (`booking_retired`, or
+		// `course_date_dropped` for an enrollment-course seat — the course
+		// carries on). `outcome` is JSON: for a session row the
+		// cancel_session() result the closing messages are composed from, for a
+		// booking row its money outcome. `booking_id` is NOT NULL DEFAULT 0 on
+		// purpose: MySQL lets a UNIQUE key hold any number of NULLs, and this
+		// key is what makes a re-run or a retry idempotent. `notified_at` is
+		// stamped once the closing messages covered the row, so a retry after a
+		// partial failure never mails anyone twice.
+		// -----------------------------------------------------------------------
+		dbDelta(
+			"CREATE TABLE " . DbTables::closure_items() . " (
+				id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+				closure_id BIGINT UNSIGNED NOT NULL,
+				session_id BIGINT UNSIGNED NOT NULL,
+				booking_id BIGINT UNSIGNED NOT NULL DEFAULT 0,
+				action VARCHAR(30) NOT NULL DEFAULT 'cancel_session',
+				outcome LONGTEXT NULL,
+				status VARCHAR(10) NOT NULL DEFAULT 'pending',
+				error TEXT NULL,
+				attempts SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+				notified_at DATETIME NULL,
+				created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+				updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+				PRIMARY KEY  (id),
+				UNIQUE KEY closure_session_booking (closure_id,session_id,booking_id),
+				KEY idx_closure_status (closure_id,status),
+				KEY idx_session (session_id)
 			) ENGINE=InnoDB {$charset_collate};"
 		);
 	}

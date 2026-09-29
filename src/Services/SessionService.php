@@ -30,27 +30,49 @@ final class SessionService {
 			[ $this, 'handle_generate_for_class' ]
 		);
 
-		// Studio cancelled a session → give every booking back what it used
-		// (1.183.0). Priority 100 = after SessionCancelledEmail (priority 10),
-		// which finds its recipients among the CONFIRMED bookings. A hook, not
-		// a call inside cancel_session(), because four different places
-		// cancel a session (this service, the Sessions admin page, the class
-		// post type, the series cancel) and every one fires this action.
-		add_action( 'gather_grove_session_cancelled', [ $this, 'retire_bookings_after_cancel' ], 100, 2 );
+		// Safety net for code that fires `gather_grove_session_cancelled`
+		// itself instead of calling cancel_session() (third-party code, or a
+		// path this plugin has not converged yet). Priority 5 = BEFORE every
+		// notification listener, so the bookings are retired and refunded
+		// before anyone is told where their money went (rule 172). A no-op
+		// when cancel_session() fired the hook — it passes its result as the
+		// third argument, and it has already done the work.
+		add_action( 'gather_grove_session_cancelled', [ $this, 'retire_bookings_after_cancel' ], 5, 3 );
 	}
 
 	/**
-	 * Handler for gather_grove_session_cancelled (priority 100). Idempotent:
-	 * paths that already cancelled their bookings leave nothing to retire.
+	 * Handler for gather_grove_session_cancelled (priority 5) — the fallback
+	 * for a hook fired without cancel_session(). Idempotent: a session whose
+	 * bookings are already retired leaves nothing to do.
 	 *
-	 * @param int    $session_id Cancelled session.
-	 * @param string $reason     Optional reason from the canceller.
+	 * @param int        $session_id Cancelled session.
+	 * @param string     $reason     Optional reason from the canceller.
+	 * @param array|null $result     cancel_session()'s result, when it fired the hook.
 	 */
-	public function retire_bookings_after_cancel( int $session_id, $reason = '' ): void {
-		( new BookingService() )->retire_bookings_for_cancelled_session(
+	public function retire_bookings_after_cancel( int $session_id, $reason = '', $result = null ): void {
+		if ( is_array( $result ) ) {
+			return;
+		}
+
+		self::$fallback_results[ $session_id ] = $this->complete_cancellation(
 			$session_id,
-			'' !== (string) $reason ? (string) $reason : __( 'Session cancelled by the studio', 'gather-grove-booking' )
+			(string) $reason,
+			[ 'source' => 'hook' ]
 		);
+	}
+
+	/**
+	 * Results of fallback cancellations in this request, keyed by session ID,
+	 * so NotificationService can mail the outcomes for a hook fired without
+	 * cancel_session().
+	 *
+	 * @var array<int, array<string, mixed>>
+	 */
+	private static array $fallback_results = [];
+
+	/** The fallback result for $session_id in this request, or null. */
+	public static function fallback_result( int $session_id ): ?array {
+		return self::$fallback_results[ $session_id ] ?? null;
 	}
 
 	/**
@@ -70,62 +92,313 @@ final class SessionService {
 		( new SessionGenerator() )->generate_for_class( $class_id );
 	}
 
+	/** Default reason when the canceller gave none. */
+	public static function default_reason(): string {
+		return __( 'Cancelled by the studio', 'gather-grove-booking' );
+	}
+
 	/**
-	 * Cancels a single session and fires the cancellation hooks.
+	 * Cancels one session — THE canonical session cancel (rule 172).
 	 *
-	 * The shared cancellation path for every caller (admin Sessions page, the
-	 * instructor dashboard, future automations): flips status to 'cancelled' and
-	 * fires `gather_grove_session_cancelled` (NotificationService emails booked
-	 * clients; refund / cleanup listeners ride the same hook) plus the slash-style
-	 * `gather_grove/booking/session_cancelled` bridge (Courses / Communities).
+	 * Every path converges here: the Sessions page quick cancel, the series
+	 * cancel (cancel_sessions()), the instructor dashboard, a trashed class,
+	 * and 1.202.0's closures. In order:
 	 *
-	 * Idempotent: a missing or already-cancelled session is a no-op (returns
-	 * false), so a double-submit never double-fires the client notifications.
+	 *   1. flips the session to `cancelled` (or `archived` for a trashed
+	 *      class) with a conditional UPDATE and stores the reason in
+	 *      `sessions.cancellation_reason` — never in `notes`, the staff note;
+	 *   2. retires every live booking and returns what it used — card → card,
+	 *      studio credit, pack session, session credit, invoice voided
+	 *      (BookingService::retire_bookings_for_cancelled_session());
+	 *   3. closes the waitlist and withdraws an open sub request;
+	 *   4. mails — AFTER the money moved, so each email says where it went:
+	 *      clients (one per booking, with the reason and the outcome), the
+	 *      teaching team (lead, active substitute, co-instructors) and the
+	 *      waitlist. SessionCancelNotifier; each leg can be switched off;
+	 *   5. fires `gather_grove_session_cancelled` ( $session_id, $reason,
+	 *      $result ), `gather_grove_booking_cancelled` per retired booking
+	 *      (its per-booking email suppressed — the session email covers it)
+	 *      and the `gather_grove/booking/session_cancelled` bridge.
 	 *
-	 * @param int    $session_id  Session to cancel.
-	 * @param string $reason      Optional cancellation reason (passed to listeners).
+	 * Context ($ctx):
+	 *   - source (string)  'admin' | 'series' | 'instructor' | 'class_removed'
+	 *                      | 'closure' | … — recorded in the log and result.
+	 *   - cancelled_by (int) WP user ID; defaults to the current user. That
+	 *                      user's own instructor profile is not emailed.
+	 *   - final_status     'cancelled' (default) | 'archived' (trashed class).
+	 *   - suppress_notifications (bool) — send NO mail at all; the caller
+	 *                      composes its own from the returned outcomes
+	 *                      (closures). Also set by the transient
+	 *                      SessionCancelNotifier::SUPPRESS_PREFIX . $id.
+	 *   - notify (array{clients?:bool, instructors?:bool, waitlist?:bool}) —
+	 *                      per-leg switches (default all true). The series
+	 *                      cancel turns instructors + waitlist off and sends
+	 *                      ONE digest per person for the whole series.
+	 *   - refund_to (string) CancellationRefund::TO_CARD (default — the studio
+	 *                      cancelled, so card money goes back to the card) or
+	 *                      TO_CREDIT: card money becomes studio credit. Only a
+	 *                      closure run with "refund as studio credit" passes
+	 *                      it (1.202.0, rule 173).
 	 *
-	 * @return bool  True if this call cancelled the session; false on no-op/error.
+	 * @param int                  $session_id Session to cancel.
+	 * @param string               $reason     Typed reason; shown to clients when not ''. The
+	 *                                         records store default_reason() when blank.
+	 * @param array<string, mixed> $ctx        See above.
+	 *
+	 * @return array{
+	 *   cancelled: bool,
+	 *   session_id: int,
+	 *   class_id: int,
+	 *   start_datetime: string,
+	 *   reason: string,           // as typed; '' when none was given
+	 *   source: string,
+	 *   error: string,
+	 *   bookings: list<array<string, mixed>>,
+	 *   waitlist: list<array<string, mixed>>,
+	 *   sub_requests_closed: list<int>,
+	 *   instructors: list<int>,
+	 *   notified: array{clients:int, instructors:int, waitlist:int}
+	 * } `cancelled` is false (and nothing else happened) when the session is
+	 *   missing, already cancelled/archived, or the UPDATE lost a race —
+	 *   `error` says which ('not_found' | 'already_cancelled' | 'db_error').
 	 */
-	public function cancel_session( int $session_id, string $reason = '' ): bool {
+	public function cancel_session( int $session_id, string $reason = '', array $ctx = [] ): array {
 		global $wpdb;
 
-		$sessions_t = DbTables::sessions();
+		// $given is what the canceller typed ('' when nothing) — the emails
+		// show a Reason box only for that. $reason is what the records keep:
+		// the booking's cancellation_reason is client-visible, so it is a
+		// human sentence, never a code like 'bulk_cancel'.
+		$given        = trim( sanitize_textarea_field( $reason ) );
+		$reason       = '' !== $given ? $given : self::default_reason();
+		$source       = sanitize_key( (string) ( $ctx['source'] ?? 'admin' ) );
+		$cancelled_by = isset( $ctx['cancelled_by'] ) ? (int) $ctx['cancelled_by'] : (int) get_current_user_id();
+		$final_status = 'archived' === ( $ctx['final_status'] ?? '' ) ? 'archived' : 'cancelled';
+
+		$result = self::empty_result( $session_id, $given, $source );
 
 		$session = $wpdb->get_row(
 			$wpdb->prepare(
-				"SELECT id, status FROM %i WHERE id = %d",
-				$sessions_t,
+				'SELECT id, class_id, status, start_datetime FROM %i WHERE id = %d',
+				DbTables::sessions(),
 				$session_id
 			)
 		);
 
-		if ( ! $session || 'cancelled' === $session->status ) {
-			return false;
+		if ( ! $session ) {
+			$result['error'] = 'not_found';
+			return $result;
+		}
+		if ( in_array( (string) $session->status, [ 'cancelled', 'archived' ], true ) ) {
+			$result['error'] = 'already_cancelled';
+			return $result;
 		}
 
-		$updated = $wpdb->update(
-			$sessions_t,
-			[ 'status' => 'cancelled' ],
-			[ 'id' => $session_id ],
-			[ '%s' ],
-			[ '%d' ]
+		$result['class_id']       = (int) $session->class_id;
+		$result['start_datetime'] = (string) $session->start_datetime;
+
+		// Conditional flip: only one caller can win a double-submit, so the
+		// clients are never mailed or refunded twice.
+		$flipped = $wpdb->query(
+			$wpdb->prepare(
+				"UPDATE %i
+				 SET status = %s,
+				     cancellation_reason = %s,
+				     cancelled_at = UTC_TIMESTAMP(),
+				     cancelled_by = %d,
+				     updated_at = UTC_TIMESTAMP()
+				 WHERE id = %d
+				   AND status NOT IN ( 'cancelled', 'archived' )",
+				DbTables::sessions(),
+				$final_status,
+				$reason,
+				$cancelled_by,
+				$session_id
+			)
 		);
 
-		if ( false === $updated ) {
-			Logger::error( 'SessionService::cancel_session — status UPDATE failed', [ 'session_id' => $session_id ] );
-			return false;
+		if ( false === $flipped ) {
+			// The cancellation columns may not exist yet (migration pending
+			// on this request) — the status is what matters; the reason still
+			// reaches the bookings and the emails.
+			Logger::warning( 'SessionService::cancel_session — full UPDATE failed, retrying status only', [
+				'session_id' => $session_id,
+				'error'      => $wpdb->last_error,
+			] );
+			$flipped = $wpdb->query(
+				$wpdb->prepare(
+					"UPDATE %i SET status = %s, updated_at = UTC_TIMESTAMP()
+					 WHERE id = %d AND status NOT IN ( 'cancelled', 'archived' )",
+					DbTables::sessions(),
+					$final_status,
+					$session_id
+				)
+			);
 		}
 
-		// Notify clients + bridge to sibling plugins. Mirrors
-		// SessionsPage::ajax_cancel_session so admin + instructor share one path.
-		do_action( 'gather_grove_session_cancelled', $session_id, $reason );
+		if ( false === $flipped ) {
+			Logger::error( 'SessionService::cancel_session — status UPDATE failed', [ 'session_id' => $session_id ] );
+			$result['error'] = 'db_error';
+			return $result;
+		}
+		if ( 1 !== (int) $flipped ) {
+			$result['error'] = 'already_cancelled';
+			return $result;
+		}
+
+		$result = array_merge( $result, $this->complete_cancellation( $session_id, $reason, $ctx ) );
+		$result['reason']         = $given;
+		$result['cancelled']      = true;
+		$result['class_id']       = (int) $session->class_id;
+		$result['start_datetime'] = (string) $session->start_datetime;
+
+		// Mail — after the money moved (step 2), so it can say where it went.
+		$notify = self::notify_flags( $session_id, $ctx );
+		if ( $notify['clients'] ) {
+			$result['notified']['clients'] = SessionCancelNotifier::notify_clients( $result );
+		}
+		if ( $notify['instructors'] ) {
+			$result['notified']['instructors'] = SessionCancelNotifier::notify_instructors( [ $result ], $given, $cancelled_by );
+		}
+		if ( $notify['waitlist'] ) {
+			$result['notified']['waitlist'] = SessionCancelNotifier::notify_waitlist( [ $result ], $given );
+		}
+
+		// Per-booking cancellation event — Zoom, dashboard caches and the
+		// ecosystem bridge are per seat. Its email is suppressed: the session
+		// email above already told the client (rule 53's pattern).
+		foreach ( $result['bookings'] as $row ) {
+			$booking_id = (int) $row['booking_id'];
+			set_transient( 'gather_grove_suppress_cancel_' . $booking_id, true, 30 );
+			do_action( 'gather_grove_booking_cancelled', $booking_id, $reason );
+			delete_transient( 'gather_grove_suppress_cancel_' . $booking_id );
+		}
+
+		/**
+		 * Fires after a session is cancelled and its bookings retired.
+		 *
+		 * @param int                  $session_id Cancelled session.
+		 * @param string               $reason     The recorded reason (typed, or default_reason()).
+		 *                                         $result['reason'] is what was typed ('' if none).
+		 * @param array<string, mixed> $result     cancel_session()'s result.
+		 */
+		do_action( 'gather_grove_session_cancelled', $session_id, $reason, $result );
+		// Bundle-handshakes §2.5 — slash-style bridge event for Courses
+		// (cohort drip slip) and Communities (pre-class lobby archive).
 		do_action( 'gather_grove/booking/session_cancelled', $session_id );
 
-		// Bookings are retired + refunded by retire_bookings_after_cancel(),
-		// hooked on the first action above at priority 100 (1.183.0).
+		$manual = SessionCancelNotifier::manual_refund_ids( $result['bookings'] );
+		if ( [] !== $manual ) {
+			Logger::warning( 'Session cancelled — payments need a manual refund', [ 'session_id' => $session_id, 'booking_ids' => $manual ] );
+		}
 
-		return true;
+		Logger::info( 'Session cancelled', [
+			'session_id'   => $session_id,
+			'source'       => $source,
+			'status'       => $final_status,
+			'bookings'     => count( $result['bookings'] ),
+			'waitlist'     => count( $result['waitlist'] ),
+			'sub_requests' => count( $result['sub_requests_closed'] ),
+			'cancelled_by' => $cancelled_by,
+		] );
+
+		return $result;
+	}
+
+	/**
+	 * Everything a cancel does after the status flip, before any mail:
+	 * retire + refund the bookings, close the waitlist, withdraw an open sub
+	 * request, and name the teaching team. Shared by cancel_session() and the
+	 * hook fallback.
+	 *
+	 * @param array<string, mixed> $ctx cancel_session() context.
+	 *
+	 * @return array<string, mixed> The bookings / waitlist / sub_requests_closed / instructors keys.
+	 */
+	private function complete_cancellation( int $session_id, string $reason, array $ctx ): array {
+		$reason = '' !== $reason ? $reason : self::default_reason();
+
+		$result             = self::empty_result( $session_id, $reason, sanitize_key( (string) ( $ctx['source'] ?? 'admin' ) ) );
+		$card_to            = CancellationRefund::TO_CREDIT === ( $ctx['refund_to'] ?? '' ) ? CancellationRefund::TO_CREDIT : CancellationRefund::TO_CARD;
+		$result['bookings'] = ( new BookingService() )->retire_bookings_for_cancelled_session( $session_id, $reason, $card_to );
+		$result['waitlist'] = ( new WaitlistService() )->close_for_cancelled_session( $session_id );
+
+		$result['sub_requests_closed'] = SubRequestService::close_for_session( $session_id );
+		$result['instructors']         = self::teaching_team( $session_id );
+
+		return $result;
+	}
+
+	/**
+	 * Who was teaching a session: the lead of record, the active substitute,
+	 * and every co-instructor. Instructor post IDs, de-duplicated.
+	 *
+	 * @return list<int>
+	 */
+	public static function teaching_team( int $session_id ): array {
+		global $wpdb;
+
+		$row = $wpdb->get_row(
+			$wpdb->prepare(
+				'SELECT instructor_id, is_substitute, sub_instructor_id FROM %i WHERE id = %d',
+				DbTables::sessions(),
+				$session_id
+			)
+		);
+
+		$team = [];
+		if ( $row ) {
+			$team[] = (int) $row->instructor_id;
+			if ( 1 === (int) $row->is_substitute ) {
+				$team[] = (int) $row->sub_instructor_id;
+			}
+		}
+		$team = array_merge( $team, SessionInstructors::co_for_session( $session_id ) );
+
+		return array_values( array_unique( array_filter( array_map( 'intval', $team ) ) ) );
+	}
+
+	/**
+	 * Resolves the three mail switches from the context and the rule-53-style
+	 * suppression transient (consumed here).
+	 *
+	 * @param array<string, mixed> $ctx
+	 *
+	 * @return array{clients:bool, instructors:bool, waitlist:bool}
+	 */
+	private static function notify_flags( int $session_id, array $ctx ): array {
+		$key        = SessionCancelNotifier::SUPPRESS_PREFIX . $session_id;
+		$suppressed = ! empty( $ctx['suppress_notifications'] );
+		if ( get_transient( $key ) ) {
+			delete_transient( $key );
+			$suppressed = true;
+		}
+
+		$notify = is_array( $ctx['notify'] ?? null ) ? $ctx['notify'] : [];
+
+		return [
+			'clients'     => ! $suppressed && ( $notify['clients'] ?? true ),
+			'instructors' => ! $suppressed && ( $notify['instructors'] ?? true ),
+			'waitlist'    => ! $suppressed && ( $notify['waitlist'] ?? true ),
+		];
+	}
+
+	/** @return array<string, mixed> */
+	private static function empty_result( int $session_id, string $reason, string $source ): array {
+		return [
+			'cancelled'           => false,
+			'session_id'          => $session_id,
+			'class_id'            => 0,
+			'start_datetime'      => '',
+			'reason'              => $reason,
+			'source'              => '' !== $source ? $source : 'admin',
+			'error'               => '',
+			'bookings'            => [],
+			'waitlist'            => [],
+			'sub_requests_closed' => [],
+			'instructors'         => [],
+			'notified'            => [ 'clients' => 0, 'instructors' => 0, 'waitlist' => 0 ],
+		];
 	}
 
 	/**
@@ -140,10 +413,10 @@ final class SessionService {
 	 *                   cancelled, and the class is archived
 	 *                   (gg_class_status = 'archived').
 	 *
-	 * For each cancelled session, all confirmed bookings are cancelled,
-	 * seats_taken is decremented, and the gather_grove_booking_cancelled +
-	 * gather_grove_session_cancelled actions fire so NotificationService can
-	 * dispatch emails out-of-band.
+	 * Each session goes through cancel_session() (rule 172) — refunds, credit,
+	 * packs, waitlist, sub requests and the per-session client email. The
+	 * teaching team and the waitlist hear ONCE for the whole series: one
+	 * digest per instructor / per waiting person, sent after the loop.
 	 *
 	 * @param int    $session_id    Target session row ID in {prefix}gg_sessions.
 	 * @param string $scope         One of: 'single' | 'following' | 'all'.
@@ -155,6 +428,7 @@ final class SessionService {
 	 *   bookings_cancelled: int,
 	 *   notifications_sent: int,
 	 *   errors: array<int, string>,
+	 *   results: list<array<string, mixed>>,
 	 * }
 	 *
 	 * @throws \InvalidArgumentException If $scope is not in the whitelist.
@@ -174,13 +448,13 @@ final class SessionService {
 
 		global $wpdb;
 		$sessions_t = DbTables::sessions();
-		$bookings_t = DbTables::bookings();
 
 		$results = [
 			'sessions_cancelled' => 0,
 			'bookings_cancelled' => 0,
 			'notifications_sent' => 0,
 			'errors'             => [],
+			'results'            => [],
 		];
 
 		// (a) Fetch the target session.
@@ -241,125 +515,36 @@ final class SessionService {
 		$session_ids = array_map( 'absint', (array) $session_ids );
 		$session_ids = array_values( array_filter( $session_ids ) );
 
-		$now_utc = current_time( 'mysql', true );
-
-		// (c) Cancel each session and its confirmed bookings.
+		// (c) Each session through the canonical cancel. Clients hear per
+		// session (their booking, their refund); the team + waitlist digests
+		// wait for the loop.
+		$cancelled = [];
 		foreach ( $session_ids as $sid ) {
-			// i. Mark the session cancelled.
-			$updated = $wpdb->update(
-				$sessions_t,
-				[
-					'status'     => 'cancelled',
-					'notes'      => $reason,
-					'updated_at' => $now_utc,
-				],
-				[ 'id' => $sid ],
-				[ '%s', '%s', '%s' ],
-				[ '%d' ]
-			);
+			$one = $this->cancel_session( $sid, $reason, [
+				'source'       => 'series',
+				'cancelled_by' => $cancelled_by,
+				'notify'       => [ 'clients' => true, 'instructors' => false, 'waitlist' => false ],
+			] );
 
-			if ( false === $updated ) {
-				$results['errors'][] = sprintf(
-					'Failed to update session %d: %s',
-					$sid,
-					$wpdb->last_error
-				);
+			if ( ! $one['cancelled'] ) {
+				if ( 'already_cancelled' !== $one['error'] ) {
+					$results['errors'][] = sprintf( 'Failed to cancel session %d: %s', $sid, $one['error'] );
+				}
 				continue;
 			}
 
-			$results['sessions_cancelled']++;
-
-			// ii. Pull confirmed bookings for this session.
-			$bookings = $wpdb->get_results(
-				$wpdb->prepare(
-					"SELECT * FROM %i
-					 WHERE session_id = %d
-					   AND status = %s",
-					$bookings_t,
-					$sid,
-					'confirmed'
-				)
-			);
-
-			if ( ! is_array( $bookings ) ) {
-				$bookings = [];
-			}
-
-			// iii. Cancel each booking and decrement seats_taken.
-			foreach ( $bookings as $booking ) {
-				$booking_id = absint( $booking->id );
-				if ( $booking_id <= 0 ) {
-					continue;
-				}
-
-				$booking_updated = $wpdb->update(
-					$bookings_t,
-					[
-						'status'              => 'cancelled',
-						'cancelled_at'        => $now_utc,
-						'cancellation_reason' => $reason,
-						'updated_at'          => $now_utc,
-					],
-					[ 'id' => $booking_id ],
-					[ '%s', '%s', '%s', '%s' ],
-					[ '%d' ]
-				);
-
-				if ( false === $booking_updated ) {
-					$results['errors'][] = sprintf(
-						'Failed to cancel booking %d: %s',
-						$booking_id,
-						$wpdb->last_error
-					);
-					continue;
-				}
-
-				// Decrement seats_taken with GREATEST(0, …) guard.
-				// phpcs:ignore WordPress.DB.DirectDatabaseQuery
-				$wpdb->query(
-					$wpdb->prepare(
-						"UPDATE %i
-						 SET seats_taken = GREATEST(0, seats_taken - 1)
-						 WHERE id = %d",
-						$sessions_t,
-						$sid
-					)
-				);
-
-				$results['bookings_cancelled']++;
-
-				// Hand back what the booking used — pack session, session
-				// credit, studio credit, invoice (1.183.0; the studio cancelled,
-				// so never a late cancel). Before this a series cancel kept it all.
-				( new BookingService() )->restore_entitlements( $booking, [
-					'balance_reason' => __( 'Class cancelled by the studio — returned to credit', 'gather-grove-booking' ),
-				] );
-				// The studio cancelled: a card payment always goes back to the card (1.184.0).
-				\GatherGrove\Booking\Services\CancellationRefund::refund(
-					$booking,
-					\GatherGrove\Booking\Services\CancellationRefund::TO_CARD,
-					__( 'Class cancelled by the studio — refunded', 'gather-grove-booking' )
-				);
-
-				/**
-				 * Fires after a booking is cancelled as part of a series cancellation.
-				 *
-				 * NotificationService listens to this hook and dispatches the
-				 * BookingCancelledEmail.
-				 */
-				do_action( 'gather_grove_booking_cancelled', $booking_id, $reason );
-
-				// One booking_cancelled email per cancelled booking.
-				$results['notifications_sent']++;
-			}
-
-			// iv. Fire the session-level cancellation hook.
-			do_action( 'gather_grove_session_cancelled', $sid );
-
-			// Bundle-handshakes §2.5 — slash-style bridge event for Courses
-			// (cohort drip slip) and Communities (pre-class lobby archive).
-			do_action( 'gather_grove/booking/session_cancelled', $sid );
+			$cancelled[] = $one;
+			++$results['sessions_cancelled'];
+			$results['bookings_cancelled'] += count( $one['bookings'] );
+			$results['notifications_sent'] += (int) $one['notified']['clients'];
 		}
+
+		if ( [] !== $cancelled ) {
+			$effective_reason = (string) $cancelled[0]['reason'];
+			$results['notifications_sent'] += SessionCancelNotifier::notify_instructors( $cancelled, $effective_reason, $cancelled_by );
+			$results['notifications_sent'] += SessionCancelNotifier::notify_waitlist( $cancelled, $effective_reason );
+		}
+		$results['results'] = $cancelled;
 
 		// (d) For 'following' / 'all', update the parent class status so the
 		// session generator stops producing new occurrences.
@@ -397,7 +582,6 @@ final class SessionService {
 			]
 		);
 
-		// (f) Return the results array.
 		return $results;
 	}
 }

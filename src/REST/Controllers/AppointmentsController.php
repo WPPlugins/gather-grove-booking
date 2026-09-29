@@ -366,11 +366,35 @@ final class AppointmentsController {
 			// account the single-appointment path creates and owns the bundle;
 			// an EXISTING account is never credited from an unverified email —
 			// the class rail's purchase-and-book posture (audit B6).
+			//
+			// #310: except the account THIS checkout created before its waiver
+			// gate, resumed with the gate's sign token — otherwise a guest who
+			// had to sign could never finish buying the bundle.
+			$resumed_bundle_client = 0;
 			if ( 'purchase_package' === $payment_method && ! $is_new_account ) {
-				return ClientService::login_required_for_existing_email_error();
+				$resumed_bundle_client = ClientService::resumable_checkout_client(
+					$guest_email,
+					(string) $request->get_param( 'sign_token' )
+				);
+				if ( $resumed_bundle_client <= 0 ) {
+					return ClientService::login_required_for_existing_email_error();
+				}
 			}
 
-			$client_id      = \GatherGrove\Booking\Services\ClientService::get_or_create_by_email( $guest_email, $guest_name, 'booking' );
+			$client_id      = $resumed_bundle_client > 0
+				? $resumed_bundle_client
+				: \GatherGrove\Booking\Services\ClientService::get_or_create_by_email( $guest_email, $guest_name, 'booking' );
+
+			// A resumed bundle checkout acts as its account, as the first
+			// attempt did (receipt keyed on the current user).
+			if ( $resumed_bundle_client > 0 ) {
+				$resumed_user_id = (int) $GLOBALS['wpdb']->get_var(
+					$GLOBALS['wpdb']->prepare( 'SELECT user_id FROM %i WHERE id = %d', DbTables::clients(), $resumed_bundle_client )
+				);
+				if ( $resumed_user_id > 0 ) {
+					wp_set_current_user( $resumed_user_id );
+				}
+			}
 
 			// Mark a freshly-CREATED row as a guest so the Clients list badge
 			// and the convert-on-login flow (rule 77) behave like class guests.
@@ -385,6 +409,7 @@ final class AppointmentsController {
 				// user, NotificationService::on_package_purchased) reaches the
 				// buyer — exactly what purchase_and_book does for a new guest.
 				if ( 'purchase_package' === $payment_method ) {
+					ClientService::mark_checkout_created( $client_id );
 					$guest_user_id = (int) $wpdb->get_var(
 						$wpdb->prepare( 'SELECT user_id FROM %i WHERE id = %d', DbTables::clients(), $client_id )
 					);
@@ -680,6 +705,11 @@ final class AppointmentsController {
 			// Pre-booking intake (spec §4.2): the entry uuid the widget's
 			// intake step captured; verified in BookingService Step 2c-3.
 			'intake_entry_uuid' => sanitize_text_field( (string) $request->get_param( 'intake_entry_uuid' ) ),
+			// Inline form waivers (#308): redeemed in BookingService Step 2d.
+			// Identity is fixed here because the guest's email is not a
+			// BookingService arg on this rail.
+			'waiver_entries'  => $request->get_param( 'waiver_entries' ),
+			'waiver_identity' => \GatherGrove\Booking\Services\WaiverService::entry_identity( $guest_email ),
 		];
 
 		$service = new AppointmentBookingService();
@@ -894,22 +924,15 @@ final class AppointmentsController {
 	 * @param array $data BookingService gate payload: waiver_ids, class_id, client_id.
 	 */
 	private function waiver_required_error( string $msg, array $data ): \WP_Error {
-		$waivers_for_display = [];
-		foreach ( (array) ( $data['waiver_ids'] ?? [] ) as $wid ) {
-			$waiver = \GatherGrove\Booking\Services\WaiverService::get_waiver_for_display( (int) $wid );
-			if ( null !== $waiver ) {
-				$waivers_for_display[] = $waiver;
-			}
-		}
-
-		return new \WP_Error(
-			'gg_waiver_required',
+		// #307 C: the SAME builder every other rail uses. This rail used to
+		// assemble its own payload and so never carried the form fields — a
+		// form waiver on an appointment silently fell back to the checkbox.
+		return \GatherGrove\Booking\Services\WaiverService::rest_waiver_required_error(
+			array_map( 'intval', (array) ( $data['waiver_ids'] ?? [] ) ),
+			(int) ( $data['class_id'] ?? 0 ),
+			(int) ( $data['client_id'] ?? 0 ),
 			$msg,
-			[
-				'status'  => 403,
-				'waivers' => $waivers_for_display,
-				'data'    => \GatherGrove\Booking\Services\WaiverService::attach_sign_token( $data ),
-			]
+			(array) ( $data['entry_refusals'] ?? [] )
 		);
 	}
 

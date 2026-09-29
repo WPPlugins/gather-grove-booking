@@ -6351,6 +6351,39 @@ a.gg-booking-inbox__main:focus-visible .gg-booking-inbox__title {
 	cursor: not-allowed;
 }
 
+/* Inline form waiver step (#308): the waiver's Gather Grove Forms form,
+   rendered in place of the agree box. Forms styles the form itself. */
+.gg-booking-waiver-form-intro {
+	margin: 0 0 12px;
+	font-size: 0.875em;
+	color: var(--gg-color-text-muted);
+}
+
+.gg-booking-waiver-form-host {
+	margin-bottom: 16px;
+	scroll-margin-top: 80px;
+}
+
+.gg-booking-waiver-form-host[aria-busy="true"] {
+	font-size: 0.875em;
+	color: var(--gg-color-text-muted);
+}
+
+.gg-booking-waiver-form-feedback:empty {
+	display: none;
+}
+
+.gg-booking-waiver-form-feedback,
+.gg-booking-waiver-form-stopped {
+	margin: 0 0 12px;
+	font-size: 0.875em;
+	color: var(--gg-color-error);
+}
+
+.gg-booking-waiver-form-back {
+	margin-top: 4px;
+}
+
 
 /* -----------------------------------------------------------------------
    Enrollment panel (BookingFormWidget enrollment-mode short-circuit)

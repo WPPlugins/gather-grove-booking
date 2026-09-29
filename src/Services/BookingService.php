@@ -181,6 +181,15 @@ final class BookingService {
 			? sanitize_text_field( (string) $args['intake_entry_uuid'] )
 			: '';
 		$bypass_intake         = ! empty( $args['bypass_intake'] );
+		// Inline form waivers (#308): the Forms entries the checkout's form
+		// step captured, redeemed as signatures in Step 2d BEFORE the gate
+		// reads signatures. `waiver_identity` is who presents them
+		// ({@see WaiverService::entry_identity()}); defaults to the request's
+		// authenticated user, else the typed guest email.
+		$waiver_entries  = \GatherGrove\Booking\Services\WaiverService::normalize_form_entries( $args['waiver_entries'] ?? [] );
+		$waiver_identity = isset( $args['waiver_identity'] ) && is_array( $args['waiver_identity'] )
+			? $args['waiver_identity']
+			: null;
 		$bypass_intake_context = isset( $args['bypass_intake_context'] )
 			? sanitize_text_field( (string) $args['bypass_intake_context'] )
 			: $bypass_waiver_context;
@@ -541,6 +550,19 @@ final class BookingService {
 			);
 			$unsigned_waiver_ids = [];
 
+			// #308: redeem presented form entries first, so a form completed
+			// inline in this checkout counts. Skipped for bypassed bookings —
+			// the attendee is not at the keyboard, nothing was presented.
+			$entry_refusals = [];
+			if ( ! $bypass_waiver && [] !== $waiver_entries ) {
+				$redeemed       = \GatherGrove\Booking\Services\WaiverService::redeem_form_entries(
+					(int) $client_id,
+					$waiver_entries,
+					$waiver_identity ?? \GatherGrove\Booking\Services\WaiverService::entry_identity( $guest_email )
+				);
+				$entry_refusals = $redeemed['refused'];
+			}
+
 			foreach ( $required_waiver_ids as $wid ) {
 				if ( ! \GatherGrove\Booking\Services\WaiverService::has_valid_signature( $client_id, $wid ) ) {
 					$unsigned_waiver_ids[] = $wid;
@@ -577,6 +599,8 @@ final class BookingService {
 							// signing token via WaiverService::attach_sign_token()
 							// and never returns the raw id to the browser.
 							'client_id'  => $client_id,
+							// #308: why a presented form entry was refused.
+							'entry_refusals' => $entry_refusals,
 						]
 					);
 				}
@@ -1701,21 +1725,38 @@ final class BookingService {
 	/**
 	 * Retires every live booking on a session the STUDIO cancelled (1.183.0).
 	 *
-	 * Called by SessionService::cancel_session() after the session-cancelled
-	 * hooks (the email reads the confirmed bookings first). Each booking flips
-	 * to `cancelled` with a conditional UPDATE — so a second call, or a
-	 * booking cancelled meanwhile, is skipped — and then gets back what it
-	 * used via restore_entitlements(): never a late cancel, because the client
-	 * did nothing wrong. No per-booking cancellation email (the session email
-	 * already told them) and no waitlist promotion (there is no class).
+	 * Called by SessionService::cancel_session() BEFORE any mail goes out
+	 * (1.201.0, rule 172) — the client email states where each booking's
+	 * money went, so the money has to have moved first. Each booking flips to
+	 * `cancelled` with a conditional UPDATE — so a second call, or a booking
+	 * cancelled meanwhile, is skipped — and then gets back what it used via
+	 * restore_entitlements() (never a late cancel: the client did nothing
+	 * wrong) and CancellationRefund (card → card). No waitlist promotion
+	 * (there is no class).
 	 *
-	 * @return int Bookings retired by this call.
+	 * `$card_to` is where a card payment goes: the card (default — the studio
+	 * cancelled, rule 162) or studio credit, which only a closure run with
+	 * the "refund as studio credit" choice passes (1.202.0, rule 173).
+	 *
+	 * @param int    $session_id Session the studio cancelled.
+	 * @param string $reason     Recorded on each booking (client-visible).
+	 * @param string $card_to    CancellationRefund::TO_CARD | TO_CREDIT.
+	 *
+	 * @return list<array{
+	 *   booking_id:int, client_id:int, parent_booking_id:int, group_size:int,
+	 *   guest_email:string, guest_name:string, payment_method:string,
+	 *   payment_status:string, outcomes:list<string>, card_amount:float,
+	 *   credit_amount:float, entitlements:array<string,mixed>,
+	 *   refund:array<string,mixed>
+	 * }> One row per booking retired by THIS call (see outcomes_for()).
 	 */
-	public function retire_bookings_for_cancelled_session( int $session_id, string $reason ): int {
+	public function retire_bookings_for_cancelled_session( int $session_id, string $reason, string $card_to = CancellationRefund::TO_CARD ): array {
 		global $wpdb;
 
+		$card_to = CancellationRefund::TO_CREDIT === $card_to ? CancellationRefund::TO_CREDIT : CancellationRefund::TO_CARD;
+
 		if ( $session_id <= 0 ) {
-			return 0;
+			return [];
 		}
 
 		$bookings = $wpdb->get_results(
@@ -1728,7 +1769,7 @@ final class BookingService {
 			)
 		);
 
-		$retired = 0;
+		$retired = [];
 		foreach ( (array) $bookings as $booking ) {
 			$flipped = $wpdb->query(
 				$wpdb->prepare(
@@ -1747,28 +1788,36 @@ final class BookingService {
 			if ( 1 !== (int) $flipped ) {
 				continue;
 			}
-			++$retired;
 
-			$this->restore_entitlements( $booking, [
+			$entitlements = $this->restore_entitlements( $booking, [
 				'balance_reason' => sprintf(
 					/* translators: %d: booking ID */
 					__( 'Booking #%d — class cancelled by the studio, returned to credit', 'gather-grove-booking' ),
 					(int) $booking->id
 				),
 			] );
-			// The studio cancelled: a card payment always goes back to the card.
-			CancellationRefund::refund(
+			// The studio cancelled: a card payment goes back to the card —
+			// unless a closure was run with "refund as studio credit".
+			$refund = CancellationRefund::refund(
 				$booking,
-				CancellationRefund::TO_CARD,
-				sprintf(
-					/* translators: %d: booking ID */
-					__( 'Booking #%d — class cancelled by the studio, refunded', 'gather-grove-booking' ),
-					(int) $booking->id
-				)
+				$card_to,
+				CancellationRefund::TO_CREDIT === $card_to
+					? sprintf(
+						/* translators: %d: booking ID */
+						__( 'Booking #%d — class cancelled by the studio, returned to credit', 'gather-grove-booking' ),
+						(int) $booking->id
+					)
+					: sprintf(
+						/* translators: %d: booking ID */
+						__( 'Booking #%d — class cancelled by the studio, refunded', 'gather-grove-booking' ),
+						(int) $booking->id
+					)
 			);
+
+			$retired[] = self::outcomes_for( $booking, $entitlements, $refund );
 		}
 
-		if ( $retired > 0 ) {
+		if ( [] !== $retired ) {
 			$wpdb->update(
 				DbTables::sessions(),
 				[ 'seats_taken' => 0 ],
@@ -1778,11 +1827,87 @@ final class BookingService {
 			);
 			Logger::info( 'Studio-cancelled session: bookings retired and entitlements returned', [
 				'session_id' => $session_id,
-				'bookings'   => $retired,
+				'bookings'   => count( $retired ),
 			] );
 		}
 
 		return $retired;
+	}
+
+	/**
+	 * Describes what a studio-cancelled booking got back, as data (rule 172).
+	 *
+	 * `outcomes` is a list drawn from: `card_refunded`, `credit_returned`,
+	 * `pack_returned`, `session_credit_returned`, `invoice_voided`,
+	 * `manual_refund` (marked paid but nothing refundable ran — staff refund
+	 * it by hand), `refund_failed` (a card refund that could not run — staff must refund by
+	 * hand). An empty list means there was nothing to return (free, comp,
+	 * unpaid pay-at-the-door, a guest seat carried on its parent).
+	 *
+	 * @param object               $booking      Row as read before the flip.
+	 * @param array<string, mixed> $entitlements restore_entitlements() result.
+	 * @param array<string, mixed> $refund       CancellationRefund::refund() result.
+	 *
+	 * @return array<string, mixed>
+	 */
+	public static function outcomes_for( object $booking, array $entitlements, array $refund ): array {
+		$outcomes = [];
+		$status   = (string) ( $refund['status'] ?? 'none' );
+
+		if ( 'refunded' === $status ) {
+			$outcomes[] = 'card_refunded';
+		} elseif ( 'credited' === $status ) {
+			$outcomes[] = 'credit_returned';
+		} elseif ( 'error' === $status ) {
+			$outcomes[] = 'refund_failed';
+		}
+		if ( ! empty( $entitlements['balance_refunded'] ) && ! in_array( 'credit_returned', $outcomes, true ) ) {
+			$outcomes[] = 'credit_returned';
+		}
+		if ( ! empty( $entitlements['pack_restored'] ) ) {
+			$outcomes[] = 'pack_returned';
+		}
+		if ( ! empty( $entitlements['credit_refunded'] ) ) {
+			$outcomes[] = 'session_credit_returned';
+		}
+		if ( (int) ( $entitlements['invoices_voided'] ?? 0 ) > 0 ) {
+			$outcomes[] = 'invoice_voided';
+		}
+
+		// Marked paid, yet nothing refundable ran (cash, check, an alt payment,
+		// a card payment with no refundable row): staff must refund by hand —
+		// flagged like a failed card refund (1.202.0).
+		if ( [] === $outcomes
+			&& (int) ( $booking->parent_booking_id ?? 0 ) <= 0
+			&& 'manual' === SessionCancelNotifier::nothing_moved_kind( [
+				'payment_method' => (string) ( $booking->payment_method ?? '' ),
+				'payment_status' => (string) ( $booking->payment_status ?? '' ),
+				'enrollment_id'  => (int) ( $booking->enrollment_id ?? 0 ),
+			] )
+		) {
+			$outcomes[] = 'manual_refund';
+		}
+
+		$credit_amount = (float) ( $entitlements['balance_amount'] ?? 0 );
+		if ( 'credited' === $status ) {
+			$credit_amount += (float) ( $refund['amount'] ?? 0 );
+		}
+
+		return [
+			'booking_id'        => (int) ( $booking->id ?? 0 ),
+			'client_id'         => (int) ( $booking->client_id ?? 0 ),
+			'parent_booking_id' => (int) ( $booking->parent_booking_id ?? 0 ),
+			'group_size'        => max( 0, (int) ( $booking->group_size ?? 1 ) ),
+			'guest_email'       => (string) ( $booking->guest_email ?? '' ),
+			'guest_name'        => (string) ( $booking->guest_name ?? '' ),
+			'payment_method'    => (string) ( $booking->payment_method ?? '' ),
+			'payment_status'    => (string) ( $booking->payment_status ?? '' ),
+			'outcomes'          => $outcomes,
+			'card_amount'       => 'refunded' === $status ? round( (float) ( $refund['amount'] ?? 0 ), 2 ) : 0.0,
+			'credit_amount'     => round( $credit_amount, 2 ),
+			'entitlements'      => $entitlements,
+			'refund'            => $refund,
+		];
 	}
 
 	/**
@@ -1809,7 +1934,7 @@ final class BookingService {
 	 * @param object               $booking Booking row (as read BEFORE the status flip).
 	 * @param array<string, mixed> $opts    See above.
 	 *
-	 * @return array{promo_released:int, credit_refunded:bool, invoices_voided:int, pack_restored:bool, balance_refunded:bool}
+	 * @return array{promo_released:int, credit_refunded:bool, invoices_voided:int, pack_restored:bool, balance_refunded:bool, balance_amount:float}
 	 */
 	public function restore_entitlements( object $booking, array $opts = [] ): array {
 		$booking_id     = (int) ( $booking->id ?? 0 );
@@ -1826,6 +1951,9 @@ final class BookingService {
 			'invoices_voided'  => 0,
 			'pack_restored'    => false,
 			'balance_refunded' => false,
+			// How much studio credit went back (rule 172: the session-cancel
+			// email states it). 0.0 when none did.
+			'balance_amount'   => 0.0,
 		];
 
 		if ( $booking_id <= 0 ) {
@@ -1892,6 +2020,7 @@ final class BookingService {
 					[ 'booking_id' => $booking_id ]
 				);
 				$result['balance_refunded'] = 'ok' === (string) ( $credited['status'] ?? '' );
+				$result['balance_amount']   = $result['balance_refunded'] ? round( $amount, 2 ) : 0.0;
 			}
 		} elseif ( ! $is_late ) {
 			$returned = \GatherGrove\Booking\Services\BalanceService::return_booking_credit(
@@ -1903,6 +2032,7 @@ final class BookingService {
 				) )
 			);
 			$result['balance_refunded'] = $returned['amount'] > 0;
+			$result['balance_amount']   = round( (float) $returned['amount'], 2 );
 		}
 
 		return $result;

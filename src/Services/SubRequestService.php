@@ -323,6 +323,26 @@ final class SubRequestService {
 	}
 
 	/**
+	 * Withdraws the open request on a session the studio cancelled (1.201.0,
+	 * rule 172). There is no class left to cover, so the request must leave
+	 * the bell / staff room; the escalation job already skips non-scheduled
+	 * sessions, and a withdrawn request is never escalated again. Fires
+	 * `gather_grove_sub_request_cancelled` like any withdrawal.
+	 *
+	 * @return int[] Request IDs withdrawn (0 or 1 — one open request per session).
+	 */
+	public static function close_for_session( int $session_id ): array {
+		$open = self::open_for_session( $session_id );
+		if ( null === $open ) {
+			return [];
+		}
+
+		$result = self::cancel( (int) $open->id, 0 );
+
+		return true === $result ? [ (int) $open->id ] : [];
+	}
+
+	/**
 	 * The open request for a session, if there is one.
 	 */
 	public static function open_for_session( int $session_id ): ?object {

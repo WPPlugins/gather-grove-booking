@@ -32,6 +32,15 @@ final class Capabilities {
 	public const MANAGE_WAIVERS = 'gg_manage_waivers';
 
 	/**
+	 * Close the studio (1.202.0, rule 173): create, run and lift a closure,
+	 * which cancels every session in a window and moves money for every
+	 * booking on them. Studio Director, gg_admin and administrator only —
+	 * never plain `gg_manager` (Rob's decision). Managers see the Closures
+	 * list read-only on `gg_manage_sessions`.
+	 */
+	public const MANAGE_CLOSURES = 'gg_manage_closures';
+
+	/**
 	 * All custom capabilities registered by this plugin.
 	 */
 	public const CAPS = array(
@@ -44,6 +53,7 @@ final class Capabilities {
 		'gg_checkin_attendance',
 		self::MANAGE_CATALOG,
 		self::MANAGE_WAIVERS,
+		self::MANAGE_CLOSURES,
 	);
 
 	/**
@@ -79,6 +89,7 @@ final class Capabilities {
 	public const DIRECTOR_EXTRA_CAPS = array(
 		self::MANAGE_CATALOG,
 		self::MANAGE_WAIVERS,
+		self::MANAGE_CLOSURES,
 	);
 
 	/**
@@ -141,8 +152,11 @@ final class Capabilities {
 	/**
 	 * Bump when a role's definition changes; Upgrader re-runs sync_roles()
 	 * once per bump, on plugin UPDATE as well as activation (rule 169).
+	 *
+	 * 2 = 1.202.0: `gg_manage_closures` for administrator, gg_admin and
+	 * gg_studio_director (rule 173).
 	 */
-	public const ROLES_VERSION = 1;
+	public const ROLES_VERSION = 2;
 
 	/**
 	 * Option recording the ROLES_VERSION this site was last synced to.

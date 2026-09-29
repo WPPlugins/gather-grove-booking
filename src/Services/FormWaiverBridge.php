@@ -220,6 +220,14 @@ final class FormWaiverBridge {
 			}
 		}
 
+		if ( $client_id <= 0 && 'checkout' === ( $context['gg_host'] ?? '' ) && absint( $context['gg_waiver_id'] ?? 0 ) > 0 ) {
+			// #308: a guest completed the form INSIDE checkout. Nobody to record
+			// it against yet — the checkout's replay redeems it
+			// (WaiverService::redeem_form_entries()) once the booking resolves
+			// the guest's client row. Expected, not a lost signature.
+			return;
+		}
+
 		if ( $client_id <= 0 ) {
 			// A form-backed waiver was completed and there is no one to record it
 			// against — the family reached the plain page rather than their link,

@@ -25,6 +25,7 @@ use GatherGrove\Booking\Admin\Notices\ElementorRequiredNotice;
 use GatherGrove\Booking\Admin\Notices\EmailDeliverabilityNotice;
 use GatherGrove\Booking\Admin\Notices\PrefixRenameNotice;
 use GatherGrove\Booking\Admin\Notices\InstructorNoEmailNotice;
+use GatherGrove\Booking\Admin\Notices\WaiverFormUnavailableNotice;
 use GatherGrove\Booking\Admin\MetaBoxes\ClassMetaBox;
 use GatherGrove\Booking\Admin\MetaBoxes\CollapseCustomFieldsBox;
 use GatherGrove\Booking\Admin\MetaBoxes\InstructorMetaBox;
@@ -34,6 +35,7 @@ use GatherGrove\Booking\Admin\MetaBoxes\RoomMetaBox;
 use GatherGrove\Booking\Admin\MetaBoxes\ServiceMetaBox;
 use GatherGrove\Booking\Admin\Pages\AttendancePage;
 use GatherGrove\Booking\Admin\Pages\BookingsPage;
+use GatherGrove\Booking\Admin\Pages\ClosuresPage;
 use GatherGrove\Booking\Admin\Pages\EnrollmentsPage;
 use GatherGrove\Booking\Admin\Pages\ClientsPage;
 use GatherGrove\Booking\Admin\Pages\WaiversPage;
@@ -74,6 +76,7 @@ final class Admin {
 	private ClientsPage        $clients_page;
 	private WaiversPage        $waivers_page;
 	private SessionsPage       $sessions_page;
+	private ClosuresPage       $closures_page;
 	private AttendancePage     $attendance_page;
 	private ReportsPage        $reports_page;
 	private SettingsPage       $settings_page;
@@ -114,6 +117,7 @@ final class Admin {
 		$this->clients_page    = new ClientsPage();
 		$this->waivers_page    = new WaiversPage();
 		$this->sessions_page   = new SessionsPage();
+		$this->closures_page   = new ClosuresPage();
 		$this->attendance_page = new AttendancePage();
 		$this->reports_page    = new ReportsPage();
 		$this->settings_page   = new SettingsPage();
@@ -121,6 +125,7 @@ final class Admin {
 		// Page-level hook registration.
 		$this->dashboard_page->init();              // transient invalidation hooks
 		$this->sessions_page->register_ajax_hooks();   // wp_ajax_gather_grove_cancel/complete_session
+		$this->closures_page->register_hooks();        // admin_post_gather_grove_closure_* + progress (rule 173)
 		( new SessionCourseLink() )->register_ajax_hooks(); // wp_ajax_gather_grove_link_session_course
 		$this->attendance_page->register_ajax_hooks(); // wp_ajax_gather_grove_mark_attendance
 		$this->bookings_page->register_ajax_hooks();   // wp_ajax_gather_grove_cancel_booking
@@ -195,6 +200,7 @@ final class Admin {
 		( new EmailDeliverabilityNotice() )->init();
 		( new PrefixRenameNotice() )->init();
 		( new InstructorNoEmailNotice() )->init();
+		( new WaiverFormUnavailableNotice() )->init();
 
 		// Meta boxes — each class registers its own add_meta_boxes_{cpt}
 		// and save_post_{cpt} hooks. Save hooks must be wired during init,
@@ -346,6 +352,18 @@ final class Admin {
 			'gg_manage_sessions',
 			'gg-booking-sessions',
 			[ $this->sessions_page, 'render' ]
+		);
+
+		// Closures (1.202.0, rule 173) — "close the studio", right under
+		// Sessions. Readable by the front desk (gg_manage_sessions); creating,
+		// running and lifting a closure asks gg_manage_closures inside the page.
+		add_submenu_page(
+			self::MENU_SLUG,
+			esc_html__( 'Closures', 'gather-grove-booking' ),
+			esc_html__( 'Closures', 'gather-grove-booking' ),
+			ClosuresPage::CAP_VIEW,
+			ClosuresPage::SLUG,
+			[ $this->closures_page, 'render' ]
 		);
 
 		// Bookings.
@@ -872,6 +890,13 @@ final class Admin {
 			'enrollment_cancelled'  => 'enrollment-cancelled.php',
 			'instructor_enrollment' => 'instructor-enrollment-notification.php',
 			'session_cancelled'     => 'session-cancelled.php',
+			'instructor_session_cancelled' => 'session-cancelled-digest.php',
+			'waitlist_session_cancelled'   => 'session-cancelled-digest.php',
+			'closure_notice'               => 'closure-notice.php',
+			'closure_notice_waitlist'      => 'closure-notice.php',
+			'closure_notice_instructor'    => 'closure-notice.php',
+			'closure_reminder'             => 'closure-notice.php',
+			'closure_summary'              => 'closure-summary.php',
 			'waitlist_joined'       => 'waitlist-joined.php',
 			'waitlist_notified'     => 'waitlist-notified.php',
 			'substitute_assigned'   => 'substitute-assigned.php',
@@ -923,6 +948,53 @@ final class Admin {
 			'cancellation_policy'      => 'Cancellations accepted up to 12 hours before class.',
 			'cancellation_reason'      => '',
 			'credit_issued'            => false,
+			// Session cancelled (rule 172): the payment outcome box, and the
+			// digest templates' booked-count column (instructors only).
+			'refund_lines'             => [ '$25.00 has been refunded to your card. It can take 5–10 business days to appear.' ],
+			'booked_for'               => '',
+			'show_booked'              => in_array( $template_key, [ 'instructor_session_cancelled', 'closure_notice_instructor' ], true ),
+			// Studio closure (rule 173): one person's rows with their outcomes,
+			// the staff summary's figures, and the closure tokens.
+			'closure_title'            => 'Snow day',
+			'closure_dates'            => 'Tuesday, January 12',
+			'show_outcomes'            => 'closure_notice' === $template_key,
+			'waitlist_rows'            => 'closure_notice' === $template_key
+				? [ [ 'class_name' => 'Wheel Throwing', 'date' => 'Tuesday, January 12, 2027', 'time' => '6:00 PM' ] ]
+				: [],
+			'rows'                     => [
+				[
+					'class_id'           => 0,
+					'class_name'         => 'Morning Flow Yoga',
+					'date'               => 'Tuesday, January 12, 2027',
+					'time'               => '9:00 AM',
+					'location_name'      => 'The Studio',
+					'booked_for'         => '',
+					'seats'              => 1,
+					'booked'             => 6,
+					'sub_request_closed' => 'closure_notice_instructor' === $template_key,
+					'outcome_lines'      => [ '$25.00 has been refunded to your card. It can take 5–10 business days to appear.' ],
+				],
+				[
+					'class_id'           => 0,
+					'class_name'         => 'Kids Clay',
+					'date'               => 'Tuesday, January 12, 2027',
+					'time'               => '3:30 PM',
+					'location_name'      => 'The Studio',
+					'booked_for'         => 'Maya',
+					'seats'              => 1,
+					'booked'             => 4,
+					'sub_request_closed' => false,
+					'outcome_lines'      => [ 'This date of your course will not run. The rest of your course carries on as planned.' ],
+				],
+			],
+			'stats'                    => [
+				[ 'label' => 'Sessions cancelled', 'value' => '9' ],
+				[ 'label' => 'Bookings cancelled', 'value' => '41' ],
+				[ 'label' => 'People affected', 'value' => '33' ],
+				[ 'label' => 'Refunded to cards', 'value' => '$412.00' ],
+				[ 'label' => 'Class-pack sessions returned', 'value' => '17' ],
+			],
+			'failures'                 => [],
 			'refund_amount'            => '',
 			'reason'                   => '',
 			'enrolled'                 => 8,
@@ -994,6 +1066,8 @@ final class Admin {
 					'location_name'   => 'The Studio',
 					'instructor_name' => 'Jane Smith',
 					'gcal_url'        => '#',
+					'class_name'      => 'Morning Flow Yoga',
+					'booked'          => 6,
 					'enrolled'        => 6,
 					'capacity'        => 12,
 				],
@@ -1003,6 +1077,8 @@ final class Admin {
 					'location_name'   => 'The Studio',
 					'instructor_name' => 'Jane Smith',
 					'gcal_url'        => '#',
+					'class_name'      => 'Morning Flow Yoga',
+					'booked'          => 6,
 					'enrolled'        => 6,
 					'capacity'        => 12,
 				],
@@ -1012,6 +1088,8 @@ final class Admin {
 					'location_name'   => 'The Studio',
 					'instructor_name' => 'Jane Smith',
 					'gcal_url'        => '#',
+					'class_name'      => 'Morning Flow Yoga',
+					'booked'          => 6,
 					'enrolled'        => 5,
 					'capacity'        => 12,
 				],
@@ -1021,6 +1099,8 @@ final class Admin {
 					'location_name'   => 'The Studio',
 					'instructor_name' => 'Jane Smith',
 					'gcal_url'        => '#',
+					'class_name'      => 'Morning Flow Yoga',
+					'booked'          => 6,
 					'enrolled'        => 5,
 					'capacity'        => 12,
 				],
@@ -1815,6 +1895,30 @@ final class Admin {
 						'rendering'      => esc_html__( 'Rendering…', 'gather-grove-booking' ),
 						'error'          => esc_html__( 'Preview failed to load.', 'gather-grove-booking' ),
 						'confirmResetAll' => esc_html__( 'Reset every template back to its default subject and body? You will still need to click Save Settings to apply.', 'gather-grove-booking' ),
+					],
+				]
+			);
+		}
+
+		// Studio closures — progress polling, day toggles, lift confirm.
+		if ( false !== strpos( $hook, ClosuresPage::SLUG ) ) {
+			wp_enqueue_script(
+				'gather-grove-closures',
+				GATHER_GROVE_PLUGIN_URL . 'assets/admin/js/closures.js',
+				[],
+				GATHER_GROVE_VERSION,
+				true
+			);
+			wp_localize_script(
+				'gather-grove-closures',
+				'gatherGroveClosures',
+				[
+					'ajaxUrl' => admin_url( 'admin-ajax.php' ),
+					'nonce'   => wp_create_nonce( ClosuresPage::NONCE_PROGRESS ),
+					'i18n'    => [
+						/* translators: 1: sessions done, 2: total sessions */
+						'progress' => esc_html__( '%1$d of %2$d sessions cancelled', 'gather-grove-booking' ),
+						'emailing' => esc_html__( 'All sessions cancelled — sending the emails…', 'gather-grove-booking' ),
 					],
 				]
 			);

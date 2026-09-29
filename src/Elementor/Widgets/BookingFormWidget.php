@@ -1036,6 +1036,7 @@ final class BookingFormWidget extends \Elementor\Widget_Base {
 			if ( $is_editor ) {
 				$this->render_editor_placeholder( true );
 			} else {
+				\GatherGrove\Booking\Services\FormsBridge::enqueue_for_all_active();
 				$this->render_modal_host();
 			}
 			return;
@@ -1045,6 +1046,10 @@ final class BookingFormWidget extends \Elementor\Widget_Base {
 			$this->render_editor_placeholder();
 			return;
 		}
+
+		// Inline form waivers (#308): a waiver's form is fetched over REST
+		// when the gate asks for it, so Forms' assets must already be here.
+		\GatherGrove\Booking\Services\FormsBridge::enqueue_for_all_active();
 
 		if ( $is_fragment ) {
 			$settings = $this->fragment_default_settings();

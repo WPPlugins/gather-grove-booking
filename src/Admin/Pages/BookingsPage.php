@@ -2189,58 +2189,29 @@ final class BookingsPage {
 	}
 
 	/**
-	 * Cancels a set of confirmed bookings.
+	 * Cancels a set of bookings from the Bookings list bulk action.
+	 *
+	 * Rule 172: each one goes through BookingService::cancel_booking() — the
+	 * same path as the row's Cancel button — so seats, the waitlist, pack
+	 * sessions, session credits, studio credit, invoices and card money all
+	 * come back (rule 161 / 162). Before 1.201.0 this flipped the status and
+	 * the seat count by hand: nothing was returned, and every client was sent
+	 * the reason code "bulk_cancel". It is never a late cancel (the studio
+	 * chose to cancel; the cancellation window is not applied).
 	 *
 	 * @param int[] $booking_ids
-	 * @return int Number of rows updated.
+	 * @return int Number of bookings cancelled.
 	 */
 	private function bulk_cancel( array $booking_ids ): int {
-		global $wpdb;
-
-		$count      = 0;
-		$bookings_t = DbTables::bookings();
-		$sessions_t = DbTables::sessions();
+		$reason  = __( 'Cancelled by the studio', 'gather-grove-booking' );
+		$service = new \GatherGrove\Booking\Services\BookingService();
+		$count   = 0;
 
 		foreach ( $booking_ids as $id ) {
-			// Only cancel confirmed bookings.
-			$booking = $wpdb->get_row(
-				$wpdb->prepare(
-					"SELECT id, session_id, status FROM %i WHERE id = %d AND status = %s",
-					$bookings_t,
-					$id,
-					'confirmed'
-				)
-			);
-
-			if ( ! $booking ) {
-				continue;
+			// cancel_booking() refuses anything not confirmed / pending_approval.
+			if ( $service->cancel_booking( (int) $id, $reason, get_current_user_id() ) ) {
+				++$count;
 			}
-
-			$wpdb->update(
-				$bookings_t,
-				[
-					'status'       => 'cancelled',
-					'cancelled_at' => current_time( 'mysql', true ),
-				],
-				[ 'id' => $id ],
-				[ '%s', '%s' ],
-				[ '%d' ]
-			);
-
-			// Decrement seats_taken.
-			$wpdb->query(
-				$wpdb->prepare(
-					"UPDATE %i
-					 SET seats_taken = GREATEST( 0, seats_taken - 1 )
-					 WHERE id = %d",
-					$sessions_t,
-					$booking->session_id
-				)
-			);
-
-			do_action( 'gather_grove_booking_cancelled', $id, 'bulk_cancel' );
-
-			++$count;
 		}
 
 		return $count;

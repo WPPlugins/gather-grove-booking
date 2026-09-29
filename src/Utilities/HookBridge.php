@@ -97,6 +97,8 @@ final class HookBridge {
 		'gather_grove_booking_refunded_via_webhook' => 'gather_grove/booking/booking_refunded_via_webhook',
 		'gather_grove_class_draft_created'         => 'gather_grove/booking/class_draft_created',
 		'gather_grove_client_created_for'          => 'gather_grove/booking/client_created_for',
+		'gather_grove_closure_completed'           => 'gather_grove/booking/closure_completed',
+		'gather_grove_closure_created'             => 'gather_grove/booking/closure_created',
 		'gather_grove_enrollment_created'          => 'gather_grove/booking/enrollment_created',
 		'gather_grove_enrollment_paid'             => 'gather_grove/booking/enrollment_paid',
 		'gather_grove_generate_sessions_for_class' => 'gather_grove/booking/generate_sessions_for_class',

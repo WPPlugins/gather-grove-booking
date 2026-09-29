@@ -174,6 +174,25 @@ final class DbTables {
 	}
 
 	/**
+	 * Studio closures (1.202.0, rule 173) — one row per "Closed for Business"
+	 * window: what, when (studio local wall clock + timezone), which scope,
+	 * the refund rule and the run's status.
+	 */
+	public static function closures(): string {
+		return self::resolve( 'closures' );
+	}
+
+	/**
+	 * What a closure did (1.202.0, rule 173) — one row per session it
+	 * cancelled (booking_id 0) and per booking that session retired, with the
+	 * outcome. UNIQUE on (closure_id, session_id, booking_id), so a re-run or
+	 * a retry never records — or cancels — anything twice.
+	 */
+	public static function closure_items(): string {
+		return self::resolve( 'closure_items' );
+	}
+
+	/**
 	 * True after the RENAME TABLE migration has flipped the flag.
 	 *
 	 * Intended for the migration runner itself + Installer + tests.
@@ -223,6 +242,8 @@ final class DbTables {
 			'membership_requests' => self::membership_requests(),
 			'waiver_reminders'   => self::waiver_reminders(),
 			'package_draws'      => self::package_draws(),
+			'closures'           => self::closures(),
+			'closure_items'      => self::closure_items(),
 		);
 	}
 

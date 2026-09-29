@@ -771,6 +771,16 @@
 
 				var version = waiver.version || fallbackVersion;
 
+				// A form waiver (#307/#308) is never signed by the agree box —
+				// the sign endpoint refuses it. Its form opens here instead;
+				// the submission records the signature server-side
+				// (FormWaiverBridge, for this signed-in member or the household
+				// member the link names).
+				if ( waiver.form_backed && window.GGWaiverFormStep ) {
+					openWaiverFormModal( waiver, triggerBtn, forClientId );
+					return;
+				}
+
 				// Build the modal body as a detached element (GGModal accepts an
 				// HTMLElement). waiver.content is server-sanitised the_content HTML.
 				var wrap = document.createElement( 'div' );
@@ -871,6 +881,46 @@
 						+ '</p>'
 				} );
 			} );
+	}
+
+	function openWaiverFormModal( waiver, triggerBtn, forClientId ) {
+		var i18n = config.i18n || {};
+		var wrap = document.createElement( 'div' );
+		wrap.className = 'gg-booking-waiver-modal gg-booking-waiver-modal--form';
+
+		var step = null;
+		window.GGModal.open( {
+			title:   waiver.title || '',
+			width:   'medium',
+			content: wrap,
+			// Closing the modal any way (X, Escape, overlay) stops listening.
+			onClose: function () {
+				if ( step ) {
+					step.destroy();
+				}
+			}
+		} );
+
+		step = window.GGWaiverFormStep.render( wrap, {
+			waiver:          waiver,
+			restUrl:         config.restUrl,
+			nonce:           config.nonce,
+			bookForClientId: parseInt( forClientId, 10 ) || 0,
+			i18n:            i18n,
+			onBack:          function () {
+				window.GGModal.close();
+			},
+			onSubmitted:     function () {
+				if ( triggerBtn ) {
+					markWaiverSigned( triggerBtn );
+				}
+				window.GGModal.close();
+				if ( triggerBtn && triggerBtn.getAttribute( 'data-gg-reload' ) ) {
+					window.location.reload();
+				}
+			}
+		} );
+
 	}
 
 	function markWaiverSigned( triggerBtn ) {

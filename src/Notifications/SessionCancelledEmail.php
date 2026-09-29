@@ -1,9 +1,13 @@
 <?php
 /**
- * Notifies every confirmed attendee that a session has been cancelled.
+ * Notifies every booked client that a session has been cancelled.
  *
- * Unlike other notification classes, send() iterates over all confirmed
- * bookings for the session and dispatches one email per recipient.  The
+ * Unlike other notification classes, send() iterates over the session's
+ * bookings and dispatches one email per booking. Since 1.201.0 (rule 172)
+ * SessionService::cancel_session() retires + refunds the bookings FIRST and
+ * passes the per-booking outcomes in, so each email says where that
+ * booking's money went. Without outcomes (legacy callers) it falls back to
+ * the session's confirmed bookings and says nothing about money.  The
  * base class send() method is called for each booking; get_recipient(),
  * get_subject(), get_content(), and the audit-log overrides all read from
  * per-iteration instance state that is updated before each parent::send().
@@ -34,6 +38,12 @@ final class SessionCancelledEmail extends EmailNotification {
 	private ?int   $current_user_id       = null;
 	private string $current_client_name   = '';
 	private int    $current_booking_id_v  = 0;
+	/** @var list<string> */
+	private array  $current_refund_lines  = [];
+	private string $current_booked_for    = '';
+
+	/** Emails actually handed to the mailer by the last send(). */
+	private int $sent = 0;
 
 	// ── Stored intro (resolved once per send(), reused per-iteration) ─────────
 	private string $stored_intro = '';
@@ -42,12 +52,21 @@ final class SessionCancelledEmail extends EmailNotification {
 	 * @param int    $session_id           Row ID in gg_sessions.
 	 * @param string $cancellation_reason  Human-readable reason, shown to clients.
 	 * @param bool   $credit_issued        Whether studio credit was issued as compensation.
+	 * @param array|null $bookings          Retired-booking rows from cancel_session()
+	 *                                      (BookingService::outcomes_for() shape), or null
+	 *                                      to read the session's confirmed bookings.
 	 */
 	public function __construct(
 		private readonly int    $session_id,
 		private readonly string $cancellation_reason = '',
-		private readonly bool   $credit_issued       = false
+		private readonly bool   $credit_issued       = false,
+		private readonly ?array $bookings            = null
 	) {}
+
+	/** Number of emails sent by the last send(). */
+	public function sent_count(): int {
+		return $this->sent;
+	}
 
 	// ── EmailNotification abstract methods (use per-iteration state) ──────────
 
@@ -98,6 +117,8 @@ final class SessionCancelledEmail extends EmailNotification {
 				'session_time'        => $this->session_time,
 				'cancellation_reason' => $this->cancellation_reason,
 				'credit_issued'       => $this->credit_issued,
+				'refund_lines'        => $this->current_refund_lines,
+				'booked_for'          => $this->current_booked_for,
 				'schedule_url'        => home_url( '/' ),
 				'intro'               => $this->stored_intro,
 				'heading'             => $this->template_heading_for( 'session_cancelled', '', $tokens ),
@@ -152,14 +173,16 @@ final class SessionCancelledEmail extends EmailNotification {
 	// ── Overridden send(): loop over all confirmed bookings ───────────────────
 
 	/**
-	 * Sends one cancellation email to every confirmed attendee.
+	 * Sends one cancellation email per booking.
 	 *
 	 * Returns true only when every individual send succeeds.
-	 * Returns true (with no sends) when there are no confirmed bookings.
+	 * Returns true (with no sends) when there are no bookings.
 	 *
 	 * @return bool
 	 */
 	public function send(): bool {
+		$this->sent = 0;
+
 		if ( ! $this->load_session() ) {
 			return false;
 		}
@@ -171,54 +194,31 @@ final class SessionCancelledEmail extends EmailNotification {
 			? $this->replace_placeholders( $stored_body, false )
 			: '';
 
-		global $wpdb;
-
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		$bookings = $wpdb->get_results(
-			$wpdb->prepare(
-				"SELECT b.id, b.client_id, b.guest_name, b.guest_email
-				 FROM %i b
-				 WHERE b.session_id = %d AND b.status = 'confirmed'",
-				DbTables::bookings(),
-				$this->session_id
-			)
-		);
-
-		if ( empty( $bookings ) ) {
+		$rows = $this->bookings ?? $this->confirmed_booking_rows();
+		if ( empty( $rows ) ) {
 			return true;
 		}
 
 		$all_sent = true;
 
-		foreach ( $bookings as $booking ) {
-			// ── Resolve recipient for this booking ────────────────────────────
-			// gg_bookings.client_id is gg_clients.id — resolve to WP user via gg_clients.
-			if ( ! empty( $booking->client_id ) ) {
-				global $wpdb;
-				$wp_user_id = (int) $wpdb->get_var(
-					$wpdb->prepare(
-						"SELECT user_id FROM %i WHERE id = %d",
-						DbTables::clients(),
-						(int) $booking->client_id
-					)
-				);
-				$user = $wp_user_id > 0 ? get_userdata( $wp_user_id ) : null;
-				if ( $user ) {
-					$this->current_recipient   = $user->user_email;
-					$this->current_client_name = $user->display_name;
-					$this->current_user_id     = $wp_user_id;
-				} else {
-					$this->current_recipient   = $booking->guest_email ?? '';
-					$this->current_client_name = $booking->guest_name  ?? '';
-					$this->current_user_id     = null;
-				}
-			} else {
-				$this->current_recipient   = $booking->guest_email ?? '';
-				$this->current_client_name = $booking->guest_name  ?? '';
-				$this->current_user_id     = null;
-			}
+		foreach ( $rows as $row ) {
+			$row    = (array) $row;
+			$person = \GatherGrove\Booking\Services\SessionCancelNotifier::resolve_person(
+				(int) ( $row['client_id'] ?? 0 ),
+				(string) ( $row['guest_email'] ?? '' ),
+				(string) ( $row['guest_name'] ?? '' )
+			);
 
-			$this->current_booking_id_v = (int) $booking->id;
+			$this->current_recipient    = $person['email'];
+			$this->current_client_name  = $person['name'];
+			$this->current_user_id      = $person['user_id'];
+			$this->current_booked_for   = $person['booked_for'];
+			$this->current_booking_id_v = (int) ( $row['booking_id'] ?? 0 );
+			// Outcomes only exist when the canceller retired the bookings
+			// first (rule 172); the legacy path says nothing about money.
+			$this->current_refund_lines = null !== $this->bookings
+				? \GatherGrove\Booking\Services\SessionCancelNotifier::outcome_lines( $row )
+				: [];
 
 			if ( empty( $this->current_recipient ) ) {
 				continue;
@@ -226,12 +226,47 @@ final class SessionCancelledEmail extends EmailNotification {
 
 			// Delegate to base class send() which calls get_recipient(),
 			// get_subject(), get_content(), and write_log() for this iteration.
-			if ( ! parent::send() ) {
+			if ( parent::send() ) {
+				++$this->sent;
+			} else {
 				$all_sent = false;
 			}
 		}
 
 		return $all_sent;
+	}
+
+	/**
+	 * The session's confirmed bookings, in the outcome-row shape — the
+	 * legacy recipient list for a caller that passed no outcomes.
+	 *
+	 * @return list<array<string, mixed>>
+	 */
+	private function confirmed_booking_rows(): array {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$bookings = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT b.id, b.client_id, b.guest_name, b.guest_email, b.parent_booking_id
+				 FROM %i b
+				 WHERE b.session_id = %d AND b.status = 'confirmed'",
+				DbTables::bookings(),
+				$this->session_id
+			)
+		);
+
+		$rows = [];
+		foreach ( (array) $bookings as $booking ) {
+			$rows[] = [
+				'booking_id'        => (int) $booking->id,
+				'client_id'         => (int) ( $booking->client_id ?? 0 ),
+				'guest_email'       => (string) ( $booking->guest_email ?? '' ),
+				'guest_name'        => (string) ( $booking->guest_name ?? '' ),
+				'parent_booking_id' => (int) ( $booking->parent_booking_id ?? 0 ),
+			];
+		}
+		return $rows;
 	}
 
 	// ── Data loading ──────────────────────────────────────────────────────────

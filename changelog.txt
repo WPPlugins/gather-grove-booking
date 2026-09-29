@@ -2,6 +2,51 @@
 
 Gather Grove Booking: releases older than those listed in readme.txt.
 
+= 1.182.0 =
+* New: one "Gift card or promo code" box at checkout. A gift card code typed there is added to the buyer's studio credit and used on the spot.
+* New: studio credit now pays for class packs, course enrollments and a membership's first payment, not just classes. Credit covers what it can; the card pays the rest, and no card is needed when credit covers it all.
+* New: printable gift cards with a QR code, "how to use" steps in the gift card email, gift card search in the admin, and "Redeem a gift card code" on the client page.
+* New: My Account shows the client's studio credit. Gift card codes ignore case, spaces and dashes, and cards imported from another system can keep their original number.
+* Fixed: on the booking form, the "balance + card" option disappeared as soon as the page loaded, so partial credit could not be used.
+
+= 1.181.0 =
+* New: "My regular meeting room" on each facilitator — one link for every live session (a Zoom Personal Room or a recurring no-fixed-time meeting). Booking stops creating a new Zoom meeting per session for them.
+* New: per-class "Online link" (use the facilitator's room, a new Zoom meeting each time, or a fixed link) and a per-session link in Edit Session.
+* New: "Use this room for upcoming sessions" moves upcoming sessions to the room in one click and deletes the old per-session Zoom meetings.
+
+= 1.180.0 =
+* Improved: automated emails (welcome, follow-ups, milestones, waitlist and more) now use your own words for sessions and facilitators.
+* Improved: words set in Gather Grove → Wording now apply everywhere in Booking, and Settings → General → Custom Labels shows when Wording overrides them.
+* Fixed: saved email subjects and bodies now fill in the {class_label_…} placeholders instead of showing them as-is.
+* Vendors Gather Grove Core 0.63.1 (fixes saving on the Wording screen).
+
+= 1.179.0 =
+* New: your words, everywhere. Name your studio (even your own name), and choose what members see for sessions and facilitators in Gather Grove → Wording — emails, the account page, booking messages and errors all follow.
+* New: every booking email button now uses the button text you set in Settings → Emails, and the reminder shows your own "before we begin" notes in one tidy box.
+* New: rename the tabs on the member account page from the Client Dashboard widget.
+* Improved: members enrolled in a course land on their account page after signing in.
+* Vendors Gather Grove Core 0.63.0.
+
+= 1.178.1 =
+* Maintenance: the WordPress.org build no longer includes a file that only the paid membership-applications screen uses. Nothing changes for your studio.
+
+= 1.178.0 =
+* New: birthday greetings can go out at the start of each client's birthday month instead of on the day. Choose "At the start of their birthday month" under Settings > Emails > Automated > Birthday Greeting. Everyone with a birthday that month is greeted on the 1st, and anyone who adds their month later is greeted the next morning. Each client still gets one birthday email a year.
+* New: in birthday-month mode, the Birthday field on My Account becomes a simple month picker. Many people are happier sharing a month than a full date. Birthdays already on file count automatically. Staff can set a month on the client's Profile tab.
+* New: the {birthday_month} placeholder for the Birthday Greeting template.
+* New: promo codes can limit each client to a number of uses per calendar year instead of ever, and can be restricted to the client's birthday month. Together they make one shared "free class in your birthday month" code safe to publish.
+* Fixed: saving your profile on My Account no longer erases your address. The form doesn't show the address fields, and each save was clearing them.
+
+= 1.177.3 =
+* Fixed: the Class Discovery widget could overload a slow server. Each time a visitor changed a filter or typed another letter in the search box, the widget dropped its previous request and sent a new one — but the server finished every dropped request anyway, so they piled up. The widget now sends one request at a time, follows it with a single request for the latest filters, and waits longer between searches when the server is answering slowly. Results and links are unchanged.
+
+= 1.177.2 =
+* Fixed: approving a free membership with "Approve a membership" (or the founding-cohort import) now gives them the membership straight away, the same as approving a request they made. Before, it only marked them approved, so they held no membership and, if emailed, were asked to complete a purchase for a free plan. A rate you agreed with them is never waived.
+* Fixed: the "Approve a membership" card now says what happens for free and paid memberships, marks free memberships in the list, and confirms when a free membership has been granted.
+
+= 1.177.1 =
+* Fixed: Membership Requests no longer tells staff that approving always emails a link to pay. Each waiting request or application now says what Approve will do: a free membership is granted straight away; a paid request emails a link to complete the purchase; a paid application emails the applicant that they are approved so they can buy it. Nobody is charged by approving.
+
 = 1.177.0 =
 * Added: Membership Requests now shows membership applications sent through an application form, next to the requests made on the site, so everyone waiting for a decision is on one page. Each shows who applied, for which membership, when, how long they have been waiting, and a link to their full application. Approve or Decline works exactly as it does in Forms — the applicant gets the same email, and a free membership is granted the same way. The menu count includes them. Needs Gather Grove Forms 1.30.0 or newer; staff also need permission to manage forms to see and decide applications.
 

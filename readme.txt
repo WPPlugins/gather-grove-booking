@@ -4,7 +4,7 @@ Tags: class booking, yoga, studio, appointments, elementor
 Requires at least: 6.9
 Tested up to: 7.1
 Requires PHP: 8.2
-Stable tag: 1.200.0
+Stable tag: 1.204.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -143,6 +143,34 @@ Terms of service: https://postmarkapp.com/terms-of-service — Privacy policy: h
 
 == Changelog ==
 
+= 1.204.0 =
+* Fixed: a guest buying a class pack with a booking, enrolling in a course, or buying an appointment bundle, who had to sign a waiver first, was told "An account already exists for that email address. Please log in" when the booking carried on after signing. The checkout now recognises the account it created a moment earlier and finishes. An account that already existed, or whose owner has since signed in, is still asked to log in.
+
+= 1.203.0 =
+* New: a waiver built in Gather Grove Forms is now filled in right inside checkout, like any other waiver. The form appears in the booking, and the booking carries on as soon as it is submitted — for members, parents booking for their children, and guests. The "Form page" setting is now optional and only used for emailed and portal links. Needs Gather Grove Forms 1.33.0 or newer.
+* New: guests who fill in a waiver form do not have to fill it in again for 24 hours on the same browser, as long as they book with the same email.
+* New: if a waiver's form cannot be shown (Forms switched off or too old, the form archived, or the form takes a payment), bookings that need it are refused with a clear message, and a notice in your dashboard names the waiver and the form. The waiver's settings warn about forms that take a payment or redirect.
+* Security: a guest checkout is no longer given a permanent signing link for the account behind the email they typed.
+* Security: a waiver that uses a form can only be signed by completing that form — never by an "I agree" tick, including on appointments, the sign-ahead page and emailed signing pages.
+
+= 1.202.0 =
+* New: close the studio from Sessions → Closures. Pick the day (or the hours), whether it is the whole studio or only some locations, rooms, classes or instructors, and see every class it would cancel — with the bookings, people and money involved — before anything happens. Untick anything that should still run.
+* New: "Snow day: close today" and "Close tomorrow" buttons on the Sessions screen set up an all-day closure for the whole studio and take you straight to that preview.
+* New: when you confirm, every class in the closure is cancelled and everyone gets their money back the way they paid: cards are refunded (or, if you choose, turned into studio credit), class-pack sessions, session credits and studio credit come back, and unpaid invoices are cancelled. Course dates are simply dropped; the course carries on. Memberships are not changed.
+* New: each client gets one email listing every booking the closure cancelled and what happened to it. A parent who booked for their children gets one email listing each child's seat. Waitlisted clients and instructors get their own single email, and managers get a summary. Clients and instructors are reminded the day before, unless the closure was announced at short notice.
+* New: a "Studio closed" notice on the client account page and the instructor dashboard during the week before and during a closure.
+* New: only Studio Directors, Gather Grove Admins and site administrators can close the studio. Managers can see the list of closures.
+
+= 1.201.0 =
+* Fixed: a class you cancelled could come back. The nightly schedule builder re-created a cancelled date as a normal class when it was the last one it had made, and could re-create a one-off workshop date that had already passed. Cancelled dates now stay cancelled and past dates are never created.
+* Fixed: the reason you type when cancelling a class now reaches your clients' email.
+* Fixed: the "class cancelled" email is now sent after refunds run, and tells each client what happened to their payment: refunded to their card, returned as studio credit, their pack session returned, their invoice cancelled, or that there was nothing to return.
+* Fixed: cancelling bookings in bulk from the Bookings list now works exactly like the Cancel button on one booking: class-pack sessions, session credits, studio credit, invoices and card payments come back, and the client reads "Cancelled by the studio" instead of "bulk_cancel".
+* New: instructors are emailed when a class they teach is cancelled: the lead instructor, the substitute covering it and any co-instructors. Cancelling several dates at once sends each instructor one email listing them all. The instructor who cancels their own class is not emailed about it.
+* New: when a class is cancelled, its waitlist is closed and everyone on it gets one email saying so. An open "find a sub" request on the class is withdrawn.
+* Fixed: cancelling "this and following" or a whole series no longer wipes the session's staff notes. The reason is kept separately.
+* Changed: removing a class (moving it to the trash) and cancelling from the instructor dashboard now refund and notify the same way. Both new emails can be edited under Settings → Email → Templates.
+
 = 1.200.0 =
 * Fixed: searching the schedule or calendar for a category now also finds classes filed under its subcategories. A search for "Yoga" finds a class that is only in Yoga › Vinyasa; a search for "Vinyasa" still does not bring up every Yoga class.
 
@@ -274,51 +302,6 @@ Terms of service: https://postmarkapp.com/terms-of-service — Privacy policy: h
 * Fixed: cancelling a class in good time now returns the studio credit it was paid with (including the credit part of a credit + card booking), just like pack sessions. A late cancel still forfeits it.
 * Fixed: when the studio cancels a session, every booking on it is now cancelled and gets back its pack session, session credit or studio credit. Before, bookings stayed "confirmed" on the cancelled class and nothing was returned.
 * Fixed: an admin refund can no longer return the same credit twice.
-
-= 1.182.0 =
-* New: one "Gift card or promo code" box at checkout. A gift card code typed there is added to the buyer's studio credit and used on the spot.
-* New: studio credit now pays for class packs, course enrollments and a membership's first payment, not just classes. Credit covers what it can; the card pays the rest, and no card is needed when credit covers it all.
-* New: printable gift cards with a QR code, "how to use" steps in the gift card email, gift card search in the admin, and "Redeem a gift card code" on the client page.
-* New: My Account shows the client's studio credit. Gift card codes ignore case, spaces and dashes, and cards imported from another system can keep their original number.
-* Fixed: on the booking form, the "balance + card" option disappeared as soon as the page loaded, so partial credit could not be used.
-
-= 1.181.0 =
-* New: "My regular meeting room" on each facilitator — one link for every live session (a Zoom Personal Room or a recurring no-fixed-time meeting). Booking stops creating a new Zoom meeting per session for them.
-* New: per-class "Online link" (use the facilitator's room, a new Zoom meeting each time, or a fixed link) and a per-session link in Edit Session.
-* New: "Use this room for upcoming sessions" moves upcoming sessions to the room in one click and deletes the old per-session Zoom meetings.
-
-= 1.180.0 =
-* Improved: automated emails (welcome, follow-ups, milestones, waitlist and more) now use your own words for sessions and facilitators.
-* Improved: words set in Gather Grove → Wording now apply everywhere in Booking, and Settings → General → Custom Labels shows when Wording overrides them.
-* Fixed: saved email subjects and bodies now fill in the {class_label_…} placeholders instead of showing them as-is.
-* Vendors Gather Grove Core 0.63.1 (fixes saving on the Wording screen).
-
-= 1.179.0 =
-* New: your words, everywhere. Name your studio (even your own name), and choose what members see for sessions and facilitators in Gather Grove → Wording — emails, the account page, booking messages and errors all follow.
-* New: every booking email button now uses the button text you set in Settings → Emails, and the reminder shows your own "before we begin" notes in one tidy box.
-* New: rename the tabs on the member account page from the Client Dashboard widget.
-* Improved: members enrolled in a course land on their account page after signing in.
-* Vendors Gather Grove Core 0.63.0.
-
-= 1.178.1 =
-* Maintenance: the WordPress.org build no longer includes a file that only the paid membership-applications screen uses. Nothing changes for your studio.
-
-= 1.178.0 =
-* New: birthday greetings can go out at the start of each client's birthday month instead of on the day. Choose "At the start of their birthday month" under Settings > Emails > Automated > Birthday Greeting. Everyone with a birthday that month is greeted on the 1st, and anyone who adds their month later is greeted the next morning. Each client still gets one birthday email a year.
-* New: in birthday-month mode, the Birthday field on My Account becomes a simple month picker. Many people are happier sharing a month than a full date. Birthdays already on file count automatically. Staff can set a month on the client's Profile tab.
-* New: the {birthday_month} placeholder for the Birthday Greeting template.
-* New: promo codes can limit each client to a number of uses per calendar year instead of ever, and can be restricted to the client's birthday month. Together they make one shared "free class in your birthday month" code safe to publish.
-* Fixed: saving your profile on My Account no longer erases your address. The form doesn't show the address fields, and each save was clearing them.
-
-= 1.177.3 =
-* Fixed: the Class Discovery widget could overload a slow server. Each time a visitor changed a filter or typed another letter in the search box, the widget dropped its previous request and sent a new one — but the server finished every dropped request anyway, so they piled up. The widget now sends one request at a time, follows it with a single request for the latest filters, and waits longer between searches when the server is answering slowly. Results and links are unchanged.
-
-= 1.177.2 =
-* Fixed: approving a free membership with "Approve a membership" (or the founding-cohort import) now gives them the membership straight away, the same as approving a request they made. Before, it only marked them approved, so they held no membership and, if emailed, were asked to complete a purchase for a free plan. A rate you agreed with them is never waived.
-* Fixed: the "Approve a membership" card now says what happens for free and paid memberships, marks free memberships in the list, and confirms when a free membership has been granted.
-
-= 1.177.1 =
-* Fixed: Membership Requests no longer tells staff that approving always emails a link to pay. Each waiting request or application now says what Approve will do: a free membership is granted straight away; a paid request emails a link to complete the purchase; a paid application emails the applicant that they are approved so they can buy it. Nobody is charged by approving.
 
 Older releases are listed in changelog.txt, included with the plugin and viewable at https://plugins.svn.wordpress.org/gather-grove-booking/trunk/changelog.txt
 

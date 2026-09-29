@@ -1006,6 +1006,9 @@ final class BookingsController {
 			// contract as the waiver bypass above.
 			'intake_entry_uuid'     => sanitize_text_field( (string) $request->get_param( 'intake_entry_uuid' ) ),
 			'bypass_intake'         => $for_someone,
+			// Inline form waivers (#308): entries the checkout's form step
+			// captured; redeemed in BookingService Step 2d before the gate.
+			'waiver_entries'        => $request->get_param( 'waiver_entries' ),
 			'bypass_intake_context' => __( 'gifted booking', 'gather-grove-booking' ),
 			// Phase 2 (rule 126 / §4.2): a household payer funding a member's
 			// booking from their OWN balance. 0 = booked client pays from their
@@ -1112,7 +1115,9 @@ final class BookingsController {
 				return \GatherGrove\Booking\Services\WaiverService::rest_waiver_required_error(
 					array_map( 'intval', (array) ( $result['data']['waiver_ids'] ?? [] ) ),
 					(int) ( $result['data']['class_id'] ?? 0 ),
-					(int) ( $result['data']['client_id'] ?? 0 )
+					(int) ( $result['data']['client_id'] ?? 0 ),
+					'',
+					(array) ( $result['data']['entry_refusals'] ?? [] )
 				);
 			}
 

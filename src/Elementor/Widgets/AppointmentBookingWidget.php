@@ -1288,6 +1288,10 @@ final class AppointmentBookingWidget extends \Elementor\Widget_Base {
 			return;
 		}
 
+		// Inline form waivers (#308): a waiver's form is fetched over REST
+		// when the gate asks for it, so Forms' assets must already be here.
+		\GatherGrove\Booking\Services\FormsBridge::enqueue_for_all_active();
+
 		// Modal display: the headless host (showcase pairing, rules 147-148) plus
 		// a "Book" trigger. A resolved service (pinned / inherit) opens straight
 		// to that service; the picker source opens the service picker (A2).

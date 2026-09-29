@@ -465,6 +465,12 @@ final class Plugin {
 		// name no form (the reverse lookup returns nothing).
 		$this->get( FormWaiverBridge::class )->register_hooks();
 
+		// #307: remember who each REST request AUTHENTICATED as, before a guest
+		// rail's wp_set_current_user() can change the answer. The waiver gate
+		// asks this before handing out a per-client form link or redeeming a
+		// form entry for someone (WaiverService::authenticated_user_id()).
+		add_filter( 'rest_pre_dispatch', [ \GatherGrove\Booking\Services\WaiverService::class, 'capture_request_user' ], 0, 1 );
+
 		// Waiver gaps (1.188.0): the sign-ahead page ([gather_grove_waiver])
 		// and the "⚠ Waiver pending" clean-up that runs on every signature,
 		// whatever route it came by. Free, like waivers themselves.

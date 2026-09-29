@@ -685,8 +685,9 @@ final class InstructorController {
 	 * Lets an instructor cancel a session they teach (lead of record, active
 	 * substitute, or co-instructor — same authorization as check-in / walk-in).
 	 * Delegates to {@see \GatherGrove\Booking\Services\SessionService::cancel_session()},
-	 * the shared path that flips the session to 'cancelled' and fires the
-	 * notify / refund / bridge hooks — so booked clients are emailed automatically.
+	 * the canonical path (rule 172) that refunds every booking, closes the
+	 * waitlist and any open sub request, then emails clients, the rest of the
+	 * teaching team and the waitlist.
 	 *
 	 * @param \WP_REST_Request $request
 	 *
@@ -724,9 +725,15 @@ final class InstructorController {
 			return new \WP_Error( 'gg_already_cancelled', __( 'This session is already cancelled.', 'gather-grove-booking' ), [ 'status' => 409 ] );
 		}
 
-		$cancelled = ( new \GatherGrove\Booking\Services\SessionService() )->cancel_session( $session_id );
+		// Optional reason (rule 172) — shown to clients, the rest of the
+		// teaching team and the waitlist. The dashboard sends none today.
+		$reason = sanitize_textarea_field( (string) ( $request['reason'] ?? '' ) );
+		$result = ( new \GatherGrove\Booking\Services\SessionService() )->cancel_session( $session_id, $reason, [ 'source' => 'instructor' ] );
 
-		if ( ! $cancelled ) {
+		if ( ! $result['cancelled'] ) {
+			if ( 'already_cancelled' === $result['error'] ) {
+				return new \WP_Error( 'gg_already_cancelled', __( 'This session is already cancelled.', 'gather-grove-booking' ), [ 'status' => 409 ] );
+			}
 			return new \WP_Error( 'gg_cancel_failed', __( 'The class could not be cancelled. Please try again.', 'gather-grove-booking' ), [ 'status' => 500 ] );
 		}
 

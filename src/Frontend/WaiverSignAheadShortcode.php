@@ -431,8 +431,10 @@ final class WaiverSignAheadShortcode {
 
 			// A form-backed waiver is completed as a form, never by the agree
 			// box below (WaiverService::sign_all_owed() explains why).
-			if ( WaiverService::is_form_backed( (int) $waiver_id ) ) {
-				$url = $client_id > 0 ? WaiverService::signing_url_for( (int) $waiver_id, $client_id ) : '';
+			if ( WaiverService::delegates_to_form( (int) $waiver_id ) ) {
+				$url = $client_id > 0 && WaiverService::may_receive_form_link( $client_id )
+					? WaiverService::signing_url_for( (int) $waiver_id, $client_id )
+					: '';
 				echo '<p class="gg-waiver-sign-ahead__form-note">';
 				if ( '' !== $url ) {
 					echo '<a class="gg-booking-btn gg-booking-btn--secondary" href="' . esc_url( $url ) . '">' . esc_html__( 'Review & Sign', 'gather-grove-booking' ) . '</a>';
@@ -451,6 +453,18 @@ final class WaiverSignAheadShortcode {
 	private function render_form_links( array $forms ): void {
 		foreach ( $forms as $waiver_id => $url ) {
 			if ( '' === (string) $url ) {
+				// No link for this visitor (#307: a typed email never earns a
+				// per-client link) — the form is completed at checkout instead.
+				printf(
+					'<p class="gg-waiver-sign-ahead__form-note">%s</p>',
+					esc_html(
+						sprintf(
+							/* translators: %s: waiver title */
+							__( '%s is completed as a short form when you book.', 'gather-grove-booking' ),
+							get_the_title( (int) $waiver_id )
+						)
+					)
+				);
 				continue;
 			}
 			printf(

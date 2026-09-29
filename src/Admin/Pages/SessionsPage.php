@@ -26,6 +26,7 @@ use GatherGrove\Booking\Services\RoomConflictChecker;
 use GatherGrove\Booking\Plugin;
 use GatherGrove\Booking\Services\OnlineRoom\OnlineLinkResolver;
 use GatherGrove\Booking\Services\OnlineRoom\OnlineRoomService;
+use GatherGrove\Booking\Services\SessionCancelNotifier;
 use GatherGrove\Booking\Services\SessionService;
 use GatherGrove\Booking\Services\Zoom\ZoomHostStartLink;
 use GatherGrove\Booking\Utilities\LabelHelper;
@@ -78,6 +79,24 @@ final class SessionsPage {
 		add_action( 'wp_ajax_gather_grove_clear_cancelled_sessions', [ $this, 'ajax_clear_cancelled_sessions' ] );
 		add_action( 'wp_ajax_gather_grove_message_participants',     [ $this, 'ajax_message_participants' ] );
 		add_action( 'wp_ajax_gather_grove_edit_session',             [ $this, 'ajax_edit_session' ] );
+	}
+
+	/**
+	 * " 2 payments need a manual refund: bookings #12, #15." — '' when none
+	 * (a failed card refund, or a booking marked paid nothing could refund).
+	 *
+	 * @param list<int> $booking_ids
+	 */
+	public static function manual_refund_note( array $booking_ids ): string {
+		if ( [] === $booking_ids ) {
+			return '';
+		}
+		return ' ' . sprintf(
+			/* translators: 1: number of payments, 2: booking numbers */
+			_n( '%1$d payment needs a manual refund: booking %2$s.', '%1$d payments need a manual refund: bookings %2$s.', count( $booking_ids ), 'gather-grove-booking' ),
+			count( $booking_ids ),
+			implode( ', ', array_map( static fn( int $id ): string => '#' . $id, $booking_ids ) )
+		);
 	}
 
 	/**
@@ -169,7 +188,7 @@ final class SessionsPage {
 
 		Ui::page_open(
 			__( 'Sessions', 'gather-grove-booking' ),
-			'',
+			ClosuresPage::header_actions_html(),
 			$total_sessions,
 			__( 'Every scheduled occurrence of a class. Filter by date, status, instructor, or location. Click the row actions to edit a session, cancel it, or jump to its attendance roster.', 'gather-grove-booking' )
 		);
@@ -1627,47 +1646,35 @@ final class SessionsPage {
 			wp_send_json_error( [ 'message' => __( 'Invalid session ID.', 'gather-grove-booking' ) ], 400 );
 		}
 
-		global $wpdb;
-		$sessions_t = DbTables::sessions();
+		$reason = sanitize_textarea_field( wp_unslash( $_POST['reason'] ?? '' ) );
 
-		// Confirm session exists and is cancellable.
-		$session = $wpdb->get_row(
-			$wpdb->prepare(
-				"SELECT id, status FROM %i WHERE id = %d",
-				$sessions_t,
-				$session_id
-			)
-		);
+		// The canonical cancel (rule 172): retire + refund every booking,
+		// close the waitlist and any open sub request, THEN mail clients,
+		// the teaching team and the waitlist.
+		$result = ( new SessionService() )->cancel_session( $session_id, $reason, [ 'source' => 'admin' ] );
 
-		if ( ! $session ) {
-			wp_send_json_error( [ 'message' => __( 'Session not found.', 'gather-grove-booking' ) ], 404 );
-		}
-
-		if ( 'cancelled' === $session->status ) {
-			wp_send_json_error( [ 'message' => __( 'Session is already cancelled.', 'gather-grove-booking' ) ], 409 );
-		}
-
-		$updated = $wpdb->update(
-			$sessions_t,
-			[ 'status' => 'cancelled' ],
-			[ 'id' => $session_id ],
-			[ '%s' ],
-			[ '%d' ]
-		);
-
-		if ( false === $updated ) {
+		if ( ! $result['cancelled'] ) {
+			if ( 'not_found' === $result['error'] ) {
+				wp_send_json_error( [ 'message' => __( 'Session not found.', 'gather-grove-booking' ) ], 404 );
+			}
+			if ( 'already_cancelled' === $result['error'] ) {
+				wp_send_json_error( [ 'message' => __( 'Session is already cancelled.', 'gather-grove-booking' ) ], 409 );
+			}
 			wp_send_json_error( [ 'message' => __( 'Database update failed.', 'gather-grove-booking' ) ], 500 );
 		}
 
-		// Fire action — triggers SessionCancelledEmail via NotificationService.
-		do_action( 'gather_grove_session_cancelled', $session_id );
-
-		// Bundle-handshakes §2.5 — slash-style bridge event for Courses
-		// (cohort drip slip) and Communities (pre-class lobby archive).
-		do_action( 'gather_grove/booking/session_cancelled', $session_id );
-
 		wp_send_json_success( [
-			'message' => __( 'Session cancelled. Clients will be notified.', 'gather-grove-booking' ),
+			'message' => sprintf(
+				/* translators: %d: number of bookings cancelled and refunded */
+				_n(
+					'Session cancelled. %d booking was cancelled and its payment returned; clients, instructors and the waitlist have been notified.',
+					'Session cancelled. %d bookings were cancelled and their payments returned; clients, instructors and the waitlist have been notified.',
+					count( $result['bookings'] ),
+					'gather-grove-booking'
+				),
+				count( $result['bookings'] )
+			) . self::manual_refund_note( SessionCancelNotifier::manual_refund_ids( $result['bookings'] ) ),
+			'manual_refunds' => SessionCancelNotifier::manual_refund_ids( $result['bookings'] ),
 		] );
 	}
 
@@ -1742,9 +1749,8 @@ final class SessionsPage {
 	/**
 	 * AJAX: cancel a single session, all following sessions, or the entire series.
 	 *
-	 * Delegates to {@see SessionService::cancel_sessions()} which performs the
-	 * actual DB work and fires the gather_grove_booking_cancelled and
-	 * gather_grove_session_cancelled hooks for NotificationService.
+	 * Delegates to {@see SessionService::cancel_sessions()}, which runs every
+	 * session through the canonical SessionService::cancel_session() (rule 172).
 	 */
 	public function ajax_cancel_session_series(): void {
 		if ( ! wp_verify_nonce(
@@ -1788,10 +1794,16 @@ final class SessionsPage {
 				(int) $result['notifications_sent']
 			);
 
+			$manual = [];
+			foreach ( (array) ( $result['results'] ?? [] ) as $one ) {
+				$manual = array_merge( $manual, SessionCancelNotifier::manual_refund_ids( (array) ( $one['bookings'] ?? [] ) ) );
+			}
+
 			wp_send_json_success(
 				[
-					'message' => $message,
-					'result'  => $result,
+					'message'        => $message . self::manual_refund_note( $manual ),
+					'manual_refunds' => $manual,
+					'result'         => $result,
 				]
 			);
 		} catch ( \Exception $e ) {

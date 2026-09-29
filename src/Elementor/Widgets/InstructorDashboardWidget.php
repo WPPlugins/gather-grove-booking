@@ -1278,6 +1278,9 @@ final class InstructorDashboardWidget extends \Elementor\Widget_Base {
 
 		$this->render_account_switch_link( $settings );
 
+		// Studio closures upcoming or in effect (1.202.0, rule 173).
+		\GatherGrove\Booking\Frontend\ClosureBanner::render_for_instructor( (int) $instructor_post_id );
+
 		$external_tabs = $this->get_external_tabs();
 
 		// The bar appears when there is more than one place to go — Booking's

@@ -191,8 +191,13 @@ final class WaiverSignAhead {
 				continue;
 			}
 
-			if ( WaiverService::is_form_backed( $waiver_id ) ) {
-				$result['forms'][ $waiver_id ] = WaiverService::signing_url_for( $waiver_id, $client_id );
+			if ( WaiverService::delegates_to_form( $waiver_id ) ) {
+				// #307: the per-client link is a permanent credential, so only a
+				// signed-in owner (or their household manager) is given one. A
+				// visitor who typed an email is told to complete it at checkout.
+				$result['forms'][ $waiver_id ] = WaiverService::may_receive_form_link( $client_id )
+					? WaiverService::signing_url_for( $waiver_id, $client_id )
+					: '';
 				continue;
 			}
 

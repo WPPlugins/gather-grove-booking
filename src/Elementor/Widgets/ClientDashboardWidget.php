@@ -1122,6 +1122,13 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 
 		$settings = $this->get_settings_for_display();
 
+		if ( is_user_logged_in() ) {
+			// Inline form waivers (#308): "Review & Sign" on a form waiver with
+			// no page opens its form in the modal, fetched over REST, so
+			// Forms' assets must already be here.
+			\GatherGrove\Booking\Services\FormsBridge::enqueue_for_all_active();
+		}
+
 		if ( ! is_user_logged_in() ) {
 			// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- seam builds an escaped <div …> open tag.
 			echo wp_kses( $this->gg_widget_wrapper_open(
@@ -1252,6 +1259,9 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 		echo '<div class="gg-booking-dashboard">';
 
 		$this->render_instructor_switch_link( $settings, $user_id );
+
+		// Studio closures upcoming or in effect (1.202.0, rule 173).
+		\GatherGrove\Booking\Frontend\ClosureBanner::render_for_client( (int) $gg_client_id, (int) $user_id );
 
 		if ( $has_tabs ) {
 			// Build a unified, order-sorted tab list (native + sibling) so a

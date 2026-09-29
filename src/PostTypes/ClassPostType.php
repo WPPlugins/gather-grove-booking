@@ -215,11 +215,11 @@ final class ClassPostType {
 	/**
 	 * Archives future scheduled sessions when a ggrove_class post is moved to trash.
 	 *
-	 * For each affected session: marks the session 'archived' (so it disappears
-	 * from the default Sessions admin view but remains queryable via the Show
-	 * Archived toggle), cancels every confirmed booking on it, and fires the
-	 * gather_grove_booking_cancelled and gather_grove_session_cancelled actions
-	 * so NotificationService can dispatch client emails out-of-band. The class
+	 * For each affected session: runs SessionService::cancel_session() with
+	 * final_status 'archived' (so it disappears from the default Sessions
+	 * admin view but remains queryable via the Show Archived toggle) — every
+	 * booking is retired and refunded, the waitlist closed, and clients,
+	 * instructors and the waitlist emailed (rule 172). The class
 	 * itself is also flipped to 'archived' so the session generator stops
 	 * producing occurrences.
 	 *
@@ -243,7 +243,6 @@ final class ClassPostType {
 
 		global $wpdb;
 		$sessions_t = DbTables::sessions();
-		$bookings_t = DbTables::bookings();
 
 		// Find every future scheduled session for this class.
 		$session_ids = $wpdb->get_col(
@@ -268,103 +267,37 @@ final class ClassPostType {
 			return;
 		}
 
-		$reason = __( 'Class was removed.', 'gather-grove-booking' );
-		$now    = current_time( 'mysql', true );
+		$reason  = __( 'Class was removed.', 'gather-grove-booking' );
+		$service = new \GatherGrove\Booking\Services\SessionService();
 
-		$bookings_cancelled = 0;
-
+		// Each session through the canonical cancel (rule 172) — refunds,
+		// credit, packs, waitlist, sub requests, then the mail — with the
+		// session left `archived` (housekeeping state) rather than
+		// `cancelled`. Clients hear per session; the teaching team and the
+		// waitlist get ONE digest for the whole class.
+		$results = [];
 		foreach ( $session_ids as $session_id ) {
-			// Archive the session (session-level housekeeping); bookings on it
-			// are still 'cancelled' below so clients see the right status.
-			$wpdb->update(
-				$sessions_t,
-				[
-					'status'     => 'archived',
-					'notes'      => $reason,
-					'updated_at' => $now,
-				],
-				[ 'id' => $session_id ],
-				[ '%s', '%s', '%s' ],
-				[ '%d' ]
-			);
-
-			// Cancel every confirmed booking on the session.
-			$bookings = $wpdb->get_results(
-				$wpdb->prepare(
-					"SELECT * FROM %i
-					 WHERE session_id = %d
-					   AND status = %s",
-					$bookings_t,
-					$session_id,
-					'confirmed'
-				)
-			);
-
-			if ( ! is_array( $bookings ) ) {
-				$bookings = [];
+			$one = $service->cancel_session( $session_id, $reason, [
+				'source'       => 'class_removed',
+				'final_status' => 'archived',
+				'notify'       => [ 'clients' => true, 'instructors' => false, 'waitlist' => false ],
+			] );
+			if ( $one['cancelled'] ) {
+				$results[] = $one;
 			}
+		}
 
-			foreach ( $bookings as $booking ) {
-				$booking_id = absint( $booking->id );
-				if ( $booking_id <= 0 ) {
-					continue;
-				}
-
-				$wpdb->update(
-					$bookings_t,
-					[
-						'status'              => 'cancelled',
-						'cancellation_reason' => $reason,
-						'cancelled_at'        => $now,
-						'updated_at'          => $now,
-					],
-					[ 'id' => $booking_id ],
-					[ '%s', '%s', '%s', '%s' ],
-					[ '%d' ]
-				);
-
-				++$bookings_cancelled;
-
-				// Hand back what the booking used — pack session, session
-				// credit, studio credit, invoice (1.183.0). The studio removed
-				// the class, so this is never a late cancel.
-				( new \GatherGrove\Booking\Services\BookingService() )->restore_entitlements( $booking, [
-					'balance_reason' => __( 'Class cancelled by the studio — returned to credit', 'gather-grove-booking' ),
-				] );
-				// The studio cancelled: a card payment always goes back to the card (1.184.0).
-				\GatherGrove\Booking\Services\CancellationRefund::refund(
-					$booking,
-					\GatherGrove\Booking\Services\CancellationRefund::TO_CARD,
-					__( 'Class cancelled by the studio — refunded', 'gather-grove-booking' )
-				);
-
-				/**
-				 * Notify the client that their booking has been cancelled.
-				 *
-				 * NotificationService listens for this hook and dispatches the
-				 * BookingCancelledEmail.
-				 */
-				do_action( 'gather_grove_booking_cancelled', $booking_id, $reason );
-			}
-
-			// Session-level hook for any subscribers (e.g., session-cancelled email
-			// digests, calendar sync, etc.).
-			do_action( 'gather_grove_session_cancelled', $session_id );
-
-			// Bundle-handshakes §2.5 — slash-style bridge event. Courses
-			// uses this to extend `attendance_window_extended_to` on the
-			// cohort when an attendance-relative drip session is cancelled
-			// (so lesson unlock slips to the next session). Communities
-			// uses it to archive any pre-class lobby that already spawned.
-			do_action( 'gather_grove/booking/session_cancelled', $session_id );
+		if ( [] !== $results ) {
+			\GatherGrove\Booking\Services\SessionCancelNotifier::notify_instructors( $results, $reason, (int) get_current_user_id() );
+			\GatherGrove\Booking\Services\SessionCancelNotifier::notify_waitlist( $results, $reason );
 		}
 
 		Logger::info(
 			'Class trashed — sessions archived, bookings cancelled',
 			[
 				'class_id'           => $post_id,
-				'sessions_archived'  => count( $session_ids ),
-				'bookings_cancelled' => $bookings_cancelled,
+				'sessions_archived'  => count( $results ),
+				'bookings_cancelled' => array_sum( array_map( static fn( array $r ): int => count( $r['bookings'] ), $results ) ),
 			]
 		);
 	}

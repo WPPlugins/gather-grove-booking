@@ -1531,6 +1531,79 @@ final class ClientService {
 	 *
 	 * @return int gg_clients.id, or 0 when no such client exists.
 	 */
+	/** Transient prefix marking an account a guest checkout created (#310). */
+	private const CHECKOUT_CREATED_PREFIX = 'gather_grove_checkout_created_';
+
+	/** How long a checkout-created account can be resumed — the sign-token window. */
+	private const CHECKOUT_RESUME_TTL = HOUR_IN_SECONDS;
+
+	/**
+	 * Record that a guest checkout on a "log in if the email has an account"
+	 * rail (purchase-and-book, enrollment, the appointment bundle) just CREATED
+	 * this client's account from the typed email (#310).
+	 *
+	 * Those rails create the account before their waiver gate — the gate needs
+	 * a client row to check signatures and to mint the 403's sign token — so
+	 * the post-sign replay finds an account for the email and used to answer
+	 * "please log in". The mark lets {@see self::resumable_checkout_client()}
+	 * recognise that account as this checkout's own.
+	 */
+	public static function mark_checkout_created( int $client_id ): void {
+		if ( $client_id > 0 ) {
+			set_transient( self::CHECKOUT_CREATED_PREFIX . $client_id, 1, self::CHECKOUT_RESUME_TTL );
+		}
+	}
+
+	/**
+	 * The client a guest checkout may RESUME with an email that already has an
+	 * account, or 0 — in which case the rail answers "please log in" (audit B6).
+	 *
+	 * 🚨 A typed email is never enough (#310). All of these must hold:
+	 *   1. the request echoes the sign token the waiver gate minted in THIS
+	 *      checkout's 403 (a random, server-side, 1h handle returned only to
+	 *      that browser) and it resolves to a client;
+	 *   2. that client's account was created by a guest checkout on one of
+	 *      these rails within the last hour ({@see self::mark_checkout_created()});
+	 *   3. its WordPress email is the typed email (case-insensitive);
+	 *   4. the account was registered within the hour and has never been
+	 *      logged into (no session tokens) — once its owner claims it, it is a
+	 *      real account and must log in.
+	 * A member's (or any pre-existing) account fails 2 and 4, so knowing an
+	 * address still buys nothing.
+	 */
+	public static function resumable_checkout_client( string $email, string $sign_token ): int {
+		$email     = strtolower( trim( sanitize_email( $email ) ) );
+		$client_id = WaiverService::resolve_sign_token( sanitize_text_field( $sign_token ) );
+		if ( '' === $email || $client_id <= 0 ) {
+			return 0;
+		}
+
+		if ( ! get_transient( self::CHECKOUT_CREATED_PREFIX . $client_id ) ) {
+			return 0;
+		}
+
+		global $wpdb;
+		$user_id = (int) $wpdb->get_var(
+			$wpdb->prepare( 'SELECT user_id FROM %i WHERE id = %d', DbTables::clients(), $client_id )
+		);
+		$user    = $user_id > 0 ? get_userdata( $user_id ) : false;
+		if ( ! $user || strtolower( trim( (string) $user->user_email ) ) !== $email ) {
+			return 0;
+		}
+
+		$registered = strtotime( (string) $user->user_registered . ' UTC' );
+		if ( false === $registered || $registered < time() - self::CHECKOUT_RESUME_TTL ) {
+			return 0;
+		}
+
+		$sessions = get_user_meta( $user_id, 'session_tokens', true );
+		if ( is_array( $sessions ) && [] !== $sessions ) {
+			return 0;
+		}
+
+		return $client_id;
+	}
+
 	/**
 	 * Read-only counterpart to `get_or_create()`.
 	 *
