@@ -66,9 +66,65 @@ final class Install {
 	 * inbox — are **standalone documents that never run `wp_head()`**. A
 	 * manifest link emitted only on that hook would be missing from exactly
 	 * the pages a member would want to install. Those views print this
-	 * themselves; see the Communities side of P1.
+	 * themselves; see the Communities side of P1 — or, better, call
+	 * {@see self::print_tags()}, which prints the same thing escaped at the
+	 * echo.
 	 */
 	public static function head_html(): string {
+		$tags = self::tags_html();
+
+		if ( '' === $tags ) {
+			return '';
+		}
+
+		$js = self::worker_js();
+
+		return $tags . ( '' !== $js ? '<script>' . $js . '</script>' . "\n" : '' );
+	}
+
+	/**
+	 * Print the head tags, escaped at the echo (0.70.0).
+	 *
+	 * 🚨 wp.org's scanner ignores `phpcs:ignore`, so "built from escaped parts"
+	 * behind an annotation is still a finding. The `<link>` / `<meta>` tags go
+	 * through `wp_kses()` with an allow-list of exactly those two tags, and the
+	 * worker registration through `wp_print_inline_script_tag()`. The output
+	 * is the same markup {@see self::head_html()} returns.
+	 *
+	 * For the standalone member documents that run no `wp_head()`.
+	 */
+	public static function print_tags(): void {
+		$tags = self::tags_html();
+
+		if ( '' === $tags ) {
+			return;
+		}
+
+		echo wp_kses( $tags, self::TAG_HTML );
+
+		$js = self::worker_js();
+
+		if ( '' !== $js ) {
+			wp_print_inline_script_tag( $js );
+		}
+	}
+
+	/** What {@see self::print_tags()} lets through `wp_kses()`. */
+	private const TAG_HTML = array(
+		'link' => array(
+			'rel'  => true,
+			'href' => true,
+		),
+		'meta' => array(
+			'name'    => true,
+			'content' => true,
+		),
+	);
+
+	/**
+	 * The manifest link and the meta tags, or '' when the site has no app.
+	 */
+	private static function tags_html(): string {
 		if ( ! Manifest::is_installable() ) {
 			return '';
 		}
@@ -92,7 +148,7 @@ final class Install {
 			$html .= '<link rel="apple-touch-icon" href="' . esc_url( (string) $icons[0]['src'] ) . '">' . "\n";
 		}
 
-		return $html . self::register_worker();
+		return $html;
 	}
 
 	/**
@@ -108,7 +164,7 @@ final class Install {
 	 * that resolves the URL oddly fails loudly here rather than quietly
 	 * controlling nothing.
 	 */
-	private static function register_worker(): string {
+	private static function worker_js(): string {
 		if ( ! class_exists( ServiceWorker::class ) ) {
 			return '';
 		}
@@ -116,9 +172,9 @@ final class Install {
 		$url   = esc_url( ServiceWorker::url() );
 		$scope = esc_url( home_url( '/' ) );
 
-		return '<script>if("serviceWorker" in navigator){window.addEventListener("load",function(){'
+		return 'if("serviceWorker" in navigator){window.addEventListener("load",function(){'
 			. 'navigator.serviceWorker.register("' . $url . '",{scope:"' . $scope . '"}).catch(function(){});'
-			. '});}</script>' . "\n";
+			. '});}';
 	}
 
 	/**
@@ -131,7 +187,7 @@ final class Install {
 			return;
 		}
 
-		echo self::head_html(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- built from escaped parts above.
+		self::print_tags();
 	}
 
 	/** Should this page offer the prompt at all? */
@@ -152,6 +208,49 @@ final class Install {
 		if ( ! self::should_offer() ) {
 			return '';
 		}
+
+		return self::prompt_markup() . '<script>' . self::prompt_js() . '</script><style>' . self::prompt_css() . '</style>';
+	}
+
+	/**
+	 * Print the install prompt, escaped at the echo (0.70.0) — the same
+	 * output {@see self::prompt_html()} returns. Markup through `wp_kses()`
+	 * with an allow-list of exactly its tags and data attributes, the script
+	 * through `wp_print_inline_script_tag()`, the rules through `wp_kses()`
+	 * allowing `<style>` alone (the CSS holds no `>` or `&` for it to touch).
+	 */
+	public static function print_prompt(): void {
+		if ( ! self::should_offer() ) {
+			return;
+		}
+
+		echo wp_kses( self::prompt_markup(), self::PROMPT_HTML );
+		wp_print_inline_script_tag( self::prompt_js() );
+		echo wp_kses( '<style>' . self::prompt_css() . '</style>', array( 'style' => array() ) );
+	}
+
+	/** What {@see self::print_prompt()} lets through `wp_kses()`. */
+	private const PROMPT_HTML = array(
+		'div'    => array(
+			'class'               => true,
+			'data-gg-pwa-install' => true,
+			'hidden'              => true,
+		),
+		'p'      => array(
+			'class'           => true,
+			'data-gg-pwa-ios' => true,
+			'hidden'          => true,
+		),
+		'button' => array(
+			'type'                => true,
+			'class'               => true,
+			'data-gg-pwa-go'      => true,
+			'data-gg-pwa-dismiss' => true,
+			'hidden'              => true,
+		),
+	);
+
+	private static function prompt_markup(): string {
 
 		$name = (string) Manifest::data()['short_name'];
 
@@ -184,15 +283,15 @@ final class Install {
 			. '</button>'
 			. '</div>';
 
-		return $html . self::script() . self::styles();
+		return $html;
 	}
 
 	/**
 	 * ⚠ Inline, like the shell's own behaviour budget: this is ~30 lines that
 	 * must run on standalone documents which load no enqueued assets at all.
 	 */
-	private static function script(): string {
-		return '<script>(function(){'
+	private static function prompt_js(): string {
+		return '(function(){'
 			. 'var box=document.querySelector("[data-gg-pwa-install]");if(!box)return;'
 			// Already installed? Then this was answered long ago.
 			. 'if(window.matchMedia&&window.matchMedia("(display-mode: standalone)").matches)return;'
@@ -216,19 +315,18 @@ final class Install {
 			. 'if(go){go.addEventListener("click",function(){if(!deferred)return;deferred.prompt();deferred=null;box.hidden=true;});}'
 			. 'if(no){no.addEventListener("click",function(){box.hidden=true;'
 			. 'try{window.localStorage.setItem("ggPwaSnoozedUntil",String(Date.now()+30*24*60*60*1000));}catch(e){}});}'
-			. '})();</script>';
+			. '})();';
 	}
 
 	/**
 	 * ⚠ Literal fallbacks on every token: a standalone Communities document
 	 * loads no `tokens.css` (the 1.5.0 lesson, still true).
 	 */
-	private static function styles(): string {
+	private static function prompt_css(): string {
 		// ⚠ Stacked, not a row. The first version was a flex row of copy +
 		// hint + a bare ×, which on a phone wrapped into an unreadable block
 		// with the one thing you could press hidden at the end of it.
-		return '<style>'
-			. '.gg-pwa-install{display:flex;flex-direction:column;align-items:flex-start;gap:.5rem;'
+		return '.gg-pwa-install{display:flex;flex-direction:column;align-items:flex-start;gap:.5rem;'
 			. 'margin:1.25rem 0;padding:1rem 1.1rem;'
 			. 'border-radius:var(--gg-radius-lg,16px);background:var(--gg-color-surface,#FFFFFF);'
 			. 'box-shadow:var(--gg-shadow-sm,0 2px 12px rgba(28,26,22,.06));font-size:.9rem;line-height:1.5;}'
@@ -240,8 +338,7 @@ final class Install {
 			// A labelled control, not a bare ×: a member should know what they
 			// are pressing, and "Not now" says what it now actually does.
 			. '.gg-pwa-install__no{border:0;background:none;font:inherit;font-size:.85rem;cursor:pointer;padding:.35rem 0;'
-			. 'color:var(--gg-color-text-muted,#6b675f);text-decoration:underline;min-height:2.75rem;}'
-			. '</style>';
+			. 'color:var(--gg-color-text-muted,#6b675f);text-decoration:underline;min-height:2.75rem;}';
 	}
 
 	private static function on_member_surface(): bool {

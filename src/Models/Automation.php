@@ -317,6 +317,31 @@ final class Automation {
 	}
 
 	/**
+	 * Puts a claimed row back in the queue for later without counting an
+	 * attempt (1.206.0 — the suite frequency limit, rule 176). The caller
+	 * supplies the payload so the row's original due time rides along.
+	 */
+	public static function defer( int $id, string $scheduled_for, string $payload, string $reason = '' ): bool {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
+		$ok = $wpdb->update(
+			DbTables::automations(),
+			[
+				'status'        => self::STATUS_PENDING,
+				'scheduled_for' => $scheduled_for,
+				'payload'       => $payload,
+				'last_error'    => $reason,
+			],
+			[ 'id' => $id ],
+			[ '%s', '%s', '%s', '%s' ],
+			[ '%d' ]
+		);
+
+		return false !== $ok;
+	}
+
+	/**
 	 * Marks a row as failed and increments the attempt counter. After 3
 	 * attempts the row is moved to 'failed' permanently; before that it
 	 * stays 'pending' so the dispatcher retries on the next run.

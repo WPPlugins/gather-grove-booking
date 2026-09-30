@@ -449,11 +449,48 @@
 			} );
 		}
 
+		popover.setAttribute( 'tabindex', '-1' );
 		document.body.appendChild( popover );
 		activePopover = { el: popover, backdrop: backdrop };
+		const thisPopover = activePopover;
+
+		function reveal() {
+			if ( activePopover !== thisPopover ) return;
+			popover.classList.remove( 'gg-booking-cal-popover--placing' );
+			popover.classList.add( 'gg-booking-cal-popover--open' );
+			if ( backdrop ) {
+				backdrop.classList.add( 'gg-booking-cal-popover-backdrop--open' );
+			}
+			// Into the dialog for keyboard / screen-reader users — WITHOUT
+			// letting the focus scroll the page (#288).
+			try {
+				popover.focus( { preventScroll: true } );
+			} catch ( e ) {
+				// Very old browsers: no focus rather than a scroll.
+			}
+		}
 
 		if ( ! isMobile ) {
+			// #288: measured hidden, then placed only once scrolling has
+			// SETTLED. With `html { scroll-behavior: smooth }` (Hello Elementor
+			// and many themes) a scroll still animating when the popover opens
+			// finished AFTER placement, and the document-attached popover rode
+			// it over the sticky header. Place now (for its size), wait for
+			// the page to stop, place again against the final layout, show.
+			popover.classList.add( 'gg-booking-cal-popover--placing' );
 			positionPopover( popover, anchorEl );
+			whenScrollSettled().then( function () {
+				if ( activePopover !== thisPopover || ! anchorEl.isConnected ) return;
+				positionPopover( popover, anchorEl );
+				requestAnimationFrame( reveal );
+				// Watch AFTER our own placement scroll is done.
+				whenScrollSettled().then( function () {
+					if ( activePopover !== thisPopover ) return;
+					thisPopover.onScroll = closeWhenAnchorLeaves( popover, anchorEl );
+					window.addEventListener( 'scroll', thisPopover.onScroll, { passive: true } );
+				} );
+			} );
+
 			// Re-place on resize (rotation, window drag) — one per frame.
 			let resizeQueued = false;
 			activePopover.onResize = function () {
@@ -467,17 +504,12 @@
 				} );
 			};
 			window.addEventListener( 'resize', activePopover.onResize );
+		} else {
+			// Defer the --open toggle one frame so the initial state lands in
+			// the DOM before the transition starts (otherwise the browser
+			// collapses both states and skips the animation).
+			requestAnimationFrame( reveal );
 		}
-
-		// Defer the --open toggle one frame so the initial state lands in
-		// the DOM before the transition starts (otherwise the browser
-		// collapses both states and skips the animation).
-		requestAnimationFrame( function () {
-			popover.classList.add( 'gg-booking-cal-popover--open' );
-			if ( backdrop ) {
-				backdrop.classList.add( 'gg-booking-cal-popover-backdrop--open' );
-			}
-		} );
 
 		const closeBtn = popover.querySelector( '.gg-booking-cal-popover__close' );
 		if ( closeBtn ) {
@@ -519,6 +551,9 @@
 		if ( activePopover.onResize ) {
 			window.removeEventListener( 'resize', activePopover.onResize );
 		}
+		if ( activePopover.onScroll ) {
+			window.removeEventListener( 'scroll', activePopover.onScroll );
+		}
 		activePopover = null;
 		document.removeEventListener( 'click', onOutsideClick );
 		document.removeEventListener( 'keydown', onEscape );
@@ -542,17 +577,23 @@
 	 * Below the event if it fits; else above it if it fits under the top
 	 * obstruction (sticky header / admin bar); else scroll the event up to just
 	 * under the obstruction and place it below — never behind the header.
+	 * When even that can't make it fit (the page can't scroll far enough, or
+	 * the popover is taller than the band), open on the roomier side with a
+	 * capped height that scrolls inside (#288).
 	 *
 	 * @param {Object} m
 	 * @param {{top:number,bottom:number,left:number}} m.anchor   Event rect (viewport).
-	 * @param {{width:number,height:number}}           m.popover  Measured popover size.
+	 * @param {{width:number,height:number}}           m.popover  Measured popover size (uncapped).
 	 * @param {{width:number,height:number}}           m.viewport Window inner size.
 	 * @param {number}                                 m.obstruction Bottom edge (viewport px) of whatever is pinned to the top; 0 for nothing.
-	 * @return {{top:number,left:number,scrollBy:number,side:string}}
+	 * @param {number}  [m.maxScroll]   How far the page can still scroll down (px); omitted = unlimited.
+	 * @param {boolean} [m.allowScroll] false = place where things are now (after our own scroll).
+	 * @return {{top:number,left:number,scrollBy:number,side:string,maxHeight:(number|null)}}
 	 */
 	function computePopoverPlacement( m ) {
 		const GAP    = 8;
 		const EDGE   = 16;
+		const MIN_H  = 160;
 		const topMin = m.obstruction + GAP;
 		const botMax = m.viewport.height - GAP;
 		const h      = m.popover.height;
@@ -567,18 +608,39 @@
 		}
 
 		if ( m.anchor.bottom + GAP + h <= botMax ) {
-			return { top: m.anchor.bottom + GAP, left: left, scrollBy: 0, side: 'below' };
+			return { top: m.anchor.bottom + GAP, left: left, scrollBy: 0, side: 'below', maxHeight: null };
 		}
 		if ( m.anchor.top - GAP - h >= topMin ) {
-			return { top: m.anchor.top - GAP - h, left: left, scrollBy: 0, side: 'above' };
+			return { top: m.anchor.top - GAP - h, left: left, scrollBy: 0, side: 'above', maxHeight: null };
 		}
 
-		// Neither side fits in the visible band: bring the event up to just under
-		// the obstruction and open below it. The page scrolls; the popover is
-		// document-positioned, so it lands where the event now is.
-		const scrollBy = m.anchor.top - topMin;
-		const anchorH  = m.anchor.bottom - m.anchor.top;
-		return { top: topMin + anchorH + GAP, left: left, scrollBy: scrollBy, side: 'scrolled' };
+		// Neither side fits in the visible band: bring the event up to just
+		// under the obstruction (as far as the page can scroll) and open below
+		// it. The page scrolls; the popover is document-positioned.
+		let scrollBy = 0;
+		if ( false !== m.allowScroll ) {
+			scrollBy = Math.max( 0, m.anchor.top - topMin );
+			if ( 'number' === typeof m.maxScroll ) {
+				scrollBy = Math.min( scrollBy, Math.max( 0, m.maxScroll ) );
+			}
+		}
+		const aTop    = m.anchor.top - scrollBy;
+		const aBottom = m.anchor.bottom - scrollBy;
+
+		if ( scrollBy > 0 && aBottom + GAP + h <= botMax ) {
+			return { top: aBottom + GAP, left: left, scrollBy: scrollBy, side: 'scrolled', maxHeight: null };
+		}
+
+		// Still no fit: the roomier side, height capped, content scrolls inside.
+		// Never above into the header: "above" room is measured from topMin.
+		const roomBelow = botMax - ( aBottom + GAP );
+		const roomAbove = ( aTop - GAP ) - topMin;
+		if ( roomBelow >= roomAbove || roomAbove < MIN_H ) {
+			const capH = Math.max( Math.min( h, roomBelow ), Math.min( h, MIN_H ) );
+			return { top: aBottom + GAP, left: left, scrollBy: scrollBy, side: scrollBy > 0 ? 'scrolled' : 'below', maxHeight: capH < h ? capH : null };
+		}
+		const capA = Math.min( h, roomAbove );
+		return { top: aTop - GAP - capA, left: left, scrollBy: scrollBy, side: 'above', maxHeight: capA < h ? capA : null };
 	}
 
 	/**
@@ -591,8 +653,33 @@
 		let bottom = 0;
 		const vw   = window.innerWidth;
 		const vh   = window.innerHeight;
+
+		// Known pinned bars first (#288): the WP admin bar, Elementor's sticky
+		// clone (.elementor-sticky--active is position:fixed and only exists
+		// once the page has scrolled), and any header that is fixed / sticky
+		// and currently at the top. The point probe below catches the rest.
+		const known = document.querySelectorAll(
+			'#wpadminbar, .elementor-sticky--active, header, [data-elementor-type="header"], .elementor-location-header, .site-header'
+		);
+		Array.prototype.forEach.call( known, function ( el ) {
+			if ( ignoreEl && ignoreEl.contains( el ) ) {
+				return;
+			}
+			const cs = window.getComputedStyle( el );
+			if ( 'fixed' !== cs.position && 'sticky' !== cs.position ) {
+				return;
+			}
+			if ( 'none' === cs.display || 'hidden' === cs.visibility ) {
+				return;
+			}
+			const r = el.getBoundingClientRect();
+			if ( r.top <= 1 && r.bottom > bottom && r.height > 0 && r.height < vh / 2 ) {
+				bottom = r.bottom;
+			}
+		} );
+
 		if ( typeof document.elementFromPoint !== 'function' ) {
-			return 0;
+			return bottom;
 		}
 		[ 8, Math.round( vw / 2 ), Math.max( 8, vw - 8 ) ].forEach( function ( x ) {
 			let el = document.elementFromPoint( x, 1 );
@@ -615,33 +702,142 @@
 		return bottom;
 	}
 
-	function positionPopover( popover, anchorEl ) {
+	function measurePlacement( popover, anchorEl, allowScroll ) {
 		const rect = anchorEl.getBoundingClientRect();
-		const placement = computePopoverPlacement( {
+		const doc  = document.documentElement;
+		const maxScroll = Math.max( doc.scrollHeight, document.body ? document.body.scrollHeight : 0 )
+			- window.innerHeight - window.scrollY;
+		return computePopoverPlacement( {
 			anchor:      { top: rect.top, bottom: rect.bottom, left: rect.left },
-			// Real size. Transforms used by the open animation don't affect
-			// offsetWidth/Height; the old 360/300 guesses are only a fallback.
+			// Real size (uncapped — see positionPopover). Transforms used by
+			// the open animation don't affect offsetWidth/Height; the old
+			// 360/300 guesses are only a fallback.
 			popover:     { width: popover.offsetWidth || 300, height: popover.offsetHeight || 360 },
 			viewport:    { width: window.innerWidth, height: window.innerHeight },
 			obstruction: topObstruction( popover ),
+			maxScroll:   maxScroll,
+			allowScroll: allowScroll,
 		} );
+	}
+
+	function positionPopover( popover, anchorEl ) {
+		// Measure the natural height, not last time's cap.
+		popover.style.maxHeight = '';
+		popover.classList.remove( 'gg-booking-cal-popover--capped' );
+
+		let placement = measurePlacement( popover, anchorEl, true );
 
 		if ( placement.scrollBy ) {
-			window.scrollBy( 0, placement.scrollBy );
+			// #288: 'instant' so a theme's `scroll-behavior: smooth` can't turn
+			// this into an animation that finishes after we've placed.
+			instantScrollBy( placement.scrollBy );
+			// Re-measure where things ACTUALLY are now (the page may have
+			// scrolled less than asked, near its bottom) — no second scroll.
+			placement = measurePlacement( popover, anchorEl, false );
+		}
+
+		if ( placement.maxHeight ) {
+			popover.style.maxHeight = placement.maxHeight + 'px';
+			popover.classList.add( 'gg-booking-cal-popover--capped' );
 		}
 
 		// Document coordinates (the popover is position:absolute on <body>), so
-		// it scrolls WITH the event. Deliberately not re-placed on scroll:
-		// chasing the viewport makes it jump under the reader's thumb, and an
-		// outside click / Escape already closes it. Resize re-places it (below).
+		// it scrolls WITH the event. Not chased on scroll — see
+		// closeWhenAnchorLeaves(). Resize re-places it.
 		popover.style.top  = ( placement.top + window.scrollY ) + 'px';
 		popover.style.left = ( placement.left + window.scrollX ) + 'px';
+		return placement;
+	}
+
+	/** window.scrollBy that a CSS `scroll-behavior: smooth` can't animate. */
+	function instantScrollBy( dy ) {
+		try {
+			window.scrollBy( { top: dy, left: 0, behavior: 'instant' } );
+			return;
+		} catch ( e ) {
+			// Old engines reject the options bag / 'instant': fall through.
+		}
+		const root = document.documentElement;
+		const prev = root.style.scrollBehavior;
+		root.style.scrollBehavior = 'auto';
+		window.scrollBy( 0, dy );
+		root.style.scrollBehavior = prev;
+	}
+
+	/**
+	 * Resolves once the page has stopped scrolling (#288): on `scrollend`
+	 * where the browser has it, else when scrollY has held still for three
+	 * animation frames. Capped at 1.5s so a page that never settles (a
+	 * parallax loop) still gets its popover.
+	 */
+	function whenScrollSettled() {
+		return new Promise( function ( resolve ) {
+			let done     = false;
+			let lastY    = window.scrollY;
+			let lastX    = window.scrollX;
+			let stable   = 0;
+			const start  = Date.now();
+			function finish() {
+				if ( done ) return;
+				done = true;
+				window.removeEventListener( 'scrollend', finish );
+				resolve();
+			}
+			if ( 'onscrollend' in window ) {
+				window.addEventListener( 'scrollend', finish, { once: true } );
+			}
+			( function poll() {
+				if ( done ) return;
+				if ( window.scrollY === lastY && window.scrollX === lastX ) {
+					stable++;
+				} else {
+					stable = 0;
+					lastY  = window.scrollY;
+					lastX  = window.scrollX;
+				}
+				if ( stable >= 3 || Date.now() - start > 1500 ) {
+					finish();
+					return;
+				}
+				requestAnimationFrame( poll );
+			}() );
+		} );
+	}
+
+	/**
+	 * While open, a popover stays attached to its event (it scrolls with it —
+	 * no chasing the viewport, which makes it jump under the reader's thumb).
+	 * Once the event itself has scrolled out of the visible band — under the
+	 * sticky header or past the fold — the popover has nothing left to point
+	 * at, and would otherwise slide over the header: close it (#288). The way
+	 * a calendar app behaves, and what the reader expects after scrolling on.
+	 */
+	function closeWhenAnchorLeaves( popover, anchorEl ) {
+		let queued = false;
+		return function () {
+			if ( queued ) return;
+			queued = true;
+			requestAnimationFrame( function () {
+				queued = false;
+				if ( ! activePopover || activePopover.el !== popover ) return;
+				if ( ! anchorEl.isConnected ) {
+					closePopover();
+					return;
+				}
+				const r    = anchorEl.getBoundingClientRect();
+				const band = topObstruction( popover );
+				if ( r.bottom <= band || r.top >= window.innerHeight ) {
+					closePopover();
+				}
+			} );
+		};
 	}
 
 	// Test seam (tests/js/calendar-popover-placement.test.js): the pure
 	// placement decision only — nothing that touches the page.
 	window.GGCalendarPopover = window.GGCalendarPopover || {};
 	window.GGCalendarPopover.computePlacement = computePopoverPlacement;
+	window.GGCalendarPopover.whenScrollSettled = whenScrollSettled;
 	window.GGCalendarPopover.bookingHref      = bookingHref;
 
 	function onOutsideClick( e ) {

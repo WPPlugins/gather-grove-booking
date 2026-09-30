@@ -355,6 +355,9 @@
 		// and lazily mount Stripe Elements the first time card details are needed.
 		var select = document.getElementById( 'gg-booking-payment-select' );
 		if ( select ) {
+			// The server-rendered selection is a DEFAULT, not the person's
+			// choice — a later refresh may re-decide it (#314).
+			select.dataset.ggAutoKey = paymentOptionKey( select.options[ select.selectedIndex ] );
 			select.addEventListener( 'change', function () {
 				var selectedOpt = this.options[ this.selectedIndex ];
 				var method = this.value;
@@ -757,10 +760,148 @@
 		// the seats stepper.
 		initGuestFields( form );
 
+		// Waiver FIRST (#313): details → waiver → payment → confirm.
+		initWaiverFirst( form );
+
+		// #314: a press on Confirm Booking holds any payment-options refresh
+		// the press itself triggered (the email field's blur) until it ends.
+		var confirmBtn = form.querySelector( '.gg-booking-booking-form__submit' );
+		if ( confirmBtn ) {
+			[ 'pointerdown', 'mousedown', 'touchstart' ].forEach( function ( type ) {
+				confirmBtn.addEventListener( type, function () {
+					paymentRebuildHold.active = true;
+				} );
+			} );
+			[ 'pointerup', 'mouseup', 'touchend', 'pointercancel', 'mouseleave' ].forEach( function ( type ) {
+				confirmBtn.addEventListener( type, releasePaymentRebuild );
+			} );
+		}
+
 		form.addEventListener( 'submit', function ( event ) {
 			event.preventDefault();
+			// #314: one click books. A refresh still in flight (the blur that
+			// click caused) lands first — with the person's selection kept —
+			// then the booking goes, instead of the click being lost to it.
+			if ( pendingPackageLoad ) {
+				var go = function () {
+					handleBookingSubmit( form, stripe, cardElement, paymentRequired );
+				};
+				var once = false;
+				var run  = function () {
+					if ( ! once ) {
+						once = true;
+						paymentRebuildHold.active = false;
+						if ( paymentRebuildHold.queued ) {
+							var q = paymentRebuildHold.queued;
+							paymentRebuildHold.queued = null;
+							rebuildPaymentOptions.apply( null, q );
+						}
+						go();
+					}
+				};
+				pendingPackageLoad.then( run, run );
+				setTimeout( run, 4000 );
+				return;
+			}
 			handleBookingSubmit( form, stripe, cardElement, paymentRequired );
 		} );
+	}
+
+	/**
+	 * Waiver FIRST (1.205.0, #313, rule 175). When the class requires a
+	 * waiver (data-gg-waiver-first, set by the widget), payment is held back
+	 * behind "Continue to waiver" until the owed waivers are read and signed
+	 * (window.GGWaiverFormStep.gate). The collected agreements / form entries
+	 * ride the FIRST booking POST (form.ggWaiverFirst.apply), so the server
+	 * gate passes without a 403. Nothing owed ⇒ no step; preflight failure ⇒
+	 * payment shown and the 403 → sign → replay path is the fallback.
+	 */
+	function initWaiverFirst( form ) {
+		if ( '1' !== form.getAttribute( 'data-gg-waiver-first' ) || ! window.GGWaiverFormStep || ! window.GGWaiverFormStep.gate ) {
+			return;
+		}
+
+		var paymentOptions = form.querySelector( '.gg-booking-booking-payment-options' );
+		var submitBtn      = form.querySelector( '.gg-booking-booking-form__submit' );
+
+		function singleTarget() {
+			var ms = form.querySelector( '.gg-booking-member-selector' );
+			var t  = ms ? collectCheckedTargets( ms ) : [];
+			return 1 === t.length && t[ 0 ].id > 0 ? t[ 0 ] : null;
+		}
+
+		var gate = window.GGWaiverFormStep.gate( {
+			root:    form,
+			form:    form,
+			anchor:  paymentOptions || submitBtn,
+			payment: function () {
+				return [
+					paymentOptions,
+					document.getElementById( 'gg-booking-promo-row' ),
+					document.getElementById( 'gg-booking-card-wrapper' ),
+					submitBtn
+				];
+			},
+			params: function () {
+				var target = singleTarget();
+				return {
+					context:            'session',
+					id:                 parseInt( form.getAttribute( 'data-session-id' ) || '0', 10 ),
+					book_for_client_id: target ? target.id : 0
+				};
+			},
+			email: function () {
+				return getValue( form, 'guest_email' );
+			},
+			memberLabel: function () {
+				var target = singleTarget();
+				return target ? target.name : '';
+			},
+			isLoggedIn: !! getConfig( 'isLoggedIn', false ),
+			// A gift is signed by the recipient at the visit, and each member
+			// of a multi-member booking is handled by its own 403 flow.
+			skip: function () {
+				var gift = document.getElementById( 'gg-booking-for-someone' );
+				var ms   = form.querySelector( '.gg-booking-member-selector' );
+				return ( gift && gift.checked ) || ( ms && collectCheckedTargets( ms ).length >= 2 );
+			},
+			validate: function () {
+				var fields = form.querySelectorAll( 'input[required], select[required], textarea[required], input[type="email"]' );
+				for ( var i = 0; i < fields.length; i++ ) {
+					var f = fields[ i ];
+					// Payment fields come later; hidden / disabled ones don't apply.
+					if ( f.disabled || f.closest( '[data-gg-payment]' ) || f.closest( '[hidden]' ) ) {
+						continue;
+					}
+					if ( typeof f.checkValidity === 'function' && ! f.checkValidity() ) {
+						if ( typeof f.reportValidity === 'function' ) {
+							f.reportValidity();
+						}
+						return false;
+					}
+				}
+				return true;
+			},
+			restUrl: getConfig( 'restUrl', '' ),
+			nonce:   getConfig( 'nonce', '' ),
+			i18n:    getConfig( 'i18n', {} )
+		} );
+		form.ggWaiverFirst = gate;
+
+		var emailEl = form.querySelector( '[name="guest_email"]' );
+		if ( emailEl ) {
+			emailEl.addEventListener( 'change', gate.identityChanged );
+		}
+		var gift = document.getElementById( 'gg-booking-for-someone' );
+		if ( gift ) {
+			gift.addEventListener( 'change', gate.identityChanged );
+		}
+		var ms = form.querySelector( '.gg-booking-member-selector' );
+		if ( ms ) {
+			ms.addEventListener( 'change', function () {
+				gate.refresh().then( gate.identityChanged );
+			} );
+		}
 	}
 
 	/**
@@ -1287,6 +1428,17 @@
 		var submitBtn = form.querySelector( '.gg-booking-booking-form__submit' );
 		var feedback = form.querySelector( '.gg-booking-booking-form__feedback' );
 
+		// Waiver FIRST (#313): a submit (Enter key) while the waiver is still
+		// owed opens the waiver step instead — payment never comes first.
+		if ( form.ggWaiverFirst && form.ggWaiverFirst.pending() ) {
+			if ( form.ggWaiverFirst.blockedMessage() ) {
+				showInlineError( feedback, form.ggWaiverFirst.blockedMessage() );
+			} else {
+				form.ggWaiverFirst.start();
+			}
+			return;
+		}
+
 		var select = document.getElementById( 'gg-booking-payment-select' );
 		var selectedOption = select ? select.options[ select.selectedIndex ] : null;
 		var paymentMethod = select ? select.value : 'dropin';
@@ -1454,6 +1606,12 @@
 		var altMethod = paymentMethod === 'dropin' ? selectedAltMethod( form ) : '';
 		if ( altMethod ) {
 			formData.alt_method = altMethod;
+		}
+
+		// Waiver FIRST (#313): what was read and signed before payment rides
+		// this FIRST request, so the server gate passes without a 403.
+		if ( form.ggWaiverFirst ) {
+			form.ggWaiverFirst.apply( formData );
 		}
 
 		var msSelector = form.querySelector( '.gg-booking-member-selector' );
@@ -4771,10 +4929,39 @@
 	 * Rebuilds the payment options dropdown based on packages returned from
 	 * the available packages endpoint.
 	 */
+	/**
+	 * Identity of a payment option — what "the same choice" means across a
+	 * rebuild (#314): the method plus the pack / balance it points at.
+	 */
+	function paymentOptionKey( opt ) {
+		if ( ! opt ) {
+			return '';
+		}
+		var d = opt.dataset || {};
+		return [ opt.value, d.packageId || '', d.clientPackageId || '', d.purchaseFor || '', d.balanceClientId || '' ].join( '|' );
+	}
+
 	function rebuildPaymentOptions( packages, dropinPrice, dropinLabel, balances, memberName ) {
-		var select = document.getElementById( 'gg-booking-payment-select' );
-		if ( ! select ) {
+		var liveSelect = document.getElementById( 'gg-booking-payment-select' );
+		if ( ! liveSelect ) {
 			return;
+		}
+
+		// #314: remember what is selected, and whether the PERSON chose it
+		// (the key differs from the default this function last applied). A
+		// still-available choice survives the refresh; only an automatic
+		// default is re-decided.
+		var prevOpt    = liveSelect.options[ liveSelect.selectedIndex ] || null;
+		var prevKey    = paymentOptionKey( prevOpt );
+		var userChose  = '' !== prevKey && prevKey !== ( liveSelect.dataset.ggAutoKey || '' );
+
+		// Build into a DETACHED select, then touch the live one only if the
+		// options actually changed — an identical refresh (the usual guest
+		// email blur) must not re-render or shift the layout under a click.
+		var select = document.createElement( 'select' );
+		var existingDropinLive = liveSelect.querySelector( 'option[value="dropin"]' );
+		if ( existingDropinLive ) {
+			select.appendChild( existingDropinLive.cloneNode( true ) );
 		}
 
 		balances = balances || [];
@@ -4982,6 +5169,34 @@
 		dropinGroup.appendChild( dropinOpt );
 		select.appendChild( dropinGroup );
 
+		// Unchanged options: keep the live select exactly as it is (and the
+		// person's selection with it) — no re-render, no change event (#314).
+		if ( select.innerHTML === liveSelect.innerHTML ) {
+			return;
+		}
+
+		// Swap the new options into the live select.
+		liveSelect.innerHTML = '';
+		while ( select.firstChild ) {
+			liveSelect.appendChild( select.firstChild );
+		}
+		select = liveSelect;
+
+		// A choice the person made that is still on offer survives (#314).
+		if ( userChose ) {
+			var kept = null;
+			Array.prototype.forEach.call( select.options, function ( opt ) {
+				if ( ! kept && paymentOptionKey( opt ) === prevKey ) {
+					kept = opt;
+				}
+			} );
+			if ( kept ) {
+				kept.selected = true;
+				select.dispatchEvent( new Event( 'change' ) );
+				return;
+			}
+		}
+
 		// Set smart default selection.
 		// Priority:
 		//   1. First owned package (credits ready)
@@ -5030,6 +5245,8 @@
 		if ( defaultOption ) {
 			defaultOption.selected = true;
 		}
+		// What WE picked — a later rebuild may re-decide it (see userChose).
+		select.dataset.ggAutoKey = paymentOptionKey( defaultOption );
 
 		// Trigger change to update Stripe
 		// card visibility.
@@ -5076,7 +5293,7 @@
 			url += '&book_for_client_id=' + encodeURIComponent( parseInt( bookForClientId, 10 ) );
 		}
 
-		fetch( url, {
+		var load = fetch( url, {
 			credentials: 'same-origin',
 			headers: { 'X-WP-Nonce': nonce }
 		} )
@@ -5085,18 +5302,51 @@
 			} )
 			.then( function ( data ) {
 				if ( data && data.packages ) {
-					rebuildPaymentOptions(
+					var args = [
 						data.packages,
 						getConfig( 'dropinPrice', 0 ),
 						getConfig( 'dropinLabel', 'Drop-in' ),
 						data.balances || [],
 						memberName || ''
-					);
+					];
+					// #314: never re-render under a press on Confirm Booking —
+					// a layout shift between mousedown and mouseup eats the
+					// click. Applied the moment the press ends.
+					if ( paymentRebuildHold.active ) {
+						paymentRebuildHold.queued = args;
+					} else {
+						rebuildPaymentOptions.apply( null, args );
+					}
 				}
 			} )
 			.catch( function () {
 				// Silent fail — keep existing server-rendered options.
 			} );
+
+		pendingPackageLoad = load;
+		load.then( function () {
+			if ( pendingPackageLoad === load ) {
+				pendingPackageLoad = null;
+			}
+		} );
+		return load;
+	}
+
+	/** The in-flight packages/available refresh, if any (#314). */
+	var pendingPackageLoad = null;
+
+	/** Holds a payment-options rebuild while Confirm Booking is pressed (#314). */
+	var paymentRebuildHold = { active: false, queued: null };
+
+	function releasePaymentRebuild() {
+		setTimeout( function () {
+			paymentRebuildHold.active = false;
+			var queued = paymentRebuildHold.queued;
+			paymentRebuildHold.queued = null;
+			if ( queued ) {
+				rebuildPaymentOptions.apply( null, queued );
+			}
+		}, 0 );
 	}
 
 	// -----------------------------------------------------------------------
@@ -5398,9 +5648,76 @@
 			submit();
 		} );
 
+		// Waiver FIRST (1.205.0, #313, rule 175): details → waiver → payment.
+		var waiverFirst = null;
+		if ( '1' === form.getAttribute( 'data-gg-waiver-first' ) && window.GGWaiverFormStep && window.GGWaiverFormStep.gate ) {
+			var enrollTarget = function () {
+				var r = form.querySelector( 'input[name="book_for_client_id"]:checked' );
+				return r && parseInt( r.value, 10 ) > 0 ? parseInt( r.value, 10 ) : 0;
+			};
+			waiverFirst = window.GGWaiverFormStep.gate( {
+				root:    form,
+				form:    form,
+				anchor:  document.getElementById( 'gg-booking-enrollment-pwyw-wrapper' )
+					|| form.querySelector( '.gg-booking-enrollment-giftcode' )
+					|| document.getElementById( 'gg-booking-enrollment-card-row' )
+					|| form.querySelector( '.gg-booking-enrollment-form__actions' ),
+				payment: function () {
+					return [
+						document.getElementById( 'gg-booking-enrollment-pwyw-wrapper' ),
+						form.querySelector( '.gg-booking-enrollment-giftcode' ),
+						document.getElementById( 'gg-booking-enrollment-credit' ),
+						document.getElementById( 'gg-booking-enrollment-card-row' ),
+						form.querySelector( '.gg-booking-enrollment-form__actions' )
+					];
+				},
+				params: function () {
+					return { context: 'class', id: classId, book_for_client_id: enrollTarget() };
+				},
+				email: function () {
+					var el = document.getElementById( 'gg-booking-enrollment-email' );
+					return el ? el.value.trim() : '';
+				},
+				isLoggedIn: isLoggedIn,
+				validate: function () {
+					var fields = form.querySelectorAll( 'input[required]' );
+					for ( var i = 0; i < fields.length; i++ ) {
+						if ( fields[ i ].closest( '[data-gg-payment]' ) || fields[ i ].disabled ) {
+							continue;
+						}
+						if ( ! fields[ i ].checkValidity() ) {
+							fields[ i ].reportValidity();
+							return false;
+						}
+					}
+					return true;
+				},
+				restUrl: config.restUrl,
+				nonce:   config.nonce,
+				i18n:    config.i18n || {}
+			} );
+			var enrollEmailEl = document.getElementById( 'gg-booking-enrollment-email' );
+			if ( enrollEmailEl ) {
+				enrollEmailEl.addEventListener( 'change', waiverFirst.identityChanged );
+			}
+			form.addEventListener( 'change', function ( e ) {
+				if ( e.target && 'book_for_client_id' === e.target.name ) {
+					waiverFirst.refresh().then( waiverFirst.identityChanged );
+				}
+			} );
+		}
+
 		function submit() {
 			var feedback = document.getElementById( 'gg-booking-enrollment-feedback' );
 			var submitBtn = document.getElementById( 'gg-booking-enrollment-submit' );
+			if ( waiverFirst && waiverFirst.pending() ) {
+				if ( waiverFirst.blockedMessage() ) {
+					showError( feedback, waiverFirst.blockedMessage() );
+				} else {
+					waiverFirst.start();
+				}
+				return;
+			}
 			setButtonState( submitBtn, true );
 			clearFeedback( feedback );
 
@@ -5445,6 +5762,11 @@
 			var enrollMemberRadio = form.querySelector( 'input[name="book_for_client_id"]:checked' );
 			if ( enrollMemberRadio && parseInt( enrollMemberRadio.value, 10 ) > 0 ) {
 				payload.book_for_client_id = parseInt( enrollMemberRadio.value, 10 );
+			}
+
+			// Waiver FIRST (#313): signed before payment → on the first POST.
+			if ( waiverFirst ) {
+				waiverFirst.apply( payload );
 			}
 
 			if ( ! paymentRequired ) {

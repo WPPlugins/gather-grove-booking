@@ -35,6 +35,8 @@ final class Closure {
 	public const ITEM_RUNNING = 'running';
 	public const ITEM_DONE    = 'done';
 	public const ITEM_FAILED  = 'failed';
+	/** A session this closure cancelled and later put back on (1.211.0). Not counted in progress. */
+	public const ITEM_REOPENED = 'reopened';
 
 	public const ACTION_CANCEL_SESSION = 'cancel_session';
 	public const ACTION_BOOKING        = 'booking_retired';
@@ -206,7 +208,9 @@ final class Closure {
 	/**
 	 * Records the sessions a confirmed closure takes out, as pending session
 	 * rows. INSERT IGNORE on the (closure, session, booking) key: confirming
-	 * twice, or re-confirming after a retry, adds nothing.
+	 * twice, or re-confirming after a retry, adds nothing. A row this closure
+	 * reopened earlier (its dates were changed, then changed back) is revived
+	 * as pending instead — the key would otherwise swallow it.
 	 *
 	 * @param list<int> $session_ids
 	 *
@@ -218,6 +222,20 @@ final class Closure {
 		$added = 0;
 		foreach ( array_unique( array_map( 'intval', $session_ids ) ) as $session_id ) {
 			if ( $session_id <= 0 ) {
+				continue;
+			}
+			$revived = (int) $wpdb->query(
+				$wpdb->prepare(
+					"UPDATE %i SET status = 'pending', outcome = NULL, error = '', notified_at = NULL, updated_at = UTC_TIMESTAMP()
+					 WHERE closure_id = %d AND session_id = %d AND booking_id = 0 AND status = %s",
+					DbTables::closure_items(),
+					$closure_id,
+					$session_id,
+					self::ITEM_REOPENED
+				)
+			);
+			if ( $revived > 0 ) {
+				$added += $revived;
 				continue;
 			}
 			$added += (int) $wpdb->query(
@@ -325,6 +343,9 @@ final class Closure {
 		$out = [ 'pending' => 0, 'done' => 0, 'failed' => 0, 'total' => 0 ];
 		foreach ( (array) $rows as $row ) {
 			$status = (string) $row->status;
+			if ( self::ITEM_REOPENED === $status ) {
+				continue; // Back on the schedule: not part of this run.
+			}
 			if ( self::ITEM_RUNNING === $status ) {
 				$status = self::ITEM_PENDING; // Claimed by a batch, not finished yet.
 			}
@@ -387,6 +408,35 @@ final class Closure {
 				DbTables::closure_items(),
 				$closure_id,
 				gmdate( 'Y-m-d H:i:s', time() - max( 1, $minutes ) * MINUTE_IN_SECONDS )
+			)
+		);
+	}
+
+	/**
+	 * Marks a done session row reopened, keeping what the cancel did (the
+	 * money moved and stays moved) and noting when and why it came back.
+	 *
+	 * @param array<string, mixed> $reopened at, by, restored course booking ids.
+	 */
+	public static function mark_reopened( int $item_id, array $reopened ): bool {
+		global $wpdb;
+
+		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT outcome FROM %i WHERE id = %d', DbTables::closure_items(), $item_id ) );
+		if ( ! $row ) {
+			return false;
+		}
+		$outcome             = json_decode( (string) ( $row->outcome ?? '' ), true );
+		$outcome             = is_array( $outcome ) ? $outcome : [];
+		$outcome['reopened'] = $reopened;
+
+		return 1 === (int) $wpdb->query(
+			$wpdb->prepare(
+				'UPDATE %i SET status = %s, outcome = %s, updated_at = UTC_TIMESTAMP() WHERE id = %d AND status = %s',
+				DbTables::closure_items(),
+				self::ITEM_REOPENED,
+				(string) wp_json_encode( $outcome ),
+				$item_id,
+				self::ITEM_DONE
 			)
 		);
 	}

@@ -828,8 +828,90 @@ final class Core {
 	 *         (a forged header from a direct client is still ignored), so
 	 *         orange-cloud studios get per-visitor limits with no setup.
 	 *         Ranges: `gather_grove/cloudflare_ip_ranges`.
+	 * 0.65.1: Sharper email images. `Email\SafeImage` makes its email copy
+	 *         1200px wide (twice the 600px card; was 1040), at JPEG quality
+	 *         90 (was 82) with full colour detail (4:4:4) on Imagick, which
+	 *         removes the ringing around lettering in Canva-style graphics.
+	 *         It now also bounds a PNG/JPEG attachment wider than 1200px
+	 *         instead of mailing the full-size original. New cache key and
+	 *         filename (`-ggemail-1200`), so every image is re-made once on
+	 *         its next render under a new URL. Found on Inspire Roots'
+	 *         newsletters (2026-09-27).
+	 * 0.66.0: The message registry (`Messages\MessageRegistry`) — Pulse
+	 *         "Promote This" phase 1 foundations. Plugins declare the emails
+	 *         they send (`register()`, kind marketing|operational) inside the
+	 *         lazy `gather_grove/messages/register` action; a plugin that can
+	 *         send another's message COVERS it with an `is_active` callback,
+	 *         and while that answers true the owner stays quiet
+	 *         (`is_covered()`), so Booking's no-show follow-up and Pulse's
+	 *         no-show automation never both go out. A studio can hand a
+	 *         message back to its owner (`gather_grove_messages_handback`).
+	 *         Plus the suite-wide marketing frequency seam:
+	 *         `marketing_allowed()` (filter, default true) and
+	 *         `report_marketing_sent()` (action), answered by Pulse when
+	 *         active. See bundle-handshakes §2.16.
+	 * 0.67.0: The Promotable registry (`Promotable\PromotableRegistry`) —
+	 *         Pulse "Promote This" phase 2. An owner (Booking) registers a
+	 *         `Promotable` provider per item type (`booking.class`) inside the
+	 *         lazy `gather_grove/promotable/register` action: item facts as a
+	 *         readonly `PromotableItem` (series | recurring | event; a
+	 *         drop-in class promotes ONE chosen occurrence), occurrences,
+	 *         registrations incl. household, audiences, participants and
+	 *         discount codes (`PromotableDiscounts`). The promoter (Pulse)
+	 *         announces itself with `set_promoter()` and answers the owner
+	 *         over filters: `can_promote()` (default false), `promote_url()`,
+	 *         `promotion_for()` / `promotions_for()` (batch). Owners fire
+	 *         `changed()` when dates, price, status or seats move. See
+	 *         bundle-handshakes §2.17.
+	 * 0.68.0: Promote This phase 3 — results. Two OPTIONAL interfaces,
+	 *         detected with `instanceof` (never methods added to the 0.67
+	 *         ones, which newest-wins loading would fatal):
+	 *         `Promotable\PromotableResults` (the provider lists an item's
+	 *         registrations since a time: ref, status, seats, user_ids, net
+	 *         amount, paid_with, discount_id — keyset-paged) and
+	 *         `Promotable\PromotableDiscountUpdates` (move a code's expiry).
+	 *         `PromotableRegistry::results()`, `registrations()` (sanitised
+	 *         rows; null — not [] — when it cannot read) and
+	 *         `discount_updates()`. `promotion_for()` documents the results
+	 *         keys (reached, signups, signups_reached, revenue_label,
+	 *         code_uses). `MessageRegistry`: optional `is_enabled` callable
+	 *         at register() + `is_enabled()` (?bool), and
+	 *         `marketing_paused()` over `gather_grove/messages/marketing_paused`
+	 *         (default false). See bundle-handshakes §2.16 / §2.17.
+	 * 0.69.0: Pulse → Messages — one control room for every email.
+	 *         `MessageRegistry::register()` gains `group` / `topic` /
+	 *         `audience` (members|staff), defaulted, in `all()` / `get()`.
+	 *         OPTIONAL `Messages\ManageableMessages` (one per owning plugin:
+	 *         describe, set_enabled, template, save_template, reset_template,
+	 *         preview, send_test — writes land in the OWNER's own option) +
+	 *         `manage()` / `manager()` / `set_manager_ui()` / `managed_url()`
+	 *         (throw-safe) and `ACTION_CHANGED`. `Messages\EditLog` (last 10
+	 *         edits per key, non-autoloaded, one option per plugin).
+	 *         `MessageRegistry::tag()` + `Messages\SentTracker`: tagged
+	 *         wp_mail() is announced on `ACTION_SENT` after it succeeds; the
+	 *         X-GG-Message* lines are stripped on the `wp_mail` filter so they
+	 *         never reach a provider or PHPMailer. `Mail\Router` now fires
+	 *         `SENT_ACTION` BEFORE `wp_mail_succeeded`. See
+	 *         bundle-handshakes §2.16 / §2.18.
+	 * 0.70.0: every email has a record. `Messages\SentTracker` announces
+	 *         UNTAGGED sends (`MessageRegistry::ACTION_SENT_UNTAGGED`) and
+	 *         failures, tagged or not (`ACTION_FAILED`, with the provider's or
+	 *         PHPMailer's reason), and catches a send another plugin's
+	 *         `pre_wp_mail` callback answered for (`provider` = 'other') on
+	 *         `pre_wp_mail` at PHP_INT_MAX. New `Messages\WordPressMail` tags
+	 *         WordPress's own emails `wordpress.*` (password reset, new user,
+	 *         password/email changed, update and privacy notices, …) through
+	 *         their own filters; `types()` gives labels + audience.
+	 *         `Mail\Router`'s refusal names its provider in the error data
+	 *         (`Router::ERROR_PROVIDER_KEY`). See bundle-handshakes §2.16.
+	 *         Also: core is clean under wp.org's scanner (`--ignore-annotations`)
+	 *         — the email layout's slots, the Wording notices, the PWA head
+	 *         tags (`Pwa\Install::print_tags()`, new) and offline page are
+	 *         escaped AT the echo; the service worker's JS body is the one
+	 *         baselined finding (`bin/wporg/sniff-baseline.txt`), gated in
+	 *         core's CI. The offline page's retry is a link, not `onclick`.
 	 */
-	public const VERSION = '0.65.0';
+	public const VERSION = '0.70.0';
 
 	/**
 	 * Whether boot() has already announced readiness.

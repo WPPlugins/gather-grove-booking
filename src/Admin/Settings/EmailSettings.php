@@ -23,6 +23,9 @@ defined( 'ABSPATH' ) || exit;
 final class EmailSettings {
 
 	private const OPTION_NAME      = 'gather_grove_email';
+
+	/** The option holding the email style bag and every template row. */
+	public const OPTION = self::OPTION_NAME;
 	private const PAGE_SLUG        = 'gg-booking-settings-email';
 	private const SECTION_STYLE    = 'gg_email_style';
 	private const SECTION_SENDER   = 'gg_email_sender';
@@ -177,6 +180,9 @@ final class EmailSettings {
 		// closure, sent after every session is cancelled so it can say where
 		// each booking's money went. A notice under 36 hours before the
 		// closure uses an urgent default subject ("Studio closed tomorrow").
+		// The defaults shown are the whole-studio ones; a narrower closure (a
+		// bulk cancel, 1.211.0) says "cancelled" instead, and
+		// {closure_headline} reads "Studio closed" or "Cancelled" to match.
 		'closure_notice' => [
 			'label'        => 'Studio Closure — Clients',
 			'subject'      => 'Studio closed {closure_dates} — {closure_title}',
@@ -187,7 +193,7 @@ final class EmailSettings {
 			'cta_label'    => 'View your bookings',
 			'cta_url'      => '',
 			'has_cta'      => true,
-			'placeholders' => '{client_name}, {closure_title}, {closure_dates}, {reason}, {session_count}, {class_label_singular}, {class_label_plural}, {class_label_singular_lower}, {class_label_plural_lower}',
+			'placeholders' => '{client_name}, {closure_title}, {closure_dates}, {reason}, {session_count}, {closure_headline}, {class_label_singular}, {class_label_plural}, {class_label_singular_lower}, {class_label_plural_lower}',
 		],
 		'closure_notice_waitlist' => [
 			'label'        => 'Studio Closure — Waitlist',
@@ -199,7 +205,7 @@ final class EmailSettings {
 			'cta_label'    => 'View your bookings',
 			'cta_url'      => '',
 			'has_cta'      => true,
-			'placeholders' => '{client_name}, {closure_title}, {closure_dates}, {reason}, {session_count}, {class_label_singular}, {class_label_plural}, {class_label_singular_lower}, {class_label_plural_lower}',
+			'placeholders' => '{client_name}, {closure_title}, {closure_dates}, {reason}, {session_count}, {closure_headline}, {class_label_singular}, {class_label_plural}, {class_label_singular_lower}, {class_label_plural_lower}',
 		],
 		'closure_notice_instructor' => [
 			'label'        => 'Studio Closure — Instructors',
@@ -211,7 +217,7 @@ final class EmailSettings {
 			'cta_label'    => 'View your schedule',
 			'cta_url'      => '',
 			'has_cta'      => true,
-			'placeholders' => '{instructor_name}, {closure_title}, {closure_dates}, {reason}, {session_count}, {class_label_singular}, {class_label_plural}, {class_label_singular_lower}, {class_label_plural_lower}',
+			'placeholders' => '{instructor_name}, {closure_title}, {closure_dates}, {reason}, {session_count}, {closure_headline}, {class_label_singular}, {class_label_plural}, {class_label_singular_lower}, {class_label_plural_lower}',
 		],
 		'closure_reminder' => [
 			'label'        => 'Studio Closure — Day-Before Reminder',
@@ -223,7 +229,7 @@ final class EmailSettings {
 			'cta_label'    => 'View your bookings',
 			'cta_url'      => '',
 			'has_cta'      => true,
-			'placeholders' => '{client_name}, {instructor_name}, {closure_title}, {closure_dates}, {reason}, {session_count}, {class_label_singular}, {class_label_plural}, {class_label_singular_lower}, {class_label_plural_lower}',
+			'placeholders' => '{client_name}, {instructor_name}, {closure_title}, {closure_dates}, {reason}, {session_count}, {closure_headline}, {class_label_singular}, {class_label_plural}, {class_label_singular_lower}, {class_label_plural_lower}',
 		],
 		'closure_summary' => [
 			'label'        => 'Studio Closure — Staff Summary',
@@ -236,6 +242,33 @@ final class EmailSettings {
 			'cta_url'      => '',
 			'has_cta'      => true,
 			'placeholders' => '{closure_title}, {closure_dates}, {reason}, {session_count}',
+		],
+		// A closure's dates changed, or it was ended with "bring the classes
+		// back" (1.211.0): the sessions it let go are back on, EMPTY. One
+		// email per person — book again (a course date is simply restored).
+		'closure_reopened' => [
+			'label'        => 'Closure — Back On (Clients)',
+			'subject'      => 'Good news: your {class_label_singular_lower} is back on',
+			'heading'      => 'Hi {client_name},',
+			'body'         => 'Good news — the {class_label_plural_lower} below were cancelled ({closure_title}), but they are going ahead after all. Here is where you stand for each one.',
+			'extra_info'   => '',
+			'signoff'      => '',
+			'cta_label'    => 'Book again',
+			'cta_url'      => '',
+			'has_cta'      => true,
+			'placeholders' => '{client_name}, {closure_title}, {closure_dates}, {session_count}, {closure_headline}, {class_label_singular}, {class_label_plural}, {class_label_singular_lower}, {class_label_plural_lower}',
+		],
+		'closure_reopened_instructor' => [
+			'label'        => 'Closure — Back On (Instructors)',
+			'subject'      => 'Good news: your {class_label_singular_lower} is back on',
+			'heading'      => 'Hi {instructor_name},',
+			'body'         => 'Good news — the {class_label_plural_lower} below were cancelled ({closure_title}), but they are going ahead after all, so they are back on your schedule. Clients can book again now. If you had asked for a sub, that request was withdrawn — ask again if you still need one.',
+			'extra_info'   => '',
+			'signoff'      => '',
+			'cta_label'    => 'View your schedule',
+			'cta_url'      => '',
+			'has_cta'      => true,
+			'placeholders' => '{instructor_name}, {closure_title}, {closure_dates}, {session_count}, {closure_headline}, {class_label_singular}, {class_label_plural}, {class_label_singular_lower}, {class_label_plural_lower}',
 		],
 		'waitlist_joined'     => [
 			'label'        => 'Waitlist — Joined',
@@ -421,7 +454,7 @@ final class EmailSettings {
 			'cta_label'    => 'Book {class_label_with_article}',
 			'cta_url'      => '',
 			'has_cta'      => true,
-			'placeholders' => '{client_name}, {package_name}, {sessions_remaining}, {sessions_remaining_total}, {expires_date}, {studio_name}, {class_label_singular}, {class_label_plural}, {class_label_singular_lower}, {class_label_plural_lower}, {class_label_with_article}',
+			'placeholders' => '{client_name}, {member_name}, {package_name}, {sessions_remaining}, {sessions_remaining_total}, {expires_date}, {studio_name}, {class_label_singular}, {class_label_plural}, {class_label_singular_lower}, {class_label_plural_lower}, {class_label_with_article}',
 		],
 		'membership_renewal_reminder' => [
 			'label'        => 'Membership Renewal Reminder',
@@ -433,7 +466,7 @@ final class EmailSettings {
 			'cta_label'    => '',
 			'cta_url'      => '',
 			'has_cta'      => true,
-			'placeholders' => '{client_name}, {package_name}, {renews_date}, {studio_name}',
+			'placeholders' => '{client_name}, {member_name}, {package_name}, {renews_date}, {studio_name}',
 		],
 
 		// ── Automation senders (Phase 1.3) ─────────────────────────────────────
@@ -447,7 +480,7 @@ final class EmailSettings {
 			'cta_label'    => 'Renew your package',
 			'cta_url'      => '',
 			'has_cta'      => true,
-			'placeholders' => '{client_name}, {package_name}, {sessions_used}, {studio_name}',
+			'placeholders' => '{client_name}, {member_name}, {package_name}, {sessions_used}, {studio_name}',
 		],
 		'session_changed' => [
 			'label'        => 'Session Changed',
@@ -500,16 +533,16 @@ final class EmailSettings {
 			'placeholders' => '{class_name}, {session_when}, {location_name}, {capacity}, {seats_taken}, {percent_full}, {threshold}, {studio_name}',
 		],
 		'class_under_enrolled_alert' => [
-			'label'        => 'Class Under-Enrolled Alert (Admin)',
-			'subject'      => '[Heads-up] Low enrollment — {class_name} on {session_when}',
-			'heading'      => 'A class needs more bookings',
-			'body'         => "{class_name} on {session_when} has {booked} booking(s) — below your minimum of {threshold}. Consider promoting it or cancelling.",
+			'label'        => 'Low Sign-ups Alert (Instructor + Admin)',
+			'subject'      => 'Low sign-ups: {class_name}, {session_date} ({booked} of {threshold} minimum)',
+			'heading'      => 'Sign-ups are low',
+			'body'         => "{class_name} on {session_when} has {booked} signed up so far. It needs at least {threshold} to run.",
 			'extra_info'   => '',
-			'signoff'      => '',
-			'cta_label'    => '',
+			'signoff'      => 'A reminder to past students or a quick share can help. If it stays short, decide together whether to run, reschedule or cancel it.',
+			'cta_label'    => 'See who’s signed up',
 			'cta_url'      => '',
 			'has_cta'      => true,
-			'placeholders' => '{class_name}, {session_when}, {location_name}, {booked}, {capacity}, {threshold}, {studio_name}',
+			'placeholders' => '{class_name}, {session_when}, {session_date}, {location_name}, {instructor_name}, {booked}, {capacity}, {threshold}, {studio_name}',
 		],
 
 		// ── Automation senders (Phase 1.5) ─────────────────────────────────────
@@ -647,7 +680,7 @@ final class EmailSettings {
 			'cta_label'    => 'Update payment method',
 			'cta_url'      => '',
 			'has_cta'      => true,
-			'placeholders' => '{client_name}, {package_name}, {grace_date}, {studio_name}',
+			'placeholders' => '{client_name}, {member_name}, {package_name}, {grace_date}, {studio_name}',
 		],
 		'membership_grace_expired' => [
 			'label'        => 'Membership Grace Expired',
@@ -659,7 +692,7 @@ final class EmailSettings {
 			'cta_label'    => 'Update payment method',
 			'cta_url'      => '',
 			'has_cta'      => true,
-			'placeholders' => '{client_name}, {package_name}, {studio_name}',
+			'placeholders' => '{client_name}, {member_name}, {package_name}, {studio_name}',
 		],
 		'membership_rate_check_in' => [
 			'label'        => 'Sliding-Scale Rate Check-In',
@@ -671,7 +704,7 @@ final class EmailSettings {
 			'cta_label'    => 'Review your rate',
 			'cta_url'      => '',
 			'has_cta'      => true,
-			'placeholders' => '{client_name}, {package_name}, {current_rate}, {band}, {note}, {studio_name}',
+			'placeholders' => '{client_name}, {member_name}, {package_name}, {current_rate}, {band}, {note}, {studio_name}',
 		],
 	];
 
@@ -716,6 +749,8 @@ final class EmailSettings {
 		'closure_notice_instructor'    => 'Studio Closure — Instructors',
 		'closure_reminder'             => 'Studio Closure — Day-Before Reminder',
 		'closure_summary'              => 'Studio Closure — Staff Summary',
+		'closure_reopened'             => 'Closure — Back On (Clients)',
+		'closure_reopened_instructor'  => 'Closure — Back On (Instructors)',
 		'waitlist_joined'     => 'Waitlist — Joined',
 		'waitlist_notified'   => 'Waitlist — Spot Available',
 		'substitute_assigned' => 'Substitute Assigned',
@@ -748,6 +783,19 @@ final class EmailSettings {
 		return sprintf(
 			/* translators: %s: studio name */
 			__( 'You are receiving this email because you have a booking with %s.', 'gather-grove-booking' ),
+			$studio_name
+		);
+	}
+
+	/**
+	 * The footer line for mail to the studio's OWN people (instructors, front
+	 * desk, admin) — "you have a booking with…" is wrong for them (rule 180).
+	 * A studio's own `footer_text` still wins, as for every email.
+	 */
+	public static function staff_footer_fallback( string $studio_name ): string {
+		return sprintf(
+			/* translators: %s: studio name */
+			__( 'This is a staff notice from %s.', 'gather-grove-booking' ),
 			$studio_name
 		);
 	}
@@ -1237,23 +1285,28 @@ final class EmailSettings {
 		// signoff, cta_label, cta_url. cta_label / cta_url are only
 		// persisted when the template declares has_cta=true. Unknown
 		// fields are dropped.
-		$templates_clean = [];
-		$submitted       = is_array( $input['templates'] ?? null ) ? $input['templates'] : [];
-		foreach ( self::TEMPLATE_KEYS as $template_key => $info ) {
-			$entry = is_array( $submitted[ $template_key ] ?? null ) ? $submitted[ $template_key ] : [];
-			$row   = [
-				'subject'    => sanitize_text_field( (string) ( $entry['subject']    ?? '' ) ),
-				'heading'    => sanitize_text_field( (string) ( $entry['heading']    ?? '' ) ),
-				'body'       => sanitize_textarea_field( (string) ( $entry['body']       ?? '' ) ),
-				'extra_info' => sanitize_textarea_field( (string) ( $entry['extra_info'] ?? '' ) ),
-				'signoff'    => sanitize_textarea_field( (string) ( $entry['signoff']    ?? '' ) ),
-			];
-			if ( ! empty( $info['has_cta'] ) ) {
-				$row['cta_label'] = sanitize_text_field( (string) ( $entry['cta_label'] ?? '' ) );
-				$cta_url_raw      = trim( (string) ( $entry['cta_url'] ?? '' ) );
-				$row['cta_url']   = '' === $cta_url_raw ? '' : esc_url_raw( $cta_url_raw );
+		//
+		// 🚨 Carry-over (1.210.0, rule 180): a template the input does not
+		// carry keeps its STORED row, byte for byte. Before this, the rows
+		// were rebuilt from the POSTED array alone, so a save that did not
+		// post a template (its fields shown read-only because Pulse manages
+		// the wording, or any programmatic update_option() without
+		// `templates`) blanked it. A field missing from a posted entry keeps
+		// its stored value the same way.
+		$stored_all       = get_option( self::OPTION_NAME, [] );
+		$stored_all       = is_array( $stored_all ) ? $stored_all : [];
+		$stored_templates = is_array( $stored_all['templates'] ?? null ) ? $stored_all['templates'] : [];
+		$submitted        = is_array( $input['templates'] ?? null ) ? $input['templates'] : [];
+		$templates_clean  = [];
+		foreach ( array_keys( self::TEMPLATE_KEYS ) as $template_key ) {
+			$stored_row = is_array( $stored_templates[ $template_key ] ?? null ) ? $stored_templates[ $template_key ] : null;
+			if ( ! is_array( $submitted[ $template_key ] ?? null ) ) {
+				if ( null !== $stored_row ) {
+					$templates_clean[ $template_key ] = $stored_row;
+				}
+				continue;
 			}
-			$templates_clean[ $template_key ] = $row;
+			$templates_clean[ $template_key ] = self::sanitize_template_row( $template_key, $submitted[ $template_key ], $stored_row ?? [] );
 		}
 		$clean['templates'] = $templates_clean;
 
@@ -1293,6 +1346,62 @@ final class EmailSettings {
 		}
 
 		return $clean;
+	}
+
+	/**
+	 * One template row as it is stored: the editable fields of `$tpl`,
+	 * sanitised. A field the entry does not carry keeps its value from
+	 * `$stored_row` (carry-over, rule 180); a field in neither is ''. Also
+	 * used by Notifications\TemplateStore, so every writer of wording
+	 * sanitises the same way.
+	 *
+	 * @param array<string, mixed> $entry      Posted / edited fields.
+	 * @param array<string, mixed> $stored_row The row as stored now.
+	 * @return array<string, string>
+	 */
+	public static function sanitize_template_row( string $tpl, array $entry, array $stored_row = [] ): array {
+		$info  = self::TEMPLATE_KEYS[ $tpl ] ?? [];
+		$pick  = static function ( string $field ) use ( $entry, $stored_row ): string {
+			if ( array_key_exists( $field, $entry ) ) {
+				return (string) $entry[ $field ];
+			}
+			return is_scalar( $stored_row[ $field ] ?? null ) ? (string) $stored_row[ $field ] : '';
+		};
+		$carried = static fn( string $field ): bool => ! array_key_exists( $field, $entry ) && array_key_exists( $field, $stored_row );
+
+		$row = [];
+		foreach ( [ 'subject' => 'text', 'heading' => 'text', 'body' => 'textarea', 'extra_info' => 'textarea', 'signoff' => 'textarea' ] as $field => $kind ) {
+			// A notice callout never saved stays never-saved (its default shows).
+			if ( 'extra_info' === $field && ! array_key_exists( $field, $entry ) && ! array_key_exists( $field, $stored_row ) && ! empty( $info['notice_default'] ) ) {
+				continue;
+			}
+			$value         = $pick( $field );
+			$row[ $field ] = $carried( $field ) ? $value : ( 'text' === $kind ? sanitize_text_field( $value ) : sanitize_textarea_field( $value ) );
+		}
+		if ( ! empty( $info['has_cta'] ) ) {
+			$label            = $pick( 'cta_label' );
+			$row['cta_label'] = $carried( 'cta_label' ) ? $label : sanitize_text_field( $label );
+			$url              = trim( $pick( 'cta_url' ) );
+			$row['cta_url']   = $carried( 'cta_url' ) || '' === $url ? $url : esc_url_raw( $url );
+		}
+		return $row;
+	}
+
+	/**
+	 * The fields a template has, in display order.
+	 *
+	 * @return list<string>
+	 */
+	public static function template_fields( string $tpl ): array {
+		if ( ! isset( self::TEMPLATE_KEYS[ $tpl ] ) ) {
+			return [];
+		}
+		$fields = [ 'subject', 'heading', 'body', 'extra_info', 'signoff' ];
+		if ( ! empty( self::TEMPLATE_KEYS[ $tpl ]['has_cta'] ) ) {
+			$fields[] = 'cta_label';
+			$fields[] = 'cta_url';
+		}
+		return $fields;
 	}
 
 	/**

@@ -487,6 +487,163 @@ final class WaiverService {
 	}
 
 	/**
+	 * `waiver_agreements` off a request, normalised to
+	 * `[ [ 'waiver_id' => int, 'version' => string ], … ]` (≤ 10, one per
+	 * waiver). Garbage dropped.
+	 *
+	 * @param mixed $raw
+	 * @return array<int, array{waiver_id: int, version: string}>
+	 */
+	public static function normalize_agreements( $raw ): array {
+		if ( is_string( $raw ) && '' !== $raw ) {
+			$decoded = json_decode( $raw, true );
+			$raw     = is_array( $decoded ) ? $decoded : [];
+		}
+		if ( ! is_array( $raw ) ) {
+			return [];
+		}
+
+		$out = [];
+		foreach ( $raw as $item ) {
+			if ( ! is_array( $item ) ) {
+				continue;
+			}
+			$waiver_id = absint( $item['waiver_id'] ?? 0 );
+			$version   = substr( sanitize_text_field( (string) ( $item['version'] ?? '' ) ), 0, 64 );
+			if ( $waiver_id <= 0 || '' === $version ) {
+				continue;
+			}
+			$out[ $waiver_id ] = [ 'waiver_id' => $waiver_id, 'version' => $version ];
+			if ( count( $out ) >= self::MAX_ENTRIES ) {
+				break;
+			}
+		}
+
+		return array_values( $out );
+	}
+
+	/**
+	 * Record the agree-and-sign waivers a checkout's WAIVER-FIRST step
+	 * collected, BEFORE the gate reads signatures (1.205.0, #313, rule 175).
+	 *
+	 * Why at the booking POST and not from the sign endpoint: a guest reads and
+	 * agrees before payment, but has no client row yet — and creating an
+	 * account before the checkout commits is exactly what we don't do. The
+	 * agreement therefore travels on the checkout request and is written here,
+	 * against the client the rail has just resolved (the typed-email guest
+	 * row, the session member, or a `book_for` member the rail already
+	 * authorised with can_manage()). That is the same person the 403 → sign
+	 * token → sign fallback would have signed for, with the same authority,
+	 * one round trip earlier.
+	 *
+	 * Each is recorded only when the waiver is published, active, does NOT
+	 * delegate to a form (a form waiver is satisfied only by its entry, rule
+	 * 174), and the version the person was shown is still the current one — a
+	 * waiver revised mid-checkout records nothing and the gate's 403 shows the
+	 * new text. A waiver already validly signed is skipped.
+	 *
+	 * @param mixed $raw_agreements `waiver_agreements` as posted.
+	 * @return int[] Waiver ids signed now.
+	 */
+	public static function record_agreements( int $client_id, $raw_agreements ): array {
+		$signed = [];
+		if ( $client_id <= 0 ) {
+			return $signed;
+		}
+
+		foreach ( self::normalize_agreements( $raw_agreements ) as $agreement ) {
+			$waiver_id = $agreement['waiver_id'];
+			$post      = get_post( $waiver_id );
+			if ( null === $post || 'ggrove_waiver' !== $post->post_type || 'publish' !== $post->post_status
+				|| '1' !== get_post_meta( $waiver_id, 'gg_waiver_active', true )
+				|| self::delegates_to_form( $waiver_id )
+				|| self::has_valid_signature( $client_id, $waiver_id )
+			) {
+				continue;
+			}
+
+			// 🚨 Only the text that exists NOW. A stale (revised mid-checkout)
+			// or forged version is skipped here, explicitly — never written —
+			// and the gate's ordinary 403 then shows the current text. (sign()
+			// refuses a mismatch too; this keeps the rule visible at the seam
+			// that takes client input.)
+			if ( $agreement['version'] !== (string) get_post_meta( $waiver_id, 'gg_waiver_version', true ) ) {
+				continue;
+			}
+
+			$ip = sanitize_text_field( wp_unslash( (string) ( $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0' ) ) );
+			// sign() re-checks active + the version (defence in depth).
+			if ( self::sign( $client_id, $waiver_id, $agreement['version'], $ip ) > 0 ) {
+				$signed[] = $waiver_id;
+			}
+		}
+
+		if ( [] !== $signed ) {
+			\GatherGrove\Booking\Utilities\Logger::info( 'Waiver(s) agreed before payment, recorded at checkout', [
+				'client_id'  => $client_id,
+				'waiver_ids' => $signed,
+			] );
+		}
+
+		return $signed;
+	}
+
+	/**
+	 * The waivers the waiver-first step should show for a checkout, in the
+	 * 403's `waivers[]` shape (1.205.0, #313). Read-only, no side effects.
+	 *
+	 * 🚨 A GUEST (request not authenticated) gets the subject's required
+	 * waivers WITHOUT any lookup — no email is taken — so this can never be
+	 * used to learn whether someone has signed. A signed-in person gets only
+	 * what they (or a `book_for` member they can_manage()) still owe; with
+	 * nothing owed the checkout shows no extra step.
+	 *
+	 * @param int[] $required_ids The subject's required waiver ids.
+	 * @return array{waivers: array<int, array<string, mixed>>, blocked: bool, message: string}
+	 */
+	public static function owed_for_checkout( array $required_ids, int $book_for_client_id = 0 ): array {
+		$user_id = self::authenticated_user_id();
+
+		if ( $user_id > 0 ) {
+			$client_id = ClientService::find_by_user_id( $user_id );
+			if ( $client_id > 0 && $book_for_client_id > 0 && $book_for_client_id !== $client_id
+				&& ClientService::household_enabled() && ClientService::can_manage( $client_id, $book_for_client_id )
+			) {
+				$client_id = $book_for_client_id;
+			}
+			if ( $client_id > 0 ) {
+				$required_ids = array_values( array_filter(
+					$required_ids,
+					static fn( $wid ): bool => ! self::has_valid_signature( $client_id, (int) $wid )
+				) );
+			}
+		} elseif ( 'pending' === (string) SettingsManager::get( 'booking.guest_waiver_mode', 'require' ) ) {
+			// Guests book now and sign later under this policy (the gate lets
+			// them through), so checkout asks nothing.
+			return [ 'waivers' => [], 'blocked' => false, 'message' => '' ];
+		}
+
+		$waivers = [];
+		foreach ( $required_ids as $wid ) {
+			$display = self::get_waiver_for_display( (int) $wid );
+			if ( null === $display ) {
+				continue;
+			}
+			if ( $display['form_backed'] ) {
+				if ( FormsBridge::STATUS_OK !== FormsBridge::waiver_form_status( (int) $wid ) ) {
+					// Same verdict the gate would give — say so BEFORE payment.
+					return [ 'waivers' => [], 'blocked' => true, 'message' => FormsBridge::unavailable_message() ];
+				}
+				$display['form_uuid'] = self::form_uuid( (int) $wid );
+			}
+			$display['form_url'] = '';
+			$waivers[]           = $display;
+		}
+
+		return [ 'waivers' => $waivers, 'blocked' => false, 'message' => '' ];
+	}
+
+	/**
 	 * Who is presenting form entries on this request: the account it
 	 * AUTHENTICATED as ({@see self::authenticated_user_id()}), else the email
 	 * the guest typed at checkout.

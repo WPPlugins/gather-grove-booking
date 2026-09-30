@@ -259,9 +259,11 @@
 			if ( ! window.confirm( msg ) ) {
 				return;
 			}
-			$( '.gg-booking-template-input, .gg-booking-template-textarea' ).val( '' );
-			restoreNoticeDefaults( $( document ) );
-			$( '.gg-booking-template-customized-badge' ).hide();
+			// Rule 180: wording managed in Pulse is read-only here (disabled,
+			// never posted) — leave it showing what is actually stored.
+			$( '.gg-booking-template-input, .gg-booking-template-textarea' ).not( ':disabled' ).val( '' );
+			restoreNoticeDefaults( $( '.gg-booking-template-accordion' ).not( '.gg-booking-template-accordion--managed' ) );
+			$( '.gg-booking-template-accordion' ).not( '.gg-booking-template-accordion--managed' ).find( '.gg-booking-template-customized-badge' ).hide();
 			$( '.gg-booking-template-reset-content' ).closest( 'p' ).hide();
 		} );
 	}

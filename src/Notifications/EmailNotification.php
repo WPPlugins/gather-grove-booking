@@ -28,6 +28,8 @@ defined( 'ABSPATH' ) || exit;
 use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\Admin\Settings\EmailSettings;
 use GatherGrove\Booking\Admin\Settings\SettingsManager;
+use GatherGrove\Booking\Automations\MessageCatalog;
+use GatherGrove\Booking\Automations\MessageHandshake;
 use GatherGrove\Booking\Services\DemoMode;
 use GatherGrove\Booking\Utilities\DateTimeHelper;
 use GatherGrove\Booking\Utilities\LabelHelper;
@@ -88,6 +90,44 @@ abstract class EmailNotification {
 	 */
 	protected function get_recipient_user_id(): ?int {
 		return null;
+	}
+
+	/**
+	 * Who this email is for: `members` (the studio's clients) or `staff`
+	 * (instructors, front desk, admin). Staff mail carries the staff footer
+	 * line (rule 180). Answered by the message catalog from the
+	 * notification type, so the 13 staff transactional emails and the staff
+	 * automations need no override of their own.
+	 */
+	protected function audience(): string {
+		$id = MessageCatalog::id_for_notification_type( $this->get_notification_type() );
+		return null !== $id ? MessageCatalog::audience( $id ) : 'members';
+	}
+
+	/**
+	 * `marketing` or `transactional` (rule 180, G5). Only a marketing
+	 * automation answers `marketing` (AutomationSender) — everything else is
+	 * operational and never gets the marketing purpose, the unsubscribe link
+	 * or tracking.
+	 */
+	protected function mail_purpose(): string {
+		return 'transactional';
+	}
+
+	/**
+	 * The client a marketing email is about, for the unsubscribe link of a
+	 * recipient with no WP account. 0 = none.
+	 */
+	protected function marketing_client_id(): int {
+		return 0;
+	}
+
+	/**
+	 * `<kind>:<id>` naming this send on the unsubscribe link (attribution
+	 * only, never part of the signature).
+	 */
+	protected function marketing_source(): string {
+		return 'booking_' . $this->get_related_type() . ':' . $this->get_related_id();
 	}
 
 	/**
@@ -185,8 +225,22 @@ abstract class EmailNotification {
 		}
 
 		$content = $this->get_content();
-		$message = $this->render_base_template( $subject, $content );
+		$context = [];
 		$headers = $this->build_headers();
+
+		// Marketing automations go out AS marketing (rule 180, G5): core's
+		// marketing stream + tracking, the one-click List-Unsubscribe pair,
+		// and a visible unsubscribe link. Never on operational mail.
+		if ( 'marketing' === $this->mail_purpose() ) {
+			$marketing = MarketingMail::for_send( $to, $this->get_recipient_user_id(), $this->marketing_client_id(), $this->marketing_source() );
+			$content  .= $marketing['html'];
+			$headers   = array_merge( $headers, $marketing['headers'] );
+			if ( $marketing['hide_footer_note'] ) {
+				$context['hide_footer_note'] = true;
+			}
+		}
+
+		$message = $this->render_base_template( $subject, $content, $context );
 
 		// Hand off to the throttled dispatcher: it sends inline when the send
 		// rate allows, defers a burst to Action Scheduler, retries transient
@@ -507,8 +561,10 @@ abstract class EmailNotification {
 	 *
 	 * Reads all email.* style settings via EmailSettings::get_styles() and passes
 	 * them to the layout as $styles, with Booking's footer fallback copy.
+	 *
+	 * @param array<string, mixed> $context Extra layout context (`hide_footer_note`).
 	 */
-	private function render_base_template( string $subject, string $content ): string {
+	private function render_base_template( string $subject, string $content, array $context = [] ): string {
 		$studio_name = (string) SettingsManager::get( 'branding.studio_name', (string) get_bloginfo( 'name' ) );
 		$styles      = EmailSettings::get_styles();
 
@@ -519,7 +575,7 @@ abstract class EmailNotification {
 				'subject'         => $subject,
 				'studio_name'     => $studio_name,
 				'footer_fallback' => $this->footer_line( $studio_name ),
-			)
+			) + $context
 		);
 	}
 
@@ -535,6 +591,11 @@ abstract class EmailNotification {
 	 * in the core email layout).
 	 */
 	protected function footer_line( string $studio_name ): string {
+		// Staff mail says so (rule 180) — "you have a booking with…" is wrong
+		// for an instructor or the front desk.
+		if ( 'staff' === $this->audience() ) {
+			return EmailSettings::staff_footer_fallback( $studio_name );
+		}
 		return EmailSettings::footer_fallback( $studio_name );
 	}
 
@@ -547,14 +608,7 @@ abstract class EmailNotification {
 	 * @return string[]
 	 */
 	private function build_headers(): array {
-		$studio_name = (string) SettingsManager::get( 'branding.studio_name', (string) get_bloginfo( 'name' ) );
-		$from_name   = (string) SettingsManager::get( 'notifications.from_name', $studio_name );
-		$from_email  = (string) SettingsManager::get( 'notifications.from_email', (string) get_bloginfo( 'admin_email' ) );
-
-		$headers = [
-			'Content-Type: text/html; charset=UTF-8',
-			sprintf( 'From: %s <%s>', $from_name, $from_email ),
-		];
+		$headers = self::sender_headers();
 
 		foreach ( $this->get_cc_recipients() as $cc ) {
 			$cc = trim( (string) $cc );
@@ -563,7 +617,60 @@ abstract class EmailNotification {
 			}
 		}
 
-		return $headers;
+		// Tag the send for the suite's message screen (core 0.69.0, rule 180):
+		// core's SentTracker strips these lines before anything leaves and
+		// announces the send. They ride inside the mail payload, so a
+		// MailThrottle-deferred send carries them too.
+		return array_merge( $headers, $this->message_tag() );
+	}
+
+	/**
+	 * `Content-Type` + `From` for any Booking email — also used by
+	 * BookingMessages::send_test().
+	 *
+	 * @return list<string>
+	 */
+	public static function sender_headers(): array {
+		$studio_name = (string) SettingsManager::get( 'branding.studio_name', (string) get_bloginfo( 'name' ) );
+		$from_name   = (string) SettingsManager::get( 'notifications.from_name', $studio_name );
+		$from_email  = (string) SettingsManager::get( 'notifications.from_email', (string) get_bloginfo( 'admin_email' ) );
+
+		return [
+			'Content-Type: text/html; charset=UTF-8',
+			sprintf( 'From: %s <%s>', $from_name, $from_email ),
+		];
+	}
+
+	/**
+	 * `MessageRegistry::tag()` lines for this send, or none — on a core older
+	 * than 0.69.0 (no `tag()`, and nothing that would strip the lines), or
+	 * for a notification type that is not a registered message.
+	 *
+	 * @return list<string>
+	 */
+	private function message_tag(): array {
+		$registry = MessageHandshake::REGISTRY;
+		if ( ! MessageHandshake::available() || ! method_exists( $registry, 'tag' ) ) {
+			return [];
+		}
+		$id = MessageCatalog::id_for_notification_type( $this->get_notification_type() );
+		if ( null === $id ) {
+			return [];
+		}
+		$related = $this->get_related_type();
+		$ref     = '' !== $related && $this->get_related_id() > 0 ? $related . ':' . $this->get_related_id() : '';
+		try {
+			$lines = $registry::tag(
+				MessageHandshake::key( $id ),
+				[
+					'user_id' => (int) ( $this->get_recipient_user_id() ?? 0 ),
+					'ref'     => $ref,
+				]
+			);
+		} catch ( \Throwable $e ) {
+			return [];
+		}
+		return is_array( $lines ) ? array_values( array_filter( $lines, 'is_string' ) ) : [];
 	}
 
 	/**

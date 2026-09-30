@@ -4922,3 +4922,40 @@ select.large-text {
 .gg-closure-retry {
 	padding: var( --gg-space-3, 12px ) var( --gg-space-4, 16px );
 }
+
+/* --------------------------------------------------------------------------
+   Promote box — class editor side box (1.207.0, rule 177)
+   -------------------------------------------------------------------------- */
+
+.gg-booking-promote-box .dashicons-megaphone {
+	font-size: 16px;
+	width: 16px;
+	height: 16px;
+	vertical-align: text-bottom;
+}
+
+.gg-booking-promote-box__cta {
+	display: inline-flex;
+	align-items: center;
+	gap: var( --gg-space-1, 4px );
+}
+
+.gg-booking-promote-box__cta .dashicons-megaphone {
+	vertical-align: middle;
+}
+
+.gg-booking-promote-box__facts {
+	display: grid;
+	grid-template-columns: auto 1fr;
+	gap: var( --gg-space-1, 4px ) var( --gg-space-3, 12px );
+	margin: var( --gg-space-2, 8px ) 0;
+}
+
+.gg-booking-promote-box__facts dt {
+	color: var( --gg-color-text-muted );
+}
+
+.gg-booking-promote-box__facts dd {
+	margin: 0;
+	font-weight: var( --gg-type-weight-semibold, 600 );
+}

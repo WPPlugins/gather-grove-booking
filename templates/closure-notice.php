@@ -3,7 +3,8 @@
  * Email content template — a studio closure, told to one person (rule 173).
  *
  * Shared by closure_notice (clients), closure_notice_waitlist,
- * closure_notice_instructor and closure_reminder (ClosureNoticeEmail).
+ * closure_notice_instructor, closure_reminder and — 1.211.0 — closure_reopened
+ * / closure_reopened_instructor (ClosureNoticeEmail).
  *
  * Available variables:
  *   string $heading              Resolved heading (rule 104), or ''.
@@ -14,7 +15,9 @@
  *   array  $waitlist_rows        Sessions whose waitlist places were closed (clients), or [].
  *   bool   $show_booked          Show each row's booked-seat count (instructors).
  *   bool   $show_outcomes        Show each row's money outcome (the client notice).
+ *   bool   $struck               Strike the dates through (cancelled); false for "back on".
  *   string $cancellation_reason  The closure's client-facing reason, or ''.
+ *   string $reason_heading       Label over the reason ("Why we are closed" / "Why").
  *   string $extra_info           Studio-edited extra box, or ''.
  *   string $cta_label / $cta_url Button (rendered only when both are set).
  *   string $signoff              Sign-off line, or ''.
@@ -35,6 +38,7 @@ $gg_rows          = (array) ( $rows ?? [] );
 $gg_waitlist_rows = (array) ( $waitlist_rows ?? [] );
 $gg_show_booked   = ! empty( $show_booked );
 $gg_show_outcomes = ! empty( $show_outcomes );
+$gg_struck        = ! isset( $struck ) || ! empty( $struck );
 ?>
 
 <?php if ( ! empty( $heading ) ) : ?>
@@ -55,7 +59,7 @@ $gg_show_outcomes = ! empty( $show_outcomes );
 	<tr>
 		<td style="padding:16px 20px;">
 			<p style="margin:0 0 4px;font-size:13px;color:<?php echo esc_attr( $gg_muted ); ?>;font-weight:600;text-transform:uppercase;letter-spacing:0.5px;">
-				<?php esc_html_e( 'Why we are closed', 'gather-grove-booking' ); ?>
+				<?php echo esc_html( ! empty( $reason_heading ) ? (string) $reason_heading : __( 'Why we are closed', 'gather-grove-booking' ) ); ?>
 			</p>
 			<p style="margin:0;font-size:<?php echo (int) $gg_font_size; ?>px;color:<?php echo esc_attr( $gg_body_text ); ?>;">
 				<?php echo esc_html( (string) $cancellation_reason ); ?>
@@ -84,7 +88,7 @@ $gg_show_outcomes = ! empty( $show_outcomes );
 						</span>
 						<?php endif; ?>
 						<br />
-						<span style="font-size:14px;color:<?php echo esc_attr( $gg_muted ); ?>;text-decoration:line-through;">
+						<span style="font-size:14px;color:<?php echo esc_attr( $gg_muted ); ?>;<?php echo esc_attr( $gg_struck ? 'text-decoration:line-through;' : 'font-weight:600;' ); ?>">
 							<?php echo esc_html( trim( (string) ( $gg_row['date'] ?? '' ) . ( ! empty( $gg_row['time'] ) ? ' · ' . (string) $gg_row['time'] : '' ) ) ); ?>
 						</span>
 						<?php if ( ! empty( $gg_row['location_name'] ) ) : ?>

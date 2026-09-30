@@ -1917,7 +1917,12 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 			}
 		}
 
-		$marketing_opt_in = $client_row ? (int) ( $client_row->marketing_opt_in ?? 0 ) === 1 : true;
+		// Both facts (rule 180): Booking's flag AND core's consent — an
+		// unsubscribe link (Booking's or Pulse's) shows here as off.
+		$marketing_opt_in = \GatherGrove\Booking\Services\MarketingConsent::is_subscribed(
+			$client_row ? (int) ( $client_row->marketing_opt_in ?? 0 ) : 1,
+			$user_id
+		);
 
 		$groups = \GatherGrove\Booking\Automations\AutomationType::client_pref_groups();
 

@@ -24,6 +24,7 @@ use DateTimeImmutable;
 use DateTimeInterface;
 use DateTimeZone;
 use GatherGrove\Booking\Models\Automation;
+use GatherGrove\Booking\Services\MarketingConsent;
 use GatherGrove\Booking\Utilities\Logger;
 
 final class AutomationScheduler {
@@ -56,6 +57,22 @@ final class AutomationScheduler {
 				'value' => is_string( $scheduled_for ) ? $scheduled_for : 'object',
 			] );
 			return 0;
+		}
+
+		// A client who unsubscribed from marketing is never queued for it
+		// (rule 180, G5) — the dispatcher re-checks at send time too, for
+		// anyone who unsubscribes after this. Operational types never ask.
+		$client_id = isset( $args['client_id'] ) ? (int) $args['client_id'] : 0;
+		if ( $client_id > 0 && AutomationType::is_marketing( $type ) ) {
+			$opted_out = MarketingConsent::skip_reason_for_client( $client_id );
+			if ( null !== $opted_out ) {
+				Logger::info( 'AutomationScheduler: marketing not queued — client opted out', [
+					'type'      => $type,
+					'client_id' => $client_id,
+					'reason'    => $opted_out,
+				] );
+				return 0;
+			}
 		}
 
 		$key = isset( $args['idempotency_key'] ) && '' !== (string) $args['idempotency_key']

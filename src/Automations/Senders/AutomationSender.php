@@ -33,8 +33,10 @@ namespace GatherGrove\Booking\Automations\Senders;
 
 defined( 'ABSPATH' ) || exit;
 
+use GatherGrove\Booking\Automations\AutomationType;
 use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\Notifications\EmailNotification;
+use GatherGrove\Booking\Services\ClientService;
 
 abstract class AutomationSender extends EmailNotification {
 
@@ -65,6 +67,38 @@ abstract class AutomationSender extends EmailNotification {
 	 */
 	private ?array $label_token_cache = null;
 
+	/**
+	 * Why load_context() said no, when a sender knows (rule 180):
+	 * `filled`, `session_not_scheduled`, … — recorded as the row's skip
+	 * reason instead of the catch-all `context_unavailable`.
+	 */
+	protected string $skip_reason = '';
+
+	/**
+	 * Plain words for each skip reason a row can carry, for any screen that
+	 * shows why an automation did not go out.
+	 *
+	 * @return array<string, string>
+	 */
+	public static function skip_reason_labels(): array {
+		return [
+			'context_unavailable'      => __( 'Nothing to send any more', 'gather-grove-booking' ),
+			'filled'                   => __( 'Filled up — no alert needed', 'gather-grove-booking' ),
+			'session_not_scheduled'    => __( 'The class was cancelled or removed', 'gather-grove-booking' ),
+			'no_minimum'               => __( 'The class no longer has a minimum', 'gather-grove-booking' ),
+			'no_recipients'            => __( 'Nobody to send it to', 'gather-grove-booking' ),
+			'opted_out'                => __( 'Unsubscribed from marketing email', 'gather-grove-booking' ),
+			'marketing_opt_out'        => __( 'Turned off marketing email', 'gather-grove-booking' ),
+			'client_preference_off'    => __( 'Turned this email off', 'gather-grove-booking' ),
+			'covered'                  => __( 'Sent by Pulse instead', 'gather-grove-booking' ),
+			'disabled'                 => __( 'Switched off', 'gather-grove-booking' ),
+			'frequency_cap'            => __( 'Held back by the email frequency limit', 'gather-grove-booking' ),
+			'paused_too_long'          => __( 'Marketing was paused too long', 'gather-grove-booking' ),
+			'suppressed_via_transient' => __( 'Stopped by a staff action', 'gather-grove-booking' ),
+			'no_sender_registered'     => __( 'Not available on this plan', 'gather-grove-booking' ),
+		];
+	}
+
 	final public function __construct( object $row ) {
 		$this->row = $row;
 
@@ -91,20 +125,39 @@ abstract class AutomationSender extends EmailNotification {
 	 * + send() so the dispatcher does not have to know the sender's
 	 * internals.
 	 *
+	 * `$before_send` (1.206.0, rule 176) runs after load_context() — once the
+	 * recipient is known — and before anything is rendered or mailed. It
+	 * returns null to let the send go ahead, or a result array to stop here
+	 * (the dispatcher's frequency-limit gate returns `deferred` => true).
+	 *
+	 * @param (callable(AutomationSender): (array<string, mixed>|null))|null $before_send
+	 *
 	 * @return array{
 	 *   ok: bool,
 	 *   skipped: bool,
 	 *   reason: string,
+	 *   deferred?: bool,
 	 * }
 	 */
-	final public function dispatch(): array {
+	final public function dispatch( ?callable $before_send = null ): array {
 		try {
 			if ( ! $this->load_context() ) {
 				return [
 					'ok'      => false,
 					'skipped' => true,
-					'reason'  => 'context_unavailable',
+					'reason'  => '' !== $this->skip_reason ? $this->skip_reason : 'context_unavailable',
 				];
+			}
+
+			if ( null !== $before_send ) {
+				$verdict = $before_send( $this );
+				if ( is_array( $verdict ) ) {
+					return $verdict + [
+						'ok'      => false,
+						'skipped' => false,
+						'reason'  => '',
+					];
+				}
 			}
 
 			$ok = $this->send();
@@ -121,6 +174,37 @@ abstract class AutomationSender extends EmailNotification {
 				'reason'  => $e->getMessage(),
 			];
 		}
+	}
+
+	/**
+	 * The recipient's WP user id, for callers outside the class hierarchy
+	 * (the dispatcher's frequency-limit context). Null for guests.
+	 */
+	final public function recipient_user_id(): ?int {
+		return $this->get_recipient_user_id();
+	}
+
+	/**
+	 * A marketing automation goes out as marketing (rule 180, G5); every
+	 * other automation is operational.
+	 */
+	protected function mail_purpose(): string {
+		return AutomationType::is_marketing( $this->get_notification_type() ) ? 'marketing' : 'transactional';
+	}
+
+	/**
+	 * The client the row is about — the fallback for a guest recipient's
+	 * unsubscribe link.
+	 */
+	protected function marketing_client_id(): int {
+		return (int) ( $this->row->client_id ?? 0 );
+	}
+
+	/**
+	 * The queue row, on the unsubscribe link (`booking_automation:<id>`).
+	 */
+	protected function marketing_source(): string {
+		return 'booking_automation:' . (int) ( $this->row->id ?? 0 );
 	}
 
 	/**
@@ -208,6 +292,67 @@ abstract class AutomationSender extends EmailNotification {
 			'name'    => $name,
 			'user_id' => $user_id,
 		];
+	}
+
+	/**
+	 * Resolves who should RECEIVE a message about a client's package or
+	 * membership — the member themselves when they have an address, else the
+	 * household payer.
+	 *
+	 * 🔑 A login-less dependent (a child on a family studio) has a name but no
+	 * email, so resolve_client() returns null for them and every package /
+	 * membership reminder about them skipped as `context_unavailable` — the
+	 * parent paying for it never heard a thing. The payer is who a renewal,
+	 * grace or rate message is really for anyway (the same edge that drives
+	 * Stripe customer resolution — ClientService::household_payer_client_id()).
+	 *
+	 * ⚠️ Own address first, payer second — the same order as
+	 * ClientService::deliverable_email(). Asking for the payer first would
+	 * send a LINKED ADULT's own membership mail to the household owner.
+	 *
+	 * Kept separate from resolve_client() on purpose: the roster and other
+	 * callers want the member's own identity, never the parent's.
+	 *
+	 * `name` is the recipient's (for "Hi {client_name}"); `member_name` is
+	 * always the member's own, so the message can say who it is about.
+	 *
+	 * @return array{email:string, name:string, user_id:?int, member_name:string}|null
+	 */
+	protected function resolve_package_recipient( int $client_id ): ?array {
+		$own = $this->resolve_client( $client_id );
+		if ( null !== $own ) {
+			return $own + [ 'member_name' => $own['name'] ];
+		}
+
+		$payer_id = ClientService::household_payer_client_id( $client_id );
+		if ( $payer_id <= 0 || $payer_id === $client_id ) {
+			return null;
+		}
+
+		$payer = $this->resolve_client( $payer_id );
+		if ( null === $payer ) {
+			return null;
+		}
+
+		return $payer + [ 'member_name' => ClientService::display_name( $client_id ) ];
+	}
+
+	/**
+	 * Leads a details table with who the message is about when that is not
+	 * the reader — a parent with two children on memberships needs to know
+	 * which one "your membership renews" means. A no-op when the member is
+	 * reading about themselves, so single-adult studios see no change.
+	 *
+	 * @param array<int, array{label:string, value:string}> $details
+	 * @return array<int, array{label:string, value:string}>
+	 */
+	protected function with_member_detail( array $details, string $member_name, string $recipient_name ): array {
+		if ( '' === $member_name || $member_name === $recipient_name ) {
+			return $details;
+		}
+
+		array_unshift( $details, [ 'label' => __( 'For', 'gather-grove-booking' ), 'value' => $member_name ] );
+		return $details;
 	}
 
 	/**

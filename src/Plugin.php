@@ -489,6 +489,11 @@ final class Plugin {
 		// (when set) outranks Custom Labels in Booking and every sibling alike.
 		\GatherGrove\Booking\Utilities\LabelHelper::register_vocabulary();
 
+		// Promotable seam (core 0.67.0, rule 177): Booking registers its
+		// classes as `booking.class` and signals when their facts move.
+		// Feature-detected — inert when a stale core without it won.
+		\GatherGrove\Booking\Integrations\Promotable\Registrar::register_hooks();
+
 		// Team Teaching (Phase 0): seed each generated session's co-instructor
 		// team from the class default. Fires for every session insert path
 		// (block / enrollment / custom-date) — all three dispatch this action.

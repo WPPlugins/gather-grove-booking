@@ -398,13 +398,147 @@ final class ClosureNotifier {
 		];
 	}
 
-	/** "Studio closed Tuesday, January 13" — the bell line. */
+	/**
+	 * "Studio closed Tuesday, January 13" — the bell line. A narrower
+	 * closure (a bulk cancel) never says the studio is closed (1.211.0).
+	 */
 	public static function bell_title( object $closure ): string {
-		return sprintf(
+		$dates = ClosureWindow::label( (string) $closure->start_local, (string) $closure->end_local, (bool) $closure->all_day );
+		return ClosureWindow::is_whole_studio( (array) $closure->scope )
 			/* translators: %s: the closed dates */
-			__( 'Studio closed %s', 'gather-grove-booking' ),
-			ClosureWindow::label( (string) $closure->start_local, (string) $closure->end_local, (bool) $closure->all_day )
-		);
+			? sprintf( __( 'Studio closed %s', 'gather-grove-booking' ), $dates )
+			/* translators: %s: the dates */
+			: sprintf( __( 'Cancelled %s', 'gather-grove-booking' ), $dates );
+	}
+
+	/**
+	 * Tells everyone a closure had cancelled for that their session is back
+	 * on (1.211.0 — a closure's dates changed, or it was ended with "bring
+	 * the classes back"). One email per person (the booker, as for the
+	 * notice), one digest per instructor, a bell each. Waitlist places are
+	 * not reopened, so waiting people are not written to.
+	 *
+	 * @param list<array<string, mixed>> $reopened ClosureService::reopen_items() rows.
+	 *
+	 * @return array{clients:int, instructors:int, bells:int}
+	 */
+	public static function send_reopened( object $closure, array $reopened ): array {
+		$sent = [ 'clients' => 0, 'instructors' => 0, 'bells' => 0 ];
+		if ( [] === $reopened ) {
+			return $sent;
+		}
+
+		$described = self::describe_all( $reopened );
+		$inbox     = new NotificationInboxService();
+		$title     = self::reopened_bell_title( $reopened, $described );
+		$dedupe    = 'closure:' . (int) $closure->id . ':reopen:' . md5( implode( ',', array_map( static fn( array $r ): int => (int) $r['session_id'], $reopened ) ) );
+
+		foreach ( self::reopened_digests( $reopened, $described ) as $entry ) {
+			if ( ( new ClosureNoticeEmail( ClosureNoticeEmail::KEY_REOPENED, $entry['person'], $entry['rows'], $closure ) )->send() ) {
+				++$sent['clients'];
+			}
+			$user_id = (int) ( $entry['person']['user_id'] ?? 0 );
+			if ( $user_id > 0 && $inbox->add( $user_id, 'booking.closure', $title, [
+				'url'        => SectionPage::url( AccountSection::KEY_ACCOUNT_URL ),
+				'dedupe_key' => $dedupe . ':u' . $user_id,
+			] ) > 0 ) {
+				++$sent['bells'];
+			}
+		}
+
+		foreach ( SessionCancelNotifier::instructor_digests( $reopened, 0 ) as $instructor_id => $rows ) {
+			$person = self::instructor_person( $instructor_id );
+			if ( ( new ClosureNoticeEmail( ClosureNoticeEmail::KEY_REOPENED_INSTRUCTOR, $person, $rows, $closure ) )->send() ) {
+				++$sent['instructors'];
+			}
+			$user_id = (int) ( $person['user_id'] ?? 0 );
+			if ( $user_id > 0 && $inbox->add( $user_id, 'booking.closure', $title, [
+				'url'        => SectionPage::url( AccountSection::KEY_INSTRUCTOR_URL ),
+				'dedupe_key' => $dedupe . ':u' . $user_id,
+			] ) > 0 ) {
+				++$sent['bells'];
+			}
+		}
+
+		return $sent;
+	}
+
+	/**
+	 * One entry per person whose booking a reopened session had: each row
+	 * says whether they are booked again (a course date, restored) or need
+	 * to book again (their seat was released and the money already moved).
+	 *
+	 * @param list<array<string, mixed>>            $reopened
+	 * @param array<int, array<string, mixed>|null> $described
+	 *
+	 * @return array<string, array{person: array<string, mixed>, rows: list<array<string, mixed>>, waitlist_rows: list<array<string, mixed>>}>
+	 */
+	public static function reopened_digests( array $reopened, array $described ): array {
+		$entries = [];
+		foreach ( $reopened as $result ) {
+			$session = $described[ (int) ( $result['session_id'] ?? 0 ) ] ?? null;
+			if ( null === $session ) {
+				continue;
+			}
+			$restored = array_flip( array_map( 'intval', (array) ( $result['restored'] ?? [] ) ) );
+			foreach ( (array) ( $result['bookings'] ?? [] ) as $booking ) {
+				$is_child = (int) ( $booking['parent_booking_id'] ?? 0 ) > 0;
+				if ( $is_child && '' === (string) ( $booking['guest_email'] ?? '' ) ) {
+					continue;
+				}
+				$person = $is_child
+					? [ 'email' => (string) $booking['guest_email'], 'name' => (string) ( $booking['guest_name'] ?? '' ), 'user_id' => null, 'booked_for' => '' ]
+					: self::booking_recipient( $booking );
+
+				$entries[] = [ 'person' => $person, 'row' => self::reopened_row( $session, $booking, $person, isset( $restored[ (int) ( $booking['booking_id'] ?? 0 ) ] ) ) ];
+			}
+		}
+		return self::group_by_person( $entries );
+	}
+
+	/**
+	 * One "back on" row (pure).
+	 *
+	 * @param array<string, mixed> $session describe_session() row.
+	 * @param array<string, mixed> $booking compact_result() booking row.
+	 * @param array<string, mixed> $person  The recipient.
+	 *
+	 * @return array<string, mixed>
+	 */
+	public static function reopened_row( array $session, array $booking, array $person, bool $restored ): array {
+		if ( $restored ) {
+			$line = __( 'You are booked in again — nothing to do.', 'gather-grove-booking' );
+		} elseif ( [] !== array_intersect( [ 'card_refunded', 'credit_returned', 'pack_returned', 'session_credit_returned', 'invoice_voided', 'manual_refund', 'refund_failed' ], (array) ( $booking['outcomes'] ?? [] ) ) ) {
+			$line = __( 'Your spot was released and your payment returned, as our last email said. Book again to hold a place.', 'gather-grove-booking' );
+		} else {
+			$line = __( 'Your spot was released. Book again to hold a place.', 'gather-grove-booking' );
+		}
+
+		return $session + [
+			'booked_for'    => (string) ( $person['booked_for'] ?? '' ),
+			'seats'         => max( 1, (int) ( $booking['group_size'] ?? 1 ) ),
+			'course'        => (int) ( $booking['enrollment_id'] ?? 0 ) > 0,
+			'restored'      => $restored,
+			'outcome_lines' => [ $line ],
+		];
+	}
+
+	/**
+	 * "Back on: Vinyasa Flow, Tuesday, October 6" / "4 classes are back on".
+	 *
+	 * @param list<array<string, mixed>>            $reopened
+	 * @param array<int, array<string, mixed>|null> $described
+	 */
+	private static function reopened_bell_title( array $reopened, array $described ): string {
+		if ( 1 === count( $reopened ) ) {
+			$row = $described[ (int) $reopened[0]['session_id'] ] ?? null;
+			if ( null !== $row ) {
+				/* translators: 1: class name, 2: date */
+				return sprintf( __( 'Back on: %1$s, %2$s', 'gather-grove-booking' ), (string) $row['class_name'], (string) $row['date'] );
+			}
+		}
+		/* translators: %d: sessions back on the schedule */
+		return sprintf( _n( '%d session is back on', '%d sessions are back on', count( $reopened ), 'gather-grove-booking' ), count( $reopened ) );
 	}
 
 	/**

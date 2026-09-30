@@ -2221,6 +2221,11 @@ final class ClassMetaBox {
 						</p>
 					</th>
 					<td>
+						<?php if ( ! empty( $resolved['covered'] ) ) : ?>
+							<p class="description gg-booking-muted">
+								<?php esc_html_e( 'Another Gather Grove plugin sends this email right now, so Booking won’t — for this class too. See Settings → Email → Automated.', 'gather-grove-booking' ); ?>
+							</p>
+						<?php endif; ?>
 						<fieldset>
 							<label style="margin-right:14px;">
 								<input type="radio" name="<?php echo esc_attr( $radio_name ); ?>" value="" <?php checked( '', $enabled_meta ); ?>>

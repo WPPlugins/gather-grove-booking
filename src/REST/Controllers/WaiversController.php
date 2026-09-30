@@ -61,6 +61,34 @@ final class WaiversController {
 			],
 		] );
 
+		// Waiver-first preflight (1.205.0, #313, rule 175): which waivers the
+		// checkout should show BEFORE payment. Read-only; a guest gets the
+		// subject's required waivers without any lookup.
+		register_rest_route( self::NAMESPACE, '/waivers/owed', [
+			[
+				'methods'             => \WP_REST_Server::READABLE,
+				'callback'            => [ $this, 'get_owed' ],
+				'permission_callback' => '__return_true',
+				'args'                => [
+					'context' => [
+						'required'          => true,
+						'validate_callback' => fn( $v ) => in_array( (string) $v, [ 'session', 'service', 'class' ], true ),
+						'sanitize_callback' => 'sanitize_key',
+					],
+					'id' => [
+						'required'          => true,
+						'validate_callback' => fn( $v ) => is_numeric( $v ) && (int) $v > 0,
+						'sanitize_callback' => 'absint',
+					],
+					'book_for_client_id' => [
+						'required'          => false,
+						'sanitize_callback' => 'absint',
+						'default'           => 0,
+					],
+				],
+			],
+		] );
+
 		// Inline form waivers (#308): the checkout fetches a form waiver's form
 		// here and renders it in place of the agree-and-sign step. Public like
 		// the booking routes (a guest has no session); it returns only what the
@@ -107,6 +135,68 @@ final class WaiversController {
 				],
 			],
 		] );
+	}
+
+	/**
+	 * GET /gather-grove/v1/waivers/owed?context=session|service|class&id=N
+	 * — the waivers a checkout should show before payment (#313):
+	 * `{ waivers: [...403 shape], blocked, message }`.
+	 *
+	 * `session` resolves the session's subject (its service for an
+	 * appointment session, else its class); `service` is an appointment slot
+	 * not yet created; `class` is an enrollment course. Only published
+	 * subjects answer. No email parameter exists on purpose: a guest always
+	 * gets the full required list ({@see WaiverService::owed_for_checkout()}).
+	 */
+	public function get_owed( \WP_REST_Request $request ): \WP_REST_Response|\WP_Error {
+		if ( \GatherGrove\Booking\Utilities\RateLimiter::exceeded( 'waiver_owed', 60, 300 ) ) {
+			return new \WP_Error(
+				'gg_rate_limited',
+				__( 'Too many requests. Please wait a moment and try again.', 'gather-grove-booking' ),
+				[ 'status' => 429 ]
+			);
+		}
+
+		global $wpdb;
+		$context = (string) $request->get_param( 'context' );
+		$id      = absint( $request->get_param( 'id' ) );
+
+		$subject_id = 0;
+		$meta_key   = 'gg_class_required_waiver';
+		if ( 'session' === $context ) {
+			$session = $wpdb->get_row(
+				$wpdb->prepare( 'SELECT class_id, service_id FROM %i WHERE id = %d', DbTables::sessions(), $id )
+			);
+			if ( null !== $session ) {
+				if ( (int) $session->service_id > 0 ) {
+					$subject_id = (int) $session->service_id;
+					$meta_key   = 'gg_service_required_waiver';
+				} else {
+					$subject_id = (int) $session->class_id;
+				}
+			}
+		} elseif ( 'service' === $context ) {
+			$subject_id = $id;
+			$meta_key   = 'gg_service_required_waiver';
+		} else {
+			$subject_id = $id;
+		}
+
+		$expected_type = 'gg_service_required_waiver' === $meta_key ? 'ggrove_service' : 'ggrove_class';
+		if ( $subject_id <= 0 || $expected_type !== get_post_type( $subject_id ) || 'publish' !== get_post_status( $subject_id ) ) {
+			return new \WP_Error( 'gg_not_found', __( 'Not found.', 'gather-grove-booking' ), [ 'status' => 404 ] );
+		}
+
+		$response = new \WP_REST_Response(
+			WaiverService::owed_for_checkout(
+				WaiverService::get_required_waiver_ids_for( $subject_id, $meta_key ),
+				absint( $request->get_param( 'book_for_client_id' ) )
+			),
+			200
+		);
+		$response->header( 'Cache-Control', 'no-store, private' );
+
+		return $response;
 	}
 
 	/**

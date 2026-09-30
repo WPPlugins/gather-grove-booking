@@ -5,7 +5,8 @@
  *    only the list that belongs to the chosen scope.
  *  - The running screen: polls wp_ajax_gather_grove_closure_progress and
  *    reloads onto the result once the run has finished.
- *  - Lift: asks before submitting.
+ *  - End (lift): asks before submitting — a different question when it
+ *    also brings the classes back (1.211.0).
  *
  * Depends on: gatherGroveClosures (localized by Admin::enqueue_assets).
  */
@@ -93,7 +94,9 @@
 
 		Array.prototype.forEach.call( document.querySelectorAll( 'form.gg-closure-lift' ), function ( form ) {
 			form.addEventListener( 'submit', function ( event ) {
-				if ( ! window.confirm( form.getAttribute( 'data-confirm' ) || '' ) ) {
+				var reopen = form.querySelector( 'input[name="reopen"]' );
+				var text   = reopen && reopen.checked ? form.getAttribute( 'data-confirm-reopen' ) : form.getAttribute( 'data-confirm' );
+				if ( ! window.confirm( text || '' ) ) {
 					event.preventDefault();
 				}
 			} );

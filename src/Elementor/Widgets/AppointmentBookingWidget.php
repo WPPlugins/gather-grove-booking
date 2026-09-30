@@ -1692,6 +1692,11 @@ final class AppointmentBookingWidget extends \Elementor\Widget_Base {
 		// keeps inheriting; the inline render() passes real settings, so the
 		// on-page single-service body now carries the chosen palette.
 		$data_attrs  = sprintf( ' data-service-id="%d"', (int) $service_id );
+		// Waiver FIRST (#313, rule 175): the JS asks GET waivers/owed and puts
+		// the waiver between the details and payment. Only when one applies.
+		if ( [] !== \GatherGrove\Booking\Services\WaiverService::get_required_waiver_ids_for( (int) $service_id, 'gg_service_required_waiver' ) ) {
+			$data_attrs .= ' data-gg-waiver-first="1"';
+		}
 		$data_attrs .= sprintf( ' data-price="%s"', esc_attr( number_format( $price, 2, '.', '' ) ) );
 		$data_attrs .= sprintf( ' data-currency="%s"', esc_attr( $currency ) );
 		$data_attrs .= sprintf( ' data-deposit="%s"', esc_attr( $deposit['has_deposit'] ? '1' : '0' ) );

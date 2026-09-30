@@ -445,7 +445,11 @@ final class ClientsController {
 		}
 
 		return rest_ensure_response( [
-			'marketing_opt_in' => $row ? (bool) ( $row->marketing_opt_in ?? 0 ) : true,
+			// Both facts (rule 180): Booking's flag AND core's consent.
+			'marketing_opt_in' => \GatherGrove\Booking\Services\MarketingConsent::is_subscribed(
+				$row ? (int) ( $row->marketing_opt_in ?? 0 ) : 1,
+				(int) $user_id
+			),
 			'types'            => $types,
 		] );
 	}
@@ -494,11 +498,6 @@ final class ClientsController {
 		$data    = [ 'notification_prefs' => wp_json_encode( $clean ) ];
 		$formats = [ '%s' ];
 
-		if ( $request->has_param( 'marketing_opt_in' ) ) {
-			$data['marketing_opt_in'] = $request->get_param( 'marketing_opt_in' ) ? 1 : 0;
-			$formats[]                = '%d';
-		}
-
 		$wpdb->update(
 			DbTables::clients(),
 			$data,
@@ -506,6 +505,17 @@ final class ClientsController {
 			$formats,
 			[ '%d' ]
 		);
+
+		// The member's own switch writes BOTH facts (rule 180): Booking's flag
+		// and core's consent — so turning it back on after an unsubscribe
+		// link really resubscribes them, in Booking and in Pulse.
+		if ( $request->has_param( 'marketing_opt_in' ) ) {
+			\GatherGrove\Booking\Services\MarketingConsent::set_subscribed(
+				$client_id,
+				(bool) $request->get_param( 'marketing_opt_in' ),
+				'booking_profile'
+			);
+		}
 
 		return rest_ensure_response( [
 			'success' => true,

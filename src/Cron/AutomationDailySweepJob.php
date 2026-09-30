@@ -10,7 +10,9 @@
  * Phase 1.4 handlers:
  *   - sweep_pre_class_roster       (instructor-bound, one row per teaching
  *                                   instructor, scheduled at start - delay)
- *   - sweep_class_under_enrolled  (admin-bound, immediate when below floor)
+ *   - sweep_class_under_enrolled  (staff-bound low sign-ups alert, rule 179:
+ *                                   immediate once inside the lead time and
+ *                                   below the class minimum)
  *
  * Phase 1.5 handlers:
  *   - backfill_first_booking_at    (one-time per client; idempotent)
@@ -35,6 +37,7 @@ use GatherGrove\Booking\Automations\AutomationConfig;
 use GatherGrove\Booking\Automations\AutomationScheduler;
 use GatherGrove\Booking\Automations\AutomationType;
 use GatherGrove\Booking\Services\BirthdayMonth;
+use GatherGrove\Booking\Services\LowSignups;
 use GatherGrove\Booking\Utilities\DateTimeHelper;
 use GatherGrove\Booking\Utilities\Logger;
 
@@ -221,59 +224,52 @@ final class AutomationDailySweepJob {
 	}
 
 	/**
-	 * Fires immediate class_under_enrolled_alert for each upcoming session
-	 * within the configured window whose confirmed-booking count is below
-	 * the configured floor and which does not already have an alert row.
+	 * Queues one low sign-ups alert (class_under_enrolled_alert, rule 179)
+	 * for each upcoming class session that starts within the lead time and
+	 * has fewer seats taken than its minimum. Sent "now" — the sweep is the
+	 * clock — to the teaching team and the admin (see the sender).
 	 *
-	 * Settings:
-	 *   automations.class_under_enrolled_alert.delay         (hours, default 24)
-	 *   automations.class_under_enrolled_alert.min_bookings  (default 3)
+	 * - Window: now → now + `lead_days` (default 7) on the studio's calendar
+	 *   ({@see LowSignups::window_end_utc()}, wp_timezone(), DST-safe).
+	 * - Minimum: the class's own Minimum Enrollment; a class without one is
+	 *   skipped unless "Only classes with a minimum set" is off, then it uses
+	 *   min_bookings ({@see LowSignups::minimum_for_class()}).
+	 * - Seats: `gg_sessions.seats_taken` — the capacity counter (group size,
+	 *   guests included; cancels give seats back), not a row COUNT.
+	 * - A course alerts on its FIRST date only.
+	 * - One alert per session, ever: the idempotency key is the session
+	 *   (unchanged from before 1.209.0, so rows queued by an older version
+	 *   are never repeated).
+	 * - Per-class On/Off overrides count, as they do at dispatch: with the
+	 *   global switch off, a class switched On still gets its alert.
 	 */
 	private function sweep_class_under_enrolled(): void {
 		global $wpdb;
 
-		$type = AutomationType::CLASS_UNDER_ENROLLED_ALERT;
-		if ( ! AutomationConfig::is_enabled( $type ) ) {
+		$type     = AutomationType::CLASS_UNDER_ENROLLED_ALERT;
+		$resolved = AutomationConfig::resolve( $type );
+		if ( ! empty( $resolved['covered'] ) ) {
+			return;
+		}
+		if ( ! $resolved['enabled'] && ! $this->any_class_switched_on( $type ) ) {
 			return;
 		}
 
-		$resolved = AutomationConfig::resolve( $type );
-		$hours    = is_int( $resolved['delay'] ?? null ) && $resolved['delay'] > 0
-			? (int) $resolved['delay']
-			: 24;
-		$threshold = (int) ( $resolved['extras']['min_bookings'] ?? 3 );
-		// Allow a per-row stored override on top.
-		$override = (int) \GatherGrove\Booking\Admin\Settings\SettingsManager::get(
-			'automations.class_under_enrolled_alert.min_bookings',
-			$threshold
-		);
-		if ( $override > 0 ) {
-			$threshold = $override;
-		}
-		if ( $threshold <= 0 ) {
-			$threshold = 3;
-		}
-
-		// One query: upcoming sessions within window that have fewer than
-		// $threshold confirmed bookings. class_id > 0 keeps appointments out —
-		// a 1:1 slot with capacity 1 would read as "under-enrolled" every day.
+		// One query: upcoming class sessions inside the window. class_id > 0
+		// keeps appointments out — a 1:1 slot with capacity 1 would read as
+		// "under-enrolled" every day. The upper bound is a real datetime
+		// string computed in PHP (MySQL 8: never an empty-string bound).
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
-				"SELECT s.id,
-				        ( SELECT COUNT(*)
-				          FROM %i b
-				          WHERE b.session_id = s.id
-				            AND b.status = 'confirmed' ) AS booked
+				"SELECT s.id, s.class_id, s.start_datetime, s.seats_taken
 				 FROM %i s
 				 WHERE s.status = 'scheduled'
 				   AND s.class_id > 0
 				   AND s.start_datetime > UTC_TIMESTAMP()
-				   AND s.start_datetime < DATE_ADD( UTC_TIMESTAMP(), INTERVAL %d HOUR )
-				 HAVING booked < %d",
-				DbTables::bookings(),
+				   AND s.start_datetime <= %s
+				 ORDER BY s.start_datetime ASC",
 				DbTables::sessions(),
-				$hours,
-				$threshold
+				LowSignups::window_end_utc()
 			)
 		);
 
@@ -281,10 +277,28 @@ final class AutomationDailySweepJob {
 			return;
 		}
 
-		$queued = 0;
+		$queued   = 0;
+		$enabled  = [];
+		$minimums = [];
 		foreach ( $rows as $row ) {
 			$session_id = (int) ( $row->id ?? 0 );
-			if ( $session_id <= 0 ) {
+			$class_id   = (int) ( $row->class_id ?? 0 );
+			if ( $session_id <= 0 || $class_id <= 0 ) {
+				continue;
+			}
+
+			$enabled[ $class_id ] ??= AutomationConfig::is_enabled( $type, $class_id );
+			if ( ! $enabled[ $class_id ] ) {
+				continue;
+			}
+
+			$minimums[ $class_id ] ??= LowSignups::minimum_for_class( $class_id ) ?? 0;
+			$minimum = $minimums[ $class_id ];
+			if ( ! LowSignups::is_below( (int) ( $row->seats_taken ?? 0 ), $minimum > 0 ? $minimum : null ) ) {
+				continue;
+			}
+
+			if ( LowSignups::is_later_course_session( $class_id, (string) $row->start_datetime ) ) {
 				continue;
 			}
 
@@ -295,7 +309,7 @@ final class AutomationDailySweepJob {
 					'related_id'      => $session_id,
 					'related_type'    => 'session',
 					'idempotency_key' => $type . ':session_' . $session_id,
-					'payload'         => [ 'min_bookings' => $threshold ],
+					'payload'         => [ 'min_bookings' => $minimum ],
 				]
 			);
 
@@ -307,6 +321,25 @@ final class AutomationDailySweepJob {
 		if ( $queued > 0 ) {
 			Logger::info( 'AutomationDailySweepJob: queued class_under_enrolled rows', [ 'count' => $queued ] );
 		}
+	}
+
+	/**
+	 * Whether any class has this automation switched On in its own editor
+	 * (per-class override, `gg_class_notif_{type}_enabled` = '1').
+	 */
+	private function any_class_switched_on( string $type ): bool {
+		$ids = get_posts( [
+			'post_type'        => 'ggrove_class',
+			'post_status'      => 'any',
+			'fields'           => 'ids',
+			'numberposts'      => 1,
+			'no_found_rows'    => true,
+			// suppress_filters: get_posts() defaults to true — internal ID lookup.
+			'meta_key'         => 'gg_class_notif_' . $type . '_enabled', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- daily cron, LIMIT 1.
+			'meta_value'       => '1', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value -- daily cron, LIMIT 1.
+		] );
+
+		return [] !== $ids;
 	}
 
 	/**

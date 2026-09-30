@@ -1285,7 +1285,11 @@ final class BookingFormWidget extends \Elementor\Widget_Base {
 		// Stamp the logged-in user's own email onto the form so JS can detect
 		// when the user has typed someone else's email into the waitlist field
 		// (used to surface the "waitlist is for yourself only" notice).
+		// Waiver FIRST (#313, rule 175): mark a class that requires a waiver so
+		// the JS puts it between the details and payment (GET waivers/owed).
+		$waiver_first = [] !== \GatherGrove\Booking\Services\WaiverService::get_required_waiver_ids( (int) $session->class_id );
 		echo '<form id="gg-booking-booking-form" class="gg-booking-booking-form" data-session-id="' . esc_attr( (string) $session_id ) . '"'
+			. ( $waiver_first ? ' data-gg-waiver-first="1"' : '' )
 			. ( is_user_logged_in() ? ' data-current-user-email="' . esc_attr( (string) wp_get_current_user()->user_email ) . '"' : '' ) . '>';
 
 		// Honeypot — hidden off-screen via .gg-booking-hp; humans don't fill it, bots do.

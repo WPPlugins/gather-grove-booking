@@ -296,6 +296,44 @@ final class ClosureWindow {
 		);
 	}
 
+	/**
+	 * Whether a scope closes the whole studio (1.211.0). Only then do clients
+	 * read "Studio closed"; a narrower one — some rooms, classes, instructors,
+	 * locations — is a bulk cancel, and says "cancelled".
+	 *
+	 * @param array<string, mixed> $scope
+	 */
+	public static function is_whole_studio( array $scope ): bool {
+		return 'all' === self::sanitize_scope( $scope )['type'];
+	}
+
+	/**
+	 * How far off a window's first day is, in the studio's calendar days (0 =
+	 * today, negative = already begun) — shown next to the dates on the
+	 * preview so a wrong month or year stands out before anything runs.
+	 */
+	public static function days_away( string $start_local, string $timezone, string $now_utc ): int {
+		$today = substr( self::utc_to_local( $now_utc, $timezone ), 0, 10 );
+		$first = substr( $start_local, 0, 10 );
+		return (int) round( ( (int) strtotime( $first . ' 00:00:00 UTC' ) - (int) strtotime( $today . ' 00:00:00 UTC' ) ) / DAY_IN_SECONDS );
+	}
+
+	/** "today", "tomorrow", "in 12 days", "started 2 days ago" (days_away()). */
+	public static function days_away_label( int $days ): string {
+		if ( 0 === $days ) {
+			return __( 'starts today', 'gather-grove-booking' );
+		}
+		if ( 1 === $days ) {
+			return __( 'starts tomorrow', 'gather-grove-booking' );
+		}
+		if ( $days < 0 ) {
+			/* translators: %d: days since the window began */
+			return sprintf( _n( 'began %d day ago', 'began %d days ago', -$days, 'gather-grove-booking' ), -$days );
+		}
+		/* translators: %d: days until the window begins */
+		return sprintf( _n( 'starts in %d day', 'starts in %d days', $days, 'gather-grove-booking' ), $days );
+	}
+
 	/** 'Y-m-d' + $days. */
 	public static function add_days( string $date, int $days ): string {
 		return gmdate( 'Y-m-d', (int) strtotime( $date . ' 00:00:00 UTC ' . ( $days >= 0 ? '+' : '' ) . $days . ' day' ) );

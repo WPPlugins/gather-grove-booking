@@ -1009,6 +1009,8 @@ final class BookingsController {
 			// Inline form waivers (#308): entries the checkout's form step
 			// captured; redeemed in BookingService Step 2d before the gate.
 			'waiver_entries'        => $request->get_param( 'waiver_entries' ),
+			// Waiver-first (#313): agree-and-sign waivers read before payment.
+			'waiver_agreements'     => $request->get_param( 'waiver_agreements' ),
 			'bypass_intake_context' => __( 'gifted booking', 'gather-grove-booking' ),
 			// Phase 2 (rule 126 / §4.2): a household payer funding a member's
 			// booking from their OWN balance. 0 = booked client pays from their

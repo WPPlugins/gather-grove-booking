@@ -2,6 +2,66 @@
 
 Gather Grove Booking: releases older than those listed in readme.txt.
 
+= 1.190.0 =
+* Added: other ways to pay. Under Settings → Payments → Other ways to pay, turn on Venmo, Zelle, or a method you name yourself (such as Cash App). People booking a paid drop-in class can choose it instead of a card, even when Stripe is connected; their spot is held and marked as owed.
+* Added: right after booking, people see how to pay — a Venmo button on a phone, a QR code to scan on a computer, or your Zelle details with copy buttons — and the same instructions in their confirmation email.
+* Added: mark owed bookings paid by Venmo, Zelle or your Other method, as well as cash or check. Reports shows the money collected off-platform by method.
+* Added: an optional "Pay in person" choice, offered beside the card even when Stripe is connected. People see "You're booked — $X due when you arrive", and you mark it paid in cash or by check.
+* Added: an optional setting to release Venmo, Zelle and Other seats still unpaid a set number of hours before the class (24 hours unless you change it).
+
+= 1.189.1 =
+* Fixed: the monthly instructor report's attendance figure. Booked, attended and no-shows now all count people (a group booking of 6 is 6), and only classes that have already been held are included, so the attended percentage is accurate.
+* Added: a no-show count in the monthly instructor report (screen, email, CSV and WP-CLI), and a "Seats held" column in the CSV for reference.
+* Changed: "checked in" is now "attended" throughout the monthly report, with a note that attendance is recorded automatically after each class and instructors or staff can mark no-shows. Classes still to come this month show their bookings separately.
+
+= 1.189.0 =
+* Added: Reports → Monthly hours. For each instructor it shows classes taught, total hours, the days they worked, a breakdown by class, who subbed for whom, and attendance, for any month. It has a per-instructor drill-down and a CSV download.
+* Added: the monthly instructor report is emailed to administrators and managers on the 1st of each month, with the CSV attached. You can turn it on or off and add recipients under Settings → Notifications. It is on by default.
+* Added: "Send this report to me now" on the Monthly hours screen, and the WP-CLI command `wp gather-grove report monthly`.
+* Fixed: sub-request emails now also go to users with the Gather Grove Admin role.
+
+= 1.188.0 =
+* Added: sign a waiver ahead of time, with no booking. Put the [gather_grove_waiver] shortcode on a page (optionally id="123") and share it. Signed-in people see "You're all set, signed (date), valid until (date)" and can sign for household members they manage; visitors enter their name and email and sign. A signature made there counts at checkout later.
+* Added: automatic waiver reminders. Once a day, anyone with a confirmed booking in the next 7 days who still owes a waiver (booked by staff, a walk-in, a gifted seat, or after you revised the waiver) is emailed a signing link. At most two per waiver version, three days apart. On by default; turn it off or change the look-ahead under Settings → General → Waivers. The Waivers screen shows who was reminded and flags people with no email.
+* Added: the instructor dashboard roster and the pre-class roster email mark anyone who owes a waiver, with a reminder to collect a signature at the door.
+* Fixed: signing a waiver by any route now clears the "Waiver pending" note from that person's upcoming bookings.
+* Fixed: a signed-in person with no client record yet can sign from My Account and the booking form instead of getting an error.
+* Fixed: leaving a waiver's Version box blank no longer creates a new version that makes everyone re-sign. Editing the text without changing the version now shows a reminder.
+* Fixed: "Guests can book, and are asked when they arrive" now applies to courses and class packs as well as drop-ins.
+* Fixed: a guest who got a waiver reminder link can sign from it without being asked to log in to an account they never set up.
+* Fixed: a form-based waiver on a drop-in booking now opens its form from the booking form.
+
+= 1.187.0 =
+* Fixed: "Book + Send Invoice" on a course-priced class no longer saves the booking as Free. It is recorded as unpaid with the invoice amount due, and paying the invoice marks it paid.
+* Fixed: the Book Client amount field is labelled for the payment you pick (Amount Due, Amount to Debit, Amount Collected or Amount Paid), and the success message says whether the invoice email went out.
+* Fixed: an unpaid booking's detail screen shows the Amount Due instead of "Amount Paid $0.00", and a course session's invoice line reads "Course session", not "Drop-in".
+* Fixed: booking studio credit on a course-priced class now debits the amount you enter instead of booking it free.
+* Added: "Book + Send Invoice for the whole course" in Book Client. It enrolls the client in every upcoming session now and emails one invoice; paying it settles the whole enrollment and sends the enrollment email and receipt.
+
+= 1.186.0 =
+* Added: online reminder emails now include a "Trouble with the link?" line with the Zoom Meeting ID and passcode, for devices that open the link and still ask for a passcode.
+
+= 1.185.0 =
+* Changed: with no Stripe connected, a booking on a priced class or appointment is now recorded as unpaid and due at the door, not as free. Mark it "Paid in cash" or "Paid by check" on the booking or the attendance roster. The unused "Require Payment at Booking" setting is removed.
+* Fixed: private appointments are no longer offered at times the instructor is teaching or the room is in use, and Buffer Time is now enforced.
+* Fixed: raising a class's capacity offers the new seats to the waitlist.
+* Fixed: when a substitute claims a class through Find a Sub, booked clients are told.
+* Fixed: Mark Complete no longer turns no-shows into "attended".
+* Fixed: "Add to Google Calendar" links for online classes include the join link.
+* Fixed: bookings paid with studio credit can be refunded from the booking.
+
+= 1.184.0 =
+* New: a cancelled booking now gets its card payment back automatically. When the studio cancels a class, the card is refunded. When a client cancels before the cancellation window, the payment comes back as studio credit (default) or to the card — your choice in Settings → Bookings.
+* New: the cancellation window is enforced. Cancelling inside it is a late cancel (nothing refunded), and My Account says so before the client confirms.
+* Improved: the cancellation email and confirmation emails now say exactly what happens to the payment.
+* Fixed: a Find a Sub claim now emails the booked clients, and Mark Complete keeps No-Show and Excused marks already on the roster.
+* Fixed: raising a class's capacity offers the new seats to the waitlist, and Google calendar links include the online join link.
+
+= 1.183.0 =
+* Fixed: cancelling a class in good time now returns the studio credit it was paid with (including the credit part of a credit + card booking), just like pack sessions. A late cancel still forfeits it.
+* Fixed: when the studio cancels a session, every booking on it is now cancelled and gets back its pack session, session credit or studio credit. Before, bookings stayed "confirmed" on the cancelled class and nothing was returned.
+* Fixed: an admin refund can no longer return the same credit twice.
+
 = 1.182.0 =
 * New: one "Gift card or promo code" box at checkout. A gift card code typed there is added to the buyer's studio credit and used on the spot.
 * New: studio credit now pays for class packs, course enrollments and a membership's first payment, not just classes. Credit covers what it can; the card pays the rest, and no card is needed when credit covers it all.

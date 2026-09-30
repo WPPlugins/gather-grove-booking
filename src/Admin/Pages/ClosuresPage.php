@@ -1,6 +1,8 @@
 <?php
 /**
- * Sessions → Closures: close the studio (1.202.0, rule 173).
+ * Sessions → Closures & Bulk Cancels (1.202.0, rule 173; renamed 1.211.0):
+ * close the whole studio, or cancel a batch of classes — some locations,
+ * rooms, classes or instructors — in one go.
  *
  * The wizard, in the order staff decide things:
  *
@@ -15,7 +17,13 @@
  *   6    Progress                — `view=closure` while running: polls
  *        `wp_ajax_gather_grove_closure_progress`.
  *   7    Result                  — `view=closure`: the run's figures, every
- *        session it cancelled, failed rows with Retry, and Lift.
+ *        session it cancelled, failed rows with Retry, Change dates and End.
+ *
+ * Change dates (1.211.0): `view=change` (the new dates) → `view=change_preview`
+ * (what comes back, what stays cancelled, what is newly cancelled) →
+ * ClosureService::apply_change(). End (`handle_lift`) can bring the classes
+ * back too. Money never moves back: a reopened class is empty, and its old
+ * bookings are told to book again (course dates are restored).
  *
  * "Snow day" (today / tomorrow) skips 1–3: an all-day, whole-studio draft for
  * that date, straight to the preview.
@@ -42,6 +50,7 @@ use GatherGrove\Booking\Services\ClosureWindow;
 use GatherGrove\Booking\Services\SessionCancelNotifier;
 use GatherGrove\Booking\Utilities\CurrencyHelper;
 use GatherGrove\Booking\Utilities\DateTimeHelper;
+use GatherGrove\Booking\Utilities\LabelHelper;
 
 final class ClosuresPage {
 
@@ -50,13 +59,14 @@ final class ClosuresPage {
 	/** Viewing the list and a closure's result. */
 	public const CAP_VIEW = 'gg_manage_sessions';
 
-	/** Creating, running, retrying, lifting. */
+	/** Creating, running, retrying, changing, ending. */
 	public const CAP_ACT = Capabilities::MANAGE_CLOSURES;
 
 	private const NONCE_SAVE    = 'gather_grove_closure_save';
 	private const NONCE_CONFIRM = 'gather_grove_closure_confirm';
 	private const NONCE_SNOW    = 'gather_grove_closure_snow_day';
 	private const NONCE_ACT     = 'gather_grove_closure_act';
+	private const NONCE_CHANGE  = 'gather_grove_closure_change';
 	public const NONCE_PROGRESS = 'gather_grove_closure_progress';
 
 	/** Registers the form handlers and the progress endpoint. */
@@ -66,6 +76,8 @@ final class ClosuresPage {
 		add_action( 'admin_post_gather_grove_closure_snow_day', [ $this, 'handle_snow_day' ] );
 		add_action( 'admin_post_gather_grove_closure_retry', [ $this, 'handle_retry' ] );
 		add_action( 'admin_post_gather_grove_closure_lift', [ $this, 'handle_lift' ] );
+		add_action( 'admin_post_gather_grove_closure_change', [ $this, 'handle_change' ] );
+		add_action( 'admin_post_gather_grove_closure_change_apply', [ $this, 'handle_change_apply' ] );
 		add_action( 'wp_ajax_gather_grove_closure_progress', [ $this, 'ajax_progress' ] );
 	}
 
@@ -83,17 +95,28 @@ final class ClosuresPage {
 	}
 
 	/**
-	 * Header actions for the Sessions and Closures screens: "Close the
-	 * studio" and the two snow-day shortcuts. '' for someone who cannot
-	 * close the studio.
+	 * Header actions for the Sessions and Closures screens: "Bulk cancel
+	 * classes" and the two snow-day shortcuts (those close the whole studio).
+	 * '' for someone who cannot run one.
 	 */
 	public static function header_actions_html(): string {
 		if ( ! current_user_can( self::CAP_ACT ) ) {
 			return '';
 		}
-		return Ui::page_action( __( 'Close the studio', 'gather-grove-booking' ), self::url( [ 'view' => 'edit' ] ) )
+		return Ui::page_action( self::bulk_cancel_label(), self::url( [ 'view' => 'edit' ] ) )
 			. ' ' . Ui::page_action( __( 'Snow day: close today', 'gather-grove-booking' ), self::snow_day_url( 'today' ) )
 			. ' ' . Ui::page_action( __( 'Close tomorrow', 'gather-grove-booking' ), self::snow_day_url( 'tomorrow' ) );
+	}
+
+	/** "Bulk cancel classes", in the studio's word for classes. */
+	private static function bulk_cancel_label(): string {
+		/* translators: %s: the studio's word for classes, lower case */
+		return sprintf( __( 'Bulk cancel %s', 'gather-grove-booking' ), mb_strtolower( LabelHelper::class_plural() ) );
+	}
+
+	/** The refusal for someone without gg_manage_closures. */
+	private static function deny(): void {
+		wp_die( esc_html__( 'Only a Studio Director or an admin can close the studio or bulk cancel.', 'gather-grove-booking' ) );
 	}
 
 	// ── Router ───────────────────────────────────────────────────────────────
@@ -113,7 +136,7 @@ final class ClosuresPage {
 		switch ( $view ) {
 			case 'edit':
 				if ( ! current_user_can( self::CAP_ACT ) ) {
-					wp_die( esc_html__( 'Only a Studio Director or an admin can close the studio.', 'gather-grove-booking' ) );
+					self::deny();
 				}
 				$this->render_form( $closure );
 				return;
@@ -122,7 +145,7 @@ final class ClosuresPage {
 					break;
 				}
 				if ( ! current_user_can( self::CAP_ACT ) ) {
-					wp_die( esc_html__( 'Only a Studio Director or an admin can close the studio.', 'gather-grove-booking' ) );
+					self::deny();
 				}
 				$this->render_preview( $closure );
 				return;
@@ -131,6 +154,20 @@ final class ClosuresPage {
 					break;
 				}
 				$this->render_closure( $closure );
+				return;
+			case 'change':
+			case 'change_preview':
+				if ( null === $closure ) {
+					break;
+				}
+				if ( ! current_user_can( self::CAP_ACT ) ) {
+					self::deny();
+				}
+				if ( 'change' === $view ) {
+					$this->render_change_form( $closure );
+				} else {
+					$this->render_change_preview( $closure );
+				}
 				return;
 		}
 
@@ -144,19 +181,19 @@ final class ClosuresPage {
 		$closures = Closure::list( 100 );
 
 		Ui::page_open(
-			__( 'Closures', 'gather-grove-booking' ),
+			__( 'Closures & Bulk Cancels', 'gather-grove-booking' ),
 			self::header_actions_html(),
 			$total,
-			__( 'Close the studio for a day, a few hours or a holiday. Every class in the window is cancelled, everyone is refunded the way they paid, and each person gets one email.', 'gather-grove-booking' )
+			__( 'Close the whole studio for a snow day or a holiday, or cancel a batch of classes at once — some locations, rooms, classes or instructors. Everyone is refunded the way they paid, and each person gets one email. To cancel a single class, use its session on the Sessions screen.', 'gather-grove-booking' )
 		);
 		$this->render_notice();
 
 		if ( [] === $closures ) {
 			Ui::empty_state(
-				__( 'No closures yet.', 'gather-grove-booking' ),
+				__( 'No closures or bulk cancels yet.', 'gather-grove-booking' ),
 				current_user_can( self::CAP_ACT )
-					? __( 'When the studio has to close — snow, a holiday, a burst pipe — start here. You will see exactly what would be cancelled before anything happens.', 'gather-grove-booking' )
-					: __( 'A Studio Director or an admin can close the studio from here.', 'gather-grove-booking' ),
+					? __( 'When the studio has to close — snow, a holiday, a burst pipe — or a run of classes has to go, start here. You will see exactly what would be cancelled before anything happens.', 'gather-grove-booking' )
+					: __( 'A Studio Director or an admin can close the studio or bulk cancel from here.', 'gather-grove-booking' ),
 				self::header_actions_html(),
 				'❄'
 			);
@@ -208,7 +245,7 @@ final class ClosuresPage {
 		$timezone = DateTimeHelper::get_site_timezone();
 
 		Ui::page_open(
-			null === $closure ? __( 'Close the studio', 'gather-grove-booking' ) : __( 'Edit closure', 'gather-grove-booking' ),
+			null === $closure ? self::bulk_cancel_label() : __( 'Edit details', 'gather-grove-booking' ),
 			'',
 			null,
 			__( 'Nothing is cancelled until you confirm on the next screen, where you will see every class it would take out.', 'gather-grove-booking' ),
@@ -390,7 +427,7 @@ final class ClosuresPage {
 	public function handle_save(): void {
 		check_admin_referer( self::NONCE_SAVE );
 		if ( ! current_user_can( self::CAP_ACT ) ) {
-			wp_die( esc_html__( 'Only a Studio Director or an admin can close the studio.', 'gather-grove-booking' ) );
+			self::deny();
 		}
 
 		$id         = isset( $_POST['id'] ) ? absint( wp_unslash( $_POST['id'] ) ) : 0;
@@ -457,7 +494,7 @@ final class ClosuresPage {
 	public function handle_snow_day(): void {
 		check_admin_referer( self::NONCE_SNOW );
 		if ( ! current_user_can( self::CAP_ACT ) ) {
-			wp_die( esc_html__( 'Only a Studio Director or an admin can close the studio.', 'gather-grove-booking' ) );
+			self::deny();
 		}
 
 		$day   = 'tomorrow' === sanitize_key( wp_unslash( $_GET['day'] ?? 'today' ) ) ? 'tomorrow' : 'today';
@@ -513,6 +550,7 @@ final class ClosuresPage {
 		);
 		$this->render_steps( 4 );
 		$this->render_notice();
+		$this->render_when_banner( $closure );
 
 		echo '<div class="gg-booking-stats">';
 		Ui::stat( __( 'Sessions to cancel', 'gather-grove-booking' ), number_format_i18n( $counts['sessions'] ), $counts['unticked'] > 0 ? sprintf( /* translators: %d: sessions unticked */ _n( '%d unticked', '%d unticked', $counts['unticked'], 'gather-grove-booking' ), $counts['unticked'] ) : '' );
@@ -626,16 +664,20 @@ final class ClosuresPage {
 		printf(
 			'<p><label><input type="checkbox" name="ack" value="1" required> %s</label></p>',
 			esc_html( sprintf(
-				/* translators: 1: sessions, 2: bookings, 3: people */
-				__( 'Cancel %1$d sessions and %2$d bookings now, move the money as shown, and email %3$d people once everything is done.', 'gather-grove-booking' ),
+				/* translators: 1: sessions, 2: bookings, 3: the dates, 4: people */
+				__( 'Cancel %1$d sessions and %2$d bookings on %3$s now, move the money as shown, and email %4$d people once everything is done.', 'gather-grove-booking' ),
 				$counts['sessions'],
 				$counts['bookings'],
+				$dates,
 				$counts['people']
 			) )
 		);
 		printf(
 			'<p class="submit"><button type="submit" name="do" value="confirm" class="button button-primary">%s</button> <button type="submit" name="do" value="update" class="button" formnovalidate>%s</button> <a class="button-link" href="%s">%s</a></p>',
-			esc_html__( 'Close the studio', 'gather-grove-booking' ),
+			esc_html( ClosureWindow::is_whole_studio( (array) $closure->scope )
+				? __( 'Close the studio', 'gather-grove-booking' )
+				/* translators: %d: sessions to cancel */
+				: sprintf( _n( 'Cancel %d session', 'Cancel %d sessions', $counts['sessions'], 'gather-grove-booking' ), $counts['sessions'] ) ),
 			esc_html__( 'Update preview', 'gather-grove-booking' ),
 			esc_url( self::url() ),
 			esc_html__( 'Not now', 'gather-grove-booking' )
@@ -649,7 +691,7 @@ final class ClosuresPage {
 	public function handle_confirm(): void {
 		check_admin_referer( self::NONCE_CONFIRM );
 		if ( ! current_user_can( self::CAP_ACT ) ) {
-			wp_die( esc_html__( 'Only a Studio Director or an admin can close the studio.', 'gather-grove-booking' ) );
+			self::deny();
 		}
 
 		$id         = isset( $_POST['id'] ) ? absint( wp_unslash( $_POST['id'] ) ) : 0;
@@ -747,6 +789,30 @@ final class ClosuresPage {
 			esc_html__( 'Day-before reminder', 'gather-grove-booking' ),
 			esc_html( 'sent' === $reminder ? __( 'Sent', 'gather-grove-booking' ) : ( 'skipped' === $reminder ? __( 'Not needed (short notice)', 'gather-grove-booking' ) : __( 'Goes out the day before', 'gather-grove-booking' ) ) )
 		);
+		foreach ( (array) ( $closure->counts['changes'] ?? [] ) as $moved ) {
+			printf(
+				'<tr><th scope="row">%s</th><td>%s</td></tr>',
+				esc_html__( 'Dates changed', 'gather-grove-booking' ),
+				esc_html( sprintf(
+					/* translators: 1: old dates, 2: new dates */
+					__( 'from %1$s to %2$s', 'gather-grove-booking' ),
+					ClosureWindow::label( (string) ( $moved['from']['start_local'] ?? '' ), (string) ( $moved['from']['end_local'] ?? '' ), ! empty( $moved['from']['all_day'] ) ),
+					ClosureWindow::label( (string) ( $moved['to']['start_local'] ?? '' ), (string) ( $moved['to']['end_local'] ?? '' ), ! empty( $moved['to']['all_day'] ) )
+				) )
+			);
+		}
+		if ( ! empty( $closure->counts['reopened']['sessions'] ) ) {
+			printf(
+				'<tr><th scope="row">%s</th><td>%s</td></tr>',
+				esc_html__( 'Back on the schedule', 'gather-grove-booking' ),
+				esc_html( sprintf(
+					/* translators: 1: sessions, 2: people emailed */
+					__( '%1$d sessions · %2$d people emailed to book again', 'gather-grove-booking' ),
+					(int) $closure->counts['reopened']['sessions'],
+					(int) ( $closure->counts['reopened']['notified']['clients'] ?? 0 )
+				) )
+			);
+		}
 		if ( '' !== $closure->internal_note ) {
 			printf( '<tr><th scope="row">%s</th><td>%s</td></tr>', esc_html__( 'Internal note', 'gather-grove-booking' ), esc_html( $closure->internal_note ) );
 		}
@@ -805,7 +871,9 @@ final class ClosuresPage {
 				$label = null !== $row ? trim( $row['class_name'] . ' — ' . $row['date'] . ' ' . $row['time'] ) : '#' . (int) $item->session_id;
 				echo '<tr><td class="gg-booking-table__primary">' . esc_html( $label ) . '</td>';
 				echo '<td>' . esc_html( (string) count( (array) ( $item->outcome['bookings'] ?? [] ) ) ) . '</td><td>';
-				if ( 'already_started' === ( $item->outcome['skipped'] ?? '' ) ) {
+				if ( Closure::ITEM_REOPENED === $item->status ) {
+					Ui::badge( __( 'Back on the schedule', 'gather-grove-booking' ), 'success' );
+				} elseif ( 'already_started' === ( $item->outcome['skipped'] ?? '' ) ) {
 					Ui::badge( __( 'Had already started — left alone', 'gather-grove-booking' ), 'warning' );
 				} elseif ( isset( $item->outcome['skipped'] ) ) {
 					Ui::badge( __( 'Already cancelled', 'gather-grove-booking' ), 'muted' );
@@ -819,15 +887,40 @@ final class ClosuresPage {
 		}
 
 		if ( current_user_can( self::CAP_ACT ) && in_array( $closure->status, [ Closure::STATUS_DONE, Closure::STATUS_FAILED ], true ) ) {
-			Ui::card_open( __( 'Lift this closure', 'gather-grove-booking' ), __( 'Lifting takes the closure off the portal banner and stops the day-before reminder. It does not bring cancelled classes back or take refunds back.', 'gather-grove-booking' ) );
+			$coming_back = count( array_filter( ClosureService::cancelled_sessions( (int) $closure->id ), static fn( string $start ): bool => strcmp( $start, gmdate( 'Y-m-d H:i:s' ) ) > 0 ) );
+
+			Ui::card_open(
+				__( 'Wrong dates?', 'gather-grove-booking' ),
+				__( 'Move this closure to the right dates. Classes that fall outside the new dates go back on the schedule and their people are told to book again; classes inside the new dates are cancelled the usual way. You will see exactly what changes before anything happens.', 'gather-grove-booking' )
+			);
 			printf(
-				'<form method="post" action="%1$s" class="gg-closure-lift" data-confirm="%5$s"><input type="hidden" name="action" value="gather_grove_closure_lift"><input type="hidden" name="id" value="%2$d"><input type="hidden" name="_wpnonce" value="%3$s"><button type="submit" class="button">%4$s</button></form>',
+				'<p><a class="button button-primary" href="%s">%s</a></p>',
+				esc_url( self::url( [ 'view' => 'change', 'id' => $closure->id ] ) ),
+				esc_html__( 'Change dates', 'gather-grove-booking' )
+			);
+			Ui::card_close();
+
+			Ui::card_open( __( 'End this closure', 'gather-grove-booking' ), __( 'Ending takes the closure off the portal banner and stops the day-before reminder.', 'gather-grove-booking' ) );
+			printf(
+				'<form method="post" action="%1$s" class="gg-closure-lift" data-confirm="%4$s" data-confirm-reopen="%5$s"><input type="hidden" name="action" value="gather_grove_closure_lift"><input type="hidden" name="id" value="%2$d"><input type="hidden" name="_wpnonce" value="%3$s">',
 				esc_url( admin_url( 'admin-post.php' ) ),
 				(int) $closure->id,
 				esc_attr( wp_create_nonce( self::NONCE_ACT ) ),
-				esc_html__( 'Lift closure', 'gather-grove-booking' ),
-				esc_attr__( 'Lift this closure? Cancelled classes stay cancelled.', 'gather-grove-booking' )
+				esc_attr__( 'End this closure? Its cancelled classes stay cancelled.', 'gather-grove-booking' ),
+				esc_attr__( 'End this closure and put its classes back on the schedule? Their people will be emailed to book again. Refunds are not taken back.', 'gather-grove-booking' )
 			);
+			if ( $coming_back > 0 ) {
+				printf(
+					'<p><label><input type="checkbox" name="reopen" value="1"> %s</label></p><p class="description">%s</p>',
+					esc_html( sprintf(
+						/* translators: %d: cancelled sessions that have not started yet */
+						_n( 'Also bring back its %d cancelled session that has not started yet', 'Also bring back its %d cancelled sessions that have not started yet', $coming_back, 'gather-grove-booking' ),
+						$coming_back
+					) ),
+					esc_html__( 'They come back with open spots. Everyone who was booked gets one email saying the class is back on, with a link to book again. Refunds and credits already given stay given — nobody is charged again. Course dates are restored automatically.', 'gather-grove-booking' )
+				);
+			}
+			printf( '<p><button type="submit" class="button">%s</button></p></form>', esc_html__( 'End closure', 'gather-grove-booking' ) );
 			Ui::card_close();
 		}
 
@@ -837,7 +930,7 @@ final class ClosuresPage {
 	public function handle_retry(): void {
 		check_admin_referer( self::NONCE_ACT );
 		if ( ! current_user_can( self::CAP_ACT ) ) {
-			wp_die( esc_html__( 'Only a Studio Director or an admin can close the studio.', 'gather-grove-booking' ) );
+			self::deny();
 		}
 		$id = isset( $_POST['id'] ) ? absint( wp_unslash( $_POST['id'] ) ) : 0;
 		$ok = ClosureService::retry( $id );
@@ -848,12 +941,335 @@ final class ClosuresPage {
 	public function handle_lift(): void {
 		check_admin_referer( self::NONCE_ACT );
 		if ( ! current_user_can( self::CAP_ACT ) ) {
-			wp_die( esc_html__( 'Only a Studio Director or an admin can close the studio.', 'gather-grove-booking' ) );
+			self::deny();
 		}
-		$id = isset( $_POST['id'] ) ? absint( wp_unslash( $_POST['id'] ) ) : 0;
-		$ok = ClosureService::lift( $id, get_current_user_id() );
-		wp_safe_redirect( self::url( [ 'gg_notice' => $ok ? 'lifted' : 'error_lift' ] ) );
+		$id     = isset( $_POST['id'] ) ? absint( wp_unslash( $_POST['id'] ) ) : 0;
+		$reopen = ! empty( $_POST['reopen'] );
+		$result = ClosureService::lift( $id, get_current_user_id(), $reopen );
+		if ( ! $result['ok'] ) {
+			wp_safe_redirect( self::url( [ 'view' => 'closure', 'id' => $id, 'gg_notice' => 'error_lift' ] ) );
+			exit;
+		}
+		wp_safe_redirect( self::url( [
+			'view'      => 'closure',
+			'id'        => $id,
+			'gg_notice' => $reopen ? 'lifted_reopened' : 'lifted',
+			'gg_count'  => $result['reopened'],
+		] ) );
 		exit;
+	}
+
+	// ── Change dates (1.211.0) ───────────────────────────────────────────────
+
+	private function render_change_form( object $closure ): void {
+		if ( ! in_array( $closure->status, [ Closure::STATUS_DONE, Closure::STATUS_FAILED ], true ) ) {
+			$this->render_closure( $closure );
+			return;
+		}
+
+		$window   = is_array( $closure->counts['change'] ?? null ) ? $closure->counts['change'] : [
+			'start_local' => $closure->start_local,
+			'end_local'   => $closure->end_local,
+			'all_day'     => $closure->all_day,
+		];
+		$all_day  = ! empty( $window['all_day'] );
+		$last_day = $all_day
+			? ClosureWindow::add_days( substr( (string) $window['end_local'], 0, 10 ), -1 )
+			: substr( (string) $window['end_local'], 0, 10 );
+
+		Ui::page_open(
+			sprintf(
+				/* translators: %s: closure title */
+				__( 'Change dates: %s', 'gather-grove-booking' ),
+				$closure->title
+			),
+			'',
+			null,
+			sprintf(
+				/* translators: %s: the current dates */
+				__( 'Now: %s. Nothing changes until you confirm on the next screen.', 'gather-grove-booking' ),
+				ClosureWindow::label( (string) $closure->start_local, (string) $closure->end_local, (bool) $closure->all_day )
+			),
+			'gg-booking-closures'
+		);
+		$this->render_notice();
+
+		printf( '<form method="post" action="%s" class="gg-closure-form">', esc_url( admin_url( 'admin-post.php' ) ) );
+		echo '<input type="hidden" name="action" value="gather_grove_closure_change">';
+		wp_nonce_field( self::NONCE_CHANGE );
+		printf( '<input type="hidden" name="id" value="%d">', (int) $closure->id );
+
+		Ui::card_open(
+			__( 'The right dates', 'gather-grove-booking' ),
+			sprintf(
+				/* translators: %s: the site timezone, e.g. America/New_York */
+				__( 'Studio time (%s). What closes stays the same.', 'gather-grove-booking' ),
+				(string) $closure->timezone
+			)
+		);
+		echo '<table class="form-table" role="presentation"><tbody>';
+		printf(
+			'<tr><th scope="row">%s</th><td><label><input type="radio" name="all_day" value="1"%s> %s</label><br><label><input type="radio" name="all_day" value="0"%s> %s</label></td></tr>',
+			esc_html__( 'How long', 'gather-grove-booking' ),
+			checked( $all_day, true, false ),
+			esc_html__( 'All day', 'gather-grove-booking' ),
+			checked( $all_day, false, false ),
+			esc_html__( 'Specific hours', 'gather-grove-booking' )
+		);
+		printf(
+			'<tr><th scope="row"><label for="gg-closure-start-date">%s</label></th><td><input type="date" id="gg-closure-start-date" name="start_date" value="%s" required> <input type="time" name="start_time" value="%s" class="gg-closure-hours" aria-label="%s"></td></tr>',
+			esc_html__( 'From', 'gather-grove-booking' ),
+			esc_attr( substr( (string) $window['start_local'], 0, 10 ) ),
+			esc_attr( $all_day ? '' : substr( (string) $window['start_local'], 11, 5 ) ),
+			esc_attr__( 'Start time', 'gather-grove-booking' )
+		);
+		printf(
+			'<tr><th scope="row"><label for="gg-closure-end-date">%s</label></th><td><input type="date" id="gg-closure-end-date" name="end_date" value="%s"> <input type="time" name="end_time" value="%s" class="gg-closure-hours" aria-label="%s"><p class="description">%s</p></td></tr>',
+			esc_html__( 'Until', 'gather-grove-booking' ),
+			esc_attr( $last_day ),
+			esc_attr( $all_day ? '' : substr( (string) $window['end_local'], 11, 5 ) ),
+			esc_attr__( 'End time', 'gather-grove-booking' ),
+			esc_html__( 'All day: the last closed day (leave blank for one day). Specific hours: when the studio reopens.', 'gather-grove-booking' )
+		);
+		echo '</tbody></table>';
+		Ui::card_close();
+
+		printf(
+			'<p class="submit"><button type="submit" class="button button-primary">%s</button> <a class="button" href="%s">%s</a></p>',
+			esc_html__( 'See what changes', 'gather-grove-booking' ),
+			esc_url( self::url( [ 'view' => 'closure', 'id' => $closure->id ] ) ),
+			esc_html__( 'Cancel', 'gather-grove-booking' )
+		);
+		echo '</form>';
+		Ui::page_close();
+	}
+
+	/** Saves the proposed dates and opens the change preview. */
+	public function handle_change(): void {
+		check_admin_referer( self::NONCE_CHANGE );
+		if ( ! current_user_can( self::CAP_ACT ) ) {
+			self::deny();
+		}
+
+		$id      = isset( $_POST['id'] ) ? absint( wp_unslash( $_POST['id'] ) ) : 0;
+		$all_day = '1' === sanitize_text_field( wp_unslash( $_POST['all_day'] ?? '1' ) );
+		$window  = ClosureWindow::normalise(
+			sanitize_text_field( wp_unslash( $_POST['start_date'] ?? '' ) ),
+			sanitize_text_field( wp_unslash( $_POST['end_date'] ?? '' ) ),
+			$all_day,
+			sanitize_text_field( wp_unslash( $_POST['start_time'] ?? '' ) ),
+			sanitize_text_field( wp_unslash( $_POST['end_time'] ?? '' ) )
+		);
+		if ( null === $window ) {
+			wp_safe_redirect( self::url( [ 'view' => 'change', 'id' => $id, 'gg_notice' => 'error_window' ] ) );
+			exit;
+		}
+
+		$closure = Closure::find( $id );
+		if ( null !== $closure && $window['start_local'] === (string) $closure->start_local && $window['end_local'] === (string) $closure->end_local ) {
+			wp_safe_redirect( self::url( [ 'view' => 'change', 'id' => $id, 'gg_notice' => 'error_same' ] ) );
+			exit;
+		}
+
+		$ok = ClosureService::propose_change( $id, $window + [ 'all_day' => $all_day ], get_current_user_id() );
+		wp_safe_redirect( self::url( $ok ? [ 'view' => 'change_preview', 'id' => $id ] : [ 'view' => 'closure', 'id' => $id, 'gg_notice' => 'error_not_editable' ] ) );
+		exit;
+	}
+
+	private function render_change_preview( object $closure ): void {
+		$change = in_array( $closure->status, [ Closure::STATUS_DONE, Closure::STATUS_FAILED ], true ) ? ClosureService::change_preview( $closure ) : null;
+		if ( null === $change ) {
+			$this->render_closure( $closure );
+			return;
+		}
+
+		$moved   = $change['closure'];
+		$preview = $change['preview'];
+		$plan    = $change['plan'];
+		$counts  = $preview['counts'];
+		$old     = ClosureWindow::label( (string) $closure->start_local, (string) $closure->end_local, (bool) $closure->all_day );
+		$new     = ClosureWindow::label( (string) $moved->start_local, (string) $moved->end_local, (bool) $moved->all_day );
+
+		Ui::page_open(
+			sprintf(
+				/* translators: %s: closure title */
+				__( 'Change dates: %s', 'gather-grove-booking' ),
+				$closure->title
+			),
+			Ui::page_action( __( 'Pick other dates', 'gather-grove-booking' ), self::url( [ 'view' => 'change', 'id' => $closure->id ] ) ),
+			null,
+			sprintf(
+				/* translators: 1: current dates, 2: new dates */
+				__( 'From %1$s to %2$s. Nothing has changed yet.', 'gather-grove-booking' ),
+				$old,
+				$new
+			),
+			'gg-booking-closures'
+		);
+		$this->render_notice();
+		$this->render_when_banner( $moved );
+
+		echo '<div class="gg-booking-stats">';
+		Ui::stat( __( 'Back on the schedule', 'gather-grove-booking' ), number_format_i18n( count( $plan['reopen'] ) ) );
+		Ui::stat( __( 'Stay cancelled', 'gather-grove-booking' ), number_format_i18n( count( $plan['stay'] ) ), __( 'Inside both dates — nobody is emailed again', 'gather-grove-booking' ) );
+		Ui::stat( __( 'Newly cancelled', 'gather-grove-booking' ), number_format_i18n( $counts['sessions'] ), sprintf( /* translators: %d: people */ _n( '%d person', '%d people', $counts['people'], 'gather-grove-booking' ), $counts['people'] ) );
+		echo '</div>';
+
+		printf( '<form method="post" action="%s" class="gg-closure-confirm">', esc_url( admin_url( 'admin-post.php' ) ) );
+		echo '<input type="hidden" name="action" value="gather_grove_closure_change_apply">';
+		wp_nonce_field( self::NONCE_CHANGE );
+		printf( '<input type="hidden" name="id" value="%d">', (int) $closure->id );
+
+		// Coming back.
+		Ui::card_open(
+			__( 'Back on the schedule', 'gather-grove-booking' ),
+			__( 'These were cancelled but fall outside the new dates. They come back with open spots, and everyone who was booked gets one email: it is back on — book again. Refunds and credits already given stay given; nobody is charged again. Course dates are restored automatically. Untick any that should stay cancelled.', 'gather-grove-booking' ),
+			'',
+			'gg-booking-card--table'
+		);
+		if ( [] === $change['reopen_rows'] ) {
+			Ui::empty_state( __( 'Nothing comes back.', 'gather-grove-booking' ), __( 'Every class this closure cancelled is inside the new dates, or has already happened.', 'gather-grove-booking' ), '', '', true );
+		} else {
+			Ui::table_open( [
+				[ 'label' => __( 'Bring back', 'gather-grove-booking' ), 'class' => 'check-column' ],
+				__( 'Class', 'gather-grove-booking' ),
+				__( 'When', 'gather-grove-booking' ),
+				__( 'Location', 'gather-grove-booking' ),
+				__( 'Were booked', 'gather-grove-booking' ),
+			] );
+			foreach ( $change['reopen_rows'] as $row ) {
+				printf( '<input type="hidden" name="reopen_candidates[]" value="%d">', (int) $row['session_id'] );
+				printf(
+					'<tr><td class="check-column"><input type="checkbox" name="reopen[]" value="%1$d" checked aria-label="%2$s"></td><td class="gg-booking-table__primary"><strong>%3$s</strong></td><td>%4$s</td><td>%5$s</td><td>%6$s</td></tr>',
+					(int) $row['session_id'],
+					esc_attr( sprintf( /* translators: %s: class name */ __( 'Bring back %s', 'gather-grove-booking' ), $row['class_name'] ) ),
+					esc_html( (string) $row['class_name'] ),
+					esc_html( trim( $row['date'] . ' ' . $row['time'] ) ),
+					esc_html( (string) $row['location_name'] ),
+					esc_html( (string) (int) $row['bookings'] )
+				);
+			}
+			Ui::table_close();
+		}
+		Ui::card_close();
+
+		// Newly cancelled.
+		Ui::card_open(
+			__( 'Newly cancelled', 'gather-grove-booking' ),
+			sprintf(
+				/* translators: %s: the refund rule, e.g. "Card payments are refunded to the card …" */
+				__( 'Inside the new dates and not cancelled yet. Untick anything that should still run. %s', 'gather-grove-booking' ),
+				$preview['refund_rule']
+			),
+			'',
+			'gg-booking-card--table'
+		);
+		if ( [] === $preview['days'] ) {
+			Ui::empty_state( __( 'Nothing new to cancel.', 'gather-grove-booking' ), '', '', '', true );
+		}
+		foreach ( $preview['days'] as $day ) {
+			printf( '<h3 class="gg-closure-day">%s</h3>', esc_html( $day['label'] ) );
+			Ui::table_open( [
+				[ 'label' => __( 'Cancel', 'gather-grove-booking' ), 'class' => 'check-column' ],
+				__( 'Class', 'gather-grove-booking' ),
+				__( 'Time', 'gather-grove-booking' ),
+				__( 'Instructor', 'gather-grove-booking' ),
+				__( 'Location', 'gather-grove-booking' ),
+				__( 'Booked', 'gather-grove-booking' ),
+			] );
+			foreach ( $day['sessions'] as $row ) {
+				printf( '<input type="hidden" name="candidates[]" value="%d">', (int) $row['session_id'] );
+				printf(
+					'<tr><td class="check-column"><input type="checkbox" name="include[]" value="%1$d"%2$s aria-label="%3$s"></td><td class="gg-booking-table__primary"><strong>%4$s</strong></td><td>%5$s</td><td>%6$s</td><td>%7$s</td><td>%8$s</td></tr>',
+					(int) $row['session_id'],
+					checked( $row['included'], true, false ),
+					esc_attr( sprintf( /* translators: %s: class name */ __( 'Cancel %s', 'gather-grove-booking' ), $row['class_name'] ) ),
+					esc_html( $row['class_name'] ),
+					esc_html( $row['time'] ),
+					esc_html( $row['instructor_name'] ),
+					esc_html( $row['location_name'] ),
+					esc_html( (string) (int) $row['booked'] )
+				);
+			}
+			Ui::table_close();
+		}
+		Ui::card_close();
+
+		Ui::card_open( __( 'Confirm', 'gather-grove-booking' ) );
+		printf(
+			'<p><label><input type="checkbox" name="ack" value="1" required> %s</label></p>',
+			esc_html( sprintf(
+				/* translators: 1: new dates, 2: sessions back on, 3: sessions newly cancelled */
+				__( 'Move this closure to %1$s: put %2$d sessions back on the schedule and cancel %3$d more.', 'gather-grove-booking' ),
+				$new,
+				count( $plan['reopen'] ),
+				$counts['sessions']
+			) )
+		);
+		printf(
+			'<p class="submit"><button type="submit" name="do" value="apply" class="button button-primary">%s</button> <button type="submit" name="do" value="discard" class="button-link" formnovalidate>%s</button></p>',
+			esc_html__( 'Change dates', 'gather-grove-booking' ),
+			esc_html__( 'Keep the old dates', 'gather-grove-booking' )
+		);
+		Ui::card_close();
+		echo '</form>';
+
+		Ui::page_close();
+	}
+
+	public function handle_change_apply(): void {
+		check_admin_referer( self::NONCE_CHANGE );
+		if ( ! current_user_can( self::CAP_ACT ) ) {
+			self::deny();
+		}
+
+		$id = isset( $_POST['id'] ) ? absint( wp_unslash( $_POST['id'] ) ) : 0;
+		if ( 'discard' === sanitize_key( wp_unslash( $_POST['do'] ?? '' ) ) ) {
+			ClosureService::discard_change( $id );
+			wp_safe_redirect( self::url( [ 'view' => 'closure', 'id' => $id ] ) );
+			exit;
+		}
+		if ( empty( $_POST['ack'] ) ) {
+			wp_safe_redirect( self::url( [ 'view' => 'change_preview', 'id' => $id, 'gg_notice' => 'error_ack' ] ) );
+			exit;
+		}
+
+		$candidates = isset( $_POST['candidates'] ) ? array_map( 'absint', (array) wp_unslash( $_POST['candidates'] ) ) : [];
+		$include    = isset( $_POST['include'] ) ? array_map( 'absint', (array) wp_unslash( $_POST['include'] ) ) : [];
+		$reopen_all = isset( $_POST['reopen_candidates'] ) ? array_map( 'absint', (array) wp_unslash( $_POST['reopen_candidates'] ) ) : [];
+		$reopen     = isset( $_POST['reopen'] ) ? array_map( 'absint', (array) wp_unslash( $_POST['reopen'] ) ) : [];
+
+		$result = ClosureService::apply_change(
+			$id,
+			array_values( array_diff( $candidates, $include ) ),
+			array_values( array_diff( $reopen_all, $reopen ) ),
+			get_current_user_id()
+		);
+
+		wp_safe_redirect( self::url( [
+			'view'      => 'closure',
+			'id'        => $id,
+			'gg_notice' => $result['ok'] ? 'changed' : 'error_' . $result['error'],
+			'gg_count'  => $result['reopened'],
+		] ) );
+		exit;
+	}
+
+	/**
+	 * The dates, big, with how far off they are — a wrong month or year shows
+	 * up here ("starts in 372 days") before anything is cancelled.
+	 */
+	private function render_when_banner( object $closure ): void {
+		$days  = ClosureWindow::days_away( (string) $closure->start_local, (string) $closure->timezone, gmdate( 'Y-m-d H:i:s' ) );
+		$label = ClosureWindow::label( (string) $closure->start_local, (string) $closure->end_local, (bool) $closure->all_day )
+			. ', ' . substr( (string) $closure->start_local, 0, 4 );
+		$odd   = $days < 0 || $days > 60;
+
+		Ui::banner(
+			$label . ' — ' . ClosureWindow::days_away_label( $days ) . ( $odd ? ' ' . __( 'Double-check these are the dates you mean.', 'gather-grove-booking' ) : '' ),
+			$odd ? 'warning' : 'info',
+			__( 'Dates', 'gather-grove-booking' )
+		);
 	}
 
 	/** Progress for the running screen; also re-queues a stalled batch. */
@@ -909,19 +1325,25 @@ final class ClosuresPage {
 	private function render_notice(): void {
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- display-only flag set by our own redirects.
 		$notice = isset( $_GET['gg_notice'] ) ? sanitize_key( wp_unslash( $_GET['gg_notice'] ) ) : '';
-		$map    = [
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- display-only count set by our own redirects.
+		$count = isset( $_GET['gg_count'] ) ? absint( wp_unslash( $_GET['gg_count'] ) ) : 0;
+		$map   = [
 			'updated'            => [ __( 'Preview updated.', 'gather-grove-booking' ), 'success' ],
-			'started'            => [ __( 'The studio is closing. Sessions are being cancelled now; everyone is emailed once it is done.', 'gather-grove-booking' ), 'success' ],
+			'started'            => [ __( 'Sessions are being cancelled now; everyone is emailed once it is done.', 'gather-grove-booking' ), 'success' ],
 			'retrying'           => [ __( 'Retrying the failed sessions.', 'gather-grove-booking' ), 'success' ],
-			'lifted'             => [ __( 'Closure lifted. Cancelled classes stay cancelled.', 'gather-grove-booking' ), 'success' ],
+			'lifted'             => [ __( 'Closure ended. Its cancelled classes stay cancelled.', 'gather-grove-booking' ), 'success' ],
+			'lifted_reopened'    => [ sprintf( /* translators: %d: sessions back on */ _n( 'Closure ended. %d session is back on the schedule, and everyone who was booked has been emailed to book again.', 'Closure ended. %d sessions are back on the schedule, and everyone who was booked has been emailed to book again.', $count, 'gather-grove-booking' ), $count ), 'success' ],
+			'changed'            => [ sprintf( /* translators: %d: sessions back on */ _n( 'Dates changed. %d session is back on the schedule (its people have been emailed); anything newly inside the dates is being cancelled now, and those people are emailed once it is done.', 'Dates changed. %d sessions are back on the schedule (their people have been emailed); anything newly inside the dates is being cancelled now, and those people are emailed once it is done.', $count, 'gather-grove-booking' ), $count ), 'success' ],
+			'error_same'         => [ __( 'Those are the dates it already has.', 'gather-grove-booking' ), 'error' ],
+			'error_no_change'    => [ __( 'Pick the new dates first.', 'gather-grove-booking' ), 'error' ],
 			'error_title'        => [ __( 'Give the closure a title.', 'gather-grove-booking' ), 'error' ],
 			'error_window'       => [ __( 'Check the dates and times — the closure has to end after it starts.', 'gather-grove-booking' ), 'error' ],
 			'error_scope'        => [ __( 'Tick at least one location, room, class or instructor — or choose the whole studio.', 'gather-grove-booking' ), 'error' ],
-			'error_ack'          => [ __( 'Tick the box to confirm before closing the studio.', 'gather-grove-booking' ), 'error' ],
+			'error_ack'          => [ __( 'Tick the box to confirm first.', 'gather-grove-booking' ), 'error' ],
 			'error_not_editable' => [ __( 'This closure has already been confirmed.', 'gather-grove-booking' ), 'error' ],
 			'error_not_found'    => [ __( 'That closure no longer exists.', 'gather-grove-booking' ), 'error' ],
 			'error_retry'        => [ __( 'There was nothing to retry.', 'gather-grove-booking' ), 'error' ],
-			'error_lift'         => [ __( 'This closure cannot be lifted while it is running.', 'gather-grove-booking' ), 'error' ],
+			'error_lift'         => [ __( 'This closure cannot be ended while it is running.', 'gather-grove-booking' ), 'error' ],
 		];
 		if ( isset( $map[ $notice ] ) ) {
 			Ui::banner( $map[ $notice ][0], $map[ $notice ][1] );
@@ -950,7 +1372,7 @@ final class ClosuresPage {
 			Closure::STATUS_NOTIFYING => __( 'Emailing…', 'gather-grove-booking' ),
 			Closure::STATUS_DONE      => __( 'Done', 'gather-grove-booking' ),
 			Closure::STATUS_FAILED    => __( 'Needs attention', 'gather-grove-booking' ),
-			Closure::STATUS_LIFTED    => __( 'Lifted', 'gather-grove-booking' ),
+			Closure::STATUS_LIFTED    => __( 'Ended', 'gather-grove-booking' ),
 		];
 		return $labels[ $status ] ?? ucfirst( $status );
 	}

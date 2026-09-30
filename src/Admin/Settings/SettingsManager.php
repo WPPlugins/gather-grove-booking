@@ -119,6 +119,53 @@ final class SettingsManager {
 	}
 
 	/**
+	 * Replaces a whole group option (`gather_grove_{group}`) in one write and
+	 * refreshes the per-request cache, so a read later in the same request
+	 * sees it. The write path for nested values (rule 180): read the whole
+	 * option, change it, hand the whole thing back here — never set() a
+	 * dotted key, which stores a FLAT key the settings screens cannot see.
+	 *
+	 * @param string               $group  Group name, e.g. 'email'.
+	 * @param array<string, mixed> $values The complete option value.
+	 */
+	public static function replace_group( string $group, array $values ): void {
+		self::core()->replace_group( $group, $values );
+	}
+
+	/**
+	 * Folds stray FLAT dotted keys (what set() of a dotted key stores, e.g.
+	 * `templates.reminder.subject`) into the nested shape and removes them.
+	 * A flat key is what get() reads first, so it is the value in force: it
+	 * wins over the nested one it shadowed, and nothing a member sees today
+	 * changes. Used before every whole-option write (rule 180).
+	 *
+	 * @param array<string, mixed> $option A whole group option.
+	 * @return array<string, mixed>
+	 */
+	public static function fold_flat_keys( array $option ): array {
+		foreach ( array_keys( $option ) as $key ) {
+			if ( ! is_string( $key ) || ! str_contains( $key, '.' ) ) {
+				continue;
+			}
+			$value = $option[ $key ];
+			unset( $option[ $key ] );
+
+			$node     = &$option;
+			$segments = explode( '.', $key );
+			$last     = array_pop( $segments );
+			foreach ( $segments as $segment ) {
+				if ( ! isset( $node[ $segment ] ) || ! is_array( $node[ $segment ] ) ) {
+					$node[ $segment ] = [];
+				}
+				$node = &$node[ $segment ];
+			}
+			$node[ $last ] = $value;
+			unset( $node );
+		}
+		return $option;
+	}
+
+	/**
 	 * The core settings facade bound to Booking's prefix + domain defaults.
 	 *
 	 * @return CoreSettings

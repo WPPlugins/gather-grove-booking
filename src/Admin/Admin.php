@@ -210,6 +210,15 @@ final class Admin {
 		// "Use this room for upcoming sessions" (regular meeting room) —
 		// admin-post handler + result notice for the two editors above.
 		( new OnlineRoomAction() )->init();
+		// Settings → Email → Automated: "Send from Booking instead" / "Let
+		// Pulse send it" on automations the message registry says another
+		// plugin covers (rule 176).
+		( new MessageHandoverAction() )->init();
+		// "Promote this class" (rule 177): the class editor's Promote box and
+		// the Classes list's Promote row action + "Promoting" state. Both
+		// stay silent until core's Promotable seam and a promoter exist.
+		( new \GatherGrove\Booking\Admin\MetaBoxes\PromoteBox() )->init();
+		( new PromoteRowAction() )->init();
 		( new LocationMetaBox() )->init();
 		( new RoomMetaBox() )->init();
 		( new ServiceMetaBox() )->init();
@@ -354,13 +363,15 @@ final class Admin {
 			[ $this->sessions_page, 'render' ]
 		);
 
-		// Closures (1.202.0, rule 173) — "close the studio", right under
-		// Sessions. Readable by the front desk (gg_manage_sessions); creating,
-		// running and lifting a closure asks gg_manage_closures inside the page.
+		// Closures & Bulk Cancels (1.202.0, rule 173; renamed 1.211.0 — it
+		// cancels some rooms / classes / instructors as often as the whole
+		// studio), right under Sessions. Readable by the front desk
+		// (gg_manage_sessions); creating, running, changing and ending one
+		// asks gg_manage_closures inside the page.
 		add_submenu_page(
 			self::MENU_SLUG,
-			esc_html__( 'Closures', 'gather-grove-booking' ),
-			esc_html__( 'Closures', 'gather-grove-booking' ),
+			esc_html__( 'Closures & Bulk Cancels', 'gather-grove-booking' ),
+			esc_html__( 'Closures & Bulk Cancels', 'gather-grove-booking' ),
 			ClosuresPage::CAP_VIEW,
 			ClosuresPage::SLUG,
 			[ $this->closures_page, 'render' ]
@@ -881,414 +892,18 @@ final class Admin {
 		
 		
 
-		$template_map = [
-			'booking_confirmed'     => 'booking-confirmed.php',
-			'booking_cancelled'     => 'booking-cancelled.php',
-			'booking_reminder'      => 'booking-reminder.php',
-			'instructor_booking'    => 'instructor-booking-notification.php',
-			'enrollment_confirmed'  => 'enrollment-confirmed.php',
-			'enrollment_cancelled'  => 'enrollment-cancelled.php',
-			'instructor_enrollment' => 'instructor-enrollment-notification.php',
-			'session_cancelled'     => 'session-cancelled.php',
-			'instructor_session_cancelled' => 'session-cancelled-digest.php',
-			'waitlist_session_cancelled'   => 'session-cancelled-digest.php',
-			'closure_notice'               => 'closure-notice.php',
-			'closure_notice_waitlist'      => 'closure-notice.php',
-			'closure_notice_instructor'    => 'closure-notice.php',
-			'closure_reminder'             => 'closure-notice.php',
-			'closure_summary'              => 'closure-summary.php',
-			'waitlist_joined'       => 'waitlist-joined.php',
-			'waitlist_notified'     => 'waitlist-notified.php',
-			'substitute_assigned'   => 'substitute-assigned.php',
-			'substitute_cleared'    => 'substitute-cleared.php',
-			'invoice'               => 'invoice.php',
-			'guest_account_welcome' => 'guest-account-welcome.php',
-			'household_invite'      => 'household-invite.php',
-		];
-
-		// Every automation type renders through automation-generic.php — the
-		// per-type variation comes from heading / intro / signoff / cta_label
-		// / cta_url settings and the sample-data overrides below.
-		foreach ( \GatherGrove\Booking\Automations\AutomationType::keys() as $automation_key ) {
-			$template_map[ $automation_key ] = 'automation-generic.php';
-		}
-
-		$template_file = $template_map[ $template_key ] ?? 'booking-confirmed.php';
-		$content_path  = GATHER_GROVE_PLUGIN_DIR . 'templates/' . $template_file;
-
-		if ( ! file_exists( $content_path ) ) {
-			wp_send_json_error( [ 'message' => 'Template not found.' ] );
-		}
-
-		// Sample data covering every variable the templates may reference.
-		$studio_name = (string) SettingsManager::get( 'branding.studio_name', (string) get_bloginfo( 'name' ) );
-
-		$sample = [
-			'client_name'              => 'Alex Johnson',
-			'invited_name'             => 'Alex Johnson',
-			'payer_name'               => 'Jordan Johnson',
-			'accept_url'               => home_url( '/' ),
-			'decline_url'              => home_url( '/' ),
-			'class_name'               => 'Morning Flow Yoga',
-			'session_date'             => 'Tuesday, April 22, 2026',
-			'session_time'             => '9:00 AM',
-			'session_when'             => 'Tuesday, April 22, 2026 · 9:00 AM',
-			'location_name'            => 'The Studio',
-			'location_address'         => '123 Studio Lane',
-			'instructor_name'          => 'Jane Smith',
-			'sub_name'                 => 'Jane Smith',
-			'original_name'            => 'Sam Rivera',
-			'original_instructor_name' => 'Sam Rivera',
-			'studio_name'              => $studio_name,
-			'display_name'             => 'Alex Johnson',
-			'booking_id'                => 42,
-			'amount_paid'              => '$25.00',
-			'gcal_url'                 => '#',
-			'virtual_url'              => '',
-			'cancellation_policy'      => 'Cancellations accepted up to 12 hours before class.',
-			'cancellation_reason'      => '',
-			'credit_issued'            => false,
-			// Session cancelled (rule 172): the payment outcome box, and the
-			// digest templates' booked-count column (instructors only).
-			'refund_lines'             => [ '$25.00 has been refunded to your card. It can take 5–10 business days to appear.' ],
-			'booked_for'               => '',
-			'show_booked'              => in_array( $template_key, [ 'instructor_session_cancelled', 'closure_notice_instructor' ], true ),
-			// Studio closure (rule 173): one person's rows with their outcomes,
-			// the staff summary's figures, and the closure tokens.
-			'closure_title'            => 'Snow day',
-			'closure_dates'            => 'Tuesday, January 12',
-			'show_outcomes'            => 'closure_notice' === $template_key,
-			'waitlist_rows'            => 'closure_notice' === $template_key
-				? [ [ 'class_name' => 'Wheel Throwing', 'date' => 'Tuesday, January 12, 2027', 'time' => '6:00 PM' ] ]
-				: [],
-			'rows'                     => [
-				[
-					'class_id'           => 0,
-					'class_name'         => 'Morning Flow Yoga',
-					'date'               => 'Tuesday, January 12, 2027',
-					'time'               => '9:00 AM',
-					'location_name'      => 'The Studio',
-					'booked_for'         => '',
-					'seats'              => 1,
-					'booked'             => 6,
-					'sub_request_closed' => 'closure_notice_instructor' === $template_key,
-					'outcome_lines'      => [ '$25.00 has been refunded to your card. It can take 5–10 business days to appear.' ],
-				],
-				[
-					'class_id'           => 0,
-					'class_name'         => 'Kids Clay',
-					'date'               => 'Tuesday, January 12, 2027',
-					'time'               => '3:30 PM',
-					'location_name'      => 'The Studio',
-					'booked_for'         => 'Maya',
-					'seats'              => 1,
-					'booked'             => 4,
-					'sub_request_closed' => false,
-					'outcome_lines'      => [ 'This date of your course will not run. The rest of your course carries on as planned.' ],
-				],
-			],
-			'stats'                    => [
-				[ 'label' => 'Sessions cancelled', 'value' => '9' ],
-				[ 'label' => 'Bookings cancelled', 'value' => '41' ],
-				[ 'label' => 'People affected', 'value' => '33' ],
-				[ 'label' => 'Refunded to cards', 'value' => '$412.00' ],
-				[ 'label' => 'Class-pack sessions returned', 'value' => '17' ],
-			],
-			'failures'                 => [],
-			'refund_amount'            => '',
-			'reason'                   => '',
-			'enrolled'                 => 8,
-			'capacity'                 => 12,
-			'attendance_url'           => '#',
-			'schedule_url'             => '#',
-			'booking_url'              => '#',
-			'accept_by_datetime'       => 'Monday, April 21, 2026 at 9:00 PM',
-			'accept_window_hours'      => 12,
-			'position'                 => 3,
-			'reset_url'                => '#',
-			'setup_url'                => '#',
-			'verify_url'               => '#',
-			'email'                    => 'alex@example.com',
-			'context'                  => 'package',
-			'is_today'                 => false,
-			'intro'                    => '',
-			'heading'                  => '',
-			'signoff'                  => '',
-			'cta_label'                => '',
-			'cta_url'                  => '#',
-			'details'                  => [],
-			// Automation-specific sample tokens.
-			'package_name'             => '10-Class Pack',
-			'sessions_remaining'       => 3,
-			'sessions_used'            => 7,
-			'expires_date'             => 'May 15, 2026',
-			'renews_date'              => 'May 22, 2026',
-			'days_inactive'            => 45,
-			'days_away'                => 72,
-			'milestone'                => 25,
-			'years'                    => 1,
-			'type_name'                => 'Vinyasa',
-			'count'                    => 8,
-			'percent_full'             => 90,
-			'seats_taken'              => 11,
-			'threshold'                => 80,
-			'booked'                   => 2,
-			'invoice_number'           => 'INV-2026-0042',
-			'amount'                   => '$58.00',
-			'description'              => '5-class pack — sample preview',
-			'payment_url'              => '#',
-			'review_url'               => '#',
-			'class_url'                => '#',
-			'class_summary'            => 'A flowing 60-minute class blending breath and movement, beginner-friendly.',
-			'old_when'                 => 'Tuesday, April 22, 2026 · 9:00 AM',
-			'new_when'                 => 'Wednesday, April 23, 2026 · 10:00 AM',
-			'old_location'             => 'The Studio',
-			'new_location'             => 'The Studio Annex',
-			'old_instructor'           => 'Jane Smith',
-			'new_instructor'           => 'Sam Rivera',
-			// Grace window + sliding scale (pwyw spec §6/§7a).
-			'grace_date'               => 'May 6, 2026',
-			'current_rate'             => '$650.00',
-			'band'                     => '$500.00 – $800.00',
-			'note'                     => 'This is a sliding scale. Everyone pays what they can within this range. We will never ask you to explain your number.',
-			// Course enrollment (rule 157) — one email covering N dates, so
-			// the preview needs a real multi-row schedule rather than the
-			// single session_date/session_time pair above.
-			'enrollment_id'            => 18,
-			'session_count'            => 4,
-			'ics_url'                  => '#',
-			'roster_url'               => '#',
-			'booked_for'               => '',
-			'sessions'                 => [
-				[
-					'date'            => 'Monday, September 21, 2026',
-					'time'            => '5:30 PM',
-					'location_name'   => 'The Studio',
-					'instructor_name' => 'Jane Smith',
-					'gcal_url'        => '#',
-					'class_name'      => 'Morning Flow Yoga',
-					'booked'          => 6,
-					'enrolled'        => 6,
-					'capacity'        => 12,
-				],
-				[
-					'date'            => 'Monday, September 28, 2026',
-					'time'            => '5:30 PM',
-					'location_name'   => 'The Studio',
-					'instructor_name' => 'Jane Smith',
-					'gcal_url'        => '#',
-					'class_name'      => 'Morning Flow Yoga',
-					'booked'          => 6,
-					'enrolled'        => 6,
-					'capacity'        => 12,
-				],
-				[
-					'date'            => 'Monday, October 5, 2026',
-					'time'            => '5:30 PM',
-					'location_name'   => 'The Studio',
-					'instructor_name' => 'Jane Smith',
-					'gcal_url'        => '#',
-					'class_name'      => 'Morning Flow Yoga',
-					'booked'          => 6,
-					'enrolled'        => 5,
-					'capacity'        => 12,
-				],
-				[
-					'date'            => 'Monday, October 12, 2026',
-					'time'            => '5:30 PM',
-					'location_name'   => 'The Studio',
-					'instructor_name' => 'Jane Smith',
-					'gcal_url'        => '#',
-					'class_name'      => 'Morning Flow Yoga',
-					'booked'          => 6,
-					'enrolled'        => 5,
-					'capacity'        => 12,
-				],
-			],
-		];
-
-		// Resolve all stored template fields for this key so the preview
-		// mirrors exactly what the real email will show. Fall back to the
-		// TEMPLATE_KEYS defaults when the studio has not customized.
-		// Unsaved field values (template_overrides) win over stored values
-		// so the iframe reflects whatever the studio is typing right now.
-		$template_keys     = EmailSettings::get_template_keys();
-		$tk_info           = $template_keys[ $template_key ] ?? [];
-
 		$tpl_overrides = [];
 		if ( ! empty( $_POST['template_overrides'] ) && is_array( $_POST['template_overrides'] ) ) {
-			$raw_o = map_deep( wp_unslash( $_POST['template_overrides'] ), 'sanitize_textarea_field' );
-			foreach ( [ 'subject', 'heading', 'body', 'extra_info', 'signoff', 'cta_label', 'cta_url' ] as $field ) {
-				if ( isset( $raw_o[ $field ] ) ) {
-					$tpl_overrides[ $field ] = 'cta_url' === $field
-						? esc_url_raw( (string) $raw_o[ $field ] )
-						: sanitize_textarea_field( (string) $raw_o[ $field ] );
-				}
-			}
+			$tpl_overrides = map_deep( wp_unslash( $_POST['template_overrides'] ), 'sanitize_textarea_field' );
 		}
 
-		$resolve_field = static function ( string $field ) use ( $template_key, $tpl_overrides ): string {
-			if ( array_key_exists( $field, $tpl_overrides ) ) {
-				return (string) $tpl_overrides[ $field ];
-			}
-			return (string) SettingsManager::get( 'email.templates.' . $template_key . '.' . $field, '' );
-		};
-
-		$stored_subject    = $resolve_field( 'subject' );
-		$stored_heading    = $resolve_field( 'heading' );
-		$stored_body       = $resolve_field( 'body' );
-		$stored_extra_info = $resolve_field( 'extra_info' );
-		$stored_signoff    = $resolve_field( 'signoff' );
-		$stored_cta_label  = $resolve_field( 'cta_label' );
-		$stored_cta_url    = $resolve_field( 'cta_url' );
-
-		// Token replacement on every field so {client_name} etc. resolve
-		// to the sample values the studio sees in the iframe.
-		$placeholder_tokens = [];
-		foreach ( $sample as $sk => $sv ) {
-			if ( is_scalar( $sv ) ) {
-				$placeholder_tokens[ '{' . $sk . '}' ] = (string) $sv;
-			}
+		// One renderer for this screen and for Pulse → Messages (rule 180).
+		$rendered = \GatherGrove\Booking\Notifications\EmailPreview::render( $template_key, $tpl_overrides, $styles );
+		if ( is_wp_error( $rendered ) ) {
+			wp_send_json_error( [ 'message' => $rendered->get_error_message() ] );
 		}
-		// Label tokens resolve in the preview exactly as at send time — the
-		// same map every sender merges (LabelHelper::email_tokens()).
-		$placeholder_tokens += \GatherGrove\Booking\Utilities\LabelHelper::email_tokens();
-		$replace = static function ( string $text ) use ( $placeholder_tokens ): string {
-			return '' === $text ? $text : str_replace( array_keys( $placeholder_tokens ), array_values( $placeholder_tokens ), $text );
-		};
-
-		$sample['intro']      = $replace( '' !== $stored_body       ? $stored_body       : (string) ( $tk_info['body']       ?? '' ) );
-		$sample['heading']    = $replace( '' !== $stored_heading    ? $stored_heading    : (string) ( $tk_info['heading']    ?? '' ) );
-		if ( ! empty( $tk_info['notice_default'] ) ) {
-			// Notice callouts: never saved → default text; saved blank → hidden.
-			$gg_saved_notice      = array_key_exists( 'extra_info', $tpl_overrides )
-				? (string) $tpl_overrides['extra_info']
-				: SettingsManager::get( 'email.templates.' . $template_key . '.extra_info', null );
-			$sample['extra_info'] = $replace( null === $gg_saved_notice ? EmailSettings::default_notice( $template_key ) : trim( (string) $gg_saved_notice ) );
-		} else {
-			$sample['extra_info'] = $replace( '' !== $stored_extra_info ? $stored_extra_info : (string) ( $tk_info['extra_info'] ?? '' ) );
-		}
-		$sample['signoff']    = $replace( '' !== $stored_signoff    ? $stored_signoff    : (string) ( $tk_info['signoff']    ?? '' ) );
-		$sample['cta_label']  = $replace( '' !== $stored_cta_label  ? $stored_cta_label  : (string) ( $tk_info['cta_label']  ?? '' ) );
-		if ( '' !== $stored_cta_url ) {
-			$sample['cta_url'] = $stored_cta_url;
-		}
-
-		// For automation-generic preview, supply a sensible details card.
-		if ( 'automation-generic.php' === $template_file ) {
-			$sample['details'] = $this->preview_details_for_automation( $template_key, $sample );
-		}
-
-		// Inject all vars into scope and render the inner content template.
-		$notification = null;
-		foreach ( array_merge( $sample, [ 'styles' => $styles ] ) as $__k => $__v ) {
-			if ( 1 === preg_match( '/^[a-zA-Z_]\w*$/', $__k ) ) {
-				$$__k = $__v;
-			}
-		}
-
-		// One straight-line open/close; the catch discards the buffer before
-		// rethrowing so a throwing template cannot leave it open.
-		ob_start();
-		try {
-			include $content_path;
-		} catch ( \Throwable $e ) {
-			ob_end_clean();
-			throw $e;
-		}
-		$content = (string) ob_get_clean();
-
-		// Wrap in the shared core email layout.
-		$subject = 'Email Preview — ' . $template_key;
-
-		$html = \GatherGrove\Core\Email\Layout::render(
-			$content,
-			$styles,
-			array(
-				'subject'         => $subject,
-				'studio_name'     => $studio_name,
-				'footer_fallback' => EmailSettings::footer_fallback( $studio_name ),
-			)
-		);
-
+		$html = $rendered['html'];
 		wp_send_json_success( [ 'html' => $html ] );
-	}
-
-	/**
-	 * Per-automation sample details rows for the preview iframe. Uses the
-	 * pre-populated sample data so studios see realistic copy without
-	 * needing real bookings/packages on file.
-	 *
-	 * @param array<string, mixed> $sample
-	 *
-	 * @return array<int, array{label:string, value:string}>
-	 */
-	private function preview_details_for_automation( string $type, array $sample ): array {
-		$type_lookup = [
-			'post_class_followup'         => [ 'Class', 'Instructor', 'When' ],
-			'pre_class_prep'              => [ 'Class', 'When', 'Where' ],
-			'pre_class_roster'            => [ 'Class', 'When', 'Location', 'Booked' ],
-			'package_expiring_soon'       => [ 'Package', 'Remaining', 'Expires' ],
-			'package_completed'           => [ 'Package', 'Sessions completed' ],
-			'membership_renewal_reminder' => [ 'Membership', 'Renews' ],
-			'class_full_alert'            => [ 'Class', 'When', 'Location', 'Capacity', 'Threshold' ],
-			'class_under_enrolled_alert'  => [ 'Class', 'When', 'Location', 'Booked', 'Minimum' ],
-			'session_changed'             => [ 'Was', 'Now', 'Location was', 'Location now' ],
-			'substitute_assigned_client'  => [ 'Class', 'When', 'Instructor', 'Originally' ],
-			'waitlist_expiry_reminder'    => [ 'Class', 'When', 'Position' ],
-			'new_class_announcement'      => [ 'About' ],
-			'membership_grace_ending'     => [ 'Membership', 'Access continues until' ],
-			'membership_grace_expired'    => [ 'Membership' ],
-			'membership_rate_check_in'    => [ 'Membership', 'Your current rate', 'The range' ],
-		];
-
-		if ( ! isset( $type_lookup[ $type ] ) ) {
-			return [];
-		}
-
-		// Static label → sample-value map for preview rows.
-		$value_map = [
-			'Class'              => $sample['class_name'],
-			'Instructor'         => $sample['instructor_name'],
-			'When'               => $sample['session_when'],
-			'Where'              => $sample['location_name'] . ' · ' . $sample['location_address'],
-			'Location'           => $sample['location_name'],
-			'Booked'             => $sample['booked'] . ' / ' . $sample['capacity'],
-			'Package'            => $sample['package_name'],
-			'Remaining'          => $sample['sessions_remaining'] . ' sessions',
-			'Sessions completed' => (string) $sample['sessions_used'],
-			'Expires'            => $sample['expires_date'],
-			'Membership'         => $sample['package_name'],
-			'Renews'             => $sample['renews_date'],
-			'Capacity'           => $sample['seats_taken'] . ' / ' . $sample['capacity'] . ' (' . $sample['percent_full'] . '%)',
-			'Threshold'          => $sample['threshold'] . '%',
-			'Minimum'            => (string) $sample['threshold'],
-			'Was'                => $sample['old_when'],
-			'Now'                => $sample['new_when'],
-			'Location was'       => $sample['old_location'],
-			'Location now'       => $sample['new_location'],
-			'Originally'         => $sample['original_instructor_name'],
-			'Position'           => '#' . $sample['position'],
-			'About'              => $sample['class_summary'],
-			'Access continues until' => $sample['grace_date'],
-			'Your current rate'  => $sample['current_rate'],
-			'The range'          => $sample['band'],
-		];
-
-		$rows = [];
-		foreach ( $type_lookup[ $type ] as $label ) {
-			// The row labels a sender prints from Custom Labels (rule 124).
-			$display = match ( $label ) {
-				'Class'      => \GatherGrove\Booking\Utilities\LabelHelper::class_singular(),
-				'Instructor' => \GatherGrove\Booking\Utilities\LabelHelper::instructor_singular(),
-				default      => $label,
-			};
-			$rows[] = [
-				'label' => $display,
-				'value' => (string) ( $value_map[ $label ] ?? '' ),
-			];
-		}
-		return $rows;
 	}
 
 	/**

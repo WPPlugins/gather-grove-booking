@@ -971,6 +971,14 @@ final class ElementorManager {
 					'waiverFormEmailMismatch' => __( 'The email on the form has to match the email you are booking with. Go back, check both, and try again.', 'gather-grove-booking' ),
 					'waiverFormExpired'       => __( 'That form was filled in too long ago. Please go back and book again to fill it in fresh.', 'gather-grove-booking' ),
 					'waiverFormNotFound'      => __( 'We couldn\'t find your form submission. Please go back and complete the form again.', 'gather-grove-booking' ),
+				// Waiver FIRST (#313): details → waiver → payment.
+				'waiverFirstNote'         => __( 'Next: read and sign the waiver. Payment comes after.', 'gather-grove-booking' ),
+				'waiverFirstContinue'     => __( 'Continue to waiver', 'gather-grove-booking' ),
+				'waiverAgreeContinue'     => __( 'Agree & continue', 'gather-grove-booking' ),
+					// Waiver FIRST (#313): details → waiver → payment.
+					'waiverFirstNote'         => __( 'Next: read and sign the waiver. Payment comes after.', 'gather-grove-booking' ),
+					'waiverFirstContinue'     => __( 'Continue to waiver', 'gather-grove-booking' ),
+					'waiverAgreeContinue'     => __( 'Agree & continue', 'gather-grove-booking' ),
 					'waiverFormDone'          => __( 'Thanks — your form is in.', 'gather-grove-booking' ),
 					// Approval-gated membership request flow. Plain __() per rule 92
 					// — all written via textContent.

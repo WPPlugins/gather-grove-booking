@@ -71,11 +71,40 @@ final class Offline {
 		nocache_headers();
 		header( 'Content-Type: text/html; charset=utf-8' );
 
-		echo self::document(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- assembled from escaped parts below.
+		// 🚨 Escaped at the echo, not behind an annotation: wp.org's scanner
+		// reads no `phpcs:ignore`. The markup passes `wp_kses()` unchanged —
+		// the allow-list is exactly the tags below.
+		echo '<!DOCTYPE html>';
+		echo wp_kses( self::markup(), self::DOCUMENT_HTML );
 		exit;
 	}
 
+	/** What {@see self::maybe_serve()} lets through `wp_kses()`. */
+	private const DOCUMENT_HTML = array(
+		'html'  => array(),
+		'head'  => array(),
+		'meta'  => array(
+			'charset' => true,
+			'name'    => true,
+			'content' => true,
+		),
+		'title' => array(),
+		'style' => array(),
+		'body'  => array(),
+		'div'   => array( 'class' => true ),
+		'h1'    => array(),
+		'p'     => array(),
+		'a'     => array(
+			'class' => true,
+			'href'  => true,
+		),
+	);
+
 	public static function document(): string {
+		return '<!DOCTYPE html>' . self::markup();
+	}
+
+	private static function markup(): string {
 		$name  = esc_html( (string) get_bloginfo( 'name' ) );
 		$data  = Manifest::data();
 		$theme = esc_attr( (string) $data['theme_color'] );
@@ -85,7 +114,7 @@ final class Offline {
 		$message = esc_html__( 'This page needs a connection. Everything will be here when you’re back.', 'gather-grove-core' );
 		$retry   = esc_html__( 'Try again', 'gather-grove-core' );
 
-		return '<!DOCTYPE html><html><head><meta charset="utf-8">'
+		return '<html><head><meta charset="utf-8">'
 			. '<meta name="viewport" content="width=device-width, initial-scale=1">'
 			. '<meta name="robots" content="noindex, nofollow">'
 			. '<title>' . $title . ' — ' . $name . '</title>'
@@ -95,15 +124,17 @@ final class Offline {
 			. '.gg-offline{max-width:22rem;}'
 			. '.gg-offline h1{font-size:1.5rem;margin:0 0 .5rem;}'
 			. '.gg-offline p{line-height:1.6;margin:0 0 1.5rem;opacity:.8;}'
-			. '.gg-offline button{border:0;border-radius:999px;padding:.6rem 1.4rem;font:inherit;font-weight:600;cursor:pointer;'
+			. '.gg-offline__retry{display:inline-block;border-radius:999px;padding:.6rem 1.4rem;font-weight:600;text-decoration:none;'
 			. 'background:' . $theme . ';color:' . $back . ';}'
 			. '</style></head><body><div class="gg-offline">'
 			. '<h1>' . $name . '</h1>'
 			. '<p>' . $message . '</p>'
-			// `location.reload()` rather than a link: the member is standing on
-			// the page they wanted, and reloading is the thing that gets them
-			// there once the connection is back.
-			. '<button type="button" onclick="location.reload()">' . $retry . '</button>'
+			// An empty href is the page's own address — the one the member
+			// asked for, which the worker answered with this page — so following
+			// it is a reload: once the connection is back, it gets them there.
+			// A link rather than `onclick="location.reload()"`: no script in a
+			// page that must work with nothing else loaded.
+			. '<a class="gg-offline__retry" href="">' . $retry . '</a>'
 			. '</div></body></html>';
 	}
 }

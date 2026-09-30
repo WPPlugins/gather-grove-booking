@@ -216,12 +216,15 @@ $locale = function_exists( 'get_locale' ) ? (string) get_locale() : 'en-US';
 
 				<?php if ( '' !== $before_card ) : ?>
 					<?php
-					// ⚠ Already escaped by its renderer, and constrained to the
+					// ⚠ Built by its renderer and passed through wp_kses_post()
+					// at the echo (wp.org's scanner reads no annotations; the
+					// email markup — tables, inline styles — survives it
+					// unchanged but for trailing semicolons). Constrained to the
 					// card's width so it reads as a label ON the email rather than
 					// a stray band across the page.
 					?>
 				<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:<?php echo esc_attr( (string) $content_width ); ?>px;">
-					<tr><td><?php echo $before_card; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></td></tr>
+					<tr><td><?php echo wp_kses_post( $before_card ); ?></td></tr>
 				</table>
 				<?php endif; ?>
 
@@ -238,13 +241,13 @@ $locale = function_exists( 'get_locale' ) ? (string) get_locale() : 'en-US';
 						// A gutter here would recreate the inset it exists to
 						// avoid.
 						//
-						// ⚠ Already escaped by its renderer. It arrives as built
-						// email markup — a table with an <img> in it — and running
-						// it through esc_html() would print the tags.
+						// ⚠ It arrives as built email markup — a table with an <img>
+						// in it — so esc_html() would print the tags; wp_kses_post()
+						// at the echo keeps the markup and its inline styles.
 						?>
 					<tr>
 						<td class="gg-banner" style="padding:0;font-size:0;line-height:0;">
-							<?php echo $banner_html; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+							<?php echo wp_kses_post( $banner_html ); ?>
 						</td>
 					</tr>
 					<?php elseif ( ! $hide_header ) : ?>
@@ -304,20 +307,20 @@ $locale = function_exists( 'get_locale' ) ? (string) get_locale() : 'en-US';
 								?>
 							<table role="presentation" cellpadding="0" cellspacing="0" border="0" align="<?php echo esc_attr( $header_align ); ?>" style="display:inline-table;">
 								<tr>
-									<td style="padding:0 14px 0 0;vertical-align:middle;"><?php echo $reversed ? $name_html : $logo_html; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- built above from escaped parts. ?></td>
-									<td style="padding:0;vertical-align:middle;"><?php echo $reversed ? $logo_html : $name_html; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- built above from escaped parts. ?></td>
+									<td style="padding:0 14px 0 0;vertical-align:middle;"><?php echo wp_kses_post( $reversed ? $name_html : $logo_html ); ?></td>
+									<td style="padding:0;vertical-align:middle;"><?php echo wp_kses_post( $reversed ? $logo_html : $name_html ); ?></td>
 								</tr>
 							</table>
 							<?php elseif ( $show_logo && $show_name ) : ?>
 								<?php if ( $reversed ) : ?>
-							<div style="padding-bottom:10px;"><?php echo $name_html; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- built above from escaped parts. ?></div>
-									<?php echo $logo_html; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- built above from escaped parts. ?>
+							<div style="padding-bottom:10px;"><?php echo wp_kses_post( $name_html ); ?></div>
+									<?php echo wp_kses_post( $logo_html ); ?>
 								<?php else : ?>
-							<div style="padding-bottom:10px;"><?php echo $logo_html; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- built above from escaped parts. ?></div>
-									<?php echo $name_html; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- built above from escaped parts. ?>
+							<div style="padding-bottom:10px;"><?php echo wp_kses_post( $logo_html ); ?></div>
+									<?php echo wp_kses_post( $name_html ); ?>
 								<?php endif; ?>
 							<?php else : ?>
-								<?php echo $show_logo ? $logo_html : $name_html; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- built above from escaped parts. ?>
+								<?php echo wp_kses_post( $show_logo ? $logo_html : $name_html ); ?>
 							<?php endif; ?>
 						</td>
 					</tr>

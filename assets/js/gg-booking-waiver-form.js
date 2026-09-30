@@ -337,6 +337,354 @@
 		return ( d.data && d.data.entry_refusals ) || d.entry_refusals || {};
 	}
 
+	// -------------------------------------------------------------------
+	// Waiver FIRST (1.205.0, #313, rule 175): details → waiver → payment.
+	// -------------------------------------------------------------------
+
+	/**
+	 * GET waivers/owed — which waivers this checkout should show before
+	 * payment. Resolves with the body, or null on any failure (the caller
+	 * then reveals payment and the server gate's 403 is the fallback).
+	 *
+	 * @param {Object} params {context, id, book_for_client_id?}
+	 */
+	function preflight( restUrl, nonce, params ) {
+		var q = [ 'context=' + encodeURIComponent( params.context ), 'id=' + encodeURIComponent( params.id ) ];
+		if ( params.book_for_client_id && parseInt( params.book_for_client_id, 10 ) > 0 ) {
+			q.push( 'book_for_client_id=' + parseInt( params.book_for_client_id, 10 ) );
+		}
+		return fetch( String( restUrl || '' ) + 'waivers/owed?' + q.join( '&' ), {
+			credentials: 'same-origin',
+			headers: { 'X-WP-Nonce': nonce || '' }
+		} )
+			.then( function ( r ) {
+				return r.json().then( function ( b ) {
+					return r.ok ? b : null;
+				}, function () {
+					return null;
+				} );
+			} )
+			.catch( function () {
+				return null;
+			} );
+	}
+
+	/**
+	 * Step through waivers BEFORE payment, collecting instead of posting:
+	 * an agree-and-sign waiver becomes `{waiver_id, version}` (recorded
+	 * server-side on the booking POST — no account exists yet for a guest),
+	 * a form waiver becomes a Forms entry (the inline form step above, with
+	 * the 24h guest reuse). done({entries, agreements}) when all are through.
+	 *
+	 * @param {Object} ctx {restUrl, nonce, i18n, email, isLoggedIn,
+	 *                     bookForClientId, memberLabel, onBack}
+	 */
+	function collect( flowEl, waivers, ctx, done ) {
+		var i18n       = ctx.i18n || {};
+		var queue      = ( waivers || [] ).filter( function ( w ) { return w && w.id; } );
+		var entries    = [];
+		var agreements = [];
+		var active     = null;
+
+		function back() {
+			if ( active ) {
+				active.destroy();
+				active = null;
+			}
+			if ( typeof ctx.onBack === 'function' ) {
+				ctx.onBack();
+			}
+		}
+
+		function next() {
+			if ( ! queue.length ) {
+				done( { entries: entries, agreements: agreements } );
+				return;
+			}
+			var w = queue.shift();
+
+			if ( w.form_backed ) {
+				var decision = plan( w, entries, { email: ctx.email || '', isLoggedIn: !! ctx.isLoggedIn } );
+				if ( 'reused' === decision.action ) {
+					next();
+					return;
+				}
+				active = render( flowEl, {
+					waiver:          w,
+					restUrl:         ctx.restUrl,
+					nonce:           ctx.nonce,
+					bookForClientId: ctx.bookForClientId || 0,
+					memberLabel:     ctx.memberLabel || '',
+					email:           ctx.isLoggedIn ? '' : ( ctx.email || '' ),
+					i18n:            i18n,
+					onBack:          back,
+					onSubmitted:     function ( entryUuid ) {
+						active = null;
+						entries.push( { waiver_id: Number( w.id ), entry_uuid: entryUuid, source: 'fresh' } );
+						if ( ! ctx.isLoggedIn && ctx.email ) {
+							remember( w.id, w.form_uuid || '', entryUuid, ctx.email );
+						}
+						next();
+					}
+				} );
+				return;
+			}
+
+			// Agree-and-sign: same markup classes as the 403 flow, but the
+			// agreement is COLLECTED — it travels on the booking POST.
+			flowEl.innerHTML = '';
+			var titleEl = document.createElement( 'h3' );
+			titleEl.className   = 'gg-booking-waiver-title';
+			titleEl.tabIndex    = -1;
+			titleEl.textContent = ( w.title || '' ) + ( ctx.memberLabel ? ' — ' + ctx.memberLabel : '' );
+
+			var contentEl = document.createElement( 'div' );
+			contentEl.className = 'gg-booking-waiver-content';
+			contentEl.innerHTML = w.content || '';
+
+			var label = document.createElement( 'label' );
+			label.className = 'gg-booking-waiver-agree-label';
+			var cb = document.createElement( 'input' );
+			cb.type      = 'checkbox';
+			cb.className = 'gg-booking-waiver-agree-checkbox';
+			label.appendChild( cb );
+			label.appendChild( document.createTextNode( ' ' + ( i18n.waiverAgree || 'I have read and agree to this waiver.' ) ) );
+
+			var agreeBtn = document.createElement( 'button' );
+			agreeBtn.type        = 'button';
+			agreeBtn.className   = 'gg-booking-btn gg-booking-btn-primary gg-booking-waiver-sign-btn';
+			agreeBtn.textContent = i18n.waiverAgreeContinue || 'Agree & continue';
+			agreeBtn.disabled    = true;
+			cb.addEventListener( 'change', function () {
+				agreeBtn.disabled = ! cb.checked;
+			} );
+			agreeBtn.addEventListener( 'click', function () {
+				if ( ! cb.checked ) {
+					return;
+				}
+				agreements.push( { waiver_id: Number( w.id ), version: String( w.version || '' ) } );
+				next();
+			} );
+
+			var backBtn = document.createElement( 'button' );
+			backBtn.type        = 'button';
+			backBtn.className   = 'gg-booking-btn gg-booking-btn--secondary gg-booking-waiver-form-back';
+			backBtn.textContent = i18n.waiverFormBack || 'Back';
+			backBtn.addEventListener( 'click', back );
+
+			flowEl.appendChild( titleEl );
+			flowEl.appendChild( contentEl );
+			flowEl.appendChild( label );
+			flowEl.appendChild( agreeBtn );
+			flowEl.appendChild( backBtn );
+			if ( typeof flowEl.scrollIntoView === 'function' ) {
+				flowEl.scrollIntoView( { behavior: 'smooth', block: 'start' } );
+			}
+			titleEl.focus();
+		}
+
+		next();
+		return {
+			destroy: function () {
+				if ( active ) {
+					active.destroy();
+				}
+			}
+		};
+	}
+
+	/**
+	 * Put the waiver between the customer's details and payment on one
+	 * checkout surface. Payment controls are hidden (data-gg-payment +
+	 * .gg-booking-waiver-first--pending) behind a "Continue" button while a
+	 * waiver is owed; Continue validates the details, runs the waiver step in
+	 * a container beside the form, then reveals payment. Nothing is owed (or
+	 * the preflight fails) ⇒ no extra step at all, and the server gate's 403
+	 * stays the fallback.
+	 *
+	 * @param {Object} opts {
+	 *   root           — element that gets the pending class,
+	 *   form           — details element hidden during the step,
+	 *   payment()      — array of payment elements to hold back,
+	 *   anchor         — the Continue button goes before this element,
+	 *   params()       — {context, id, book_for_client_id},
+	 *   email()        — the guest's typed email ('' when signed in),
+	 *   isLoggedIn, skip() → true when no waiver applies (gift, multi-member),
+	 *   validate()     — details valid? (shows its own errors),
+	 *   memberLabel()  — optional, restUrl, nonce, i18n
+	 * }
+	 */
+	function gate( opts ) {
+		var i18n    = opts.i18n || {};
+		var owed    = [];
+		var blocked = '';
+		var done    = null;
+		var known   = false;
+		var seq     = 0;
+		var flowEl  = null;
+		var step    = null;
+
+		( opts.payment() || [] ).forEach( function ( el ) {
+			if ( el ) {
+				el.setAttribute( 'data-gg-payment', '' );
+			}
+		} );
+
+		var bar = document.createElement( 'div' );
+		bar.className = 'gg-booking-waiver-first';
+		bar.hidden    = true;
+		var note = document.createElement( 'p' );
+		note.className   = 'gg-booking-waiver-first__note';
+		note.textContent = i18n.waiverFirstNote || 'Next: read and sign the waiver. Payment comes after.';
+		var msg = document.createElement( 'p' );
+		msg.className = 'gg-booking-waiver-first__blocked';
+		msg.setAttribute( 'role', 'alert' );
+		msg.hidden = true;
+		var btn = document.createElement( 'button' );
+		btn.type        = 'button';
+		btn.className   = 'gg-booking-btn gg-booking-btn--primary gg-booking-waiver-first__continue';
+		btn.textContent = i18n.waiverFirstContinue || 'Continue to waiver';
+		bar.appendChild( note );
+		bar.appendChild( msg );
+		bar.appendChild( btn );
+		if ( opts.anchor && opts.anchor.parentNode ) {
+			opts.anchor.parentNode.insertBefore( bar, opts.anchor );
+		} else {
+			opts.root.appendChild( bar );
+		}
+
+		function key() {
+			var p = opts.params() || {};
+			return normEmail( opts.isLoggedIn ? '' : opts.email() ) + '|' + ( parseInt( p.book_for_client_id, 10 ) || 0 );
+		}
+
+		function setPending( pending ) {
+			opts.root.classList.toggle( 'gg-booking-waiver-first--pending', !! pending );
+			bar.hidden = ! pending;
+		}
+
+		function sync() {
+			if ( opts.skip && opts.skip() ) {
+				setPending( false );
+				return;
+			}
+			if ( blocked ) {
+				msg.hidden      = false;
+				msg.textContent = blocked;
+				note.hidden     = true;
+				btn.hidden      = true;
+				setPending( true );
+				return;
+			}
+			msg.hidden  = true;
+			note.hidden = false;
+			btn.hidden  = false;
+			setPending( owed.length > 0 && ! ( done && done.key === key() ) );
+		}
+
+		function refresh() {
+			var mine = ++seq;
+			known    = false;
+			return preflight( opts.restUrl, opts.nonce, opts.params() ).then( function ( body ) {
+				if ( mine !== seq ) {
+					return;
+				}
+				known   = true;
+				owed    = body && Array.isArray( body.waivers ) ? body.waivers : [];
+				blocked = body && body.blocked ? String( body.message || '' ) : '';
+				sync();
+			} );
+		}
+
+		function start() {
+			if ( ! owed.length || ( opts.validate && ! opts.validate() ) ) {
+				return;
+			}
+			var formEl = opts.form;
+			flowEl = document.createElement( 'div' );
+			flowEl.className = 'gg-booking-waiver-first-flow';
+			// Beside the form, never inside it: a Forms form cannot nest in a
+			// <form> (#308 gotcha).
+			formEl.parentNode.insertBefore( flowEl, formEl.nextSibling );
+			formEl.style.display = 'none';
+
+			function restore() {
+				if ( flowEl && flowEl.parentNode ) {
+					flowEl.parentNode.removeChild( flowEl );
+				}
+				flowEl = null;
+				step   = null;
+				formEl.style.display = '';
+			}
+
+			var p = opts.params() || {};
+			step = collect( flowEl, owed, {
+				restUrl:         opts.restUrl,
+				nonce:           opts.nonce,
+				i18n:            i18n,
+				email:           opts.isLoggedIn ? '' : opts.email(),
+				isLoggedIn:      !! opts.isLoggedIn,
+				bookForClientId: p.book_for_client_id || 0,
+				memberLabel:     opts.memberLabel ? opts.memberLabel() : '',
+				onBack:          restore
+			}, function ( result ) {
+				done = { key: key(), entries: result.entries, agreements: result.agreements };
+				restore();
+				sync();
+				// Payment is next: bring it into view.
+				var firstPay = opts.root.querySelector( '[data-gg-payment]' );
+				if ( firstPay && typeof firstPay.scrollIntoView === 'function' ) {
+					firstPay.scrollIntoView( { behavior: 'smooth', block: 'center' } );
+				}
+			} );
+		}
+
+		btn.addEventListener( 'click', start );
+
+		var api = {
+			refresh: refresh,
+			start:   start,
+			/** Owed and not yet done — the submit handler starts the step instead. */
+			pending: function () {
+				return ! ( opts.skip && opts.skip() ) && ( !! blocked || ( owed.length > 0 && ! ( done && done.key === key() ) ) );
+			},
+			blockedMessage: function () {
+				return blocked;
+			},
+			/** Identity (email / member) changed: what was signed no longer applies. */
+			identityChanged: function () {
+				if ( done && done.key !== key() ) {
+					done = null;
+				}
+				sync();
+			},
+			/** Copy the collected waivers onto the FIRST booking POST. */
+			apply: function ( payload ) {
+				if ( done && done.key === key() ) {
+					if ( done.entries.length ) {
+						payload.waiver_entries = done.entries.slice();
+					}
+					if ( done.agreements.length ) {
+						payload.waiver_agreements = done.agreements.slice();
+					}
+				}
+				return payload;
+			},
+			known: function () {
+				return known;
+			},
+			destroy: function () {
+				if ( step ) {
+					step.destroy();
+				}
+			}
+		};
+
+		sync();
+		refresh();
+		return api;
+	}
+
 	window.GGWaiverFormStep = {
 		STORAGE_KEY: STORAGE_KEY,
 		MAX_AGE_MS: MAX_AGE_MS,
@@ -346,6 +694,9 @@
 		plan: plan,
 		render: render,
 		refusalMessage: refusalMessage,
-		refusalsFrom: refusalsFrom
+		refusalsFrom: refusalsFrom,
+		preflight: preflight,
+		collect: collect,
+		gate: gate
 	};
 }() );

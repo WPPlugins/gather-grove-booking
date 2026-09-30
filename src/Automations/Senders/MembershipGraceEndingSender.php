@@ -33,6 +33,7 @@ final class MembershipGraceEndingSender extends AutomationSender {
 
 	protected string $recipient_email   = '';
 	protected string $client_name       = '';
+	protected string $member_name       = '';
 	protected ?int   $user_id           = null;
 	protected string $package_name      = '';
 	protected string $grace_date_human  = '';
@@ -80,13 +81,14 @@ final class MembershipGraceEndingSender extends AutomationSender {
 			return false;
 		}
 
-		$client = $this->resolve_client( (int) $cp->client_id );
+		$client = $this->resolve_package_recipient( (int) $cp->client_id );
 		if ( null === $client ) {
 			return false;
 		}
 
 		$this->recipient_email = $client['email'];
 		$this->client_name     = $client['name'];
+		$this->member_name     = $client['member_name'];
 		$this->user_id         = $client['user_id'];
 
 		$package_post       = get_post( (int) $cp->package_id );
@@ -150,7 +152,7 @@ final class MembershipGraceEndingSender extends AutomationSender {
 		return $this->get_template( 'automation-generic.php', [
 			'heading'    => $this->template_heading( 'membership_grace_ending', __( 'Still time to sort this out', 'gather-grove-booking' ), $tokens ),
 			'intro'      => '' !== $intro ? $intro : $fallback,
-			'details'    => $details,
+			'details'    => $this->with_member_detail( $details, $this->member_name, $this->client_name ),
 			'cta_label'  => $this->template_cta_label( 'membership_grace_ending', __( 'Update payment method', 'gather-grove-booking' ), $tokens ),
 			'cta_url'    => $this->template_cta_url( 'membership_grace_ending', $this->account_url() ),
 			'extra_info' => $this->template_extra_info( 'membership_grace_ending', '', $tokens ),
@@ -187,7 +189,7 @@ final class MembershipGraceEndingSender extends AutomationSender {
 		$staff_body    = sprintf(
 			/* translators: 1: member name, 2: membership/package name, 3: date the grace window ends */
 			__( '%1$s (%2$s) is still in dunning; their grace period ends %3$s. A friendly nudge from a human may land better than another email.', 'gather-grove-booking' ),
-			'' !== $this->client_name ? $this->client_name : ( '#' . $this->client_package_id ),
+			'' !== $this->member_name ? $this->member_name : ( '#' . $this->client_package_id ),
 			$this->package_name,
 			$this->grace_date_human
 		);
@@ -223,7 +225,7 @@ final class MembershipGraceEndingSender extends AutomationSender {
 				sprintf(
 					/* translators: 1: member name, 2: date the grace window ends */
 					__( 'Grace ending %2$s: %1$s', 'gather-grove-booking' ),
-					'' !== $this->client_name ? $this->client_name : ( '#' . $this->client_package_id ),
+					'' !== $this->member_name ? $this->member_name : ( '#' . $this->client_package_id ),
 					$this->grace_date_human
 				),
 				[ 'body' => $this->package_name, 'dedupe_key' => $base . ':u' . $staff_id ]
@@ -242,6 +244,7 @@ final class MembershipGraceEndingSender extends AutomationSender {
 	private function tokens(): array {
 		return [
 			'{client_name}'  => $this->client_name,
+			'{member_name}'  => $this->member_name,
 			'{package_name}' => $this->package_name,
 			'{grace_date}'   => $this->grace_date_human,
 			'{studio_name}'  => $this->studio_name,

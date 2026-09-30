@@ -255,4 +255,22 @@ if ( function_exists( 'add_action' ) ) {
 	 * returns null and WordPress sends exactly as before.
 	 */
 	\GatherGrove\Core\Mail\Router::register_hooks();
+
+	/*
+	 * Message "sent" announcements (0.69.0, bundle-handshakes §2.16). A plugin
+	 * tags a wp_mail() with MessageRegistry::tag(); this strips the tag lines
+	 * on the `wp_mail` filter (they never reach a provider or PHPMailer) and
+	 * announces the successful send on `gather_grove/messages/sent`. Wired
+	 * from the winning copy only, so a site where five plugins vendor core
+	 * still announces each send once. Core stores nothing; Pulse listens.
+	 */
+	\GatherGrove\Core\Messages\SentTracker::register_hooks();
+
+	/*
+	 * WordPress's own emails (password reset, new user, password changed, …)
+	 * tagged `wordpress.*` so SentTracker announces them by type (0.70.0,
+	 * bundle-handshakes §2.16 step 9). Since 0.70.0 SentTracker also
+	 * announces untagged sends and failures, so every email has a record.
+	 */
+	\GatherGrove\Core\Messages\WordPressMail::register_hooks();
 }

@@ -35,6 +35,7 @@ final class MembershipGraceExpiredSender extends AutomationSender {
 
 	protected string $recipient_email   = '';
 	protected string $client_name       = '';
+	protected string $member_name       = '';
 	protected ?int   $user_id           = null;
 	protected string $package_name      = '';
 	protected string $studio_name       = '';
@@ -82,13 +83,14 @@ final class MembershipGraceExpiredSender extends AutomationSender {
 			return false;
 		}
 
-		$client = $this->resolve_client( (int) $cp->client_id );
+		$client = $this->resolve_package_recipient( (int) $cp->client_id );
 		if ( null === $client ) {
 			return false;
 		}
 
 		$this->recipient_email = $client['email'];
 		$this->client_name     = $client['name'];
+		$this->member_name     = $client['member_name'];
 		$this->user_id         = $client['user_id'];
 
 		$package_post       = get_post( (int) $cp->package_id );
@@ -151,7 +153,7 @@ final class MembershipGraceExpiredSender extends AutomationSender {
 		return $this->get_template( 'automation-generic.php', [
 			'heading'    => $this->template_heading( 'membership_grace_expired', __( "Let's get you back in", 'gather-grove-booking' ), $tokens ),
 			'intro'      => '' !== $intro ? $intro : $fallback,
-			'details'    => $details,
+			'details'    => $this->with_member_detail( $details, $this->member_name, $this->client_name ),
 			'cta_label'  => $this->template_cta_label( 'membership_grace_expired', __( 'Update payment method', 'gather-grove-booking' ), $tokens ),
 			'cta_url'    => $this->template_cta_url( 'membership_grace_expired', $this->account_url() ),
 			'extra_info' => $this->template_extra_info( 'membership_grace_expired', '', $tokens ),
@@ -176,7 +178,7 @@ final class MembershipGraceExpiredSender extends AutomationSender {
 		$staff_body    = sprintf(
 			/* translators: 1: member name, 2: membership/package name */
 			__( 'The grace period for %1$s (%2$s) has ended and their booking access is now paused. If their situation calls for it, an offline arrangement or a below-floor rate is the human path (spec §8).', 'gather-grove-booking' ),
-			'' !== $this->client_name ? $this->client_name : ( '#' . $this->client_package_id ),
+			'' !== $this->member_name ? $this->member_name : ( '#' . $this->client_package_id ),
 			$this->package_name
 		);
 
@@ -211,7 +213,7 @@ final class MembershipGraceExpiredSender extends AutomationSender {
 				sprintf(
 					/* translators: %s: member name */
 					__( 'Access paused: %s', 'gather-grove-booking' ),
-					'' !== $this->client_name ? $this->client_name : ( '#' . $this->client_package_id )
+					'' !== $this->member_name ? $this->member_name : ( '#' . $this->client_package_id )
 				),
 				[ 'body' => $this->package_name, 'dedupe_key' => $base . ':u' . $staff_id ]
 			);
@@ -229,6 +231,7 @@ final class MembershipGraceExpiredSender extends AutomationSender {
 	private function tokens(): array {
 		return [
 			'{client_name}'  => $this->client_name,
+			'{member_name}'  => $this->member_name,
 			'{package_name}' => $this->package_name,
 			'{studio_name}'  => $this->studio_name,
 		];

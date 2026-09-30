@@ -2,6 +2,24 @@
 /**
  * Orchestrates automatic Zoom meetings for virtual bookings (Zoom v1).
  *
+ * @package GatherGrove\Booking\Services\Zoom
+ */
+
+declare( strict_types=1 );
+
+namespace GatherGrove\Booking\Services\Zoom;
+
+defined( 'ABSPATH' ) || exit;
+
+use GatherGrove\Booking\Admin\Settings\SettingsManager;
+use GatherGrove\Booking\Models\DbTables;
+use GatherGrove\Booking\Services\DemoMode;
+use GatherGrove\Booking\Services\OnlineRoom\OnlineLinkResolver;
+use GatherGrove\Booking\Utilities\Logger;
+
+/**
+ * Orchestrates automatic Zoom meetings for virtual bookings (Zoom v1).
+ *
  * Listens on the booking/session lifecycle hooks and keeps
  * `gg_sessions.virtual_url` + `gg_sessions.zoom_meeting_id` in sync with a
  * real Zoom meeting created in the studio's own account:
@@ -40,22 +58,7 @@
  * Host resolution: per-instructor `gg_instructor_zoom_email` post meta →
  * `integrations.zoom_default_host_email` setting. S2S account-level tokens
  * cannot use `me`, so with neither present creation is skipped (logged).
- *
- * @package GatherGrove\Booking\Services\Zoom
  */
-
-declare( strict_types=1 );
-
-namespace GatherGrove\Booking\Services\Zoom;
-
-defined( 'ABSPATH' ) || exit;
-
-use GatherGrove\Booking\Admin\Settings\SettingsManager;
-use GatherGrove\Booking\Models\DbTables;
-use GatherGrove\Booking\Services\DemoMode;
-use GatherGrove\Booking\Services\OnlineRoom\OnlineLinkResolver;
-use GatherGrove\Booking\Utilities\Logger;
-
 final class ZoomMeetingService {
 
 	/**
@@ -112,6 +115,11 @@ final class ZoomMeetingService {
 		// the session row before {virtual_url} resolves.
 		add_action( 'gather_grove_booking_payment_confirmed', [ $this, 'on_booking_payment_confirmed' ], 5, 2 );
 		add_action( 'gather_grove_booking_cancelled', [ $this, 'on_booking_cancelled' ], 10, 1 );
+		// A seat coming back — a late cancel undone on the roster (rule 156),
+		// or a course date restored when a closure reopens its session
+		// (1.211.0) — never passes through payment, but the cancel that
+		// retired it may have deleted the meeting.
+		add_action( 'gather_grove_booking_reinstated', [ $this, 'on_booking_reinstated' ], 10, 1 );
 		add_action( 'gather_grove_session_cancelled', [ $this, 'on_session_cancelled' ], 10, 1 );
 		add_action( 'gather_grove_session_edited', [ $this, 'on_session_edited' ], 10, 3 );
 		add_action( self::RETRY_HOOK, [ $this, 'retry_create' ], 10, 3 );
@@ -129,6 +137,34 @@ final class ZoomMeetingService {
 	 */
 	public function on_booking_payment_confirmed( int $booking_id, int $session_id ): void {
 		$this->maybe_create_meeting( $session_id, $booking_id, 1 );
+	}
+
+	/**
+	 * Recreates the session's Zoom meeting when a retired seat comes back and
+	 * the session has none (the cancel that retired it deleted it). A no-op
+	 * whenever maybe_create_meeting() would be — not virtual, a pinned link,
+	 * a meeting already there, a demo booking.
+	 *
+	 * @param int $booking_id gg_bookings.id.
+	 */
+	public function on_booking_reinstated( $booking_id ): void {
+		global $wpdb;
+
+		$booking_id = (int) $booking_id;
+		if ( $booking_id <= 0 ) {
+			return;
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$session_id = (int) $wpdb->get_var( $wpdb->prepare(
+			'SELECT session_id FROM %i WHERE id = %d',
+			DbTables::bookings(),
+			$booking_id
+		) );
+
+		if ( $session_id > 0 ) {
+			$this->maybe_create_meeting( $session_id, $booking_id, 1 );
+		}
 	}
 
 	/**

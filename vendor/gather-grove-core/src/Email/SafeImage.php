@@ -61,13 +61,40 @@ final class SafeImage {
 	 * has to change with it or every already-converted image keeps its bug
 	 * forever. The v1 rows are harmless orphans.
 	 */
-	private const META_KEY = '_gg_email_safe_url_v2';
+	private const META_KEY = '_gg_email_safe_url_v3';
 
 	/**
-	 * 🔑 Twice the 520px content region of an email body, for retina. Bigger is
-	 * only bytes: inboxes still meter attachments, and so do phones.
+	 * 🔑 Twice the 600px email card, for retina — phones and Retina Macs draw
+	 * every CSS pixel with two. It was 1040 (twice the 520px text column),
+	 * which stopped being the widest an image gets once Pulse let a picture
+	 * bleed to the card's edge: a full-bleed image was stretched 15% on every
+	 * phone, on top of the encode below.
 	 */
-	private const MAX_WIDTH = 1040;
+	private const MAX_WIDTH = 1200;
+
+	/**
+	 * JPEG quality for the email copy.
+	 *
+	 * 🚨 **82 was fine for photographs and visibly wrong for everything a
+	 * studio actually sends.** Newsletters are mostly Canva exports: flat
+	 * colour, fine lines and lettering. At 82 JPEG rings around every letter,
+	 * and the source had usually been through a lossy WebP pass already, so
+	 * the artefacts stacked. Inspire Roots' newsletter flyers read "not as
+	 * crisp as Canva" for exactly this reason (2026-09-27). 90 removes the
+	 * ringing for roughly +40% bytes — still well under a megabyte for a
+	 * full-page flyer at 1200px.
+	 */
+	private const JPEG_QUALITY = 90;
+
+	/**
+	 * The suffix on the generated copy's filename.
+	 *
+	 * ⚠ **Changed with `META_KEY`, never reused.** A copy re-encoded under the
+	 * old name keeps the old URL, and Gmail's image proxy caches by URL — so a
+	 * better file behind the same address would keep serving the old one to
+	 * exactly the inboxes that matter. A new name is a new URL.
+	 */
+	private const SUFFIX = 'ggemail-1200';
 
 	/**
 	 * Returns a URL safe to put in an `<img src>` in an email.
@@ -80,8 +107,12 @@ final class SafeImage {
 	 * @param string $url Any image URL.
 	 */
 	public static function url( string $url ): string {
-		if ( '' === $url || ! self::is_unsafe( $url ) ) {
+		if ( '' === $url ) {
 			return $url;
+		}
+
+		if ( ! self::is_unsafe( $url ) ) {
+			return self::bounded( $url );
 		}
 
 		// ⚠ Guards the LOOKUP, not the method. An early return here would skip
@@ -171,6 +202,40 @@ final class SafeImage {
 		);
 	}
 
+	/**
+	 * A drawable image, bounded to what an email can use.
+	 *
+	 * 🚨 **A safe format is not a safe size.** A studio that keeps its Canva
+	 * PNG — which is the point of exempting newsletter uploads from WebP
+	 * conversion — would otherwise mail the untouched 2318×3000, 4 MB export
+	 * to every member, once per image. Anything wider than `MAX_WIDTH` gets
+	 * the same bounded copy an unsafe image does, made from the same untouched
+	 * source.
+	 *
+	 * ⚠ Only for this site's own media library. A file that is not an
+	 * attachment has nowhere to remember its copy, and writing an orphan beside
+	 * it on every render would be worse than sending it as it is.
+	 */
+	private static function bounded( string $url ): string {
+		$size = self::measure( $url );
+
+		if ( null === $size || $size[0] <= self::MAX_WIDTH ) {
+			return $url;
+		}
+
+		$attachment_id = function_exists( 'attachment_url_to_postid' )
+			? attachment_url_to_postid( $url )
+			: 0;
+
+		if ( $attachment_id < 1 ) {
+			return $url;
+		}
+
+		$safe = self::for_attachment( $attachment_id );
+
+		return '' !== $safe ? $safe : $url;
+	}
+
 	private static function is_unsafe( string $url ): bool {
 		$path = (string) wp_parse_url( $url, PHP_URL_PATH );
 
@@ -216,7 +281,7 @@ final class SafeImage {
 			return $cached;
 		}
 
-		$made = self::make_jpeg( $attachment_id );
+		$made = self::make_copy( $attachment_id );
 
 		if ( '' === $made ) {
 			return '';
@@ -245,7 +310,7 @@ final class SafeImage {
 	 * pass. Falls back to the attached file when there is no separate original,
 	 * which is the case for anything genuinely uploaded as WebP.
 	 */
-	private static function make_jpeg( int $attachment_id ): string {
+	private static function make_copy( int $attachment_id ): string {
 		$source = wp_get_original_image_path( $attachment_id );
 
 		if ( ! is_string( $source ) || ! file_exists( $source ) ) {
@@ -268,11 +333,15 @@ final class SafeImage {
 			$editor->resize( self::MAX_WIDTH, null, false );
 		}
 
-		$editor->set_quality( 82 );
+		$editor->set_quality( self::JPEG_QUALITY );
 
 		$transparent = self::has_alpha( $source );
 		$extension   = $transparent ? 'png' : 'jpg';
 		$mime        = $transparent ? 'image/png' : 'image/jpeg';
+
+		if ( ! $transparent ) {
+			self::full_colour_detail( $editor );
+		}
 
 		// 🚨 The destination is named and the mime is forced. A save with a null
 		// filename routes straight back through whatever
@@ -280,7 +349,7 @@ final class SafeImage {
 		// the first place, and this method would cheerfully write a `.webp`
 		// called email-safe. Naming the file and asking for a mime explicitly is
 		// what makes that impossible.
-		$target = $editor->generate_filename( 'ggemail', null, $extension );
+		$target = $editor->generate_filename( self::SUFFIX, null, $extension );
 		$saved  = $editor->save( $target, $mime );
 
 		if ( is_wp_error( $saved ) || empty( $saved['path'] ) ) {
@@ -294,6 +363,41 @@ final class SafeImage {
 		}
 
 		return $uploads['baseurl'] . substr( (string) $saved['path'], strlen( (string) $uploads['basedir'] ) );
+	}
+
+	/**
+	 * Keeps every pixel's colour in the JPEG, not one per 2×2 block.
+	 *
+	 * 🔑 **Chroma subsampling is what blurs coloured lettering.** JPEG's
+	 * default (4:2:0) stores colour at quarter resolution — invisible in a
+	 * photograph, and exactly the soft green-on-cream edge a Canva headline
+	 * gets. 4:4:4 keeps it sharp.
+	 *
+	 * ⚠ Imagick only, and best effort. `WP_Image_Editor` exposes quality but
+	 * not sampling, so this reaches the editor's own `Imagick` through a bound
+	 * closure. GD cannot do 4:4:4 at all; there the copy is simply 4:2:0, as
+	 * before. Nothing here may stop an email going out.
+	 *
+	 * @param object $editor A `WP_Image_Editor`.
+	 */
+	private static function full_colour_detail( object $editor ): void {
+		if ( ! class_exists( '\\WP_Image_Editor_Imagick' ) || ! $editor instanceof \WP_Image_Editor_Imagick ) {
+			return;
+		}
+
+		try {
+			\Closure::bind(
+				function (): void {
+					if ( $this->image instanceof \Imagick ) {
+						$this->image->setSamplingFactors( array( '1x1', '1x1', '1x1' ) );
+					}
+				},
+				$editor,
+				\WP_Image_Editor_Imagick::class
+			)();
+		} catch ( \Throwable $e ) {
+			unset( $e );
+		}
 	}
 
 	/**

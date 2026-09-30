@@ -200,10 +200,10 @@ final class AutomationType {
 				'client_pref_group' => null,
 			],
 			self::CLASS_UNDER_ENROLLED_ALERT => [
-				'label'             => __( 'Class Under-Enrolled Alert (Admin)', 'gather-grove-booking' ),
-				'description'       => __( 'Sent when a session is approaching with fewer than the configured minimum bookings.', 'gather-grove-booking' ),
+				'label'             => __( 'Low Sign-ups Alert (Instructor + Admin)', 'gather-grove-booking' ),
+				'description'       => __( 'Tells the instructor and the studio admin when a class is coming up and not enough people have signed up to reach its minimum. One email per class date, sent a set number of days before. Staff only — students never see it.', 'gather-grove-booking' ),
 				'class'             => 'operational',
-				'audience'          => 'admin',
+				'audience'          => 'staff',
 				'per_class'         => true,
 				'default_enabled'   => false,
 				'force_send'        => false,

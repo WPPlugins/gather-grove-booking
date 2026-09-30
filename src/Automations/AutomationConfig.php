@@ -3,6 +3,12 @@
  * Configuration resolver for automation behaviour at dispatch time.
  *
  * Resolution precedence (per spec):
+ *   0. Covered (1.206.0, rule 176) — another plugin (Pulse) sends this type
+ *      through the core message registry right now. Beats everything below:
+ *      `enabled` is false with source 'covered', and no per-class "On" can
+ *      re-enable it. Stored settings are NOT touched — `configured_enabled`
+ *      still reports what the studio chose, and Booking sends again the
+ *      moment the cover goes inactive or the type is handed back.
  *   1. Per-class post meta on the resolved class (only when class_id is
  *      provided AND the type is per_class-eligible).
  *   2. Global setting in SettingsManager under notifications.automated.{type}.
@@ -31,16 +37,23 @@ final class AutomationConfig {
 	 *
 	 * Units depend on the type:
 	 *   - hours:   post_class_followup, pre_class_prep, pre_class_roster,
-	 *              review_request, class_under_enrolled_alert
+	 *              review_request
 	 *   - days:    inactivity_winback, package_expiring_soon,
 	 *              membership_renewal_reminder, comeback_welcome
 	 *   - minutes: (none currently)
 	 *   - count:   class_full_alert (capacity %), milestone_class_count
 	 *              (uses fixed milestones), class_under_enrolled_alert
-	 *              (booking floor)
+	 *              (fallback minimum)
 	 *
 	 * Types not in this map have no delay control surfaced in the UI
 	 * (e.g. immediate sends like session_changed).
+	 *
+	 * class_under_enrolled_alert has NO `delay` here since 1.209.0 (rule 179):
+	 * its lead time is `lead_days`, in days BEFORE the session, owned by
+	 * Services\LowSignups — which also reads the legacy hours `delay` a site
+	 * may have stored. A type listed here without a `delay` never resolves
+	 * one, so the old hours value can't surface as a generic "Trigger after"
+	 * field (types not listed at all keep reading a stored delay).
 	 */
 	private const DEFAULT_VALUES = [
 		AutomationType::POST_CLASS_FOLLOWUP         => [ 'delay' => 3,  'unit' => 'hours' ],
@@ -51,7 +64,7 @@ final class AutomationConfig {
 		AutomationType::PRE_CLASS_PREP              => [ 'delay' => 48, 'unit' => 'hours' ],
 		AutomationType::PRE_CLASS_ROSTER            => [ 'delay' => 60, 'unit' => 'minutes' ],
 		AutomationType::CLASS_FULL_ALERT            => [ 'delay' => 80, 'unit' => 'percent' ],
-		AutomationType::CLASS_UNDER_ENROLLED_ALERT  => [ 'delay' => 24, 'unit' => 'hours', 'min_bookings' => 3 ],
+		AutomationType::CLASS_UNDER_ENROLLED_ALERT  => [ 'min_bookings' => 3 ],
 		AutomationType::COMEBACK_WELCOME            => [ 'delay' => 60, 'unit' => 'days'  ],
 		AutomationType::REVIEW_REQUEST              => [ 'delay' => 4,  'unit' => 'hours', 'after_count' => 3 ],
 		// Days BEFORE grace_until the ending-soon warning fires (spec §7a).
@@ -65,8 +78,14 @@ final class AutomationConfig {
 	 * Resolves the runtime config for an automation type, optionally scoped
 	 * to a class for per-class overrides.
 	 *
+	 * `enabled` is the EFFECTIVE answer (false while covered); settings UIs
+	 * that render the studio's own switch read `configured_enabled`, so
+	 * saving the form while a cover is active never writes "off".
+	 *
 	 * @return array{
 	 *   enabled: bool,
+	 *   configured_enabled: bool,
+	 *   covered: bool,
 	 *   delay:   int|null,
 	 *   unit:    string|null,
 	 *   class:   string,
@@ -80,7 +99,9 @@ final class AutomationConfig {
 		$meta = AutomationType::get( $type );
 		if ( null === $meta ) {
 			return [
-				'enabled'    => false,
+				'enabled'            => false,
+				'configured_enabled' => false,
+				'covered'            => false,
 				'delay'      => null,
 				'unit'       => null,
 				'class'      => 'marketing',
@@ -103,13 +124,16 @@ final class AutomationConfig {
 		}
 
 		$default_values = self::DEFAULT_VALUES[ $type ] ?? [];
+		// A type listed WITHOUT a delay has none by design (rule 179) — never
+		// resolve a stored one. Unlisted types keep reading whatever is stored.
+		$has_delay      = ! isset( self::DEFAULT_VALUES[ $type ] ) || array_key_exists( 'delay', $default_values );
 		$delay          = $default_values['delay'] ?? null;
 		$unit           = $default_values['unit']  ?? null;
 		$source['delay'] = 'default';
 		$extras          = $default_values;
 		unset( $extras['delay'], $extras['unit'] );
 
-		$global_delay = SettingsManager::get( 'automations.' . $type . '.delay', null );
+		$global_delay = $has_delay ? SettingsManager::get( 'automations.' . $type . '.delay', null ) : null;
 		if ( null !== $global_delay && '' !== $global_delay ) {
 			$delay           = (int) $global_delay;
 			$source['delay'] = 'global';
@@ -140,15 +164,26 @@ final class AutomationConfig {
 				$source['enabled']  = 'class_override';
 			}
 
-			$meta_delay = (string) get_post_meta( $class_id, $meta_delay_key, true );
+			$meta_delay = $has_delay ? (string) get_post_meta( $class_id, $meta_delay_key, true ) : '';
 			if ( '' !== $meta_delay && is_numeric( $meta_delay ) ) {
 				$delay           = (int) $meta_delay;
 				$source['delay'] = 'class_override';
 			}
 		}
 
+		// Layer 0 — covered by another plugin through the message registry
+		// (rule 176). Last, so it outranks the per-class override too.
+		$configured = $enabled;
+		$covered    = MessageHandshake::is_covered( $type );
+		if ( $covered ) {
+			$enabled           = false;
+			$source['enabled'] = 'covered';
+		}
+
 		return [
-			'enabled'    => $enabled,
+			'enabled'            => $enabled,
+			'configured_enabled' => $configured,
+			'covered'            => $covered,
 			'delay'      => is_int( $delay ) ? $delay : null,
 			'unit'       => is_string( $unit ) ? $unit : null,
 			'class'      => (string) $meta['class'],

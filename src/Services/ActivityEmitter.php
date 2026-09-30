@@ -499,12 +499,56 @@ final class ActivityEmitter {
 					$context['category']   = $slugs[0];
 					$context['categories'] = $slugs;
 				}
+
+				// 1.207.0: the assigned categories AND every ancestor, so a
+				// subscriber matching "Ceramics" also sees a class filed
+				// under Ceramics › Wheel Throwing (same cascade as rule 170).
+				$tree = self::category_tree( $cats );
+				if ( $tree ) {
+					$context['category_tree'] = $tree;
+				}
 			}
 		}
 
 		self::$session_context_cache[ $session_id ] = $context;
 
 		return $context;
+	}
+
+	/**
+	 * Slugs of the given ggrove_class_category terms plus every ancestor of
+	 * each — assigned terms first, then ancestors nearest-first, deduped.
+	 *
+	 * @param array<int, object> $terms Terms from get_the_terms().
+	 * @return list<string>
+	 */
+	public static function category_tree( array $terms ): array {
+		$slugs = [];
+		$ids   = [];
+
+		foreach ( $terms as $term ) {
+			$slug = (string) ( $term->slug ?? '' );
+			if ( '' !== $slug ) {
+				$slugs[] = $slug;
+			}
+			$ids[] = (int) ( $term->term_id ?? 0 );
+		}
+
+		if ( function_exists( 'get_ancestors' ) && function_exists( 'get_term' ) ) {
+			foreach ( $ids as $term_id ) {
+				if ( $term_id <= 0 ) {
+					continue;
+				}
+				foreach ( (array) get_ancestors( $term_id, 'ggrove_class_category', 'taxonomy' ) as $ancestor_id ) {
+					$ancestor = get_term( (int) $ancestor_id, 'ggrove_class_category' );
+					if ( is_object( $ancestor ) && isset( $ancestor->slug ) && '' !== (string) $ancestor->slug ) {
+						$slugs[] = (string) $ancestor->slug;
+					}
+				}
+			}
+		}
+
+		return array_values( array_unique( $slugs ) );
 	}
 
 	/**

@@ -132,9 +132,10 @@ final class DemoDataService {
 			$wpdb->query(
 				$wpdb->prepare(
 					'UPDATE %i
-					 SET seats_taken = GREATEST( 0, seats_taken - %d ), updated_at = UTC_TIMESTAMP()
+					 SET seats_taken = CASE WHEN seats_taken > %d THEN seats_taken - %d ELSE 0 END, updated_at = UTC_TIMESTAMP()
 					 WHERE id = %d',
 					DbTables::sessions(),
+					max( 1, (int) $b->group_size ),
 					max( 1, (int) $b->group_size ),
 					(int) $b->session_id
 				)

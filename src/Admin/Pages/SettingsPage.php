@@ -21,7 +21,10 @@ use GatherGrove\Booking\Admin\Settings\AutomationSettings;
 use GatherGrove\Booking\Admin\Settings\SettingsCapabilities;
 use GatherGrove\Booking\Automations\AutomationConfig;
 use GatherGrove\Booking\Automations\AutomationType;
+use GatherGrove\Booking\Automations\MessageHandshake;
+use GatherGrove\Booking\Admin\MessageHandoverAction;
 use GatherGrove\Booking\Services\BirthdayMonth;
+use GatherGrove\Booking\Services\LowSignups;
 
 final class SettingsPage {
 
@@ -157,27 +160,37 @@ final class SettingsPage {
 			</nav>
 
 			<?php if ( 'email' === $active_tab ) : ?>
+			<?php
+			// ?subtab= opens a sub-tab directly (1.206.0 — Pulse's "Manage"
+			// links and the hand-over redirect land on Automated).
+			// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only sub-tab selection.
+			$email_subtab = isset( $_GET['subtab'] ) ? sanitize_key( wp_unslash( $_GET['subtab'] ) ) : 'style';
+			if ( ! in_array( $email_subtab, [ 'style', 'templates', 'automated' ], true ) ) {
+				$email_subtab = 'style';
+			}
+			$subtab_labels = [
+				'style'     => __( 'Style', 'gather-grove-booking' ),
+				'templates' => __( 'Templates', 'gather-grove-booking' ),
+				'automated' => __( 'Automated', 'gather-grove-booking' ),
+			];
+			?>
 
 			<div id="gg-booking-email-settings-wrap">
 
 				<!-- Sub-tab nav -->
 				<div class="gg-booking-email-subtabs">
-					<button type="button" class="gg-booking-email-subtab gg-booking-email-subtab--active" data-panel="style">
-						<?php esc_html_e( 'Style', 'gather-grove-booking' ); ?>
+					<?php foreach ( $subtab_labels as $subtab_id => $subtab_label ) : ?>
+					<button type="button" class="gg-booking-email-subtab<?php echo $email_subtab === $subtab_id ? ' gg-booking-email-subtab--active' : ''; ?>" data-panel="<?php echo esc_attr( $subtab_id ); ?>">
+						<?php echo esc_html( $subtab_label ); ?>
 					</button>
-					<button type="button" class="gg-booking-email-subtab" data-panel="templates">
-						<?php esc_html_e( 'Templates', 'gather-grove-booking' ); ?>
-					</button>
-					<button type="button" class="gg-booking-email-subtab" data-panel="automated">
-						<?php esc_html_e( 'Automated', 'gather-grove-booking' ); ?>
-					</button>
+					<?php endforeach; ?>
 				</div>
 
 				<form method="post" action="options.php" id="gg-booking-email-settings-form">
 					<?php settings_fields( 'gather_grove_email' ); ?>
 
 					<!-- ── Style panel ── -->
-					<div id="gg-booking-email-panel-style" class="gg-booking-email-panel">
+					<div id="gg-booking-email-panel-style" class="gg-booking-email-panel"<?php echo 'style' !== $email_subtab ? ' style="display:none;"' : ''; ?>>
 						<div class="gg-booking-email-two-col">
 
 							<div class="gg-booking-email-fields-col">
@@ -210,7 +223,7 @@ final class SettingsPage {
 					</div><!-- /style panel -->
 
 					<!-- ── Templates panel ── -->
-					<div id="gg-booking-email-panel-templates" class="gg-booking-email-panel" style="display:none;">
+					<div id="gg-booking-email-panel-templates" class="gg-booking-email-panel"<?php echo 'templates' !== $email_subtab ? ' style="display:none;"' : ''; ?>>
 						<div class="gg-booking-email-two-col">
 
 							<div class="gg-booking-email-fields-col">
@@ -255,13 +268,21 @@ final class SettingsPage {
 										|| '' !== $cta_label || '' !== $cta_url
 									);
 									$base_name  = 'gather_grove_email[templates][' . $key . ']';
+									// Rule 180: while Pulse → Messages manages this email's
+									// wording, the fields are shown read-only and NOT posted
+									// (disabled) — the sanitizer carries the stored row.
+									$gg_msg_id      = \GatherGrove\Booking\Automations\MessageCatalog::id_for_template( (string) $key );
+									$gg_managed_url = null !== $gg_msg_id ? \GatherGrove\Booking\Automations\MessageHandshake::managed_url( $gg_msg_id ) : null;
 								?>
-								<details class="gg-booking-template-accordion">
+								<details id="<?php echo esc_attr( 'gg-tpl-row-' . $key ); ?>" class="gg-booking-template-accordion<?php echo null !== $gg_managed_url ? ' gg-booking-template-accordion--managed' : ''; ?>">
 									<summary>
 										<span class="gg-booking-template-accordion__label">
 											<?php echo esc_html( $info['label'] ); ?>
 											<?php if ( $has_custom ) : ?>
 												<span class="gg-booking-template-customized-badge"><?php esc_html_e( 'Customized', 'gather-grove-booking' ); ?></span>
+											<?php endif; ?>
+											<?php if ( null !== $gg_managed_url ) : ?>
+												<span class="gg-booking-template-customized-badge"><?php esc_html_e( 'Managed in Pulse', 'gather-grove-booking' ); ?></span>
 											<?php endif; ?>
 										</span>
 										<span class="gg-booking-template-accordion__actions">
@@ -273,6 +294,12 @@ final class SettingsPage {
 										</span>
 									</summary>
 									<div class="gg-booking-template-accordion__body">
+										<?php if ( null !== $gg_managed_url ) : ?>
+										<p class="gg-booking-mb-3">
+											<?php esc_html_e( 'The wording of this email is managed in Pulse → Messages. It is shown here read-only.', 'gather-grove-booking' ); ?>
+											<a href="<?php echo esc_url( $gg_managed_url ); ?>"><?php esc_html_e( 'Edit in Pulse →', 'gather-grove-booking' ); ?></a>
+										</p>
+										<?php endif; ?>
 
 										<label class="gg-booking-template-label">
 											<?php esc_html_e( 'Subject Line', 'gather-grove-booking' ); ?>
@@ -281,7 +308,7 @@ final class SettingsPage {
 											   name="<?php echo esc_attr( $base_name . '[subject]' ); ?>"
 											   value="<?php echo esc_attr( $subject ); ?>"
 											   placeholder="<?php echo esc_attr( (string) ( $info['subject'] ?? '' ) ); ?>"
-											   class="regular-text gg-booking-template-input">
+											   class="regular-text gg-booking-template-input"<?php disabled( null !== $gg_managed_url ); ?>>
 
 										<label class="gg-booking-template-label gg-booking-template-label--spaced">
 											<?php esc_html_e( 'Heading', 'gather-grove-booking' ); ?>
@@ -290,7 +317,7 @@ final class SettingsPage {
 											   name="<?php echo esc_attr( $base_name . '[heading]' ); ?>"
 											   value="<?php echo esc_attr( $heading ); ?>"
 											   placeholder="<?php echo esc_attr( (string) ( $info['heading'] ?? '' ) ); ?>"
-											   class="regular-text gg-booking-template-input">
+											   class="regular-text gg-booking-template-input"<?php disabled( null !== $gg_managed_url ); ?>>
 
 										<label class="gg-booking-template-label gg-booking-template-label--spaced">
 											<?php esc_html_e( 'Intro Paragraph', 'gather-grove-booking' ); ?>
@@ -298,7 +325,7 @@ final class SettingsPage {
 										<textarea name="<?php echo esc_attr( $base_name . '[body]' ); ?>"
 												  rows="3"
 												  placeholder="<?php echo esc_attr( (string) ( $info['body'] ?? '' ) ); ?>"
-												  class="gg-booking-template-textarea"><?php echo esc_textarea( $body ); ?></textarea>
+												  class="gg-booking-template-textarea"<?php disabled( null !== $gg_managed_url ); ?>><?php echo esc_textarea( $body ); ?></textarea>
 
 										<label class="gg-booking-template-label gg-booking-template-label--spaced">
 											<?php esc_html_e( 'Extra Info / Notice', 'gather-grove-booking' ); ?>
@@ -307,7 +334,7 @@ final class SettingsPage {
 												  rows="3"
 												  placeholder="<?php echo esc_attr( $is_notice ? '' : (string) ( $info['extra_info'] ?? '' ) ); ?>"
 												  <?php echo $is_notice ? 'data-gg-notice-default="' . esc_attr( \GatherGrove\Booking\Admin\Settings\EmailSettings::default_notice( (string) $key ) ) . '"' : ''; ?>
-												  class="gg-booking-template-textarea"><?php echo esc_textarea( $extra_info ); ?></textarea>
+												  class="gg-booking-template-textarea"<?php disabled( null !== $gg_managed_url ); ?>><?php echo esc_textarea( $extra_info ); ?></textarea>
 										<p class="description gg-booking-template-hint">
 											<?php if ( $is_notice ) : ?>
 												<?php esc_html_e( 'This box is on by default with the text above. Edit it to say it your way, or clear it and save to hide the box.', 'gather-grove-booking' ); ?>
@@ -322,7 +349,7 @@ final class SettingsPage {
 										<textarea name="<?php echo esc_attr( $base_name . '[signoff]' ); ?>"
 												  rows="2"
 												  placeholder="<?php echo esc_attr( (string) ( $info['signoff'] ?? '' ) ); ?>"
-												  class="gg-booking-template-textarea"><?php echo esc_textarea( $signoff ); ?></textarea>
+												  class="gg-booking-template-textarea"<?php disabled( null !== $gg_managed_url ); ?>><?php echo esc_textarea( $signoff ); ?></textarea>
 
 										<?php if ( $has_cta ) : ?>
 										<div class="gg-booking-template-cta-grid">
@@ -334,7 +361,7 @@ final class SettingsPage {
 													   name="<?php echo esc_attr( $base_name . '[cta_label]' ); ?>"
 													   value="<?php echo esc_attr( $cta_label ); ?>"
 													   placeholder="<?php echo esc_attr( (string) ( $info['cta_label'] ?? '' ) ); ?>"
-													   class="gg-booking-template-input">
+													   class="gg-booking-template-input"<?php disabled( null !== $gg_managed_url ); ?>>
 											</div>
 											<div>
 												<label class="gg-booking-template-label">
@@ -344,7 +371,7 @@ final class SettingsPage {
 													   name="<?php echo esc_attr( $base_name . '[cta_url]' ); ?>"
 													   value="<?php echo esc_attr( $cta_url ); ?>"
 													   placeholder="<?php esc_attr_e( 'leave blank to use default', 'gather-grove-booking' ); ?>"
-													   class="gg-booking-template-input">
+													   class="gg-booking-template-input"<?php disabled( null !== $gg_managed_url ); ?>>
 											</div>
 										</div>
 										<p class="description gg-booking-template-cta-hint">
@@ -357,7 +384,7 @@ final class SettingsPage {
 											<code><?php echo esc_html( (string) ( $info['placeholders'] ?? '' ) ); ?></code>
 										</p>
 
-										<?php if ( $has_custom ) : ?>
+										<?php if ( $has_custom && null === $gg_managed_url ) : ?>
 										<p class="gg-booking-mt-2">
 											<a href="#" class="gg-booking-template-reset-content" data-key="<?php echo esc_attr( $key ); ?>">
 												<?php esc_html_e( 'Reset to defaults', 'gather-grove-booking' ); ?>
@@ -394,7 +421,7 @@ final class SettingsPage {
 				</form>
 
 				<!-- ── Automated panel (separate form — distinct option group) ── -->
-				<div id="gg-booking-email-panel-automated" class="gg-booking-email-panel" style="display:none;">
+				<div id="gg-booking-email-panel-automated" class="gg-booking-email-panel"<?php echo 'automated' !== $email_subtab ? ' style="display:none;"' : ''; ?>>
 					<?php $this->render_automated_panel(); ?>
 				</div>
 
@@ -450,6 +477,8 @@ final class SettingsPage {
 		?>
 		<div class="gg-booking-automations-panel">
 
+			<?php $this->render_handover_notice(); ?>
+
 			<form method="post" action="options.php" id="gg-booking-automations-form">
 				<?php settings_fields( AutomationSettings::OPTION_NAME ); ?>
 
@@ -500,9 +529,21 @@ final class SettingsPage {
 		$resolved = AutomationConfig::resolve( $type );
 		$row      = is_array( $stored[ $type ] ?? null ) ? $stored[ $type ] : [];
 
+		// The studio's own switch — never the effective (covered) answer, or
+		// saving this form while Pulse sends the email would write "off".
 		$enabled = isset( $row['enabled'] )
 			? (int) $row['enabled'] === 1
-			: (bool) $resolved['enabled'];
+			: (bool) $resolved['configured_enabled'];
+
+		// Message registry (rule 176): does another plugin have a version?
+		$handover    = self::handover_state( $type );
+		$is_covered  = 'covered' === $handover['state'];
+
+		// Rule 180: Pulse → Messages manages this email's on/off. The switch
+		// is read-only here and the hidden field re-posts the STORED value,
+		// so saving this form (delay, extras) never flips it.
+		$managed_url = MessageHandshake::managed_url( $type );
+		$stored_on   = isset( $row['enabled'] ) ? 1 === (int) $row['enabled'] : (bool) $resolved['configured_enabled'];
 
 		$delay = isset( $row['delay'] ) && '' !== $row['delay']
 			? (int) $row['delay']
@@ -517,11 +558,18 @@ final class SettingsPage {
 		$name_prefix = AutomationSettings::OPTION_NAME . '[' . $type . ']';
 		$id_prefix   = 'gg_auto_' . $type;
 		?>
-		<details class="gg-booking-template-accordion gg-booking-automation-row"<?php echo $enabled ? ' open' : ''; ?>>
+		<details id="<?php echo esc_attr( 'gg-auto-row-' . $type ); ?>" class="gg-booking-template-accordion gg-booking-automation-row"<?php echo ( $enabled || 'none' !== $handover['state'] ) ? ' open' : ''; ?>>
 			<summary>
 				<span class="gg-booking-template-accordion__label">
 					<?php echo esc_html( (string) $meta['label'] ); ?>
-					<?php if ( $enabled ) : ?>
+					<?php if ( $is_covered ) : ?>
+						<span class="gg-booking-template-customized-badge">
+							<?php
+							/* translators: %s: the plugin that sends this email instead, e.g. "Pulse". */
+							echo esc_html( sprintf( __( 'Sent by %s', 'gather-grove-booking' ), $handover['plugin_name'] ) );
+							?>
+						</span>
+					<?php elseif ( $enabled ) : ?>
 						<span class="gg-booking-template-customized-badge"><?php esc_html_e( 'Enabled', 'gather-grove-booking' ); ?></span>
 					<?php endif; ?>
 				</span>
@@ -544,6 +592,35 @@ final class SettingsPage {
 					<?php echo esc_html( (string) $meta['description'] ); ?>
 				</p>
 
+				<?php $this->render_handover_box( $type, $handover, $id_prefix ); ?>
+
+				<?php if ( $is_covered ) : ?>
+				<?php // Inert while covered: the hidden field re-saves the studio's own choice unchanged. ?>
+				<label class="gg-booking-inline-label gg-booking-muted">
+					<input type="hidden" name="<?php echo esc_attr( $name_prefix . '[enabled]' ); ?>" value="<?php echo $enabled ? '1' : '0'; ?>">
+					<input type="checkbox"
+						   id="<?php echo esc_attr( $id_prefix . '_enabled' ); ?>"
+						   value="1"
+						   disabled
+						   aria-describedby="<?php echo esc_attr( $id_prefix . '_handover' ); ?>"
+						   <?php checked( $enabled ); ?>>
+					<span><?php esc_html_e( 'Enabled in Booking', 'gather-grove-booking' ); ?></span>
+				</label>
+				<?php elseif ( null !== $managed_url ) : ?>
+				<label class="gg-booking-inline-label gg-booking-muted">
+					<input type="hidden" name="<?php echo esc_attr( $name_prefix . '[enabled]' ); ?>" value="<?php echo $stored_on ? '1' : '0'; ?>">
+					<input type="checkbox"
+						   id="<?php echo esc_attr( $id_prefix . '_enabled' ); ?>"
+						   value="1"
+						   disabled
+						   <?php checked( $stored_on ); ?>>
+					<span><?php esc_html_e( 'Enabled', 'gather-grove-booking' ); ?></span>
+				</label>
+				<p class="description gg-booking-template-hint">
+					<?php esc_html_e( 'Switched on and off in Pulse → Messages, where its wording is edited too. Timing and the other settings below stay here.', 'gather-grove-booking' ); ?>
+					<a href="<?php echo esc_url( $managed_url ); ?>"><?php esc_html_e( 'Open in Pulse →', 'gather-grove-booking' ); ?></a>
+				</p>
+				<?php else : ?>
 				<label class="gg-booking-inline-label">
 					<input type="hidden" name="<?php echo esc_attr( $name_prefix . '[enabled]' ); ?>" value="0">
 					<input type="checkbox"
@@ -553,6 +630,7 @@ final class SettingsPage {
 						   <?php checked( $enabled ); ?>>
 					<span><?php esc_html_e( 'Enabled', 'gather-grove-booking' ); ?></span>
 				</label>
+				<?php endif; ?>
 
 				<?php if ( $has_delay ) : ?>
 				<p class="gg-booking-my-2">
@@ -589,6 +667,10 @@ final class SettingsPage {
 					<?php $this->render_birthday_timing( $name_prefix, $id_prefix, $row ); ?>
 				<?php endif; ?>
 
+				<?php if ( AutomationType::CLASS_UNDER_ENROLLED_ALERT === $type ) : ?>
+					<?php $this->render_low_signups_settings( $name_prefix, $id_prefix ); ?>
+				<?php endif; ?>
+
 				<?php if ( ! empty( $meta['per_class'] ) ) : ?>
 				<p class="description gg-booking-template-hint gg-booking-muted">
 					<?php esc_html_e( 'This automation can be overridden per class on the Class edit screen.', 'gather-grove-booking' ); ?>
@@ -597,6 +679,222 @@ final class SettingsPage {
 
 			</div>
 		</details>
+		<?php
+	}
+
+	/**
+	 * Where an automation stands in the message registry (rule 176).
+	 *
+	 * state: 'none' (no registry / no cover), 'inactive' (a cover exists but
+	 * is switched off — Booking sends), 'covered' (the cover sends), or
+	 * 'handed_back' (a cover is active but the studio kept Booking's).
+	 *
+	 * @return array{state:string, plugin_name:string, label:string, manage_url:string}
+	 */
+	public static function handover_state( string $type ): array {
+		$out   = [
+			'state'       => 'none',
+			'plugin_name' => '',
+			'label'       => '',
+			'manage_url'  => '',
+		];
+		$entry = MessageHandshake::entry( $type );
+		$cover = is_array( $entry['cover'] ?? null ) ? $entry['cover'] : null;
+		if ( null === $cover ) {
+			return $out;
+		}
+
+		$out['plugin_name'] = ucwords( str_replace( [ '-', '_' ], ' ', (string) $cover['plugin'] ) );
+		$out['label']       = (string) ( $cover['label'] ?? '' );
+		$out['manage_url']  = (string) ( $cover['manage_url'] ?? '' );
+
+		if ( empty( $cover['active'] ) ) {
+			$out['state'] = 'inactive';
+		} elseif ( MessageHandshake::is_handed_back( $type ) ) {
+			$out['state'] = 'handed_back';
+		} else {
+			$out['state'] = 'covered';
+		}
+		return $out;
+	}
+
+	/**
+	 * The "who sends this" box on one automation row.
+	 *
+	 * @param array{state:string, plugin_name:string, label:string, manage_url:string} $handover
+	 */
+	private function render_handover_box( string $type, array $handover, string $id_prefix ): void {
+		if ( 'none' === $handover['state'] ) {
+			return;
+		}
+
+		$plugin     = $handover['plugin_name'];
+		$manage_url = $handover['manage_url'];
+		$can_use    = MessageHandoverAction::can_use();
+		$box_id     = $id_prefix . '_handover';
+
+		if ( 'inactive' === $handover['state'] ) {
+			?>
+			<p id="<?php echo esc_attr( $box_id ); ?>" class="description gg-booking-muted gg-booking-mb-3">
+				<?php
+				/* translators: %s: the other plugin's name, e.g. "Pulse". */
+				echo esc_html( sprintf( __( '%1$s has a version of this email. Switch it on in %1$s to hand it over; until then Booking sends it.', 'gather-grove-booking' ), $plugin ) );
+				?>
+				<?php if ( '' !== $manage_url ) : ?>
+					<a href="<?php echo esc_url( $manage_url ); ?>">
+						<?php
+						/* translators: %s: the other plugin's name, e.g. "Pulse". */
+						echo esc_html( sprintf( __( 'Open in %s', 'gather-grove-booking' ), $plugin ) );
+						?>
+					</a>
+				<?php endif; ?>
+			</p>
+			<?php
+			return;
+		}
+
+		$covered = 'covered' === $handover['state'];
+		?>
+		<div id="<?php echo esc_attr( $box_id ); ?>" class="notice notice-info inline gg-booking-notice gg-booking-mb-3" role="note">
+			<p>
+				<?php if ( $covered ) : ?>
+					<strong>
+						<?php
+						if ( '' !== $handover['label'] ) {
+							/* translators: 1: the other plugin's name, e.g. "Pulse"; 2: that plugin's name for its version, e.g. "No-show follow-up automation". */
+							echo esc_html( sprintf( __( '%1$s sends this — %2$s', 'gather-grove-booking' ), $plugin, $handover['label'] ) );
+						} else {
+							/* translators: %s: the other plugin's name, e.g. "Pulse". */
+							echo esc_html( sprintf( __( '%s sends this', 'gather-grove-booking' ), $plugin ) );
+						}
+						?>
+					</strong>
+					<br>
+					<?php
+					/* translators: %s: the other plugin's name, e.g. "Pulse". */
+					echo esc_html( sprintf( __( 'Booking will not send its own copy while %s’s version is on, so nobody gets two. Your Booking switch below is kept as you left it and takes over again if that version is switched off.', 'gather-grove-booking' ), $plugin ) );
+					?>
+				<?php else : ?>
+					<strong><?php esc_html_e( 'Booking sends this.', 'gather-grove-booking' ); ?></strong>
+					<?php
+					/* translators: %s: the other plugin's name, e.g. "Pulse". */
+					echo esc_html( sprintf( __( '%s’s version is set to skip this email.', 'gather-grove-booking' ), $plugin ) );
+					?>
+				<?php endif; ?>
+			</p>
+			<p>
+				<?php if ( $covered && '' !== $manage_url ) : ?>
+					<a class="button" href="<?php echo esc_url( $manage_url ); ?>">
+						<?php
+						/* translators: %s: the other plugin's name, e.g. "Pulse". */
+						echo esc_html( sprintf( __( 'Manage in %s', 'gather-grove-booking' ), $plugin ) );
+						?>
+					</a>
+				<?php endif; ?>
+				<?php if ( $can_use ) : ?>
+					<?php if ( $covered ) : ?>
+						<a class="button" href="<?php echo esc_url( MessageHandoverAction::url( MessageHandoverAction::OP_HAND_BACK, $type ) ); ?>">
+							<?php esc_html_e( 'Send from Booking instead', 'gather-grove-booking' ); ?>
+						</a>
+					<?php else : ?>
+						<a class="button" href="<?php echo esc_url( MessageHandoverAction::url( MessageHandoverAction::OP_RELEASE, $type ) ); ?>">
+							<?php
+							/* translators: %s: the other plugin's name, e.g. "Pulse". */
+							echo esc_html( sprintf( __( 'Let %s send it', 'gather-grove-booking' ), $plugin ) );
+							?>
+						</a>
+					<?php endif; ?>
+				<?php endif; ?>
+			</p>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Result notice after a hand-over button (MessageHandoverAction).
+	 */
+	private function render_handover_notice(): void {
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only result flag set by our own redirect.
+		$result = isset( $_GET[ MessageHandoverAction::RESULT_ARG ] ) ? sanitize_key( wp_unslash( $_GET[ MessageHandoverAction::RESULT_ARG ] ) ) : '';
+		$type   = isset( $_GET['gg_type'] ) ? sanitize_key( wp_unslash( $_GET['gg_type'] ) ) : '';
+		// phpcs:enable WordPress.Security.NonceVerification.Recommended
+		$meta = AutomationType::get( $type );
+		if ( null === $meta || ! in_array( $result, [ 'handed_back', 'released' ], true ) ) {
+			return;
+		}
+		$plugin = self::handover_state( $type )['plugin_name'];
+		$plugin = '' !== $plugin ? $plugin : 'Pulse';
+		$label  = (string) $meta['label'];
+		$text   = 'handed_back' === $result
+			/* translators: %s: automation name, e.g. "No-Show Follow-Up". */
+			? sprintf( __( 'Booking sends “%s” again.', 'gather-grove-booking' ), $label )
+			/* translators: 1: automation name; 2: the other plugin's name, e.g. "Pulse". */
+			: sprintf( __( '“%1$s” is handed to %2$s while its version is on.', 'gather-grove-booking' ), $label, $plugin );
+		?>
+		<div class="notice notice-success inline gg-booking-notice" role="status">
+			<p><?php echo esc_html( $text ); ?></p>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Low sign-ups alert settings (1.209.0, rule 179): how many days ahead,
+	 * who is told, and which classes are watched. Values shown are what the
+	 * sweep will actually use (Services\LowSignups), so a legacy hours
+	 * setting shows as its converted days until the form is saved.
+	 */
+	private function render_low_signups_settings( string $name_prefix, string $id_prefix ): void {
+		$lead_days     = LowSignups::lead_days();
+		$notify        = LowSignups::notify_instructors();
+		$only_with_min = LowSignups::only_with_minimum();
+		$fallback      = LowSignups::fallback_minimum();
+		?>
+		<p class="description gg-booking-my-2">
+			<?php esc_html_e( 'How it works: each class has a Minimum Enrollment (in the class editor). When a class date is coming up and fewer people have signed up than that minimum, the instructor and the admin get one email about it, so there is time to promote it or decide whether to run it. Guests booked alongside someone count as people. It is never sent to students.', 'gather-grove-booking' ); ?>
+		</p>
+		<p class="gg-booking-my-2">
+			<label for="<?php echo esc_attr( $id_prefix . '_lead_days' ); ?>">
+				<?php esc_html_e( 'Send it this many days before the class:', 'gather-grove-booking' ); ?>
+			</label>
+			<input type="number"
+				   id="<?php echo esc_attr( $id_prefix . '_lead_days' ); ?>"
+				   name="<?php echo esc_attr( $name_prefix . '[lead_days]' ); ?>"
+				   value="<?php echo esc_attr( (string) $lead_days ); ?>"
+				   min="1" max="<?php echo esc_attr( (string) LowSignups::MAX_LEAD_DAYS ); ?>" step="1" class="small-text">
+		</p>
+		<p class="gg-booking-my-2">
+			<label class="gg-booking-inline-label">
+				<input type="hidden" name="<?php echo esc_attr( $name_prefix . '[notify_instructors]' ); ?>" value="0">
+				<input type="checkbox"
+					   id="<?php echo esc_attr( $id_prefix . '_notify_instructors' ); ?>"
+					   name="<?php echo esc_attr( $name_prefix . '[notify_instructors]' ); ?>"
+					   value="1" <?php checked( $notify ); ?>>
+				<span><?php esc_html_e( 'Also email the instructor', 'gather-grove-booking' ); ?></span>
+			</label>
+			<br>
+			<span class="description gg-booking-muted"><?php esc_html_e( 'Everyone teaching that date, including a substitute. Instructors with no email address on file are skipped. The admin always gets it.', 'gather-grove-booking' ); ?></span>
+		</p>
+		<p class="gg-booking-my-2">
+			<label class="gg-booking-inline-label">
+				<input type="hidden" name="<?php echo esc_attr( $name_prefix . '[only_with_minimum]' ); ?>" value="0">
+				<input type="checkbox"
+					   id="<?php echo esc_attr( $id_prefix . '_only_with_minimum' ); ?>"
+					   name="<?php echo esc_attr( $name_prefix . '[only_with_minimum]' ); ?>"
+					   value="1" <?php checked( $only_with_min ); ?>>
+				<span><?php esc_html_e( 'Only classes with a minimum set', 'gather-grove-booking' ); ?></span>
+			</label>
+		</p>
+		<p class="gg-booking-my-2">
+			<label for="<?php echo esc_attr( $id_prefix . '_min_bookings' ); ?>">
+				<?php esc_html_e( 'When that is off, classes without a minimum use:', 'gather-grove-booking' ); ?>
+			</label>
+			<input type="number"
+				   id="<?php echo esc_attr( $id_prefix . '_min_bookings' ); ?>"
+				   name="<?php echo esc_attr( $name_prefix . '[min_bookings]' ); ?>"
+				   value="<?php echo esc_attr( (string) $fallback ); ?>"
+				   min="1" step="1" class="small-text">
+			<?php esc_html_e( 'people', 'gather-grove-booking' ); ?>
+		</p>
 		<?php
 	}
 

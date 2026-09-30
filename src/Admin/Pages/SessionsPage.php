@@ -2243,6 +2243,11 @@ final class SessionsPage {
 			);
 		}
 
+		// Capacity / date edits move a promoted class's facts (rule 177).
+		// session_edited below fires only for material date/place changes,
+		// so a capacity edit is signalled here.
+		\GatherGrove\Booking\Integrations\Promotable\Registrar::on_session_changed( $session_id );
+
 		// Online link: the admin's own link pins this session; clearing it
 		// hands the session back to the class / facilitator / location chain.
 		// Otherwise a new instructor (their regular room) or location may

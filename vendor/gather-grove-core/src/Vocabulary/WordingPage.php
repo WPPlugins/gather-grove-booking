@@ -455,8 +455,8 @@ final class WordingPage {
 		}
 
 		// Post-save redirect flags only (no state change); notices() sanitizes them and escapes its output in notice().
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.EscapeOutput.OutputNotEscaped
-		echo self::notices( $_GET );
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		echo wp_kses_post( self::notices( $_GET ) );
 
 		echo '<p class="gg-shell-page__intro">'
 			. esc_html__( 'Make every word your members read your own. Leave a field blank to keep the wording shown in grey. Changes apply across every Gather Grove plugin — pages, emails and the member area.', 'gather-grove-core' )

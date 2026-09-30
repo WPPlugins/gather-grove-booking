@@ -11,6 +11,7 @@ namespace GatherGrove\Core\Mail;
 
 use GatherGrove\Core\Consent\Consent;
 use GatherGrove\Core\Mail\Provider\Provider;
+use GatherGrove\Core\Messages\SentTracker;
 use GatherGrove\Core\Support\Logger;
 use WP_Error;
 
@@ -72,8 +73,18 @@ final class Router {
 	/** Filter: `( string $purpose, array $atts )`. */
 	public const PURPOSE_FILTER = 'gather_grove/mail/purpose';
 
-	/** Action after an accepted send: `( string $provider_message_id, array $message, string $provider_id )`. */
+	/**
+	 * Action after an accepted send: `( string $provider_message_id, array $message, string $provider_id )`.
+	 * Fires BEFORE `wp_mail_succeeded` (since 0.69.0).
+	 */
 	public const SENT_ACTION = 'gather_grove/mail/sent';
+
+	/**
+	 * Key in a refusal's `wp_mail_failed` error data naming the provider
+	 * (`'postmark'`), so `Messages\SentTracker` can say whose refusal it was.
+	 * The rest of the data is `wp_mail()`'s arguments, as before. Since 0.70.0.
+	 */
+	public const ERROR_PROVIDER_KEY = 'gg_mail_provider';
 
 	/** How often a successful send refreshes `last_sent_at`, in seconds. */
 	private const HEALTH_INTERVAL = 300;
@@ -130,19 +141,24 @@ final class Router {
 		$message = $this->build_message( $atts );
 
 		if ( $message instanceof WP_Error ) {
-			return $this->fail( $message->get_error_message(), $atts );
+			return $this->fail( $message->get_error_message(), $atts, $provider->id() );
 		}
 
 		if ( $provider->send( $key, $message ) ) {
 			$this->note_success();
 
-			do_action( 'wp_mail_succeeded', $atts );
+			// 🚨 SENT_ACTION first (0.69.0): Messages\SentTracker adds the
+			// provider's message id to the tagged message on SENT_ACTION and
+			// announces it on `wp_mail_succeeded`. The other order announced
+			// every routed send without its provider id, so no delivery
+			// event could ever be joined to it.
 			do_action( self::SENT_ACTION, $provider->last_message_id(), $message, $provider->id() );
+			do_action( 'wp_mail_succeeded', $atts );
 
 			return true;
 		}
 
-		return $this->fail( $provider->last_send_error(), $atts );
+		return $this->fail( $provider->last_send_error(), $atts, $provider->id() );
 	}
 
 	/**
@@ -259,6 +275,14 @@ final class Router {
 				continue;
 			}
 
+			// Belt and braces (0.69.0): Messages\SentTracker strips the
+			// message tag on the `wp_mail` filter before this runs; a call
+			// that reached the router some other way still never forwards
+			// one to the provider.
+			if ( SentTracker::is_tag_header( $name ) ) {
+				continue;
+			}
+
 			switch ( strtolower( $name ) ) {
 				case 'from':
 					$out['from'] = self::sanitize_from_header( $value );
@@ -363,7 +387,7 @@ final class Router {
 	/**
 	 * @param array<string, mixed> $atts
 	 */
-	private function fail( string $reason, array $atts ): bool {
+	private function fail( string $reason, array $atts, string $provider_id = '' ): bool {
 		$reason = '' !== $reason ? $reason : __( 'The email provider did not accept the message.', 'gather-grove-core' );
 
 		$this->connection->update(
@@ -374,6 +398,10 @@ final class Router {
 		);
 
 		Logger::error( 'An email was refused by the provider.', array( 'reason' => $reason ) );
+
+		if ( '' !== $provider_id ) {
+			$atts[ self::ERROR_PROVIDER_KEY ] = $provider_id;
+		}
 
 		do_action( 'wp_mail_failed', new WP_Error( 'wp_mail_failed', $reason, $atts ) );
 

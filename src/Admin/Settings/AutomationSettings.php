@@ -9,6 +9,9 @@
  *   automations.{type}.enabled
  *   automations.{type}.delay
  *   automations.birthday_greeting.timing   ('day' | 'month', 1.178.0)
+ *   automations.class_under_enrolled_alert.{lead_days|notify_instructors|
+ *     only_with_minimum|min_bookings}      (1.209.0, rule 179 — see
+ *     Services\LowSignups; lead_days is clamped 1–60)
  *
  * The Automated sub-tab in SettingsPage renders the form against this
  * option. Subject and body still live in `gather_grove_email.templates.{type}`
@@ -69,6 +72,14 @@ final class AutomationSettings {
 		$valid = AutomationType::keys();
 		$clean = [];
 
+		// Carry-over (rule 180): a type the input does not carry keeps its
+		// stored row, and a posted row without `enabled` keeps the stored
+		// switch — so a write that names one type (AutomationSwitch is a
+		// whole-option write, but any other writer may not be) never resets
+		// the others to their defaults.
+		$stored = get_option( self::OPTION_NAME, [] );
+		$stored = is_array( $stored ) ? $stored : [];
+
 		foreach ( $input as $type => $entry ) {
 			$type = (string) $type;
 
@@ -82,8 +93,12 @@ final class AutomationSettings {
 			$row = [];
 
 			// Enabled — checkbox semantics: present + truthy → '1', absent → '0'.
+			// The form always posts a hidden 0 before the checkbox; when the
+			// key is missing altogether, the stored switch is kept.
 			if ( array_key_exists( 'enabled', $entry ) ) {
 				$row['enabled'] = $this->to_int_bool( $entry['enabled'] );
+			} elseif ( is_array( $stored[ $type ] ?? null ) && array_key_exists( 'enabled', $stored[ $type ] ) ) {
+				$row['enabled'] = $this->to_int_bool( $stored[ $type ]['enabled'] );
 			}
 
 			// Delay — accept any non-negative integer up to 10 years in days.
@@ -106,10 +121,24 @@ final class AutomationSettings {
 				'min_bookings',
 				'after_count',
 				'capacity_threshold',
+				// Low sign-ups alert (1.209.0, rule 179): lead time in days
+				// before the session, and two on/off switches (hidden 0 +
+				// checkbox 1, so both states arrive numeric).
+				'lead_days',
+				'notify_instructors',
+				'only_with_minimum',
 			];
 			foreach ( $extras_whitelist as $extra_key ) {
 				if ( isset( $entry[ $extra_key ] ) && '' !== $entry[ $extra_key ] && is_numeric( $entry[ $extra_key ] ) ) {
 					$row[ $extra_key ] = (int) $entry[ $extra_key ];
+				}
+			}
+			if ( isset( $row['lead_days'] ) ) {
+				$row['lead_days'] = max( 1, min( \GatherGrove\Booking\Services\LowSignups::MAX_LEAD_DAYS, $row['lead_days'] ) );
+			}
+			foreach ( [ 'notify_instructors', 'only_with_minimum' ] as $flag ) {
+				if ( isset( $row[ $flag ] ) ) {
+					$row[ $flag ] = $row[ $flag ] > 0 ? 1 : 0;
 				}
 			}
 
@@ -121,6 +150,12 @@ final class AutomationSettings {
 			}
 
 			if ( ! empty( $row ) ) {
+				$clean[ $type ] = $row;
+			}
+		}
+
+		foreach ( $stored as $type => $row ) {
+			if ( is_string( $type ) && in_array( $type, $valid, true ) && ! array_key_exists( $type, $input ) && is_array( $row ) && [] !== $row ) {
 				$clean[ $type ] = $row;
 			}
 		}

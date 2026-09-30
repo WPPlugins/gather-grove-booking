@@ -430,6 +430,66 @@
 			bookBtn.addEventListener( 'click', submitBooking );
 		}
 
+		// Waiver FIRST (1.205.0, #313, rule 175): details → waiver → payment.
+		// Payment controls wait behind "Continue to waiver" while one is owed;
+		// what is signed rides the first POST (see submitBooking).
+		var waiverFirst = null;
+		if ( '1' === root.getAttribute( 'data-gg-waiver-first' ) && bookPanel && window.GGWaiverFormStep && window.GGWaiverFormStep.gate ) {
+			var apptTarget = function () {
+				var r = root.querySelector( 'input[name="book_for_client_id"]:checked' );
+				return r && parseInt( r.value, 10 ) > 0 ? parseInt( r.value, 10 ) : 0;
+			};
+			var apptEmailEl = root.querySelector( '.gg-booking-appointment-guest-email' );
+			waiverFirst = window.GGWaiverFormStep.gate( {
+				root:    bookPanel,
+				form:    bookPanel,
+				anchor:  root.querySelector( '.gg-booking-appointment-payment' ) || bookBtn,
+				payment: function () {
+					return [
+						root.querySelector( '.gg-booking-appointment-payment' ),
+						root.querySelector( '.gg-booking-appointment-bundle' ),
+						root.querySelector( '.gg-booking-appointment-promo' ),
+						cardWrap,
+						root.querySelector( '.gg-booking-appointment-total' ),
+						bookBtn
+					];
+				},
+				params: function () {
+					return { context: 'service', id: serviceId, book_for_client_id: apptTarget() };
+				},
+				email: function () {
+					return apptEmailEl ? apptEmailEl.value.trim() : '';
+				},
+				isLoggedIn: ! apptEmailEl,
+				validate: function () {
+					var fields = bookPanel.querySelectorAll( 'input[required], .gg-booking-appointment-guest-name, .gg-booking-appointment-guest-email' );
+					for ( var i = 0; i < fields.length; i++ ) {
+						if ( fields[ i ].closest( '[data-gg-payment]' ) ) {
+							continue;
+						}
+						if ( ! fields[ i ].value.trim() ) {
+							showFeedback( 'Please enter your name and email to book.', true );
+							fields[ i ].focus();
+							return false;
+						}
+					}
+					showFeedback( '', false );
+					return true;
+				},
+				restUrl: restUrl,
+				nonce:   nonce,
+				i18n:    config.i18n || {}
+			} );
+			if ( apptEmailEl ) {
+				apptEmailEl.addEventListener( 'change', waiverFirst.identityChanged );
+			}
+			root.addEventListener( 'change', function ( e ) {
+				if ( e.target && 'book_for_client_id' === e.target.name ) {
+					waiverFirst.refresh().then( waiverFirst.identityChanged );
+				}
+			} );
+		}
+
 		// Family Accounts (Phase 2) — member selector + inline add-member +
 		// per-member funding re-resolution.
 		wireMemberSelector( root, paySelect, restUrl, nonce, serviceId, updateStripeVisibility );
@@ -559,6 +619,16 @@
 			if ( state.busy ) { return; }
 			if ( ! state.selectedSlot ) {
 				showFeedback( 'Pick a slot first.', true );
+				return;
+			}
+
+			// Waiver FIRST (#313): never reach payment with a waiver owed.
+			if ( waiverFirst && waiverFirst.pending() ) {
+				if ( waiverFirst.blockedMessage() ) {
+					showFeedback( waiverFirst.blockedMessage(), true );
+				} else {
+					waiverFirst.start();
+				}
 				return;
 			}
 
@@ -702,6 +772,12 @@
 				if ( promo.applied().final_amount <= 0 ) {
 					payload.payment_method = 'free';
 				}
+			}
+
+			// Waiver FIRST (#313): what was signed before payment rides the
+			// first POST, so the server gate passes without a 403.
+			if ( waiverFirst ) {
+				waiverFirst.apply( payload );
 			}
 
 			state.lastPayload = payload;

@@ -187,6 +187,9 @@ final class BookingService {
 		// ({@see WaiverService::entry_identity()}); defaults to the request's
 		// authenticated user, else the typed guest email.
 		$waiver_entries  = \GatherGrove\Booking\Services\WaiverService::normalize_form_entries( $args['waiver_entries'] ?? [] );
+		// Waiver-first (#313): agree-and-sign waivers read before payment,
+		// recorded in Step 2d against the resolved client.
+		$waiver_agreements = $args['waiver_agreements'] ?? [];
 		$waiver_identity = isset( $args['waiver_identity'] ) && is_array( $args['waiver_identity'] )
 			? $args['waiver_identity']
 			: null;
@@ -554,6 +557,9 @@ final class BookingService {
 			// inline in this checkout counts. Skipped for bypassed bookings —
 			// the attendee is not at the keyboard, nothing was presented.
 			$entry_refusals = [];
+			if ( ! $bypass_waiver ) {
+				\GatherGrove\Booking\Services\WaiverService::record_agreements( (int) $client_id, $waiver_agreements );
+			}
 			if ( ! $bypass_waiver && [] !== $waiver_entries ) {
 				$redeemed       = \GatherGrove\Booking\Services\WaiverService::redeem_form_entries(
 					(int) $client_id,
@@ -1630,13 +1636,18 @@ final class BookingService {
 			// existing bookings decrement by 1 unchanged. A guest child row
 			// (group_size=0) restores exactly 1 via the max() floor.
 			$group_size_to_restore = max( 1, (int) ( $booking->group_size ?? 1 ) );
+			// 🚨 CASE, not a GREATEST() clamp: seats_taken is UNSIGNED,
+			// and MySQL errors on the subtraction before GREATEST can clamp it
+			// (ERROR 1690), so a drifted count made the cancel fail. See
+			// tests/unit/UnsignedDecrementTest.php.
 			$decremented = $wpdb->query(
 				$wpdb->prepare(
 					"UPDATE %i
-					 SET seats_taken = GREATEST( 0, seats_taken - %d ),
+					 SET seats_taken = CASE WHEN seats_taken > %d THEN seats_taken - %d ELSE 0 END,
 					     updated_at  = UTC_TIMESTAMP()
 					 WHERE id = %d",
 					DbTables::sessions(),
+					$group_size_to_restore,
 					$group_size_to_restore,
 					$session_id
 				)
@@ -1832,6 +1843,64 @@ final class BookingService {
 		}
 
 		return $retired;
+	}
+
+	/**
+	 * Gives an enrolled student their course date back when a cancelled date
+	 * is reopened (1.211.0). A course seat moved no money when it was
+	 * dropped, so nothing is charged or taken back — the booking is simply
+	 * confirmed again and its seat retaken. Refused (false) when the booking
+	 * is not a cancelled course seat on that session, or the enrollment is no
+	 * longer active (they left the course since).
+	 */
+	public function restore_course_date( int $booking_id, int $session_id ): bool {
+		global $wpdb;
+
+		$booking = $wpdb->get_row(
+			$wpdb->prepare(
+				'SELECT b.id, b.group_size, b.enrollment_id FROM %i b
+				 INNER JOIN %i e ON e.id = b.enrollment_id
+				 WHERE b.id = %d AND b.session_id = %d AND b.status = %s
+				   AND b.enrollment_id > 0 AND e.status IN ( %s, %s )',
+				DbTables::bookings(),
+				DbTables::enrollments(),
+				$booking_id,
+				$session_id,
+				'cancelled',
+				'active',
+				'pending'
+			)
+		);
+		if ( ! $booking ) {
+			return false;
+		}
+
+		$flipped = $wpdb->query(
+			$wpdb->prepare(
+				"UPDATE %i
+				 SET status = 'confirmed', cancellation_reason = NULL, cancelled_at = NULL, updated_at = UTC_TIMESTAMP()
+				 WHERE id = %d AND status = 'cancelled'",
+				DbTables::bookings(),
+				$booking_id
+			)
+		);
+		if ( 1 !== (int) $flipped ) {
+			return false;
+		}
+
+		$wpdb->query(
+			$wpdb->prepare(
+				'UPDATE %i SET seats_taken = seats_taken + %d, updated_at = UTC_TIMESTAMP() WHERE id = %d',
+				DbTables::sessions(),
+				max( 1, (int) $booking->group_size ),
+				$session_id
+			)
+		);
+
+		/** Same event an attendance fix fires (rule 156): a retired seat is back. */
+		do_action( 'gather_grove_booking_reinstated', $booking_id );
+
+		return true;
 	}
 
 	/**

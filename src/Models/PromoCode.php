@@ -38,6 +38,25 @@ final class PromoCode {
 	}
 
 	/**
+	 * Whether ANY row (active or not) already holds this code — the UNIQUE
+	 * key spans inactive codes too, so a generator must check this, not
+	 * find_by_code().
+	 *
+	 * @param string $code The promo code (case-insensitive).
+	 */
+	public static function code_exists( string $code ): bool {
+		global $wpdb;
+
+		return (int) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COUNT(*) FROM %i WHERE code = %s",
+				DbTables::promo_codes(),
+				strtolower( $code )
+			)
+		) > 0;
+	}
+
+	/**
 	 * Finds a promo code by ID (regardless of active status).
 	 *
 	 * @param int $id Row ID.

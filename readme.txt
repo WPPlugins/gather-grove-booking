@@ -4,7 +4,7 @@ Tags: class booking, yoga, studio, appointments, elementor
 Requires at least: 6.9
 Tested up to: 7.1
 Requires PHP: 8.2
-Stable tag: 1.204.0
+Stable tag: 1.211.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -72,7 +72,7 @@ Everything listed above is free, and stays free. The free plugin has no locked f
 * Custom email branding
 * Advanced reporting drill-downs
 
-Compare every feature, line by line, at [gathergrove.io/docs/pricing](https://gathergrove.io/docs/pricing/).
+See the plans and start a 14-day Pro trial (no card) at [gathergrove.io/booking](https://gathergrove.io/booking/#gg-booking-pricing), or compare every feature, line by line, at [gathergrove.io/docs/pricing](https://gathergrove.io/docs/pricing/).
 
 == Installation ==
 
@@ -142,6 +142,54 @@ Terms of service: https://postmarkapp.com/terms-of-service — Privacy policy: h
 6. Settings — currency, timezone, formats and page URLs, plus the Booking, Notifications, Brand, Email, Payments and Integrations tabs.
 
 == Changelog ==
+
+= 1.211.2 =
+* Maintenance: passes WordPress.org's Plugin Check with no errors again. Nothing changes in how the plugin works.
+
+= 1.211.1 =
+* Fixed: cancelling a booking could fail when the class already showed no seats taken. The seat is now returned safely and the count never goes below zero. The same fix covers approvals, waitlist releases and enrollment approvals.
+
+= 1.211.0 =
+* New: got a closure's dates wrong? Open it and press "Change dates". Classes that fall outside the new dates go back on the schedule, and everyone who was booked gets one email saying the class is back on, with a link to book again. Classes inside the new dates are cancelled the usual way. You see exactly what changes before anything happens. Refunds are never taken back, and course dates are restored automatically.
+* New: ending a closure can now bring its classes back too. Tick "Also bring back its cancelled sessions" and they return to the schedule with open spots, with the same "back on" email.
+* Changed: Sessions → Closures is now "Closures & Bulk Cancels", and its button is "Bulk cancel classes", because it cancels some rooms, classes or instructors as often as the whole studio. The snow-day shortcuts are unchanged.
+* Changed: a closure that doesn't cover the whole studio no longer tells clients the studio is closed. Its emails, reminders, account-page banner and notifications say the class is cancelled instead.
+* Changed: the closure preview shows the dates with the year and how far away they are ("starts in 11 days"), with a warning when they look unusual, and the confirm box repeats the dates.
+
+= 1.210.0 =
+* New: with Gather Grove Pulse, every Booking email can be managed from Pulse → Messages — switch automations on and off, edit and reset the wording, preview it and send yourself a test. Edits are saved in Booking, so they stay if Pulse is switched off, and each email keeps a short edit history. While Pulse manages an email, Booking's Email settings show it read-only with an "Edit in Pulse" link.
+* New: Booking's marketing emails (birthday greeting, first-class follow-up, win-back and the rest) are now sent as marketing: they carry an Unsubscribe link and the one-click unsubscribe header mail providers expect. Someone who unsubscribes — here or from a Pulse email — stops getting marketing from both, but still gets confirmations, reminders and receipts.
+* Changed: emails to instructors and staff now end with "This is a staff notice from" your studio, instead of the member wording.
+* Fixed: saving the Email or Automated settings can no longer wipe wording or switches the form did not send.
+
+= 1.209.0 =
+* Changed: the low sign-ups alert now goes to the class's instructor and the studio admin, a week before the class by default (you can choose how many days). It watches each class's own Minimum Enrollment and counts people, guests included. The email says plainly how many have signed up against the minimum, links to the class, and — if Gather Grove Pulse is promoting the class — to the promotion. Each class date gets at most one alert, and none if the date is cancelled or fills up first. It stays off until you switch it on under Settings → Email → Automated, where you can also turn off the instructor copy or watch classes without a minimum.
+
+= 1.208.0 =
+* New: Gather Grove Pulse can now show what a class promotion achieved. Booking tells Pulse who signed up since the promotion started — including dependents and guest seats, cancellations and moves — and how much they paid after refunds, so Pulse can count sign-ups and revenue from its emails and early-bird code. The class editor's Promote box and the Classes list show the results.
+* New: when you pause marketing email in Pulse, Booking's own marketing automations (win-backs, follow-ups and so on) wait too — up to 7 days, then they are skipped. Class reminders, receipts and other operational email are never held.
+* New: Pulse can move a promotion's early-bird code expiry when the class dates move.
+
+= 1.207.0 =
+* New: works with Gather Grove Pulse's "Promote this". The class editor has a Promote box and the Classes list a Promote link: Pulse can send a short, well-timed series of emails about one class (or one date of a drop-in class) to people who already know you — past students, last time's group, this category's regulars — with an optional early-bird code that only works for that class. Without Pulse, administrators see a one-line note instead.
+* Fixed: a relative registration close on a course-style class (for example "closes 1 day before") was measured from midnight UTC instead of midnight at the studio, so enrollment closed 4–5 hours early in North American time zones. It now closes at the right local time, including across daylight-saving changes.
+
+= 1.206.2 =
+* Fixed: when a membership belongs to a child with no email of their own, renewal reminders, payment warnings and package emails now go to the parent who pays, and say which child they're about. Before, they were skipped without anyone knowing.
+* Fixed: the "membership renews soon" reminder now goes out before every renewal, not only the first one.
+
+= 1.206.1 =
+* Fixed: on sites with smooth scrolling and a sticky header (common with Elementor themes), the calendar's class details popup could end up over the header with its title cut off. It now appears once the page has stopped scrolling, stays clear of the header, fits a long popup by scrolling inside it, and closes when its class scrolls out of view.
+
+= 1.206.0 =
+* New: works with Gather Grove Pulse's automations. When you switch on a Pulse version of a Booking email (such as the no-show follow-up), Booking steps aside so nobody gets two copies, and takes over again by itself if Pulse's version is paused. Settings → Email → Automated shows which plugin sends each email, with "Send from Booking instead" and "Let Pulse send it" buttons.
+* New: with Pulse active, Booking's marketing emails respect Pulse's weekly limit on marketing email per person. A held-back email waits a day and tries again, and is skipped if it can't go out within two days of when it was due. Operational emails are never held back.
+
+= 1.205.0 =
+* New: checkout now asks for the waiver BEFORE payment — your details, then the waiver (only if one is owed), then payment, then confirm — on class bookings, appointments, bundles, class packs, memberships and courses. People read and sign the terms before they type a card number. Returning clients who have already signed see no extra step.
+* Fixed: on a dark site the booking page card showed as a grey panel, and anything shown directly on it (the waiver form, notices, the confirmation) was hard to read. The card now uses your studio's own colours.
+* Fixed: the first click on "Confirm Booking" after typing in the form sometimes did nothing, and a class pack you had picked could switch back to the drop-in option. One click now books, and your choice stays.
+* Fixed: a guest enrolling in a course, buying a class pack with a booking, or buying an appointment bundle no longer gets an account (and a welcome email) when the checkout is refused for a reason like "no upcoming sessions" or an unavailable time.
 
 = 1.204.0 =
 * Fixed: a guest buying a class pack with a booking, enrolling in a course, or buying an appointment bundle, who had to sign a waiver first, was told "An account already exists for that email address. Please log in" when the booking carried on after signing. The checkout now recognises the account it created a moment earlier and finishes. An account that already existed, or whose owner has since signed in, is still asked to log in.
@@ -242,66 +290,6 @@ Terms of service: https://postmarkapp.com/terms-of-service — Privacy policy: h
 * Fixed: with "Release Venmo / Zelle / Other seats that are still unpaid" turned on, a booking made shortly before the class could be cancelled minutes after it was made. Only bookings made before the cut-off are released now; anyone who books after it keeps their seat.
 * Fixed: booking a pay-what-you-want class for $0 with Venmo, Zelle or another way to pay selected no longer shows an error. It is booked as free.
 * Changed: in Reports, the money-still-owed line reads "Still to collect (at the door / other ways)" once you take other ways to pay.
-
-= 1.190.0 =
-* Added: other ways to pay. Under Settings → Payments → Other ways to pay, turn on Venmo, Zelle, or a method you name yourself (such as Cash App). People booking a paid drop-in class can choose it instead of a card, even when Stripe is connected; their spot is held and marked as owed.
-* Added: right after booking, people see how to pay — a Venmo button on a phone, a QR code to scan on a computer, or your Zelle details with copy buttons — and the same instructions in their confirmation email.
-* Added: mark owed bookings paid by Venmo, Zelle or your Other method, as well as cash or check. Reports shows the money collected off-platform by method.
-* Added: an optional "Pay in person" choice, offered beside the card even when Stripe is connected. People see "You're booked — $X due when you arrive", and you mark it paid in cash or by check.
-* Added: an optional setting to release Venmo, Zelle and Other seats still unpaid a set number of hours before the class (24 hours unless you change it).
-
-= 1.189.1 =
-* Fixed: the monthly instructor report's attendance figure. Booked, attended and no-shows now all count people (a group booking of 6 is 6), and only classes that have already been held are included, so the attended percentage is accurate.
-* Added: a no-show count in the monthly instructor report (screen, email, CSV and WP-CLI), and a "Seats held" column in the CSV for reference.
-* Changed: "checked in" is now "attended" throughout the monthly report, with a note that attendance is recorded automatically after each class and instructors or staff can mark no-shows. Classes still to come this month show their bookings separately.
-
-= 1.189.0 =
-* Added: Reports → Monthly hours. For each instructor it shows classes taught, total hours, the days they worked, a breakdown by class, who subbed for whom, and attendance, for any month. It has a per-instructor drill-down and a CSV download.
-* Added: the monthly instructor report is emailed to administrators and managers on the 1st of each month, with the CSV attached. You can turn it on or off and add recipients under Settings → Notifications. It is on by default.
-* Added: "Send this report to me now" on the Monthly hours screen, and the WP-CLI command `wp gather-grove report monthly`.
-* Fixed: sub-request emails now also go to users with the Gather Grove Admin role.
-
-= 1.188.0 =
-* Added: sign a waiver ahead of time, with no booking. Put the [gather_grove_waiver] shortcode on a page (optionally id="123") and share it. Signed-in people see "You're all set, signed (date), valid until (date)" and can sign for household members they manage; visitors enter their name and email and sign. A signature made there counts at checkout later.
-* Added: automatic waiver reminders. Once a day, anyone with a confirmed booking in the next 7 days who still owes a waiver (booked by staff, a walk-in, a gifted seat, or after you revised the waiver) is emailed a signing link. At most two per waiver version, three days apart. On by default; turn it off or change the look-ahead under Settings → General → Waivers. The Waivers screen shows who was reminded and flags people with no email.
-* Added: the instructor dashboard roster and the pre-class roster email mark anyone who owes a waiver, with a reminder to collect a signature at the door.
-* Fixed: signing a waiver by any route now clears the "Waiver pending" note from that person's upcoming bookings.
-* Fixed: a signed-in person with no client record yet can sign from My Account and the booking form instead of getting an error.
-* Fixed: leaving a waiver's Version box blank no longer creates a new version that makes everyone re-sign. Editing the text without changing the version now shows a reminder.
-* Fixed: "Guests can book, and are asked when they arrive" now applies to courses and class packs as well as drop-ins.
-* Fixed: a guest who got a waiver reminder link can sign from it without being asked to log in to an account they never set up.
-* Fixed: a form-based waiver on a drop-in booking now opens its form from the booking form.
-
-= 1.187.0 =
-* Fixed: "Book + Send Invoice" on a course-priced class no longer saves the booking as Free. It is recorded as unpaid with the invoice amount due, and paying the invoice marks it paid.
-* Fixed: the Book Client amount field is labelled for the payment you pick (Amount Due, Amount to Debit, Amount Collected or Amount Paid), and the success message says whether the invoice email went out.
-* Fixed: an unpaid booking's detail screen shows the Amount Due instead of "Amount Paid $0.00", and a course session's invoice line reads "Course session", not "Drop-in".
-* Fixed: booking studio credit on a course-priced class now debits the amount you enter instead of booking it free.
-* Added: "Book + Send Invoice for the whole course" in Book Client. It enrolls the client in every upcoming session now and emails one invoice; paying it settles the whole enrollment and sends the enrollment email and receipt.
-
-= 1.186.0 =
-* Added: online reminder emails now include a "Trouble with the link?" line with the Zoom Meeting ID and passcode, for devices that open the link and still ask for a passcode.
-
-= 1.185.0 =
-* Changed: with no Stripe connected, a booking on a priced class or appointment is now recorded as unpaid and due at the door, not as free. Mark it "Paid in cash" or "Paid by check" on the booking or the attendance roster. The unused "Require Payment at Booking" setting is removed.
-* Fixed: private appointments are no longer offered at times the instructor is teaching or the room is in use, and Buffer Time is now enforced.
-* Fixed: raising a class's capacity offers the new seats to the waitlist.
-* Fixed: when a substitute claims a class through Find a Sub, booked clients are told.
-* Fixed: Mark Complete no longer turns no-shows into "attended".
-* Fixed: "Add to Google Calendar" links for online classes include the join link.
-* Fixed: bookings paid with studio credit can be refunded from the booking.
-
-= 1.184.0 =
-* New: a cancelled booking now gets its card payment back automatically. When the studio cancels a class, the card is refunded. When a client cancels before the cancellation window, the payment comes back as studio credit (default) or to the card — your choice in Settings → Bookings.
-* New: the cancellation window is enforced. Cancelling inside it is a late cancel (nothing refunded), and My Account says so before the client confirms.
-* Improved: the cancellation email and confirmation emails now say exactly what happens to the payment.
-* Fixed: a Find a Sub claim now emails the booked clients, and Mark Complete keeps No-Show and Excused marks already on the roster.
-* Fixed: raising a class's capacity offers the new seats to the waitlist, and Google calendar links include the online join link.
-
-= 1.183.0 =
-* Fixed: cancelling a class in good time now returns the studio credit it was paid with (including the credit part of a credit + card booking), just like pack sessions. A late cancel still forfeits it.
-* Fixed: when the studio cancels a session, every booking on it is now cancelled and gets back its pack session, session credit or studio credit. Before, bookings stayed "confirmed" on the cancelled class and nothing was returned.
-* Fixed: an admin refund can no longer return the same credit twice.
 
 Older releases are listed in changelog.txt, included with the plugin and viewable at https://plugins.svn.wordpress.org/gather-grove-booking/trunk/changelog.txt
 

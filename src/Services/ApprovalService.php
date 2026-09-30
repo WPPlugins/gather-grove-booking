@@ -289,10 +289,11 @@ final class ApprovalService {
 			$wpdb->query(
 				$wpdb->prepare(
 					"UPDATE %i
-					 SET seats_taken = GREATEST( 0, seats_taken - %d ),
+					 SET seats_taken = CASE WHEN seats_taken > %d THEN seats_taken - %d ELSE 0 END,
 					     updated_at  = UTC_TIMESTAMP()
 					 WHERE id = %d",
 					DbTables::sessions(),
+					$seats_freed,
 					$seats_freed,
 					$session_id
 				)

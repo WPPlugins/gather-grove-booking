@@ -748,6 +748,12 @@ final class ClosureService {
 		$counts['preview']  = $closure->counts['preview'] ?? [];
 		$counts['confirmed_by'] = (int) ( $closure->counts['confirmed_by'] ?? 0 );
 		$counts['urgency']  = $urgency;
+		// A dates change (1.211.0) keeps its history and what it reopened.
+		foreach ( [ 'changes', 'reopened' ] as $keep ) {
+			if ( isset( $closure->counts[ $keep ] ) ) {
+				$counts[ $keep ] = $closure->counts[ $keep ];
+			}
+		}
 
 		$failed = $progress['failed'] > 0;
 		Closure::set( $closure_id, [
@@ -823,20 +829,357 @@ final class ClosureService {
 	}
 
 	/**
-	 * Lifts a closure: it stops showing (portal, reminders) and release B's
-	 * guards stop honouring it. Cancelled sessions stay cancelled and no money
-	 * moves back — a lift is not an undo.
+	 * Ends a closure ("Lift"): it stops showing (portal, reminders) and
+	 * release B's guards stop honouring it. With $reopen (1.211.0) its
+	 * cancelled sessions that have not started yet go back on the schedule,
+	 * EMPTY, and everyone they were cancelled for is told "it is back on —
+	 * book again" (course dates are restored, since they moved no money).
+	 * Money never moves back: nobody is charged again, no refund is undone.
+	 *
+	 * @return array{ok:bool, reopened:int}
 	 */
-	public static function lift( int $closure_id, int $user_id = 0 ): bool {
-		$ok = Closure::transition(
+	public static function lift( int $closure_id, int $user_id = 0, bool $reopen = false ): array {
+		$user_id = $user_id > 0 ? $user_id : (int) get_current_user_id();
+		$ok      = Closure::transition(
 			$closure_id,
 			[ Closure::STATUS_DRAFT, Closure::STATUS_PREVIEWED, Closure::STATUS_DONE, Closure::STATUS_FAILED ],
 			Closure::STATUS_LIFTED
 		);
-		if ( $ok ) {
-			Closure::set( $closure_id, [ 'lifted_at' => gmdate( 'Y-m-d H:i:s' ), 'lifted_by' => $user_id > 0 ? $user_id : get_current_user_id() ] );
+		if ( ! $ok ) {
+			return [ 'ok' => false, 'reopened' => 0 ];
 		}
-		return $ok;
+		Closure::set( $closure_id, [ 'lifted_at' => gmdate( 'Y-m-d H:i:s' ), 'lifted_by' => $user_id ] );
+
+		$reopened = [];
+		$closure  = Closure::find( $closure_id );
+		if ( $reopen && null !== $closure ) {
+			$reopened = self::reopen_items( $closure, array_keys( self::cancelled_sessions( $closure_id ) ), $user_id );
+			self::record_reopen( $closure, $reopened, ClosureNotifier::send_reopened( $closure, $reopened ), $user_id );
+		}
+
+		return [ 'ok' => true, 'reopened' => count( $reopened ) ];
+	}
+
+	// ── Change dates (1.211.0) ───────────────────────────────────────────────
+
+	/**
+	 * Sessions this closure actually cancelled (done, not skipped), with the
+	 * UTC start of each: session_id => start_datetime.
+	 *
+	 * @return array<int, string>
+	 */
+	public static function cancelled_sessions( int $closure_id ): array {
+		$out = [];
+		foreach ( Closure::session_items( $closure_id, Closure::ITEM_DONE ) as $item ) {
+			if ( isset( $item->outcome['skipped'] ) || ! isset( $item->outcome['bookings'] ) ) {
+				continue;
+			}
+			$out[ (int) $item->session_id ] = (string) ( $item->outcome['start_datetime'] ?? '' );
+		}
+		return $out;
+	}
+
+	/**
+	 * Splits the sessions a closure cancelled by a new window (pure):
+	 *   - reopen — outside the new window and not started yet: back on;
+	 *   - stay   — inside the new window: still cancelled, nobody re-told;
+	 *   - past   — outside, but already started or over: history.
+	 *
+	 * @param array<int, string> $cancelled session_id => UTC start (cancelled_sessions()).
+	 * @param list<int>          $in_new    Session ids the new window and scope take in.
+	 *
+	 * @return array{reopen:list<int>, stay:list<int>, past:list<int>}
+	 */
+	public static function change_plan( array $cancelled, array $in_new, string $now_utc ): array {
+		$in_new = array_flip( array_map( 'intval', $in_new ) );
+		$plan   = [ 'reopen' => [], 'stay' => [], 'past' => [] ];
+		foreach ( $cancelled as $session_id => $start ) {
+			if ( isset( $in_new[ (int) $session_id ] ) ) {
+				$plan['stay'][] = (int) $session_id;
+			} elseif ( '' !== $start && strcmp( $start, $now_utc ) > 0 ) {
+				$plan['reopen'][] = (int) $session_id;
+			} else {
+				$plan['past'][] = (int) $session_id;
+			}
+		}
+		return $plan;
+	}
+
+	/**
+	 * A copy of the closure read with another window (nothing is written).
+	 *
+	 * @param array{start_local:string, end_local:string, all_day:bool} $window
+	 */
+	public static function with_window( object $closure, array $window ): object {
+		$copy              = clone $closure;
+		$copy->start_local = (string) $window['start_local'];
+		$copy->end_local   = (string) $window['end_local'];
+		$copy->all_day     = ! empty( $window['all_day'] );
+		$copy->start_utc   = ClosureWindow::local_to_utc( $copy->start_local, (string) $closure->timezone );
+		$copy->end_utc     = ClosureWindow::local_to_utc( $copy->end_local, (string) $closure->timezone );
+		return $copy;
+	}
+
+	/**
+	 * Saves the new window a finished closure should move to, for the change
+	 * preview. Nothing is cancelled or reopened until apply_change().
+	 *
+	 * @param array{start_local:string, end_local:string, all_day:bool} $window ClosureWindow::normalise() + all_day.
+	 */
+	public static function propose_change( int $closure_id, array $window, int $user_id = 0 ): bool {
+		$closure = Closure::find( $closure_id );
+		if ( null === $closure || ! in_array( (string) $closure->status, [ Closure::STATUS_DONE, Closure::STATUS_FAILED ], true ) ) {
+			return false;
+		}
+		$counts           = (array) $closure->counts;
+		$counts['change'] = [
+			'start_local' => (string) $window['start_local'],
+			'end_local'   => (string) $window['end_local'],
+			'all_day'     => ! empty( $window['all_day'] ),
+			'excluded'    => [],
+			'by'          => $user_id > 0 ? $user_id : (int) get_current_user_id(),
+		];
+		return Closure::set( $closure_id, [ 'counts' => $counts ] );
+	}
+
+	/** Drops a proposed change (the studio backed out). */
+	public static function discard_change( int $closure_id ): void {
+		$closure = Closure::find( $closure_id );
+		if ( null !== $closure && isset( $closure->counts['change'] ) ) {
+			$counts = (array) $closure->counts;
+			unset( $counts['change'] );
+			Closure::set( $closure_id, [ 'counts' => $counts ] );
+		}
+	}
+
+	/**
+	 * What moving a finished closure to its proposed window would do: the
+	 * normal preview of the new window (sessions it would newly cancel — the
+	 * ones this closure already cancelled count as already cancelled), plus
+	 * which of this closure's cancelled sessions come back and which stay.
+	 * Null when no change is proposed.
+	 *
+	 * @return array{window: array<string, mixed>, closure: object, preview: array<string, mixed>, plan: array{reopen:list<int>, stay:list<int>, past:list<int>}, reopen_rows: list<array<string, mixed>>}|null
+	 */
+	public static function change_preview( object $closure, ?string $now_utc = null ): ?array {
+		$window = $closure->counts['change'] ?? null;
+		if ( ! is_array( $window ) ) {
+			return null;
+		}
+		$now_utc = $now_utc ?? gmdate( 'Y-m-d H:i:s' );
+
+		$moved                    = self::with_window( $closure, $window );
+		$moved->excluded_sessions = array_map( 'intval', (array) ( $window['excluded'] ?? [] ) );
+		$in_new                   = array_map( static fn( object $s ): int => (int) $s->id, self::candidate_sessions( $moved ) );
+		$plan                     = self::change_plan( self::cancelled_sessions( (int) $closure->id ), $in_new, $now_utc );
+
+		$bookings = [];
+		foreach ( Closure::session_items( (int) $closure->id, Closure::ITEM_DONE ) as $item ) {
+			$bookings[ (int) $item->session_id ] = count( (array) ( $item->outcome['bookings'] ?? [] ) );
+		}
+		$rows = [];
+		foreach ( $plan['reopen'] as $session_id ) {
+			$row = SessionCancelNotifier::describe_session( $session_id );
+			if ( null !== $row ) {
+				$rows[] = $row + [ 'session_id' => $session_id, 'bookings' => $bookings[ $session_id ] ?? 0 ];
+			}
+		}
+
+		return [
+			'window'      => $window,
+			'closure'     => $moved,
+			'preview'     => self::preview( $moved, $now_utc ),
+			'plan'        => $plan,
+			'reopen_rows' => $rows,
+		];
+	}
+
+	/**
+	 * Moves a finished closure to its proposed window (1.211.0):
+	 *
+	 *   1. the closure takes the new window (reminder re-armed);
+	 *   2. its cancelled sessions outside the new window that have not
+	 *      started go back on the schedule, EMPTY (reopen_items()) — minus
+	 *      any staff chose to keep cancelled — and their people are told
+	 *      "it is back on, book again" right away;
+	 *   3. sessions the new window newly takes in are cancelled the usual way
+	 *      (batches → finish() → one notice per person, only to people not
+	 *      told before). Sessions inside both windows stay cancelled and
+	 *      nobody hears about them again.
+	 *
+	 * Money never moves back.
+	 *
+	 * @param list<int> $excluded       New-window sessions staff unticked.
+	 * @param list<int> $keep_cancelled Sessions outside the new window staff want left cancelled.
+	 *
+	 * @return array{ok:bool, error:string, reopened:int, sessions:int}
+	 */
+	public static function apply_change( int $closure_id, array $excluded, array $keep_cancelled, int $user_id = 0 ): array {
+		$fail    = static fn( string $error ): array => [ 'ok' => false, 'error' => $error, 'reopened' => 0, 'sessions' => 0 ];
+		$user_id = $user_id > 0 ? $user_id : (int) get_current_user_id();
+		$closure = Closure::find( $closure_id );
+		if ( null === $closure ) {
+			return $fail( 'not_found' );
+		}
+		if ( ! is_array( $closure->counts['change'] ?? null ) ) {
+			return $fail( 'no_change' );
+		}
+
+		$counts                       = (array) $closure->counts;
+		$counts['change']['excluded'] = array_values( array_unique( array_filter( array_map( 'absint', $excluded ) ) ) );
+		$closure->counts              = $counts;
+		$change                       = self::change_preview( $closure );
+		if ( null === $change ) {
+			return $fail( 'no_change' );
+		}
+
+		// Only one apply wins a double-click; running keeps Lift / Retry off it.
+		if ( ! Closure::transition( $closure_id, [ Closure::STATUS_DONE, Closure::STATUS_FAILED ], Closure::STATUS_RUNNING ) ) {
+			return $fail( 'not_editable' );
+		}
+
+		$window    = $change['window'];
+		$history   = (array) ( $counts['changes'] ?? [] );
+		$history[] = [
+			'from' => [ 'start_local' => (string) $closure->start_local, 'end_local' => (string) $closure->end_local, 'all_day' => (bool) $closure->all_day ],
+			'to'   => [ 'start_local' => (string) $window['start_local'], 'end_local' => (string) $window['end_local'], 'all_day' => ! empty( $window['all_day'] ) ],
+			'by'   => $user_id,
+			'at'   => gmdate( 'Y-m-d H:i:s' ),
+		];
+		unset( $counts['change'] );
+		$counts['changes'] = $history;
+
+		Closure::set( $closure_id, [
+			'start_local'       => (string) $change['closure']->start_local,
+			'end_local'         => (string) $change['closure']->end_local,
+			'all_day'           => $change['closure']->all_day ? 1 : 0,
+			'start_utc'         => (string) $change['closure']->start_utc,
+			'end_utc'           => (string) $change['closure']->end_utc,
+			'excluded_sessions' => $change['closure']->excluded_sessions,
+			'reminder_sent_at'  => null,
+			'notice_sent_at'    => null,
+			'counts'            => $counts,
+		] );
+		$closure = Closure::find( $closure_id ) ?? $closure;
+
+		$reopen   = array_values( array_diff( $change['plan']['reopen'], array_map( 'intval', $keep_cancelled ) ) );
+		$reopened = self::reopen_items( $closure, $reopen, $user_id );
+		self::record_reopen( $closure, $reopened, ClosureNotifier::send_reopened( $closure, $reopened ), $user_id );
+
+		$new = $change['preview']['included_ids'];
+		Closure::add_session_items( $closure_id, $new );
+		Closure::set( $closure_id, [ 'started_at' => gmdate( 'Y-m-d H:i:s' ) ] );
+
+		Logger::info( 'Closure dates changed', [
+			'closure_id' => $closure_id,
+			'reopened'   => count( $reopened ),
+			'new'        => count( $new ),
+			'user_id'    => $user_id,
+		] );
+
+		/**
+		 * A finished closure was moved to new dates (1.211.0). Sessions it
+		 * newly takes in are being cancelled; ones it let go are reopened.
+		 *
+		 * @param int                  $closure_id
+		 * @param array<string, mixed> $window     window_payload() — the NEW window.
+		 * @param array<string, mixed> $change     reopened (session ids), new (session ids).
+		 */
+		do_action( 'gather_grove_closure_changed', $closure_id, self::window_payload( $closure ), [
+			'reopened' => array_map( static fn( array $r ): int => (int) $r['session_id'], $reopened ),
+			'new'      => $new,
+		] );
+
+		self::schedule_batch( $closure_id );
+
+		return [ 'ok' => true, 'error' => '', 'reopened' => count( $reopened ), 'sessions' => count( $new ) ];
+	}
+
+	/**
+	 * Puts sessions this closure cancelled back on the schedule, through the
+	 * one reopen path (SessionService::reopen_session()), restores the course
+	 * dates on them (no money moved for those), and marks each row reopened.
+	 * Sessions that have started, are no longer cancelled (someone rebuilt
+	 * them by hand) or were never this closure's are skipped.
+	 *
+	 * @param list<int> $session_ids
+	 *
+	 * @return list<array<string, mixed>> The rows' compact_result() outcomes + `restored` (course booking ids).
+	 */
+	public static function reopen_items( object $closure, array $session_ids, int $user_id ): array {
+		$wanted = array_flip( array_map( 'intval', $session_ids ) );
+		if ( [] === $wanted ) {
+			return [];
+		}
+
+		$sessions = new SessionService();
+		$bookings = new BookingService();
+		$out      = [];
+
+		foreach ( Closure::session_items( (int) $closure->id, Closure::ITEM_DONE ) as $item ) {
+			$session_id = (int) $item->session_id;
+			if ( ! isset( $wanted[ $session_id ] ) || isset( $item->outcome['skipped'] ) || ! isset( $item->outcome['bookings'] ) ) {
+				continue;
+			}
+
+			$result = $sessions->reopen_session( $session_id, [
+				'source'      => 'closure',
+				'reopened_by' => $user_id,
+				'closure_id'  => (int) $closure->id,
+			] );
+			if ( empty( $result['reopened'] ) ) {
+				Logger::info( 'Closure: session not reopened', [ 'closure_id' => $closure->id, 'session_id' => $session_id, 'why' => $result['error'] ?? '' ] );
+				continue;
+			}
+
+			$restored = [];
+			foreach ( (array) $item->outcome['bookings'] as $booking ) {
+				if ( (int) ( $booking['enrollment_id'] ?? 0 ) > 0 && $bookings->restore_course_date( (int) $booking['booking_id'], $session_id ) ) {
+					$restored[] = (int) $booking['booking_id'];
+				}
+			}
+
+			Closure::mark_reopened( (int) $item->id, [
+				'at'       => gmdate( 'Y-m-d H:i:s' ),
+				'by'       => $user_id,
+				'restored' => $restored,
+			] );
+			$out[] = $item->outcome + [ 'restored' => $restored ];
+		}
+
+		return $out;
+	}
+
+	/**
+	 * Adds a reopen to the closure's record: how many came back and who was
+	 * told, kept across finish() (counts['reopened']).
+	 *
+	 * @param list<array<string, mixed>> $reopened reopen_items() rows.
+	 * @param array<string, int>         $sent     ClosureNotifier::send_reopened() counts.
+	 */
+	private static function record_reopen( object $closure, array $reopened, array $sent, int $user_id ): void {
+		if ( [] === $reopened ) {
+			return;
+		}
+		$fresh              = Closure::find( (int) $closure->id ) ?? $closure;
+		$counts             = (array) $fresh->counts;
+		$record             = (array) ( $counts['reopened'] ?? [] );
+		$record['sessions'] = (int) ( $record['sessions'] ?? 0 ) + count( $reopened );
+		$record['restored'] = (int) ( $record['restored'] ?? 0 ) + array_sum( array_map( static fn( array $r ): int => count( (array) ( $r['restored'] ?? [] ) ), $reopened ) );
+		foreach ( $sent as $k => $v ) {
+			$record['notified'][ $k ] = (int) ( $record['notified'][ $k ] ?? 0 ) + (int) $v;
+		}
+		$record['by']       = $user_id;
+		$counts['reopened'] = $record;
+		// The list and the result page read these figures: refresh them so a
+		// closure shows what it still cancels (a running change re-tallies in
+		// finish()).
+		if ( isset( $counts['sessions'] ) ) {
+			$counts = array_merge( $counts, self::tally( (int) $closure->id ) );
+		}
+		Closure::set( (int) $closure->id, [ 'counts' => $counts ] );
+
+		Logger::info( 'Closure: sessions reopened', [ 'closure_id' => $closure->id, 'sessions' => count( $reopened ), 'notified' => $sent ] );
 	}
 
 	/**
@@ -847,11 +1190,21 @@ final class ClosureService {
 	public static function tally( int $closure_id ): array {
 		$session_outcomes = [];
 		$statuses         = [];
+		$reopened         = [];
 		foreach ( Closure::session_items( $closure_id ) as $item ) {
 			$session_outcomes[] = $item->outcome;
 			$statuses[]         = (string) $item->status;
+			if ( Closure::ITEM_REOPENED === (string) $item->status ) {
+				$reopened[ (int) $item->session_id ] = true;
+			}
 		}
-		$booking_outcomes = array_map( static fn( object $row ): array => $row->outcome, Closure::booking_items( $closure_id ) );
+		// A booking on a session since put back on (1.211.0) keeps its money
+		// in the totals — that money did move — but is no longer one of the
+		// bookings or people this closure cancels.
+		$booking_outcomes = array_map(
+			static fn( object $row ): array => $row->outcome + [ 'reopened' => isset( $reopened[ (int) $row->session_id ] ) ],
+			Closure::booking_items( $closure_id )
+		);
 
 		return self::tally_rows( $session_outcomes, $statuses, $booking_outcomes );
 	}
@@ -861,7 +1214,7 @@ final class ClosureService {
 	 *
 	 * @param list<array<string, mixed>> $session_outcomes
 	 * @param list<string>               $statuses         Parallel to $session_outcomes.
-	 * @param list<array<string, mixed>> $booking_outcomes
+	 * @param list<array<string, mixed>> $booking_outcomes Rows flagged `reopened` count toward the money only.
 	 *
 	 * @return array<string, mixed>
 	 */
@@ -878,6 +1231,7 @@ final class ClosureService {
 			'waitlist_closed'   => 0,
 			'sub_requests'      => 0,
 			'refund_failed'     => 0,
+			'reopened_sessions' => 0,
 			'money'             => self::empty_money(),
 		];
 
@@ -889,6 +1243,10 @@ final class ClosureService {
 			}
 			if ( Closure::ITEM_PENDING === $status ) {
 				++$counts['pending'];
+				continue;
+			}
+			if ( Closure::ITEM_REOPENED === $status ) {
+				++$counts['reopened_sessions'];
 				continue;
 			}
 			if ( isset( $outcome['skipped'] ) ) {
@@ -906,12 +1264,14 @@ final class ClosureService {
 
 		$people = [];
 		foreach ( $booking_outcomes as $row ) {
-			++$counts['bookings'];
-			$key = (int) ( $row['client_id'] ?? 0 ) > 0 ? 'c' . (int) $row['client_id'] : 'e' . strtolower( (string) ( $row['guest_email'] ?? '' ) );
-			$people[ $key ] = true;
+			if ( empty( $row['reopened'] ) ) {
+				++$counts['bookings'];
+				$key            = (int) ( $row['client_id'] ?? 0 ) > 0 ? 'c' . (int) $row['client_id'] : 'e' . strtolower( (string) ( $row['guest_email'] ?? '' ) );
+				$people[ $key ] = true;
 
-			if ( (int) ( $row['enrollment_id'] ?? 0 ) > 0 ) {
-				++$counts['course_dates'];
+				if ( (int) ( $row['enrollment_id'] ?? 0 ) > 0 ) {
+					++$counts['course_dates'];
+				}
 			}
 
 			$outcomes = (array) ( $row['outcomes'] ?? [] );
@@ -1079,12 +1439,15 @@ final class ClosureService {
 						'SELECT COUNT(*) FROM %i ci
 						 INNER JOIN %i b ON b.id = ci.booking_id
 						 WHERE ci.closure_id = %d AND ci.booking_id > 0
-						   AND ( b.client_id = %d OR b.booked_by_user_id = %d )',
+						   AND ( b.client_id = %d OR b.booked_by_user_id = %d )
+						   AND NOT EXISTS ( SELECT 1 FROM %i r WHERE r.closure_id = ci.closure_id AND r.session_id = ci.session_id AND r.booking_id = 0 AND r.status = %s )',
 						DbTables::closure_items(),
 						DbTables::bookings(),
 						(int) $closure->id,
 						$client_id,
-						$user_id
+						$user_id,
+						DbTables::closure_items(),
+						Closure::ITEM_REOPENED
 					)
 				);
 				if ( 0 === $hit ) {
@@ -1112,12 +1475,13 @@ final class ClosureService {
 					$wpdb->prepare(
 						'SELECT COUNT(*) FROM %i ci
 						 INNER JOIN %i s ON s.id = ci.session_id
-						 WHERE ci.closure_id = %d AND ci.booking_id = 0
+						 WHERE ci.closure_id = %d AND ci.booking_id = 0 AND ci.status <> %s
 						   AND ( s.instructor_id = %d OR s.sub_instructor_id = %d
 						         OR EXISTS ( SELECT 1 FROM %i si WHERE si.session_id = s.id AND si.instructor_id = %d ) )',
 						DbTables::closure_items(),
 						DbTables::sessions(),
 						(int) $closure->id,
+						Closure::ITEM_REOPENED,
 						$instructor_id,
 						$instructor_id,
 						DbTables::session_instructors(),
@@ -1140,13 +1504,14 @@ final class ClosureService {
 		return Closure::confirmed_between( $now, $to );
 	}
 
-	/** @return array{closure_id:int, title:string, dates:string, reason:string} */
+	/** @return array{closure_id:int, title:string, dates:string, reason:string, whole_studio:bool} */
 	private static function portal_row( object $closure ): array {
 		return [
-			'closure_id' => (int) $closure->id,
-			'title'      => (string) $closure->title,
-			'dates'      => ClosureWindow::label( (string) $closure->start_local, (string) $closure->end_local, (bool) $closure->all_day ),
-			'reason'     => (string) $closure->reason,
+			'closure_id'   => (int) $closure->id,
+			'title'        => (string) $closure->title,
+			'dates'        => ClosureWindow::label( (string) $closure->start_local, (string) $closure->end_local, (bool) $closure->all_day ),
+			'reason'       => (string) $closure->reason,
+			'whole_studio' => ClosureWindow::is_whole_studio( (array) $closure->scope ),
 		];
 	}
 

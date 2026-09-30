@@ -5349,6 +5349,24 @@ a.gg-booking-inbox__main:focus-visible .gg-booking-inbox__title {
     transform: translateY( 0 );
 }
 
+/* #288: measured and placed while hidden, shown once scrolling has settled. */
+.gg-booking-cal-popover.gg-booking-cal-popover--placing {
+    visibility: hidden;
+}
+
+/* #288: neither side of the event fits — the height is capped (inline
+   max-height) and the popover scrolls inside instead of running past the fold
+   or up under a sticky header. */
+.gg-booking-cal-popover.gg-booking-cal-popover--capped {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+/* Focused programmatically (a dialog), not a control — no focus ring. */
+.gg-booking-cal-popover:focus {
+    outline: none;
+}
+
 /* Class color strip — top edge of the popover. Always rendered (split
    out of the header to live above the optional featured image). */
 .gg-booking-cal-popover__color-strip {
@@ -6349,6 +6367,31 @@ a.gg-booking-inbox__main:focus-visible .gg-booking-inbox__title {
 .gg-booking-waiver-sign-btn:disabled {
 	opacity: 0.5;
 	cursor: not-allowed;
+}
+
+/* Waiver FIRST (#313, rule 175): while a waiver is owed, the payment
+   controls wait behind "Continue to waiver" (details → waiver → payment). */
+.gg-booking-waiver-first--pending [data-gg-payment] {
+	display: none !important;
+}
+
+.gg-booking-waiver-first {
+	margin: 16px 0;
+}
+
+.gg-booking-waiver-first__note {
+	margin: 0 0 10px;
+	font-size: 0.875em;
+	color: var(--gg-color-text-muted);
+}
+
+.gg-booking-waiver-first__blocked {
+	margin: 0 0 10px;
+	color: var(--gg-color-error);
+}
+
+.gg-booking-waiver-first__continue {
+	width: 100%;
 }
 
 /* Inline form waiver step (#308): the waiver's Gather Grove Forms form,
@@ -8635,13 +8678,20 @@ body.gg-starter-page [data-elementor-type="wp-page"] .e-con-inner > .e-con.e-chi
 	width:            100% !important;
 	margin-inline:    auto !important;
 
-	/* Translucent white so the cream page background bleeds through
-	   subtly. Softer than a hard panel — more "layered glass" feel.
-	   The cascade fallback (--gg-color-surface defaults to pure
-	   white) preserves the original treatment if a studio
-	   overrides the surface token. */
+	/* A slightly lifted version of the STUDIO'S OWN surface, 60% over the
+	   page so its background bleeds through ("layered glass"), on any
+	   palette (#312). The old literal translucent white became a flat grey
+	   panel on a dark site, and anything rendered straight onto the card —
+	   the inline waiver form (#308), notices, the confirmation — read
+	   cream-on-grey at ~1.5:1. The first line is the pre-color-mix()
+	   fallback (identical to the old look on a light site); the second wins
+	   wherever color-mix() is supported, and with the default
+	   --gg-color-surface (#fff) is the same 60% white. */
 	/* stylelint-disable-next-line declaration-property-value-disallowed-list */
 	background-color: rgba(255, 255, 255, 0.6);
+	background-color: color-mix(in srgb, var(--gg-color-surface) 60%, transparent);
+	/* Text drawn directly on the card reads against the CARD, not the page. */
+	color:            var(--gg-color-text);
 	/* Subtle hairline reinforces card edge against the page bg even
 	   when the studio has matched their page background to white via
 	   Studio Style — shadow alone gets washed out on white-on-white. */

@@ -127,6 +127,10 @@ final class ServiceWorker {
 		// the intermediaries agree.
 		header( 'Cache-Control: no-cache, must-revalidate, max-age=0' );
 
+		// ⚠ The one accepted wp.org scanner finding in core: a JavaScript
+		// response body has no HTML escaping that would not corrupt it. Every
+		// value in it is escaped where it is built (esc_url_raw, wp_json_encode).
+		// Listed in bin/wporg/sniff-baseline.txt, so a second one fails CI.
 		echo self::script(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- a JavaScript document, not HTML.
 		exit;
 	}

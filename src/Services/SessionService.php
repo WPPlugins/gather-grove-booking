@@ -402,6 +402,94 @@ final class SessionService {
 	}
 
 	/**
+	 * Puts a cancelled session back on the schedule (1.211.0, rule 172's
+	 * other half) — the ONE place a session goes cancelled → scheduled.
+	 *
+	 * The session comes back EMPTY: the cancel retired its bookings and moved
+	 * their money, and none of that is undone here — nobody is charged again
+	 * and no refund is taken back. Whoever calls this decides who hears (a
+	 * closure writes "it is back on — book again") and restores anything that
+	 * moved no money (ClosureService restores course dates).
+	 *
+	 * Refused when the session is missing, is not `cancelled` (an archived
+	 * date is gone for good), or has already started.
+	 *
+	 * @param array{source?:string, reopened_by?:int, closure_id?:int} $ctx
+	 *
+	 * @return array{reopened:bool, session_id:int, class_id:int, start_datetime:string, error:string}
+	 *   `error`: 'not_found' | 'not_cancelled' | 'started' | 'db_error'.
+	 */
+	public function reopen_session( int $session_id, array $ctx = [] ): array {
+		global $wpdb;
+
+		$source      = sanitize_key( (string) ( $ctx['source'] ?? 'admin' ) );
+		$reopened_by = isset( $ctx['reopened_by'] ) ? (int) $ctx['reopened_by'] : (int) get_current_user_id();
+		$result      = [ 'reopened' => false, 'session_id' => $session_id, 'class_id' => 0, 'start_datetime' => '', 'error' => '' ];
+
+		$session = $wpdb->get_row(
+			$wpdb->prepare( 'SELECT id, class_id, status, start_datetime FROM %i WHERE id = %d', DbTables::sessions(), $session_id )
+		);
+		if ( ! $session ) {
+			$result['error'] = 'not_found';
+			return $result;
+		}
+		$result['class_id']       = (int) $session->class_id;
+		$result['start_datetime'] = (string) $session->start_datetime;
+
+		if ( 'cancelled' !== (string) $session->status ) {
+			$result['error'] = 'not_cancelled';
+			return $result;
+		}
+		if ( strcmp( (string) $session->start_datetime, gmdate( 'Y-m-d H:i:s' ) ) <= 0 ) {
+			$result['error'] = 'started';
+			return $result;
+		}
+
+		// Conditional flip, like the cancel: only one caller wins.
+		$flipped = $wpdb->query(
+			$wpdb->prepare(
+				"UPDATE %i
+				 SET status = 'scheduled',
+				     cancellation_reason = NULL,
+				     cancelled_at = NULL,
+				     cancelled_by = NULL,
+				     updated_at = UTC_TIMESTAMP()
+				 WHERE id = %d
+				   AND status = 'cancelled'
+				   AND start_datetime > UTC_TIMESTAMP()",
+				DbTables::sessions(),
+				$session_id
+			)
+		);
+		if ( false === $flipped ) {
+			Logger::error( 'SessionService::reopen_session — UPDATE failed', [ 'session_id' => $session_id, 'error' => $wpdb->last_error ] );
+			$result['error'] = 'db_error';
+			return $result;
+		}
+		if ( 1 !== (int) $flipped ) {
+			$result['error'] = 'not_cancelled';
+			return $result;
+		}
+
+		$result['reopened'] = true;
+
+		/**
+		 * Fires after a cancelled session is back on the schedule — empty; its
+		 * old bookings stay cancelled.
+		 *
+		 * @param int                  $session_id
+		 * @param array<string, mixed> $ctx        source ('closure' | 'admin' …), reopened_by, closure_id.
+		 */
+		do_action( 'gather_grove_session_reopened', $session_id, $ctx );
+		// Slash-style bridge, the mirror of gather_grove/booking/session_cancelled.
+		do_action( 'gather_grove/booking/session_reopened', $session_id );
+
+		Logger::info( 'Session reopened', [ 'session_id' => $session_id, 'source' => $source, 'reopened_by' => $reopened_by ] );
+
+		return $result;
+	}
+
+	/**
 	 * Cancels one or more sessions in a recurring class series.
 	 *
 	 * Scope values:

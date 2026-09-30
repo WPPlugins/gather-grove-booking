@@ -12,6 +12,9 @@
  *                                          the details and the CTA. Empty hides.
  *   string                  $cta_label    Button text. Empty hides the button.
  *   string                  $cta_url      Button URL.
+ *   array<int,array{label:string, url:string}> $links
+ *                                          Optional secondary text links under
+ *                                          the button (1.209.0). Empty hides.
  *   string                  $signoff      Closing paragraph. Empty hides.
  *   array                   $styles       Resolved email.* style values.
  */
@@ -25,6 +28,7 @@ $gg_btn_bg     = (string) ( $styles['button_bg_color']    ?? '#4a7c59' );
 $gg_btn_text   = (string) ( $styles['button_text_color']  ?? '#ffffff' );
 $gg_btn_radius = absint( $styles['button_border_radius'] ?? 6 );
 $gg_font_size  = absint( $styles['base_font_size']       ?? 15 );
+$gg_link       = (string) ( $styles['link_color']         ?? '#4a7c59' );
 
 $heading    = (string) ( $heading    ?? '' );
 $intro      = (string) ( $intro      ?? '' );
@@ -33,6 +37,7 @@ $cta_label  = (string) ( $cta_label  ?? '' );
 $cta_url    = (string) ( $cta_url    ?? '' );
 $signoff    = (string) ( $signoff    ?? '' );
 $details    = is_array( $details ?? null ) ? $details : [];
+$links      = is_array( $links ?? null ) ? $links : [];
 ?>
 
 <?php if ( '' !== $heading ) : ?>
@@ -107,6 +112,23 @@ $details    = is_array( $details ?? null ) ? $details : [];
 		font-size:15px;letter-spacing:0.2px;">
 		<?php echo esc_html( $cta_label ); ?>
 	</a>
+</p>
+<?php endif; ?>
+
+<?php
+// Secondary links (1.209.0). $styles holds resolved hex colours — never a
+// var(): no email client resolves a CSS variable.
+$gg_links = array_values( array_filter(
+	$links,
+	static fn( $link ): bool => is_array( $link ) && '' !== (string) ( $link['label'] ?? '' ) && '' !== (string) ( $link['url'] ?? '' )
+) );
+?>
+<?php if ( [] !== $gg_links ) : ?>
+<p style="margin:0 0 24px;text-align:center;font-size:14px;line-height:1.8;color:<?php echo esc_attr( $gg_muted ); ?>;">
+	<?php foreach ( $gg_links as $gg_i => $gg_link_row ) : ?>
+		<?php if ( $gg_i > 0 ) : ?>&nbsp;·&nbsp;<?php endif; ?>
+		<a href="<?php echo esc_url( (string) $gg_link_row['url'] ); ?>" style="color:<?php echo esc_attr( $gg_link ); ?>;text-decoration:underline;"><?php echo esc_html( (string) $gg_link_row['label'] ); ?></a>
+	<?php endforeach; ?>
 </p>
 <?php endif; ?>
 

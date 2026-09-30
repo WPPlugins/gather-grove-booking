@@ -54,6 +54,9 @@ final class AutomationManager {
 	public function init(): void {
 		$this->register_senders();
 		$this->register_listeners();
+		// Declare Booking's emails to the core message registry + answer the
+		// upcoming-messages filter (rule 176). No-op on a core < 0.66.0.
+		MessageHandshake::register_hooks();
 	}
 
 	private function register_senders(): void {

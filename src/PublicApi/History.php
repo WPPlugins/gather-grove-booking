@@ -9,6 +9,7 @@ declare( strict_types=1 );
 
 namespace GatherGrove\Booking\PublicApi;
 
+use GatherGrove\Booking\Services\ActivityEmitter;
 use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\Services\Reports\DemoFilter;
 
@@ -204,9 +205,15 @@ final class History {
 					'id'   => (int) $r->session_id,
 				),
 				'occurred_at' => self::to_iso8601( (string) $r->occurred_at ),
-				'context'     => array(
-					'booking_id' => (int) $r->booking_id,
-					'backfilled' => true,
+				// 1.207.0: replayed events carry the same class / category
+				// context a live emission does (memoised per session), so
+				// a backfilled timeline can answer "took a Ceramics class".
+				'context'     => array_merge(
+					ActivityEmitter::session_context( (int) $r->session_id ),
+					array(
+						'booking_id' => (int) $r->booking_id,
+						'backfilled' => true,
+					)
 				),
 				'cursor'      => (int) $r->cursor_id,
 			)
@@ -253,7 +260,10 @@ final class History {
 					'id'   => (int) $r->session_id,
 				),
 				'occurred_at' => self::to_iso8601( (string) $r->occurred_at ),
-				'context'     => array( 'backfilled' => true ),
+				'context'     => array_merge(
+					ActivityEmitter::session_context( (int) $r->session_id ),
+					array( 'backfilled' => true )
+				),
 				'cursor'      => (int) $r->cursor_id,
 			)
 		);

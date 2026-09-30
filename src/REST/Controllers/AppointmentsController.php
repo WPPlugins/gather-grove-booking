@@ -353,6 +353,27 @@ final class AppointmentsController {
 				return new \WP_Error( 'gg_pass_login_required', __( 'Please log in to use your session pack.', 'gather-grove-booking' ), [ 'status' => 401 ] );
 			}
 
+			// #315: refusals that don't depend on WHO is booking run before a
+			// guest account is created — a refused attempt leaves no user, no
+			// client row and no welcome email. A new account has no phone on
+			// file; the slot (and, for a bundle, the pack, amount, conflicts
+			// and capacity) is the same for anyone.
+			if ( ClientService::phone_required() && '' === trim( $guest_phone ) ) {
+				return new \WP_Error( 'gg_phone_required', __( 'Please enter a phone number to book.', 'gather-grove-booking' ), [ 'status' => 400 ] );
+			}
+			$guest_slot = AppointmentBookingService::validate_slot( $service_id, $slot_start_utc );
+			if ( 'ok' !== ( $guest_slot['status'] ?? '' ) ) {
+				$guest_slot_code = (string) ( $guest_slot['error_code'] ?? 'invalid_slot' );
+				return new \WP_Error(
+					'gg_' . $guest_slot_code,
+					(string) ( $guest_slot['message'] ?? __( 'The selected time is not available.', 'gather-grove-booking' ) ),
+					[ 'status' => 'no_availability' === $guest_slot_code ? 404 : 400 ]
+				);
+			}
+			if ( 'purchase_package' === $payment_method ) {
+				
+			}
+
 			// A member's address is never resolved from a form (audit B6): a
 			// returning guest row may book again, a claimed account logs in.
 			if ( ClientService::email_belongs_to_member( $guest_email ) ) {
@@ -709,6 +730,7 @@ final class AppointmentsController {
 			// Identity is fixed here because the guest's email is not a
 			// BookingService arg on this rail.
 			'waiver_entries'  => $request->get_param( 'waiver_entries' ),
+			'waiver_agreements' => $request->get_param( 'waiver_agreements' ),
 			'waiver_identity' => \GatherGrove\Booking\Services\WaiverService::entry_identity( $guest_email ),
 		];
 
