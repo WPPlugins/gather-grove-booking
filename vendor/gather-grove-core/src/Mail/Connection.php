@@ -85,6 +85,10 @@ final class Connection {
 				'webhooks'            => array(),
 				'webhooks_checked_at' => '',
 				'last_reports'        => array(),
+				// Which provider account the stored key sends through
+				// (`server:<ID>` for Postmark) — what lets a re-saved key for
+				// the SAME account keep the setup it already proved (#193).
+				'sending_account'     => '',
 			),
 			is_array( $stored ) ? $stored : array()
 		);

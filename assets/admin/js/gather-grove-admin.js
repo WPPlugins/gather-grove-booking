@@ -5917,6 +5917,17 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 				} );
 		} );
 	}
+} )();
+
+/**
+ * Reports page — CSV export, custom-range toggle, panel tabs.
+ *
+ * Its own IIFE: it used to sit inside the Waiver modal IIFE above, whose
+ * `if ( ! modal ) { return; }` guard bailed before initReports() ever ran
+ * on the Reports screen — every tab after Revenue was dead.
+ */
+( function () {
+	'use strict';
 
 	// -------------------------------------------------------------------------
 	// Reports page — CSV export, custom-range toggle, panel tabs

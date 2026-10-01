@@ -96,6 +96,17 @@ final class CronManager {
 	private const HOOK_RECONCILE_SUBSCRIPTIONS = 'gather_grove_reconcile_subscriptions';
 
 	/**
+	 * WP-Cron hook: daily late-fee sweep (tuition billing §4). Literal for the
+	 */
+	private const HOOK_LATE_FEES = 'gather_grove_late_fees';
+
+	/**
+	 * Site-local hour the late-fee sweep runs: after the 06:00 automation
+	 * sweep, early enough that a fee "on the 6th" is on the 6th.
+	 */
+	public const LATE_FEES_LOCAL_HOUR = 7;
+
+	/**
 	 * WP-Cron hook: 5-minute drain of the gg_automations queue.
 	 */
 	private const HOOK_DISPATCH_AUTOMATIONS = AutomationDispatcherJob::HOOK;
@@ -251,6 +262,9 @@ final class CronManager {
 		// hourly reminder tick is kept to exactly one chain by
 		// JobRunner::ensure_recurring() on wp_loaded (schedule_events()).
 		\GatherGrove\Booking\Services\ClosureService::register_hooks();
+
+		// Instructor ICS feed: rebuild on appointment book / cancel.
+		\GatherGrove\Booking\Services\Calendar\InstructorCalendarFeed::register_hooks();
 
 		// Schedule the events on wp_loaded (cron_schedules filter must fire
 		// before wp_schedule_event so the custom interval is available).
@@ -428,6 +442,7 @@ final class CronManager {
 		wp_clear_scheduled_hook( self::HOOK_RECONCILE_SUBSCRIPTIONS );
 		wp_clear_scheduled_hook( self::HOOK_DISPATCH_AUTOMATIONS );
 		wp_clear_scheduled_hook( self::HOOK_AUTOMATION_DAILY );
+		wp_clear_scheduled_hook( self::HOOK_LATE_FEES );
 		wp_clear_scheduled_hook( self::HOOK_DEMO_RESET );
 		wp_clear_scheduled_hook( self::HOOK_SESSION_REMINDERS );
 		wp_clear_scheduled_hook( self::HOOK_AUTO_ENROLL_SWEEP );

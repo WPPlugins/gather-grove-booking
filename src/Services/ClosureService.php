@@ -26,8 +26,8 @@
  *   - lift()      — the closure stops showing; cancelled sessions stay
  *                   cancelled (never un-cancels, never refunds back).
  *
- * Release B wires covers() into the session generator and the appointment
- * slot guard; A ships it, tested, unwired.
+ * covers() guards appointment slots (AppointmentClosures, listing and
+ * booking). Release B wires it into the class session generator.
  *
  * @package GatherGrove\Booking\Services
  */

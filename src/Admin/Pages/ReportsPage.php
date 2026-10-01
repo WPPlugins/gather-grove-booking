@@ -1694,6 +1694,8 @@ final class ReportsPage {
 							'purchase'           => __( 'Class Pack Purchases', 'gather-grove-booking' ),
 							'membership'         => __( 'Memberships', 'gather-grove-booking' ),
 							'membership_renewal' => __( 'Membership Renewals', 'gather-grove-booking' ),
+							'pay_ahead'          => __( 'Memberships Paid Ahead', 'gather-grove-booking' ),
+							'late_fee'           => __( 'Late Fees', 'gather-grove-booking' ),
 							'booking_payment'    => __( 'Drop-in Payments', 'gather-grove-booking' ),
 							'cancellation'       => __( 'Cancellations', 'gather-grove-booking' ),
 							'refund'             => __( 'Refunds', 'gather-grove-booking' ),

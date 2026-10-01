@@ -19,7 +19,10 @@ use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\Admin\Settings\SettingsManager;
 use GatherGrove\Booking\Services\BillingOptions;
 use GatherGrove\Booking\Services\ClientService;
+use GatherGrove\Booking\Services\DueDay;
+use GatherGrove\Booking\Services\LateFees;
 use GatherGrove\Booking\Services\PackageService;
+use GatherGrove\Booking\Services\PayAhead;
 use GatherGrove\Booking\Services\PaymentMethods;
 use GatherGrove\Booking\Services\SlidingScale;
 use GatherGrove\Booking\Services\WaiverComplianceService;
@@ -3231,6 +3234,11 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 
 		echo '<section class="gg-booking-dashboard__section">';
 		echo '<h3 class="gg-booking-dashboard__section-title">' . esc_html__( 'My Memberships', 'gather-grove-booking' ) . '</h3>';
+
+		// What is owed and when, with the buttons to pay it (tuition billing
+		// §7). First in the section because "do I owe anything?" is the
+		// question a family opens this page with.
+		
 
 		// Cards on file (1.77.0), once for the household rather than once per
 		// membership — the card belongs to whoever pays, and a family with two

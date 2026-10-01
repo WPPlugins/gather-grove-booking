@@ -936,6 +936,8 @@ final class ElementorManager {
 					// absent on older Stripe.js, so this is reachable.
 					'bankUnavailable'      => __( 'Adding a bank account is not available in this browser. Please try a different one, or add a card instead.', 'gather-grove-booking' ),
 					'billingChangeError'   => __( 'We could not save that. Please try again.', 'gather-grove-booking' ),
+					'payAheadStarting'     => __( 'Opening secure payment…', 'gather-grove-booking' ),
+					'payAheadError'        => __( 'We could not start the payment. Please try again.', 'gather-grove-booking' ),
 					'rateChangeError'      => __( 'We could not save that. Please try again.', 'gather-grove-booking' ),
 					'rateChangeInvalid'    => __( 'Please enter an amount.', 'gather-grove-booking' ),
 					'genericError'         => __( 'Something went wrong. Please try again.', 'gather-grove-booking' ),

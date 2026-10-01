@@ -374,7 +374,7 @@ final class ClosuresPage {
 		printf(
 			'<p><label><input type="checkbox" name="block_appointments" value="1"%s> %s</label></p>',
 			checked( ! empty( $form['block_appointments'] ), true, false ),
-			esc_html__( 'Close appointments too (booked appointments in the window are cancelled and refunded).', 'gather-grove-booking' )
+			esc_html__( 'Close appointments too (booked appointments in the window are cancelled and refunded, and the window can\'t be booked).', 'gather-grove-booking' )
 		);
 		Ui::card_close();
 

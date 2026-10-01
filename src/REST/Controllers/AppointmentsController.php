@@ -761,6 +761,7 @@ final class AppointmentsController {
 				'session_create_failed' => 500,
 				'slot_conflict'         => 409,
 				'slot_busy'             => 409,
+				'studio_closed'         => 409,
 			];
 			$http = $status_code_map[ $code ] ?? 400;
 
@@ -790,7 +791,11 @@ final class AppointmentsController {
 			return new \WP_Error( 'gg_' . $code, $msg, array_merge( [ 'status' => $http ], $data ) );
 		}
 
-		if ( ! in_array( $status, [ 'confirmed', 'waitlisted' ], true ) ) {
+		// 'pending_approval' is a success shape (rule 125): the booking holds
+		// its seat and its payment settles now; only the client's
+		// confirmation waits for ApprovalService::approve(). It used to fall
+		// through to the 500 below after the row and seat were written.
+		if ( ! in_array( $status, [ 'confirmed', 'pending_approval', 'waitlisted' ], true ) ) {
 			return new \WP_Error(
 				'gg_appointment_unknown_status',
 				__( 'Booking returned an unexpected status.', 'gather-grove-booking' ),
@@ -804,7 +809,9 @@ final class AppointmentsController {
 		// the booking — at the same point the class rail does (when the booking
 		// exists and the charge is about to be minted). If the PaymentIntent
 		// below fails, cancel_booking() releases it again (pending-cancel rule).
-		if ( 'confirmed' === $status && $booking_id > 0 ) {
+		$is_booked = in_array( $status, [ 'confirmed', 'pending_approval' ], true );
+
+		if ( $is_booked && $booking_id > 0 ) {
 			$this->record_promo( $promo_id, $promo_result, $buyer_email, $actor_client_id, $client_id, $booking_id );
 		}
 
@@ -814,7 +821,7 @@ final class AppointmentsController {
 		// Appointments have no for_someone gift path — household is the only
 		// "booked for someone else" case. Skipped when the payer IS the booked
 		// member. The transient outlives a pending Stripe (3DS) confirmation.
-		if ( $is_household_booking && 'confirmed' === $status && $booking_id > 0 ) {
+		if ( $is_household_booking && $is_booked && $booking_id > 0 ) {
 			$payer = wp_get_current_user();
 			if ( $payer && $payer->exists() ) {
 				global $wpdb;
@@ -856,9 +863,7 @@ final class AppointmentsController {
 			// (can_access_booking), so the widget needs it to release the seat
 			// when the card confirm fails client-side.
 			'booking_uuid'  => $booking_uuid,
-			'message'       => 'waitlisted' === $status
-				? __( 'The slot is full — you have been added to the waitlist.', 'gather-grove-booking' )
-				: __( 'Appointment booked.', 'gather-grove-booking' ),
+			'message'       => self::booked_message( $status ),
 			'requires_payment' => false,
 		];
 
@@ -876,7 +881,7 @@ final class AppointmentsController {
 		// a PaymentIntent for the charge amount (deposit when configured,
 		// else full price). Webhook settles the row when the customer
 		// confirms.
-		if ( 'stripe' === $payment_method && '' === $existing_pi_id && $charge_amount > 0 && 'confirmed' === $status ) {
+		if ( 'stripe' === $payment_method && '' === $existing_pi_id && $charge_amount > 0 && $is_booked ) {
 			$gateway = PaymentManager::get_active();
 			if ( null === $gateway ) {
 				return new \WP_Error(
@@ -936,6 +941,19 @@ final class AppointmentsController {
 		}
 
 		return rest_ensure_response( $response );
+	}
+
+	/**
+	 * What the booker reads after a successful appointment request.
+	 */
+	private static function booked_message( string $status ): string {
+		if ( 'waitlisted' === $status ) {
+			return __( 'The slot is full — you have been added to the waitlist.', 'gather-grove-booking' );
+		}
+		if ( 'pending_approval' === $status ) {
+			return __( 'Request received — this appointment needs to be approved. You\'ll get an email as soon as it\'s reviewed.', 'gather-grove-booking' );
+		}
+		return __( 'Appointment booked.', 'gather-grove-booking' );
 	}
 
 	/**

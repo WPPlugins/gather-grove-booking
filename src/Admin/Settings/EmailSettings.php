@@ -694,6 +694,18 @@ final class EmailSettings {
 			'has_cta'      => true,
 			'placeholders' => '{client_name}, {member_name}, {package_name}, {studio_name}',
 		],
+		'membership_tuition_ready' => [
+			'label'        => 'Membership Payment Due Soon',
+			'subject'      => '{member_name} — {month} membership, {amount_due} due {due_date}',
+			'heading'      => '{month} is ready to pay',
+			'body'         => 'Hi {client_name}, {whose} {month} membership is {amount_due}, due on {due_date}. You can pay it now from your account — it only takes a minute, and there will be nothing to do on the day.',
+			'extra_info'   => '',
+			'signoff'      => 'Paying another way, or already sorted it with us? Just reply and let us know.',
+			'cta_label'    => 'Pay {month} now',
+			'cta_url'      => '',
+			'has_cta'      => true,
+			'placeholders' => '{client_name}, {member_name}, {whose}, {month}, {amount_due}, {due_date}, {pay_url}, {studio_name}',
+		],
 		'membership_rate_check_in' => [
 			'label'        => 'Sliding-Scale Rate Check-In',
 			'subject'      => 'A gentle check-in about your {package_name} rate',

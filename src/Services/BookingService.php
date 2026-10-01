@@ -403,7 +403,8 @@ final class BookingService {
 		// Step 2b — Time overlap check.
 		// Prevents a logged-in client from booking two sessions that overlap in
 		// time. Guest bookings are not checked — we don't have reliable identity
-		// across guest bookings.
+		// across guest bookings. A booking awaiting approval holds its seat and
+		// its payment, so it counts.
 		// -----------------------------------------------------------------------
 
 		if ( null !== $client_id ) {
@@ -414,7 +415,7 @@ final class BookingService {
 					 INNER JOIN %i s
 					   ON b.session_id = s.id
 					 WHERE b.client_id  = %d
-					   AND b.status     = 'confirmed'
+					   AND b.status IN ( 'confirmed', 'pending_approval' )
 					   AND b.session_id != %d
 					   AND s.start_datetime < %s
 					   AND s.end_datetime   > %s",
@@ -428,7 +429,7 @@ final class BookingService {
 			);
 
 			if ( (int) $overlap > 0 ) {
-				return $this->error_result( __( 'You already have a class booked at this time.', 'gather-grove-booking' ) );
+				return $this->error_result( __( 'You already have something booked at this time.', 'gather-grove-booking' ) );
 			}
 		}
 

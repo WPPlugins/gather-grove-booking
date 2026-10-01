@@ -73,6 +73,7 @@ final class AutomationType {
 	public const MEMBERSHIP_GRACE_ENDING     = 'membership_grace_ending';
 	public const MEMBERSHIP_GRACE_EXPIRED    = 'membership_grace_expired';
 	public const MEMBERSHIP_RATE_CHECK_IN    = 'membership_rate_check_in';
+	public const MEMBERSHIP_TUITION_READY    = 'membership_tuition_ready';
 
 	/**
 	 * @return array<string, array{
@@ -354,6 +355,23 @@ final class AutomationType {
 			self::MEMBERSHIP_RATE_CHECK_IN => [
 				'label'             => __( 'Sliding-Scale Rate Check-In', 'gather-grove-booking' ),
 				'description'       => __( 'Quarterly (configurable) invitation for sliding-scale members to revisit their rate. Doing nothing keeps the current rate.', 'gather-grove-booking' ),
+				'class'             => 'operational',
+				'audience'          => 'client',
+				'per_class'         => false,
+				'default_enabled'   => true,
+				'force_send'        => false,
+				'group'             => 'core',
+				'client_pref_group' => null,
+			],
+			// Tuition billing §6 (1.214.0). For a membership invoiced on a
+			// due day: what is owed, when, and a button to pay it now — sent
+			// N days before each due date, one email per payer. It replaces
+			// the renewal reminder for those memberships. Skipped when the
+			// family has already paid ahead. A bill, not an invitation, so
+			// it has no client preference to turn it off.
+			self::MEMBERSHIP_TUITION_READY => [
+				'label'             => __( 'Membership Payment Due Soon', 'gather-grove-booking' ),
+				'description'       => __( 'For memberships paid by invoice on a set day of the month: a few days before each due date, tells the family what is owed and links to pay it now. Not sent if they have already paid ahead.', 'gather-grove-booking' ),
 				'class'             => 'operational',
 				'audience'          => 'client',
 				'per_class'         => false,

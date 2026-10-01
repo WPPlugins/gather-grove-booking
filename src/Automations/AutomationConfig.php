@@ -72,6 +72,9 @@ final class AutomationConfig {
 		// grace_until, and the check-in cadence is per-package meta
 		// (gg_package_pwyw_review_months), not a global delay.
 		AutomationType::MEMBERSHIP_GRACE_ENDING     => [ 'delay' => 3,  'unit' => 'days'  ],
+		// Days BEFORE the due date the "payment due soon" email goes
+		// (tuition billing §6; Taylor's "a week before").
+		AutomationType::MEMBERSHIP_TUITION_READY    => [ 'delay' => 7,  'unit' => 'days'  ],
 	];
 
 	/**

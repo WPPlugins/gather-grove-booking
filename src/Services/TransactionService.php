@@ -277,6 +277,10 @@ final class TransactionService {
 		// is money received — it was absent here, so settled deposits never
 		// reached a revenue report (audit B26).
 		'offline_payment',
+		// Next month's membership paid early from the portal (PayAhead). The
+		// invoice it covers is then logged as a $0 renewal, so the money is
+		// counted once, here — the same shape as an offline payment.
+		'pay_ahead',
 	];
 
 	/**

@@ -291,8 +291,19 @@ final class BillingOptions {
 		return self::COLLECT_INVOICE !== $collection_method;
 	}
 
-	/** How many days a member has to pay an emailed invoice. */
-	public static function days_until_due( int $package_id ): int {
+	/**
+	 * How many days a member has to pay an emailed invoice.
+	 *
+	 * With a due day (DueDay) the invoice is issued on the day it is due, so
+	 * the answer is 0 — "due on the 1st" means the 1st, not a fortnight
+	 * later. Callers that know the Stripe interval pass it; without one the
+	 * package's own setting stands.
+	 */
+	public static function days_until_due( int $package_id, string $stripe_interval = '' ): int {
+		if ( '' !== $stripe_interval && DueDay::applies( $package_id, $stripe_interval ) ) {
+			return 0;
+		}
+
 		$raw = get_post_meta( $package_id, self::META_DAYS_UNTIL_DUE, true );
 
 		if ( '' === (string) $raw ) {

@@ -19,13 +19,13 @@
  *     de-duplicate/update instead of stacking copies.
  *
  * METHOD:
- *   - Email invites use METHOD:REQUEST with ORGANIZER + ATTENDEE so
- *     Gmail/Outlook render an inline "Add to calendar" card. The ORGANIZER
- *     address is the studio's configured from-address — the same identity
- *     the message's From: header carries, so the invite is consistent with
- *     its envelope.
- *   - The subscribe feed uses METHOD:PUBLISH (no attendees — it's a
- *     read-only calendar).
+ *   - Everything Booking serves today is METHOD:PUBLISH: the tokenized
+ *     invite downloads linked from confirmation emails (BookingInvite,
+ *     EnrollmentInvite — links, not attachments, since 1.70.0) and the
+ *     instructor subscribe feed. ORGANIZER is the studio's configured
+ *     from-address.
+ *   - METHOD:REQUEST with ATTENDEE is still supported (and unit-tested) for
+ *     a caller that sends a real invitation; nothing does at present.
  *
  * @package GatherGrove\Booking\Services\Calendar
  */

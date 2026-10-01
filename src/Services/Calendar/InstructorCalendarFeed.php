@@ -33,6 +33,7 @@ defined( 'ABSPATH' ) || exit;
 
 use GatherGrove\Booking\Admin\Settings\SettingsManager;
 use GatherGrove\Booking\Models\DbTables;
+use GatherGrove\Booking\Services\SessionInstructors;
 use GatherGrove\Booking\Utilities\LocationAddress;
 
 final class InstructorCalendarFeed {
@@ -66,6 +67,43 @@ final class InstructorCalendarFeed {
 		}
 
 		return $token;
+	}
+
+	/**
+	 * Rebuilds a provider's feed as soon as an appointment is booked or
+	 * cancelled, rather than up to 15 minutes later.
+	 */
+	public static function register_hooks(): void {
+		add_action( 'gather_grove_booking_payment_confirmed', [ self::class, 'flush_for_booking' ], 20, 1 );
+		add_action( 'gather_grove_booking_cancelled', [ self::class, 'flush_for_booking' ], 20, 1 );
+	}
+
+	/**
+	 * Flushes the feed of everyone teaching the booking's session.
+	 *
+	 * @param int|string $booking_id
+	 */
+	public static function flush_for_booking( $booking_id ): void {
+		global $wpdb;
+
+		$session = $wpdb->get_row(
+			$wpdb->prepare(
+				'SELECT s.id, s.instructor_id, s.sub_instructor_id FROM %i b JOIN %i s ON s.id = b.session_id WHERE b.id = %d',
+				DbTables::bookings(),
+				DbTables::sessions(),
+				(int) $booking_id
+			)
+		);
+		if ( ! $session ) {
+			return;
+		}
+
+		$teachers   = SessionInstructors::for_session( (int) $session->id );
+		$teachers[] = (int) $session->instructor_id;
+		$teachers[] = (int) ( $session->sub_instructor_id ?? 0 );
+		foreach ( array_unique( $teachers ) as $instructor_id ) {
+			self::flush( (int) $instructor_id );
+		}
 	}
 
 	/**
@@ -181,6 +219,9 @@ final class InstructorCalendarFeed {
 		//
 		// Demo sessions are excluded per-row (is_demo = 0); the status
 		// whitelist mirrors rule 14 (archived + cancelled never surface).
+		// An appointment row stays `scheduled` after its only booking is
+		// cancelled (AppointmentConflicts), so an appointment shows only while
+		// somebody holds a seat in it — otherwise it was a ghost event.
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
@@ -198,6 +239,7 @@ final class InstructorCalendarFeed {
 				   OR EXISTS ( SELECT 1 FROM %i si WHERE si.session_id = s.id AND si.instructor_id = %d ) )
 				   AND s.is_demo = 0
 				   AND s.status IN ('scheduled','completed','postponed')
+				   AND ( COALESCE( s.service_id, 0 ) = 0 OR s.seats_taken > 0 )
 				   AND s.start_datetime >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL %d DAY)
 				   AND s.start_datetime <= DATE_ADD(UTC_TIMESTAMP(), INTERVAL %d DAY)
 				 ORDER BY s.start_datetime ASC",

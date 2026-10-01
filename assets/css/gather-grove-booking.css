@@ -2436,6 +2436,58 @@ img.gg-booking-package-card__img {
 	}
 }
 
+/* Plan card: when it's due and the late-fee terms (tuition billing §5). */
+.gg-booking-package-card__terms {
+	margin-top: 6px;
+	font-size: 13px;
+	line-height: 1.45;
+	color: var(--gg-color-text-muted);
+}
+
+/* Portal: late fees waiting on the next invoice. */
+.gg-booking-membership-card__fees {
+	font-size: 13px;
+	color: var(--gg-color-warning-text, #8a5a00);
+}
+
+/* Portal: what is owed and when, with Pay now / Pay ahead (tuition billing §7). */
+.gg-booking-pay-ahead {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	margin: 0 0 16px;
+}
+
+.gg-booking-pay-ahead__row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 12px;
+	padding: 12px 14px;
+	border: 1px solid var(--gg-color-border);
+	border-radius: 8px;
+}
+
+.gg-booking-pay-ahead__text {
+	flex: 1 1 240px;
+	font-size: 14px;
+	line-height: 1.45;
+}
+
+.gg-booking-pay-ahead__row .gg-booking-btn {
+	margin: 0;
+}
+
+.gg-booking-pay-ahead__feedback {
+	flex-basis: 100%;
+	font-size: 13px;
+	color: var(--gg-color-error, #c0392b);
+}
+
+.gg-booking-pay-ahead__feedback:empty {
+	display: none;
+}
+
 /* Portal: how this membership is currently paid, and the fold to change it. */
 .gg-booking-membership-card__billing {
 	font-size: 13px;

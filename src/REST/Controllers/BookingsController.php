@@ -1529,16 +1529,23 @@ final class BookingsController {
 		// now `booking.cancellation_window_hours` was only quoted in emails:
 		// every self-cancel was "on time", even at the door. Inside the window
 		// it is a late cancel — seat released, nothing refunded (rule 156).
+		//
+		// A card booking whose payment never settled is not a cancellation at
+		// all: it is the booking widget releasing the seat after the card
+		// failed or 3-D Secure was abandoned. Counting that as a late cancel
+		// put "late_cancel" in reports for people who never booked.
 		global $wpdb;
-		$start = (string) $wpdb->get_var(
+		$row = $wpdb->get_row(
 			$wpdb->prepare(
-				'SELECT s.start_datetime FROM %i b JOIN %i s ON s.id = b.session_id WHERE b.id = %d',
+				'SELECT s.start_datetime, b.payment_method, b.payment_status FROM %i b JOIN %i s ON s.id = b.session_id WHERE b.id = %d',
 				DbTables::bookings(),
 				DbTables::sessions(),
 				$booking_id
 			)
 		);
-		$is_late = \GatherGrove\Booking\Services\CancellationRefund::is_inside_window( $start );
+		$start          = (string) ( $row->start_datetime ?? '' );
+		$unpaid_attempt = $row && 'stripe' === (string) $row->payment_method && 'pending' === (string) $row->payment_status;
+		$is_late        = ! $unpaid_attempt && \GatherGrove\Booking\Services\CancellationRefund::is_inside_window( $start );
 
 		$service = new BookingService();
 		\GatherGrove\Booking\Services\CancellationRefund::$last = null;

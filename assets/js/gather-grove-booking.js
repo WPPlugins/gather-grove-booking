@@ -3621,8 +3621,14 @@
 					modal.dataset.collectionMethod = this.value;
 					if ( invoiceNote ) {
 						var days = parseInt( btn.dataset.invoiceDays || '14', 10 ) || 14;
+						// A due day (tuition billing) only governs month-based
+						// rhythms; fortnightly keeps the days-to-pay wording.
+						var dueNote = btn.dataset.dueNote || '';
+						var monthly = -1 !== [ '', 'month', 'quarter' ].indexOf( modal.dataset.cadence || '' );
 						invoiceNote.textContent = 'send_invoice' === this.value
-							? ggPackageI18n( 'invoiceNote', 'We\'ll email you an invoice each time. No card is stored, and nothing is charged automatically. You\'ll have {days} days to pay it.' ).replace( '{days}', days )
+							? ( dueNote && monthly
+								? ggPackageI18n( 'invoiceNoteDue', 'We\'ll email you an invoice each time. No card is stored, and nothing is charged automatically.' ) + ' ' + dueNote
+								: ggPackageI18n( 'invoiceNote', 'We\'ll email you an invoice each time. No card is stored, and nothing is charged automatically. You\'ll have {days} days to pay it.' ).replace( '{days}', days ) )
 							: '';
 						invoiceNote.style.display = 'send_invoice' === this.value ? 'block' : 'none';
 					}

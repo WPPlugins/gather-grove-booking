@@ -220,6 +220,10 @@ final class WebhookController {
 				break;
 
 			case 'checkout.session.async_payment_failed':
+				if ( 'pay_ahead' === ( ( (array) ( $data['metadata'] ?? [] ) )['gg_object_type'] ?? '' ) ) {
+					
+					break;
+				}
 				Logger::error( 'WebhookController: async checkout payment failed (e.g. ACH debit returned) — invoice NOT marked paid', [
 					'payment_link' => sanitize_text_field( $data['payment_link'] ?? '' ),
 					'invoice_id'   => absint( ( (array) ( $data['metadata'] ?? [] ) )['invoice_id'] ?? 0 ),
@@ -264,6 +268,15 @@ final class WebhookController {
 		// Credit + card packs and enrollments (BalanceCheckout, 1.182.0) work
 		// the same way: fulfilled in the request, card portion only here.
 		if ( in_array( $metadata['gg_object_type'] ?? '', \GatherGrove\Booking\Payments\BalanceCheckout::OBJECT_TYPES, true ) ) {
+			return;
+		}
+
+		// Pay ahead: credited from the intent too, so a saved-card payment
+		// whose request died after Stripe charged it is still credited, and a
+		// Checkout payment is credited whichever event lands first (both key
+		// on the intent, so it happens once). No booking behind it.
+		if ( 'pay_ahead' === ( $metadata['gg_object_type'] ?? '' ) ) {
+			
 			return;
 		}
 
@@ -437,6 +450,11 @@ final class WebhookController {
 			// Non-booking charge (e.g., invoice Payment Link) — ignore.
 			return;
 		}
+
+		// A refunded pay-ahead payment must take its credit back, or the
+		// family keeps a paid month the studio has returned the money for.
+		
+		
 
 		$booking = $this->find_booking_by_payment_intent( $payment_intent_id );
 
@@ -685,6 +703,16 @@ final class WebhookController {
 	 * @param array<string, mixed> $data Stripe Checkout Session object as array.
 	 */
 	private function on_checkout_session_completed( array $data ): void {
+		// Pay ahead (tuition billing §7) handles its own unpaid state — a bank
+		// payment shows as "processing" on the portal until it clears — so it
+		// is routed before the generic not-yet-paid return below. Literal
+		// string, not the PayAhead constant: this line survives in the FREE
+		// build, where the class is stripped.
+		if ( 'pay_ahead' === ( ( (array) ( $data['metadata'] ?? [] ) )['gg_object_type'] ?? '' ) ) {
+			
+			return;
+		}
+
 		// Async payment methods (e.g. ACH us_bank_account) fire
 		// checkout.session.completed at submission with payment_status 'unpaid';
 		// the money only moves days later. Fulfilment for those belongs to

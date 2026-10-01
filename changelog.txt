@@ -2,6 +2,28 @@
 
 Gather Grove Booking: releases older than those listed in readme.txt.
 
+= 1.192.0 =
+* A clear notice, with an update link, when Elementor is older than 3.5 (the booking widgets need 3.5 or newer).
+* Tells Elementor the plugin is tested up to Elementor 4.3.2 / Elementor Pro 4.3.0 (the Plugins-screen compatibility tag).
+
+= 1.191.1 =
+* Fixed: Book buttons now work even when no booking page is set. Studios that never ran the Starter Page importer had disabled Book buttons and none in the calendar popover; the booking window now opens from any Book button.
+* Fixed: "Adopt my site brand" and the Brand tab's Elementor Variables work again on Elementor 4.3.
+* Fixed: Pink button outlines and hovers on the Hello Elementor theme (account and instructor tabs, Memberships buttons, notification dismiss, quantity buttons).
+* Verified on Elementor 4.3.2, Elementor Pro 4.3.0, Hello Elementor 3.5.1 and WordPress 7.1.2.
+
+= 1.191.0 =
+* New: Duration Display (Settings → General). Class and appointment lengths now read "45 min", "1 hr 30 min" or "7 hr" everywhere — or pick "Minutes only" to keep "420 min". Existing sites switch to hours and minutes on update.
+* Fixed: the calendar pop-up could open underneath a sticky site header. It now always opens where you can see it.
+
+= 1.190.2 =
+* Dark-themed sites: status badges like "8 spots left" and "Paid" are now easy to read, with colours that follow your own theme. Light sites are unchanged.
+
+= 1.190.1 =
+* Fixed: with "Release Venmo / Zelle / Other seats that are still unpaid" turned on, a booking made shortly before the class could be cancelled minutes after it was made. Only bookings made before the cut-off are released now; anyone who books after it keeps their seat.
+* Fixed: booking a pay-what-you-want class for $0 with Venmo, Zelle or another way to pay selected no longer shows an error. It is booked as free.
+* Changed: in Reports, the money-still-owed line reads "Still to collect (at the door / other ways)" once you take other ways to pay.
+
 = 1.190.0 =
 * Added: other ways to pay. Under Settings → Payments → Other ways to pay, turn on Venmo, Zelle, or a method you name yourself (such as Cash App). People booking a paid drop-in class can choose it instead of a card, even when Stripe is connected; their spot is held and marked as owed.
 * Added: right after booking, people see how to pay — a Venmo button on a phone, a QR code to scan on a computer, or your Zelle details with copy buttons — and the same instructions in their confirmation email.

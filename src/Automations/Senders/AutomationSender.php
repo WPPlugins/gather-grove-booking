@@ -96,6 +96,10 @@ abstract class AutomationSender extends EmailNotification {
 			'paused_too_long'          => __( 'Marketing was paused too long', 'gather-grove-booking' ),
 			'suppressed_via_transient' => __( 'Stopped by a staff action', 'gather-grove-booking' ),
 			'no_sender_registered'     => __( 'Not available on this plan', 'gather-grove-booking' ),
+			'already_paid'             => __( 'Already paid ahead', 'gather-grove-booking' ),
+			'payment_on_its_way'       => __( 'A bank payment is already on its way', 'gather-grove-booking' ),
+			'nothing_due'              => __( 'Nothing left to pay', 'gather-grove-booking' ),
+			'tuition_notice_replaces'  => __( 'The "payment due soon" email covers this one', 'gather-grove-booking' ),
 		];
 	}
 

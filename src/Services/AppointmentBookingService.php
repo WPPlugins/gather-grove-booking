@@ -141,6 +141,16 @@ final class AppointmentBookingService {
 		}
 
 		try {
+			$closed = AppointmentClosures::closed_message( $service_id, $slot_start_utc, (string) ( $resolved['end_utc'] ?? '' ) );
+			if ( '' !== $closed ) {
+				return [
+					'status'     => 'error',
+					'booking_id' => 0,
+					'message'    => $closed,
+					'error_code' => 'studio_closed',
+				];
+			}
+
 			$conflict = AppointmentConflicts::conflict_message( $service_id, $slot_start_utc, (string) ( $resolved['end_utc'] ?? '' ) );
 			if ( '' !== $conflict ) {
 				return [
@@ -200,8 +210,19 @@ final class AppointmentBookingService {
 	// Internals
 	// -------------------------------------------------------------------
 
-	/** MySQL named lock serialising appointment bookings (#256). */
-	private const LOCK_NAME = 'gg_booking_appointment';
+	/**
+	 * MySQL named lock serialising appointment bookings (#256), one per site.
+	 *
+	 * Named locks are server-wide, so a bare name queued every WordPress site
+	 * sharing a MySQL server (shared hosting, multisite) behind each other's
+	 * bookings. Scoped by database and table prefix; hashed because a lock
+	 * name is capped at 64 characters.
+	 */
+	public static function lock_name(): string {
+		global $wpdb;
+		$db = defined( 'DB_NAME' ) ? (string) DB_NAME : '';
+		return 'gg_appt_' . md5( $db . '|' . $wpdb->prefix );
+	}
 
 	/**
 	 * Takes the appointment lock, waiting up to 10 seconds. Named locks are
@@ -209,12 +230,12 @@ final class AppointmentBookingService {
 	 */
 	private static function acquire_lock(): bool {
 		global $wpdb;
-		return '1' === (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK( %s, 10 )', self::LOCK_NAME ) );
+		return '1' === (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK( %s, 10 )', self::lock_name() ) );
 	}
 
 	private static function release_lock(): void {
 		global $wpdb;
-		$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK( %s )', self::LOCK_NAME ) );
+		$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK( %s )', self::lock_name() ) );
 	}
 
 	/**
@@ -310,6 +331,33 @@ final class AppointmentBookingService {
 				$slot_start_utc
 			)
 		);
+
+		// The slot's row may be a cancelled one — a closure, or an admin
+		// cancelling the session. The listing (scheduled rows only) offers the
+		// slot again, but the unique key lands every new booking on that row
+		// and BookingService refuses a cancelled session, so the slot was
+		// shown and could never be booked. Reopen it when nobody holds a seat;
+		// a closure still in force was already refused before this point.
+		if ( $session_id > 0 ) {
+			$wpdb->query(
+				$wpdb->prepare(
+					"UPDATE %i
+					 SET status = 'scheduled', cancelled_at = NULL, cancelled_by = NULL, cancellation_reason = NULL,
+					     end_datetime = %s, capacity = %d, instructor_id = %d, location_id = %d, room_id = %d,
+					     virtual_url = %s, virtual_url_source = NULL, zoom_meeting_id = NULL, updated_at = %s
+					 WHERE id = %d AND status = 'cancelled' AND seats_taken = 0",
+					$table,
+					$end_utc,
+					(int) ( $resolved['capacity'] ?? 1 ),
+					(int) ( $resolved['instructor_id'] ?? 0 ),
+					$location_id,
+					(int) ( $resolved['room_id'] ?? 0 ),
+					$virtual_url,
+					gmdate( 'Y-m-d H:i:s' ),
+					$session_id
+				)
+			);
+		}
 
 		return $session_id;
 	}

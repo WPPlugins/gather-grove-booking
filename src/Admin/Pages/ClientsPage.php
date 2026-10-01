@@ -2680,6 +2680,8 @@ final class ClientsPage {
 			echo '</div></td>';
 
 			echo '</tr>';
+
+			
 		}
 
 		Ui::table_close();

@@ -208,8 +208,10 @@ final class AvailabilityService {
 			$out[] = $slot;
 		}
 
-		// The provider's other sessions (classes, other services) and the
-		// room, widened by the service's buffers (#256).
+		// Studio closures that close appointments, then the provider's other
+		// sessions (classes, other services) and the room, widened by the
+		// service's buffers (#256).
+		$out = AppointmentClosures::filter_slots( $out, $service_id );
 		return AppointmentConflicts::filter_slots( $out, $service_id );
 	}
 

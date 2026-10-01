@@ -4,7 +4,7 @@ Tags: class booking, yoga, studio, appointments, elementor
 Requires at least: 6.9
 Tested up to: 7.1
 Requires PHP: 8.2
-Stable tag: 1.211.2
+Stable tag: 1.215.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -43,7 +43,7 @@ The free version is fully functional for running a real studio:
 
 = Built for Elementor =
 
-The client-facing pages (booking form, class schedule, appointment booking, client dashboard) are Elementor widgets, so you design them visually alongside the rest of your site. **The free Elementor plugin (3.5 or newer) is required** to display these on your site. Elementor Pro is *optional* — it unlocks dynamic tags and one-click Theme Builder starter pages, but is not required for booking to work.
+The client-facing pages (booking form, class schedule, appointment booking, client dashboard) are Elementor widgets, so you design them visually alongside the rest of your site. **The free Elementor plugin (3.5 or newer) is required** to display these on your site. Elementor Pro is *optional* — it adds dynamic tags and one-click Theme Builder starter pages, but is not required for booking to work.
 
 = Part of the Gather Grove suite =
 
@@ -72,7 +72,7 @@ Everything listed above is free, and stays free. The free plugin has no locked f
 * Custom email branding
 * Advanced reporting drill-downs
 
-See the plans and start a 14-day Pro trial (no card) at [gathergrove.io/booking](https://gathergrove.io/booking/#gg-booking-pricing), or compare every feature, line by line, at [gathergrove.io/docs/pricing](https://gathergrove.io/docs/pricing/).
+Compare every feature, line by line, at [gathergrove.io/docs/pricing](https://gathergrove.io/docs/pricing/).
 
 == Installation ==
 
@@ -132,6 +132,9 @@ Terms of service: https://explore.zoom.us/en/terms/ — Privacy policy: https://
 **Postmark** — used to send your site's email through your own Postmark account, only after you connect one under Gather Grove → Settings → Email delivery. When connected, your server sends Postmark your key, your sending domain (to register it and check its DNS records), and each email it is asked to send: sender, recipients, subject, body and any attachments. If you also switch on "Send all your site's email through Postmark", every email your site sends goes this way. Postmark then posts delivery, bounce, open, click, spam-complaint and unsubscribe reports back to a secret address on your site. Nothing is sent unless you connect an account.
 Terms of service: https://postmarkapp.com/terms-of-service — Privacy policy: https://postmarkapp.com/privacy-policy
 
+**Web push services (Google, Mozilla, Apple, Microsoft)** — when a member turns on phone notifications, their browser registers with its own push service, and your site sends each notification to that service for delivery. The notification carries a short title and a link. The push service receives it with the member's browser subscription address, and with your site's admin email address, which the web push standard requires as a contact for the sending site. Nothing is sent unless a member turns notifications on.
+Google privacy policy: https://policies.google.com/privacy — Mozilla privacy policy: https://www.mozilla.org/privacy/ — Apple privacy policy: https://www.apple.com/legal/privacy/ — Microsoft privacy statement: https://privacy.microsoft.com/privacystatement
+
 == Screenshots ==
 
 1. The public schedule — month view, filterable by category, instructor and location, built as an Elementor widget.
@@ -142,6 +145,38 @@ Terms of service: https://postmarkapp.com/terms-of-service — Privacy policy: h
 6. Settings — currency, timezone, formats and page URLs, plus the Booking, Notifications, Brand, Email, Payments and Integrations tabs.
 
 == Changelog ==
+
+= 1.215.2 =
+* Fix: a closure that closes appointments now also stops new appointments being booked inside it.
+* Fix: appointments on a service that requires approval can be booked again (they showed an error after the booking was saved).
+* Fix: the reminder email is sent at the "hours before" you set, and appointments booked the day before still get one.
+* Fix: cancelled appointments disappear from the instructor's calendar feed.
+* Fix: a time whose session was cancelled can be booked again.
+* Fix: a declined card is no longer counted as a late cancel.
+
+= 1.215.1 =
+* Fix: the Reports tabs (Classes, Clients, Instructors, Promotions, Operations) switch again, and Export CSV and the custom date range work again.
+
+= 1.215.0 =
+* New: late fees for overdue memberships — set the fee, when it starts and how often it repeats; added to the member's next invoice, stopped as soon as they pay, with waive and pause for staff. Off by default.
+* New: members can pay ahead with their saved card in one tap.
+* New: a month paid ahead is refunded automatically if the membership ends before it is invoiced.
+
+= 1.214.1 =
+* Fix: changing your email delivery key for the same Postmark server no longer switches your site's email off. Your Postmark Account token is no longer kept once your domain is verified, and a "Replace key" option replaces disconnecting.
+
+= 1.214.0 =
+* New: a "payment due soon" email for memberships paid by invoice on a set day — a week before each due date, with what's owed and a button to pay now. Not sent if the family has already paid. Replaces the renewal reminder for those memberships.
+
+= 1.213.0 =
+* New: members who pay by invoice can pay from their account page — "Pay now" on an open invoice, or pay next month ahead of time. Paying ahead is held as credit and pays the invoice automatically on the due day.
+* Fix: a complimentary membership no longer says it is paid from a card; autopay no longer assumes a card.
+
+= 1.212.1 =
+* Fix: on the account page, a membership's payment line and its due day no longer run together.
+
+= 1.212.0 =
+* New: "Due on day" for memberships. Bill every member on the same day of the month, such as tuition due on the 1st, whenever they joined. Invoices are sent on that day and due the same day; autopay is charged on it. Members see the day at checkout and on their account page. Off by default.
 
 = 1.211.2 =
 * Maintenance: passes WordPress.org's Plugin Check with no errors again. Nothing changes in how the plugin works.
@@ -268,28 +303,6 @@ Terms of service: https://postmarkapp.com/terms-of-service — Privacy policy: h
 = 1.193.0 =
 * Your studio's brand — name, logo, palette, colors and fonts — now lives in Gather Grove → Settings → Brand, shared by every Gather Grove plugin, so a studio can set it even without Booking. Nothing to re-enter: your saved brand carries over as it is.
 * Booking → Settings → Brand keeps the Reports chart color and links to the new Brand screen.
-
-= 1.192.0 =
-* A clear notice, with an update link, when Elementor is older than 3.5 (the booking widgets need 3.5 or newer).
-* Tells Elementor the plugin is tested up to Elementor 4.3.2 / Elementor Pro 4.3.0 (the Plugins-screen compatibility tag).
-
-= 1.191.1 =
-* Fixed: Book buttons now work even when no booking page is set. Studios that never ran the Starter Page importer had disabled Book buttons and none in the calendar popover; the booking window now opens from any Book button.
-* Fixed: "Adopt my site brand" and the Brand tab's Elementor Variables work again on Elementor 4.3.
-* Fixed: Pink button outlines and hovers on the Hello Elementor theme (account and instructor tabs, Memberships buttons, notification dismiss, quantity buttons).
-* Verified on Elementor 4.3.2, Elementor Pro 4.3.0, Hello Elementor 3.5.1 and WordPress 7.1.2.
-
-= 1.191.0 =
-* New: Duration Display (Settings → General). Class and appointment lengths now read "45 min", "1 hr 30 min" or "7 hr" everywhere — or pick "Minutes only" to keep "420 min". Existing sites switch to hours and minutes on update.
-* Fixed: the calendar pop-up could open underneath a sticky site header. It now always opens where you can see it.
-
-= 1.190.2 =
-* Dark-themed sites: status badges like "8 spots left" and "Paid" are now easy to read, with colours that follow your own theme. Light sites are unchanged.
-
-= 1.190.1 =
-* Fixed: with "Release Venmo / Zelle / Other seats that are still unpaid" turned on, a booking made shortly before the class could be cancelled minutes after it was made. Only bookings made before the cut-off are released now; anyone who books after it keeps their seat.
-* Fixed: booking a pay-what-you-want class for $0 with Venmo, Zelle or another way to pay selected no longer shows an error. It is booked as free.
-* Changed: in Reports, the money-still-owed line reads "Still to collect (at the door / other ways)" once you take other ways to pay.
 
 Older releases are listed in changelog.txt, included with the plugin and viewable at https://plugins.svn.wordpress.org/gather-grove-booking/trunk/changelog.txt
 

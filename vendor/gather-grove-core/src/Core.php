@@ -910,8 +910,31 @@ final class Core {
 	 *         escaped AT the echo; the service worker's JS body is the one
 	 *         baselined finding (`bin/wporg/sniff-baseline.txt`), gated in
 	 *         core's CI. The offline page's retry is a link, not `onclick`.
+	 * 0.71.0: a key change no longer switches site email off (#193). Live
+	 *         incident, Inspire Roots, 2026-09-30: a studio re-saved its
+	 *         Postmark key without the setup-only Account token — same server —
+	 *         and `Onboarding::save_key()` restarted setup and turned routing
+	 *         off, so every `wp_mail()` fell back to the web server's own mail.
+	 *         NEW optional `Mail\Provider\KnowsSendingAccount`
+	 *         (`sending_account()` → `server:<ID>`, `sending_key()` → the
+	 *         Server token alone), implemented by `PostmarkProvider`; kept off
+	 *         `Provider` so existing provider classes still load. `save_key()`
+	 *         keeps state, records and routing when the new key reaches the
+	 *         SAME account (connection field `sending_account`; a pre-#193
+	 *         connection is identified with the key it still holds); a
+	 *         different or unidentifiable account restarts as before and now
+	 *         says site email has fallen back. NEW
+	 *         `Onboarding::shed_setup_credentials()` drops the Account token
+	 *         once the domain is verified (after a verified domain check, after
+	 *         the finishing test send, and once per pre-#193 connection via
+	 *         `shed_legacy_setup_credentials()` when the Email delivery card is
+	 *         opened) — straight to the vault, never through `save_key()`.
+	 *         `check_domain()` without the Account token on a verified domain
+	 *         answers verified and asks for the token, never downgrades. The
+	 *         card gains "Replace key" (step `replace`), so rotating a key no
+	 *         longer means Disconnect.
 	 */
-	public const VERSION = '0.70.0';
+	public const VERSION = '0.71.0';
 
 	/**
 	 * Whether boot() has already announced readiness.

@@ -345,6 +345,69 @@
 	}
 
 	// -----------------------------------------------------------------------
+	// Pay ahead — pay next month's membership now (tuition billing §7)
+	// -----------------------------------------------------------------------
+
+	// The server works out the amount from the viewer's own memberships; the
+	// button only names WHICH group (payer's Stripe customer + due date). On
+	// success we leave for Stripe's hosted Checkout and come back to this page.
+	function bindPayAheadButtons() {
+		document.querySelectorAll( '.gg-booking-pay-ahead__pay' ).forEach( function ( btn ) {
+			btn.addEventListener( 'click', function () {
+				var row      = btn.closest( '.gg-booking-pay-ahead__row' );
+				var feedback = row ? row.querySelector( '.gg-booking-pay-ahead__feedback' ) : null;
+				var label    = btn.textContent;
+
+				btn.disabled    = true;
+				btn.textContent = config.i18n.payAheadStarting || 'Opening secure payment…';
+				if ( feedback ) {
+					feedback.textContent = '';
+				}
+
+				fetch( config.restUrl + 'memberships/pay-ahead', {
+					method: 'POST',
+					credentials: 'same-origin',
+					headers: {
+						'Content-Type': 'application/json',
+						'X-WP-Nonce': config.nonce
+					},
+					body: JSON.stringify( {
+						customer: btn.dataset.customer || '',
+						due: btn.dataset.due || '',
+						method: btn.dataset.method || '',
+						return_url: window.location.href
+					} )
+				} )
+					.then( function ( r ) { return r.json(); } )
+					.then( function ( data ) {
+						// Paid with the saved card: reload so the panel says so
+						// from the server rather than from here.
+						if ( data && 'credited' === data.status ) {
+							window.location.reload();
+							return;
+						}
+						if ( data && data.url ) {
+							window.location.assign( data.url );
+							return;
+						}
+						btn.disabled    = false;
+						btn.textContent = label;
+						if ( feedback ) {
+							feedback.textContent = ( data && data.message ) || ( config.i18n.payAheadError || 'We could not start the payment. Please try again.' );
+						}
+					} )
+					.catch( function () {
+						btn.disabled    = false;
+						btn.textContent = label;
+						if ( feedback ) {
+							feedback.textContent = config.i18n.payAheadError || 'We could not start the payment. Please try again.';
+						}
+					} );
+			} );
+		} );
+	}
+
+	// -----------------------------------------------------------------------
 	// Dashboard payment methods — add / choose / remove a card (1.77.0)
 	// -----------------------------------------------------------------------
 
@@ -3036,6 +3099,7 @@
 		bindMembershipCancelButtons();
 		bindBillingOptionButtons();
 		bindRateChangeButtons();
+		bindPayAheadButtons();
 		bindPaymentMethods();
 		bindWaitlistLeaveButtons();
 		bindWaiverSignButtons();

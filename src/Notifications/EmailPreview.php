@@ -438,6 +438,7 @@ final class EmailPreview {
 			'membership_grace_ending'     => [ 'Membership', 'Access continues until' ],
 			'membership_grace_expired'    => [ 'Membership' ],
 			'membership_rate_check_in'    => [ 'Membership', 'Your current rate', 'The range' ],
+			'membership_tuition_ready'    => [ 'For', 'Amount', 'Due' ],
 		];
 
 		if ( ! isset( $type_lookup[ $type ] ) ) {

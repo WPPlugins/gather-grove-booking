@@ -1075,23 +1075,52 @@ final class NotificationService {
 	// -------------------------------------------------------------------------
 
 	/**
-	 * Lower / upper bounds (hours ahead) of the reminder window.
+	 * The reminder window, in hours ahead, around the studio's "send the
+	 * reminder N hours before" setting (`notifications.reminder_hours_before`).
 	 *
 	 * The cron is twice-daily (12 h apart), so the band MUST be at least 12 h
 	 * wide or a slice of sessions falls between two runs: 20–28 h left a
 	 * 4-hour hole every cycle and a third of classes were never reminded.
-	 * 14 h = the cron period plus a 2 h drift cushion; the NOT EXISTS dedupe
-	 * below keeps the overlap from producing a second email.
+	 * REMINDER_WINDOW_LEAD_HOURS + REMINDER_WINDOW_TRAIL_HOURS = 14 h, the
+	 * cron period plus a 2 h drift cushion; the NOT EXISTS dedupe keeps the
+	 * overlap from producing a second email. At the default 24 the band is
+	 * 20–34 h, as it was before the setting was read.
+	 *
+	 * Below the band, down to REMINDER_FLOOR_HOURS, the query also picks up
+	 * bookings that never got a reminder because they were made after their
+	 * band had passed — an appointment booked the evening before — as long as
+	 * the booking is older than REMINDER_MIN_AGE_HOURS (its confirmation email
+	 * has only just gone out).
 	 */
-	public const REMINDER_WINDOW_START_HOURS = 20;
-	public const REMINDER_WINDOW_END_HOURS   = 34;
+	public const REMINDER_WINDOW_LEAD_HOURS  = 4;
+	public const REMINDER_WINDOW_TRAIL_HOURS = 10;
+	public const REMINDER_FLOOR_HOURS        = 1;
+	public const REMINDER_MIN_AGE_HOURS      = 2;
 
 	/**
-	 * Queries for bookings that need a 24-hour reminder and sends each one.
+	 * The studio's reminder lead time in hours (default 24, at least 1).
+	 */
+	public static function reminder_hours_before(): int {
+		return max( 1, (int) SettingsManager::get( 'notifications.reminder_hours_before', 24 ) );
+	}
+
+	/**
+	 * The [lower, upper] hours-ahead band the reminder query sends inside.
 	 *
-	 * The window is NOW + REMINDER_WINDOW_START_HOURS to
-	 * NOW + REMINDER_WINDOW_END_HOURS — wide enough to cover the whole
-	 * twice-daily cron period (see the constants).
+	 * @return array{0:int, 1:int}
+	 */
+	public static function reminder_window( int $hours_before ): array {
+		$hours_before = max( 1, $hours_before );
+		return [
+			max( self::REMINDER_FLOOR_HOURS, $hours_before - self::REMINDER_WINDOW_LEAD_HOURS ),
+			$hours_before + self::REMINDER_WINDOW_TRAIL_HOURS,
+		];
+	}
+
+	/**
+	 * Sends the reminder email for every booking reminder_due_booking_ids()
+	 * returns: sessions starting inside reminder_window(), plus late bookings
+	 * between REMINDER_FLOOR_HOURS and the band (see the constants).
 	 *
 	 * A NOT EXISTS sub-query against gg_notifications_log prevents double-sends:
 	 * once a 'reminder' row with status = 'sent' exists for a booking_id,
@@ -1100,7 +1129,31 @@ final class NotificationService {
 	 * @return void
 	 */
 	public function send_upcoming_reminders(): void {
+		$booking_ids = self::reminder_due_booking_ids();
+
+		if ( empty( $booking_ids ) ) {
+			return;
+		}
+
+		Logger::info(
+			'NotificationService: dispatching reminder emails.',
+			[ 'count' => count( $booking_ids ) ]
+		);
+
+		foreach ( $booking_ids as $booking_id ) {
+			( new BookingReminderEmail( $booking_id ) )->send();
+		}
+	}
+
+	/**
+	 * The bookings send_upcoming_reminders() would remind right now.
+	 *
+	 * @return list<int>
+	 */
+	public static function reminder_due_booking_ids(): array {
 		global $wpdb;
+
+		[ $from_hours, $to_hours ] = self::reminder_window( self::reminder_hours_before() );
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
 		$bookings = $wpdb->get_results( $wpdb->prepare(
@@ -1109,8 +1162,14 @@ final class NotificationService {
 			 JOIN %i  s  ON s.id = b.session_id
 			 WHERE b.status    = 'confirmed'
 			   AND s.status    = 'scheduled'
-			   AND s.start_datetime > DATE_ADD( UTC_TIMESTAMP(), INTERVAL %d HOUR )
 			   AND s.start_datetime < DATE_ADD( UTC_TIMESTAMP(), INTERVAL %d HOUR )
+			   AND (
+			       s.start_datetime > DATE_ADD( UTC_TIMESTAMP(), INTERVAL %d HOUR )
+			       OR (
+			           s.start_datetime > DATE_ADD( UTC_TIMESTAMP(), INTERVAL %d HOUR )
+			           AND b.created_at < DATE_SUB( UTC_TIMESTAMP(), INTERVAL %d HOUR )
+			       )
+			   )
 			   AND NOT EXISTS (
 			       SELECT 1
 			       FROM %i nl
@@ -1118,20 +1177,9 @@ final class NotificationService {
 			         AND nl.related_type        = 'booking'
 			         AND nl.notification_type   = 'reminder'
 			         AND nl.status              = 'sent'
-			   )", DbTables::bookings(), DbTables::sessions(), self::REMINDER_WINDOW_START_HOURS, self::REMINDER_WINDOW_END_HOURS, DbTables::notifications_log() ));
+			   )", DbTables::bookings(), DbTables::sessions(), $to_hours, $from_hours, self::REMINDER_FLOOR_HOURS, self::REMINDER_MIN_AGE_HOURS, DbTables::notifications_log() ));
 
-		if ( empty( $bookings ) ) {
-			return;
-		}
-
-		Logger::info(
-			'NotificationService: dispatching reminder emails.',
-			[ 'count' => count( $bookings ) ]
-		);
-
-		foreach ( $bookings as $booking ) {
-			( new BookingReminderEmail( (int) $booking->id ) )->send();
-		}
+		return array_map( static fn( object $row ): int => (int) $row->id, (array) $bookings );
 	}
 
 	// -------------------------------------------------------------------------

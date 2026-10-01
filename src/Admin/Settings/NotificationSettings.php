@@ -192,7 +192,7 @@ final class NotificationSettings {
 			(int) $value
 		);
 
-		echo '<p class="description">' . esc_html__( 'How many hours before a session to send the booking reminder email.', 'gather-grove-booking' ) . '</p>';
+		echo '<p class="description">' . esc_html__( 'How many hours before a session to send the booking reminder email. Reminders go out twice a day, so one can arrive up to 10 hours earlier or 4 hours later than this. A booking made after that point still gets one, as long as the session is more than an hour away.', 'gather-grove-booking' ) . '</p>';
 	}
 
 	/**
