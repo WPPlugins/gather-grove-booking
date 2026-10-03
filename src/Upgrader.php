@@ -785,6 +785,18 @@ final class Upgrader {
 			}
 		}
 
+		// Appointments A3 (several providers per service): the
+		// gg_service_providers table and gg_availability.instructor_id
+		// (dbDelta), the session key widened to (service, provider, start) so
+		// two providers can each take the 10:00, and each service's current
+		// provider copied into its list. No behaviour changes until the engine
+		// reads the list.
+		if ( ! get_option( 'gather_grove_migration_a3_providers_v1' ) ) {
+			if ( self::migrate_a3_providers() ) {
+				update_option( 'gather_grove_migration_a3_providers_v1', '1' );
+			}
+		}
+
 		// Role definitions (rule 169): Studio Director + the catalog / waiver
 		// caps on administrator, gg_admin and gg_studio_director. Keyed on
 		// Capabilities::ROLES_VERSION, so a role change reaches sites that
@@ -2563,6 +2575,68 @@ final class Upgrader {
 				'table' => $table,
 				'error' => $wpdb->last_error,
 			] );
+			return false;
+		}
+
+		return true;
+	}
+
+	/**
+	 * Appointments A3 data migration (see the run list). Idempotent: every
+	 * step checks before it acts, so a half-finished run completes next time.
+	 *
+	 *   1. Installer::install_tables() — creates gg_service_providers and adds
+	 *      gg_availability.instructor_id (+ its index) on an existing site.
+	 *   2. UNIQUE KEY service_provider_slot (service_id, instructor_id,
+	 *      start_datetime) added BEFORE the old key goes, so the table is
+	 *      never without a guard against two rows for one slot.
+	 *   3. The old service_slot (service_id, start_datetime) dropped — while
+	 *      it stands, two providers can't both hold a 10:00.
+	 *   4. One gg_service_providers row per service that names a provider in
+	 *      gg_service_instructor_id (priority 0); existing rows untouched.
+	 */
+	private static function migrate_a3_providers(): bool {
+		global $wpdb;
+
+		Installer::install_tables();
+
+		$sessions = DbTables::sessions();
+		$has      = static fn( string $key ): bool => ! empty(
+			$wpdb->get_results( $wpdb->prepare( 'SHOW INDEX FROM %i WHERE Key_name = %s', $sessions, $key ) )
+		);
+
+		if ( ! $has( 'service_provider_slot' ) ) {
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared
+			$wpdb->query( $wpdb->prepare( 'ALTER TABLE %i ADD UNIQUE KEY `service_provider_slot` (`service_id`,`instructor_id`,`start_datetime`)', $sessions ) );
+			if ( $wpdb->last_error ) {
+				Logger::error( 'A3 migration: adding service_provider_slot failed', [ 'error' => $wpdb->last_error ] );
+				return false;
+			}
+		}
+
+		if ( $has( 'service_slot' ) ) {
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared
+			$wpdb->query( $wpdb->prepare( 'ALTER TABLE %i DROP INDEX `service_slot`', $sessions ) );
+			if ( $wpdb->last_error ) {
+				Logger::error( 'A3 migration: dropping service_slot failed', [ 'error' => $wpdb->last_error ] );
+				return false;
+			}
+		}
+
+		$wpdb->query(
+			$wpdb->prepare(
+				"INSERT IGNORE INTO %i ( service_id, instructor_id, priority, active, created_at )
+				 SELECT p.ID, CAST( m.meta_value AS UNSIGNED ), 0, 1, %s
+				 FROM {$wpdb->posts} p
+				 JOIN {$wpdb->postmeta} m ON m.post_id = p.ID AND m.meta_key = 'gg_service_instructor_id'
+				 WHERE p.post_type = 'ggrove_service'
+				   AND CAST( m.meta_value AS UNSIGNED ) > 0",
+				DbTables::service_providers(),
+				gmdate( 'Y-m-d H:i:s' )
+			)
+		);
+		if ( $wpdb->last_error ) {
+			Logger::error( 'A3 migration: provider backfill failed', [ 'error' => $wpdb->last_error ] );
 			return false;
 		}
 

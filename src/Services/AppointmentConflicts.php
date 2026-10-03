@@ -56,7 +56,20 @@ final class AppointmentConflicts {
 	 *
 	 * @return array{instructor_id:int, room_id:int, before:int, after:int}
 	 */
-	public static function service_resources( int $service_id ): array {
+	public static function service_resources( int $service_id, int $provider_id = 0 ): array {
+		$res = self::meta_resources( $service_id );
+		if ( $provider_id > 0 ) {
+			$res['instructor_id'] = $provider_id;
+		}
+		return $res;
+	}
+
+	/**
+	 * The service's own provider, room and buffers, as stored.
+	 *
+	 * @return array{instructor_id:int, room_id:int, before:int, after:int}
+	 */
+	private static function meta_resources( int $service_id ): array {
 		return [
 			'instructor_id' => max( 0, (int) get_post_meta( $service_id, 'gg_service_instructor_id', true ) ),
 			'room_id'       => max( 0, (int) get_post_meta( $service_id, 'gg_service_room_id', true ) ),
@@ -138,10 +151,82 @@ final class AppointmentConflicts {
 	}
 
 	/**
+	 * A service with no provider and no room is its own resource: its booked
+	 * sessions block overlapping starts of itself (with its buffers). Without
+	 * this, a 60-minute service offered every 15 minutes (possible since the
+	 * interval may be shorter than the length, appointments-parity §4.2) took
+	 * four overlapping bookings, and its buffers did nothing at all.
+	 *
+	 * Each row: id, service_id, start_datetime, end_datetime, reason 'service'.
+	 *
+	 * @return array<int, object>
+	 */
+	public static function own_sessions( int $service_id, string $from_utc, string $to_utc ): array {
+		if ( $service_id <= 0 || '' === $from_utc || '' === $to_utc ) {
+			return [];
+		}
+
+		global $wpdb;
+
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT s.id, s.service_id, s.start_datetime, s.end_datetime, 'service' AS reason
+				 FROM %i s
+				 WHERE s.service_id = %d
+				   AND s.status = 'scheduled'
+				   AND s.seats_taken > 0
+				   AND s.start_datetime < %s
+				   AND s.end_datetime   > %s
+				 ORDER BY s.start_datetime ASC",
+				DbTables::sessions(),
+				$service_id,
+				$to_utc,
+				$from_utc
+			)
+		);
+
+		return is_array( $rows ) ? $rows : [];
+	}
+
+	/**
+	 * Busy rows for a service: its provider and room, or itself when it has
+	 * neither.
+	 *
+	 * @param array{instructor_id:int, room_id:int, before:int, after:int} $res
+	 *
+	 * @return array<int, object>
+	 */
+	private static function busy_for( int $service_id, array $res, string $from_utc, string $to_utc ): array {
+		// Widen by the longest buffer another service may carry, so a session
+		// whose OWN buffer reaches this slot is fetched too.
+		$from_utc = gmdate( 'Y-m-d H:i:s', (int) strtotime( $from_utc . ' UTC' ) - self::MAX_BUFFER_MIN * 60 );
+		$to_utc   = gmdate( 'Y-m-d H:i:s', (int) strtotime( $to_utc . ' UTC' ) + self::MAX_BUFFER_MIN * 60 );
+
+		$rows = $res['instructor_id'] <= 0 && $res['room_id'] <= 0
+			? self::own_sessions( $service_id, $from_utc, $to_utc )
+			: self::busy_sessions( $res, $from_utc, $to_utc );
+
+		foreach ( $rows as $row ) {
+			$other = (int) ( $row->service_id ?? 0 );
+			if ( $other > 0 ) {
+				$buffers            = self::service_resources( $other );
+				$row->buffer_before = min( self::MAX_BUFFER_MIN, $buffers['before'] );
+				$row->buffer_after  = min( self::MAX_BUFFER_MIN, $buffers['after'] );
+			}
+		}
+
+		return $rows;
+	}
+
+	/** The longest buffer honoured on another session (minutes). */
+	private const MAX_BUFFER_MIN = 240;
+
+	/**
 	 * The first busy session that blocks a slot, or null when the slot is free.
 	 * Pure: no database, so the rules above are unit-testable.
 	 *
-	 * @param array<int, object> $busy       From busy_sessions().
+	 * @param array<int, object> $busy       From busy_sessions() / own_sessions(), optionally carrying
+	 *                                       buffer_before / buffer_after (minutes) of their own service.
 	 * @param int                $service_id The slot's service (its own row at the same start never blocks).
 	 * @param int                $before     Buffer before, minutes.
 	 * @param int                $after      Buffer after, minutes.
@@ -160,9 +245,6 @@ final class AppointmentConflicts {
 			return null;
 		}
 
-		$from = $start - ( max( 0, $before ) * 60 );
-		$to   = $end + ( max( 0, $after ) * 60 );
-
 		foreach ( $busy as $row ) {
 			if ( (int) $row->service_id === $service_id && (string) $row->start_datetime === $slot_start_utc ) {
 				continue;
@@ -174,7 +256,13 @@ final class AppointmentConflicts {
 				continue;
 			}
 
-			if ( $b_start < $to && $b_end > $from ) {
+			// Both sides' buffers count and the larger gap wins: the slot's
+			// "before" against the busy session's "after", and the reverse.
+			// A class carries no buffers of its own (0).
+			$gap_before = max( 0, $before, (int) ( $row->buffer_after ?? 0 ) ) * 60;
+			$gap_after  = max( 0, $after, (int) ( $row->buffer_before ?? 0 ) ) * 60;
+
+			if ( $b_start < $end + $gap_after && $b_end > $start - $gap_before ) {
 				return $row;
 			}
 		}
@@ -189,15 +277,12 @@ final class AppointmentConflicts {
 	 *
 	 * @return array<int, array<string, mixed>>
 	 */
-	public static function filter_slots( array $slots, int $service_id ): array {
+	public static function filter_slots( array $slots, int $service_id, ?array $resources = null ): array {
 		if ( empty( $slots ) || $service_id <= 0 ) {
 			return $slots;
 		}
 
-		$res = self::service_resources( $service_id );
-		if ( $res['instructor_id'] <= 0 && $res['room_id'] <= 0 ) {
-			return $slots;
-		}
+		$res = $resources ?? self::service_resources( $service_id );
 
 		$first = strtotime( (string) $slots[0]['start_utc'] . ' UTC' );
 		$last  = 0;
@@ -208,7 +293,8 @@ final class AppointmentConflicts {
 			return $slots;
 		}
 
-		$busy = self::busy_sessions(
+		$busy = self::busy_for(
+			$service_id,
 			$res,
 			gmdate( 'Y-m-d H:i:s', $first - ( $res['before'] * 60 ) ),
 			gmdate( 'Y-m-d H:i:s', $last + ( $res['after'] * 60 ) )
@@ -234,11 +320,8 @@ final class AppointmentConflicts {
 	 * Server-side check for one slot at booking time. Returns an error message
 	 * the client can read, or '' when the slot is free.
 	 */
-	public static function conflict_message( int $service_id, string $slot_start_utc, string $slot_end_utc ): string {
-		$res = self::service_resources( $service_id );
-		if ( $res['instructor_id'] <= 0 && $res['room_id'] <= 0 ) {
-			return '';
-		}
+	public static function conflict_message( int $service_id, string $slot_start_utc, string $slot_end_utc, ?array $resources = null ): string {
+		$res = $resources ?? self::service_resources( $service_id );
 
 		$start = strtotime( $slot_start_utc . ' UTC' );
 		$end   = strtotime( $slot_end_utc . ' UTC' );
@@ -246,7 +329,8 @@ final class AppointmentConflicts {
 			return '';
 		}
 
-		$busy = self::busy_sessions(
+		$busy = self::busy_for(
+			$service_id,
 			$res,
 			gmdate( 'Y-m-d H:i:s', $start - ( $res['before'] * 60 ) ),
 			gmdate( 'Y-m-d H:i:s', $end + ( $res['after'] * 60 ) )
@@ -257,8 +341,12 @@ final class AppointmentConflicts {
 			return '';
 		}
 
-		return 'room' === (string) ( $row->reason ?? '' )
-			? __( 'That time is no longer available: the room is booked. Please choose another time.', 'gather-grove-booking' )
-			: __( 'That time is no longer available: your provider is booked then. Please choose another time.', 'gather-grove-booking' );
+		switch ( (string) ( $row->reason ?? '' ) ) {
+			case 'room':
+				return __( 'That time is no longer available: the room is booked. Please choose another time.', 'gather-grove-booking' );
+			case 'service':
+				return __( 'That time is no longer available: it overlaps another booking. Please choose another time.', 'gather-grove-booking' );
+		}
+		return __( 'That time is no longer available: your provider is booked then. Please choose another time.', 'gather-grove-booking' );
 	}
 }

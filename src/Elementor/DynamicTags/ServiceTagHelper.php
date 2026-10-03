@@ -9,7 +9,6 @@ declare( strict_types=1 );
 
 namespace GatherGrove\Booking\Elementor\DynamicTags;
 
-use GatherGrove\Booking\Services\AvailabilityService;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -52,12 +51,7 @@ final class ServiceTagHelper {
 		$now = gmdate( 'Y-m-d H:i:s' );
 		$end = gmdate( 'Y-m-d H:i:s', time() + ( $horizon_days * DAY_IN_SECONDS ) );
 
-		$slots = AvailabilityService::generate_slots( $service_id, $now, $end );
-		if ( empty( $slots ) ) {
-			return null;
-		}
-
-		$slots = AvailabilityService::filter_against_sessions( $slots, $service_id );
+		$slots = \GatherGrove\Booking\Services\Slots\SlotPipeline::listing( $service_id, $now, $end, null, $now );
 
 		foreach ( $slots as $slot ) {
 			if ( (int) ( $slot['capacity'] ?? 0 ) > 0 && (string) $slot['start_utc'] > $now ) {

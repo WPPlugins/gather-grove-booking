@@ -199,6 +199,42 @@
 		var restUrl  = config.restUrl || '/wp-json/gather-grove/booking/v1/';
 		var nonce    = config.nonce   || '';
 
+		// The length being booked (ServiceLengths, appointments-parity §4.2).
+		// It rides on the slots request, the funding request and the booking;
+		// the server prices everything from it.
+		var lengthMin = parseInt( root.getAttribute( 'data-duration' ) || '0', 10 ) || 0;
+		// The provider the client chose (A3): 0 = anyone available.
+		var providerSel = root.querySelector( '.gg-booking-appointment-provider' );
+		var providerId  = function () { return providerSel ? ( parseInt( providerSel.value, 10 ) || 0 ) : 0; };
+		var api       = null;
+
+		// In the popup a length is picked by re-fetching the form for it (on a
+		// page the length links simply reload the page for that length).
+		var fragmentQs = root.getAttribute( 'data-gg-fragment' );
+		if ( fragmentQs ) {
+			root.addEventListener( 'click', function ( e ) {
+				var pick = e.target.closest ? e.target.closest( '[data-gg-length]' ) : null;
+				if ( ! pick || ! root.contains( pick ) ) { return; }
+				e.preventDefault();
+				if ( pick.classList.contains( 'is-active' ) ) { return; }
+				fetch( restUrl + 'booking-form?' + fragmentQs + '&length=' + encodeURIComponent( pick.getAttribute( 'data-gg-length' ) ), {
+					credentials: 'same-origin',
+					headers: { 'X-WP-Nonce': nonce }
+				} )
+					.then( function ( r ) { return r.json(); } )
+					.then( function ( data ) {
+						if ( ! data || ! data.html ) { return; }
+						var holder = document.createElement( 'div' );
+						holder.innerHTML = data.html;
+						var fresh = holder.querySelector( '.gg-booking-appointment-widget' );
+						if ( ! fresh ) { return; }
+						if ( api ) { api.teardown(); }
+						root.parentNode.replaceChild( fresh, root );
+						initWidget( fresh );
+					} );
+			} );
+		}
+
 		// datesEl wraps both date surfaces (calendar grid + day strip); the day
 		// buttons in either are `.gg-booking-appointment-day[data-date]`, so one
 		// delegated handler + loadSlots() drive both. Falls back to the bare
@@ -515,6 +551,16 @@
 			loadSlots( initialDate );
 		}
 
+		// A different provider (A3): the times reload for them; a time picked
+		// for someone else is dropped.
+		if ( providerSel ) {
+			providerSel.addEventListener( 'change', function () {
+				state.selectedSlot = null;
+				if ( bookPanel ) { bookPanel.style.display = 'none'; }
+				if ( state.selectedDate ) { loadSlots( state.selectedDate ); }
+			} );
+		}
+
 		// -----------------------------------------------------------------
 
 		// Mark every day cell matching `date` active (and clear the rest), so the
@@ -538,7 +584,7 @@
 
 		function loadSlots( date ) {
 			showStatus( 'Loading slots…', false );
-			fetch( restUrl + 'services/' + serviceId + '/slots?date=' + encodeURIComponent( date ), {
+			fetch( restUrl + 'services/' + serviceId + '/slots?date=' + encodeURIComponent( date ) + ( lengthMin > 0 ? '&duration=' + lengthMin : '' ) + ( providerId() > 0 ? '&provider=' + providerId() : '' ), {
 				credentials: 'same-origin',
 				headers: { 'X-WP-Nonce': nonce }
 			} )
@@ -668,6 +714,8 @@
 			var payload = {
 				service_id:     serviceId,
 				slot_start_utc: state.selectedSlot.start_utc,
+				duration_min:   lengthMin,
+				provider_id:    providerId(),
 				payment_method: method,
 				notes:          notesEl ? notesEl.value : '',
 				// Both spam fields are sent unconditionally — the server checks
@@ -1279,7 +1327,7 @@
 
 		// Controller — the modal host calls teardown() on close so Stripe's
 		// controller iframe doesn't accumulate across re-opens.
-		return {
+		api = {
 			teardown: function () {
 				if ( state.cardElement ) {
 					try { state.cardElement.unmount(); } catch ( e ) { /* already gone */ }
@@ -1291,6 +1339,7 @@
 				}
 			}
 		};
+		return api;
 	}
 
 	/**
@@ -1771,7 +1820,8 @@
 			// balance options.
 			removePackOptions();
 			var url = restUrl + 'appointments/funding?service_id=' + encodeURIComponent( serviceId )
-				+ '&book_for_client_id=' + encodeURIComponent( memberId );
+				+ '&book_for_client_id=' + encodeURIComponent( memberId )
+				+ ( root.getAttribute( 'data-duration' ) ? '&duration_min=' + encodeURIComponent( root.getAttribute( 'data-duration' ) ) : '' );
 			fetch( url, { credentials: 'same-origin', headers: { 'X-WP-Nonce': nonce } } )
 				.then( function ( r ) { return r.json(); } )
 				.then( function ( data ) {

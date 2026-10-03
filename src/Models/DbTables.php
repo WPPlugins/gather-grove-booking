@@ -192,6 +192,11 @@ final class DbTables {
 		return self::resolve( 'closure_items' );
 	}
 
+	/** Service → provider list (appointments A3: several providers per service). */
+	public static function service_providers(): string {
+		return self::resolve( 'service_providers' );
+	}
+
 	/**
 	 * True after the RENAME TABLE migration has flipped the flag.
 	 *
@@ -244,6 +249,7 @@ final class DbTables {
 			'package_draws'      => self::package_draws(),
 			'closures'           => self::closures(),
 			'closure_items'      => self::closure_items(),
+			'service_providers'  => self::service_providers(),
 		);
 	}
 

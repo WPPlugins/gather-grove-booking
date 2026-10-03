@@ -51,6 +51,30 @@ final class AppointmentsController {
 					'date' => [
 						'validate_callback' => fn( $v ) => is_string( $v ) && preg_match( '/^\d{4}-\d{2}-\d{2}$/', $v ),
 					],
+					'duration' => [
+						'sanitize_callback' => 'absint',
+						'default'           => 0,
+					],
+					// Only this provider's times (A3); absent = anyone available.
+					'provider' => [
+						'sanitize_callback' => 'absint',
+						'default'           => 0,
+					],
+				],
+			],
+		] );
+
+		// Move an appointment to another time of the same service (§4.3).
+		// Staff, the booking's own member, or whoever holds its manage link.
+		register_rest_route( self::NAMESPACE, '/appointments/(?P<id>\\d+)/reschedule', [
+			[
+				'methods'             => \WP_REST_Server::CREATABLE,
+				'callback'            => [ $this, 'reschedule_appointment' ],
+				'permission_callback' => [ $this, 'permission_manage' ],
+				'args'                => [
+					'id'             => [ 'required' => true, 'sanitize_callback' => 'absint' ],
+					'slot_start_utc' => [ 'required' => true, 'sanitize_callback' => 'sanitize_text_field' ],
+					'token'          => [ 'required' => false, 'sanitize_callback' => 'sanitize_key', 'default' => '' ],
 				],
 			],
 		] );
@@ -78,6 +102,7 @@ final class AppointmentsController {
 				'args'                => [
 					'service_id'         => [ 'required' => true, 'sanitize_callback' => 'absint' ],
 					'book_for_client_id' => [ 'required' => false, 'sanitize_callback' => 'absint', 'default' => 0 ],
+					'duration_min'       => [ 'required' => false, 'sanitize_callback' => 'absint', 'default' => 0 ],
 				],
 			],
 		] );
@@ -106,23 +131,25 @@ final class AppointmentsController {
 		$start_utc = $range_start->setTimezone( new \DateTimeZone( 'UTC' ) )->format( 'Y-m-d H:i:s' );
 		$end_utc   = $range_end->setTimezone( new \DateTimeZone( 'UTC' ) )->format( 'Y-m-d H:i:s' );
 
-		$slots = AvailabilityService::generate_slots( $service_id, $start_utc, $end_utc );
-		$slots = AvailabilityService::filter_against_sessions( $slots, $service_id );
+		// The slot pipeline hides past slots too, so a public viewer never sees
+		// a "book at 9am" option that's already happened.
+		// A logged-in viewer's own per-person limit narrows what they see.
+		$viewer_client = is_user_logged_in() ? ClientService::find_by_user_id( get_current_user_id() ) : 0;
+		$duration = absint( $request->get_param( 'duration' ) );
+		if ( $duration > 0 && null === \GatherGrove\Booking\Services\Slots\ServiceLengths::find( $service_id, $duration ) ) {
+			return new \WP_Error( 'gg_invalid_length', __( 'That length isn\'t offered for this service.', 'gather-grove-booking' ), [ 'status' => 400 ] );
+		}
+		$provider = absint( $request->get_param( 'provider' ) );
+		if ( $provider > 0 && ! in_array( $provider, \GatherGrove\Booking\Services\Slots\SlotPipeline::providers( $service_id ), true ) ) {
+			return new \WP_Error( 'gg_invalid_provider', __( 'That person isn\'t available for this service.', 'gather-grove-booking' ), [ 'status' => 400 ] );
+		}
+		$slots = \GatherGrove\Booking\Services\Slots\SlotPipeline::listing( $service_id, $start_utc, $end_utc, null, null, $viewer_client, $duration > 0 ? $duration : null, $provider > 0 ? $provider : null );
 
 		$time_format = (string) get_option( 'time_format', 'g:i a' );
-		$now_utc     = new \DateTimeImmutable( 'now', new \DateTimeZone( 'UTC' ) );
 
 		$response = [];
 		foreach ( $slots as $slot ) {
 			$start = new \DateTimeImmutable( $slot['start_utc'], new \DateTimeZone( 'UTC' ) );
-
-			// Hide past slots so a public viewer never sees a "book at 9am"
-			// option that's already happened. Admin tester intentionally
-			// shows the same set without the filter.
-			if ( $start < $now_utc ) {
-				continue;
-			}
-
 			$end = new \DateTimeImmutable( $slot['end_utc'], new \DateTimeZone( 'UTC' ) );
 
 			$response[] = [
@@ -132,6 +159,8 @@ final class AppointmentsController {
 				'end_label'     => wp_date( $time_format, $end->getTimestamp(),   $site_tz ),
 				'capacity'      => (int) $slot['capacity'],
 				'seats_taken'   => (int) ( $slot['seats_taken'] ?? 0 ),
+				// Who can take it (A3): one id, or several for "anyone".
+				'provider_ids'  => array_map( 'intval', (array) ( $slot['provider_ids'] ?? [] ) ),
 			];
 		}
 
@@ -183,7 +212,7 @@ final class AppointmentsController {
 			$member_id = $book_for;
 		}
 
-		$price       = (float) get_post_meta( $service_id, 'gg_service_price', true );
+		$price       = \GatherGrove\Booking\Services\Slots\ServiceLengths::price( $service_id, absint( $request->get_param( 'duration_min' ) ) ?: null );
 		$overdraft   = (bool) get_post_meta( $service_id, 'gg_service_allow_balance_overdraft', true );
 		$currency    = (string) SettingsManager::get( 'general.currency', 'USD' );
 		$member_name = $member_id > 0 ? ClientService::display_name( $member_id ) : '';
@@ -207,6 +236,67 @@ final class AppointmentsController {
 	// POST /appointments
 	// -------------------------------------------------------------------
 
+	/**
+	 * Who may change an existing appointment: staff with gg_manage_bookings,
+	 * the member the booking belongs to, or a holder of its manage link.
+	 */
+	public function permission_manage( \WP_REST_Request $request ): bool {
+		$booking_id = (int) $request->get_param( 'id' );
+		if ( $booking_id <= 0 ) {
+			return false;
+		}
+		if ( current_user_can( 'gg_manage_bookings' ) ) {
+			return true;
+		}
+		if ( \GatherGrove\Booking\Services\ManageLink::verify( $booking_id, (string) $request->get_param( 'token' ) ) ) {
+			return true;
+		}
+
+		$user_id = get_current_user_id();
+		if ( $user_id <= 0 ) {
+			return false;
+		}
+		global $wpdb;
+		return (int) $wpdb->get_var(
+			$wpdb->prepare(
+				'SELECT c.user_id FROM %i b JOIN %i c ON c.id = b.client_id WHERE b.id = %d',
+				DbTables::bookings(),
+				DbTables::clients(),
+				$booking_id
+			)
+		) === $user_id;
+	}
+
+	/**
+	 * POST /appointments/{id}/reschedule — AppointmentReschedule::move().
+	 * Staff may move inside the cancellation window; clients may not.
+	 */
+	public function reschedule_appointment( \WP_REST_Request $request ) {
+		if ( \GatherGrove\Booking\Utilities\RateLimiter::exceeded( 'appointment', 20, 300 ) ) {
+			return new \WP_Error( 'gg_rate_limited', __( 'Too many requests. Please wait a moment and try again.', 'gather-grove-booking' ), [ 'status' => 429 ] );
+		}
+
+		$result = \GatherGrove\Booking\Services\AppointmentReschedule::move(
+			(int) $request->get_param( 'id' ),
+			(string) $request->get_param( 'slot_start_utc' ),
+			current_user_can( 'gg_manage_bookings' )
+		);
+
+		if ( 'moved' !== $result['status'] ) {
+			$code = (string) ( $result['error_code'] ?? 'move_failed' );
+			$http = in_array( $code, [ 'not_found' ], true ) ? 404
+				: ( in_array( $code, [ 'invalid_slot', 'same_time', 'not_movable' ], true ) ? 400 : 409 );
+			return new \WP_Error( 'gg_' . $code, (string) ( $result['message'] ?? '' ), [ 'status' => $http ] );
+		}
+
+		return rest_ensure_response( [
+			'status'     => 'moved',
+			'booking_id' => (int) $request->get_param( 'id' ),
+			'session_id' => (int) $result['session_id'],
+			'message'    => __( 'Your appointment has moved. We\'ve emailed you the new details.', 'gather-grove-booking' ),
+		] );
+	}
+
 	public function permission_create( \WP_REST_Request $request ): bool {
 		if ( is_user_logged_in() ) {
 			return true;
@@ -223,6 +313,10 @@ final class AppointmentsController {
 		return [
 			'service_id'      => [ 'required' => true, 'sanitize_callback' => 'absint' ],
 			'slot_start_utc'  => [ 'required' => true, 'sanitize_callback' => 'sanitize_text_field' ],
+			// One of the service's lengths (Slots\ServiceLengths); absent = the default.
+			'duration_min'    => [ 'sanitize_callback' => 'absint', 'default' => 0 ],
+			// The provider the client picked (A3); 0 / absent = anyone available.
+			'provider_id'     => [ 'sanitize_callback' => 'absint', 'default' => 0 ],
 			'payment_method'  => [ 'sanitize_callback' => 'sanitize_key' ],
 			'notes'           => [ 'sanitize_callback' => 'sanitize_textarea_field' ],
 			'payment_intent_id' => [ 'sanitize_callback' => 'sanitize_text_field' ],
@@ -304,6 +398,15 @@ final class AppointmentsController {
 
 		$service_id     = (int) $request->get_param( 'service_id' );
 		$slot_start_utc = (string) $request->get_param( 'slot_start_utc' );
+
+		// The length the client chose (default when absent). It decides the
+		// slot's end and the price; a length the service doesn't offer is
+		// refused here, before anything is written.
+		$duration_min = absint( $request->get_param( 'duration_min' ) );
+		if ( $duration_min > 0 && null === \GatherGrove\Booking\Services\Slots\ServiceLengths::find( (int) $request->get_param( 'service_id' ), $duration_min ) ) {
+			return new \WP_Error( 'gg_invalid_length', __( 'That length isn\'t offered for this service.', 'gather-grove-booking' ), [ 'status' => 400 ] );
+		}
+		$duration_arg = $duration_min > 0 ? $duration_min : null;
 		$payment_method = sanitize_key( (string) ( $request->get_param( 'payment_method' ) ?? '' ) );
 		$notes          = (string) ( $request->get_param( 'notes' ) ?? '' );
 		$existing_pi_id = (string) ( $request->get_param( 'payment_intent_id' ) ?? '' );
@@ -361,14 +464,9 @@ final class AppointmentsController {
 			if ( ClientService::phone_required() && '' === trim( $guest_phone ) ) {
 				return new \WP_Error( 'gg_phone_required', __( 'Please enter a phone number to book.', 'gather-grove-booking' ), [ 'status' => 400 ] );
 			}
-			$guest_slot = AppointmentBookingService::validate_slot( $service_id, $slot_start_utc );
+			$guest_slot = AppointmentBookingService::choose( $service_id, $slot_start_utc, $duration_arg, 0, absint( $request->get_param( 'provider_id' ) ) );
 			if ( 'ok' !== ( $guest_slot['status'] ?? '' ) ) {
-				$guest_slot_code = (string) ( $guest_slot['error_code'] ?? 'invalid_slot' );
-				return new \WP_Error(
-					'gg_' . $guest_slot_code,
-					(string) ( $guest_slot['message'] ?? __( 'The selected time is not available.', 'gather-grove-booking' ) ),
-					[ 'status' => 'no_availability' === $guest_slot_code ? 404 : 400 ]
-				);
+				return self::slot_error( $guest_slot );
 			}
 			if ( 'purchase_package' === $payment_method ) {
 				
@@ -491,7 +589,7 @@ final class AppointmentsController {
 			return new \WP_Error( 'gg_invalid_payment_method', __( 'Unsupported payment method.', 'gather-grove-booking' ), [ 'status' => 400 ] );
 		}
 
-		$price    = (float) get_post_meta( $service_id, 'gg_service_price', true );
+		$price    = \GatherGrove\Booking\Services\Slots\ServiceLengths::price( $service_id, $duration_arg );
 		$currency = (string) SettingsManager::get( 'general.currency', 'USD' );
 
 		// Promo code (#181) — re-validated here against the service price.
@@ -702,6 +800,8 @@ final class AppointmentsController {
 		$service_args = [
 			'service_id'     => $service_id,
 			'slot_start_utc' => $slot_start_utc,
+			'duration_min'   => $duration_min,
+			'provider_id'    => absint( $request->get_param( 'provider_id' ) ),
 			'client_id'      => $client_id,
 			// A promo that zeroes the total books like the class rail's
 			// free-after-promo path (payment_method null → BookingService stamps
@@ -755,6 +855,8 @@ final class AppointmentsController {
 				'application_pending'   => 403,
 				'application_declined'  => 403,
 				'invalid_slot'          => 400,
+				'invalid_length'        => 400,
+				'invalid_provider'      => 400,
 				'no_availability'       => 404,
 				'duplicate_booking'     => 409,
 				'capacity_full'         => 409,
@@ -762,6 +864,11 @@ final class AppointmentsController {
 				'slot_conflict'         => 409,
 				'slot_busy'             => 409,
 				'studio_closed'         => 409,
+				'calendar_busy'         => 409,
+				'too_soon'              => 409,
+				'outside_window'        => 409,
+				'daily_limit'           => 409,
+				'client_limit'          => 409,
 			];
 			$http = $status_code_map[ $code ] ?? 400;
 
@@ -941,6 +1048,22 @@ final class AppointmentsController {
 		}
 
 		return rest_ensure_response( $response );
+	}
+
+	/**
+	 * The REST error for a refused slot (AppointmentBookingService::choose()).
+	 *
+	 * @param array<string, mixed> $refused
+	 */
+	private static function slot_error( array $refused ): \WP_Error {
+		$code = (string) ( $refused['error_code'] ?? 'invalid_slot' );
+		$http = 'no_availability' === $code ? 404
+			: ( in_array( $code, [ 'invalid_slot', 'invalid_length', 'invalid_provider', 'invalid_service', 'service_unavailable' ], true ) ? 400 : 409 );
+		return new \WP_Error(
+			'gg_' . $code,
+			(string) ( $refused['message'] ?? __( 'The selected time is not available.', 'gather-grove-booking' ) ),
+			[ 'status' => $http ]
+		);
 	}
 
 	/**

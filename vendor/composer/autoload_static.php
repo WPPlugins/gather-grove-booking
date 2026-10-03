@@ -4,7 +4,7 @@
 
 namespace Composer\Autoload;
 
-class ComposerStaticInit19980ceca6f6569e6212436b7aeb0cde
+class ComposerStaticInit1ed4c25ec8b341768d01baa85ab6a054
 {
     public static $files = array (
         'd92f49fe138fde4e7a3ec6f988960524' => __DIR__ . '/..' . '/stripe/stripe-php/lib/version_check.php',
@@ -268,6 +268,7 @@ class ComposerStaticInit19980ceca6f6569e6212436b7aeb0cde
         'GatherGrove\\Booking\\Elementor\\Widgets\\SessionsListWidget' => __DIR__ . '/../..' . '/src/Elementor/Widgets/SessionsListWidget.php',
         'GatherGrove\\Booking\\Frontend\\AccountSection' => __DIR__ . '/../..' . '/src/Frontend/AccountSection.php',
         'GatherGrove\\Booking\\Frontend\\AltPaymentChoice' => __DIR__ . '/../..' . '/src/Frontend/AltPaymentChoice.php',
+        'GatherGrove\\Booking\\Frontend\\AppointmentEmbed' => __DIR__ . '/../..' . '/src/Frontend/AppointmentEmbed.php',
         'GatherGrove\\Booking\\Frontend\\ClosureBanner' => __DIR__ . '/../..' . '/src/Frontend/ClosureBanner.php',
         'GatherGrove\\Booking\\Frontend\\Frontend' => __DIR__ . '/../..' . '/src/Frontend/Frontend.php',
         'GatherGrove\\Booking\\Frontend\\HouseholdSelector' => __DIR__ . '/../..' . '/src/Frontend/HouseholdSelector.php',
@@ -399,6 +400,7 @@ class ComposerStaticInit19980ceca6f6569e6212436b7aeb0cde
         'GatherGrove\\Booking\\Services\\AppointmentBookingService' => __DIR__ . '/../..' . '/src/Services/AppointmentBookingService.php',
         'GatherGrove\\Booking\\Services\\AppointmentClosures' => __DIR__ . '/../..' . '/src/Services/AppointmentClosures.php',
         'GatherGrove\\Booking\\Services\\AppointmentConflicts' => __DIR__ . '/../..' . '/src/Services/AppointmentConflicts.php',
+        'GatherGrove\\Booking\\Services\\AppointmentReschedule' => __DIR__ . '/../..' . '/src/Services/AppointmentReschedule.php',
         'GatherGrove\\Booking\\Services\\ApprovalService' => __DIR__ . '/../..' . '/src/Services/ApprovalService.php',
         'GatherGrove\\Booking\\Services\\AttendanceService' => __DIR__ . '/../..' . '/src/Services/AttendanceService.php',
         'GatherGrove\\Booking\\Services\\AvailabilityService' => __DIR__ . '/../..' . '/src/Services/AvailabilityService.php',
@@ -448,6 +450,7 @@ class ComposerStaticInit19980ceca6f6569e6212436b7aeb0cde
         'GatherGrove\\Booking\\Services\\LoginRedirectService' => __DIR__ . '/../..' . '/src/Services/LoginRedirectService.php',
         'GatherGrove\\Booking\\Services\\LoginUrlFilters' => __DIR__ . '/../..' . '/src/Services/LoginUrlFilters.php',
         'GatherGrove\\Booking\\Services\\LowSignups' => __DIR__ . '/../..' . '/src/Services/LowSignups.php',
+        'GatherGrove\\Booking\\Services\\ManageLink' => __DIR__ . '/../..' . '/src/Services/ManageLink.php',
         'GatherGrove\\Booking\\Services\\MarketingConsent' => __DIR__ . '/../..' . '/src/Services/MarketingConsent.php',
         'GatherGrove\\Booking\\Services\\MemberValue' => __DIR__ . '/../..' . '/src/Services/MemberValue.php',
         'GatherGrove\\Booking\\Services\\MembershipGraceInAppNotifier' => __DIR__ . '/../..' . '/src/Services/MembershipGraceInAppNotifier.php',
@@ -472,6 +475,23 @@ class ComposerStaticInit19980ceca6f6569e6212436b7aeb0cde
         'GatherGrove\\Booking\\Services\\SessionInstructors' => __DIR__ . '/../..' . '/src/Services/SessionInstructors.php',
         'GatherGrove\\Booking\\Services\\SessionReminders' => __DIR__ . '/../..' . '/src/Services/SessionReminders.php',
         'GatherGrove\\Booking\\Services\\SessionService' => __DIR__ . '/../..' . '/src/Services/SessionService.php',
+        'GatherGrove\\Booking\\Services\\Slots\\BookingRules' => __DIR__ . '/../..' . '/src/Services/Slots/BookingRules.php',
+        'GatherGrove\\Booking\\Services\\Slots\\CapacityStage' => __DIR__ . '/../..' . '/src/Services/Slots/CapacityStage.php',
+        'GatherGrove\\Booking\\Services\\Slots\\ClientLimitStage' => __DIR__ . '/../..' . '/src/Services/Slots/ClientLimitStage.php',
+        'GatherGrove\\Booking\\Services\\Slots\\ClosureStage' => __DIR__ . '/../..' . '/src/Services/Slots/ClosureStage.php',
+        'GatherGrove\\Booking\\Services\\Slots\\ConflictStage' => __DIR__ . '/../..' . '/src/Services/Slots/ConflictStage.php',
+        'GatherGrove\\Booking\\Services\\Slots\\DailyLimitStage' => __DIR__ . '/../..' . '/src/Services/Slots/DailyLimitStage.php',
+        'GatherGrove\\Booking\\Services\\Slots\\DateOverrides' => __DIR__ . '/../..' . '/src/Services/Slots/DateOverrides.php',
+        'GatherGrove\\Booking\\Services\\Slots\\ExternalBusyStage' => __DIR__ . '/../..' . '/src/Services/Slots/ExternalBusyStage.php',
+        'GatherGrove\\Booking\\Services\\Slots\\NoticeStage' => __DIR__ . '/../..' . '/src/Services/Slots/NoticeStage.php',
+        'GatherGrove\\Booking\\Services\\Slots\\PastStage' => __DIR__ . '/../..' . '/src/Services/Slots/PastStage.php',
+        'GatherGrove\\Booking\\Services\\Slots\\ServiceLengths' => __DIR__ . '/../..' . '/src/Services/Slots/ServiceLengths.php',
+        'GatherGrove\\Booking\\Services\\Slots\\ServiceProviders' => __DIR__ . '/../..' . '/src/Services/Slots/ServiceProviders.php',
+        'GatherGrove\\Booking\\Services\\Slots\\SlotContext' => __DIR__ . '/../..' . '/src/Services/Slots/SlotContext.php',
+        'GatherGrove\\Booking\\Services\\Slots\\SlotPipeline' => __DIR__ . '/../..' . '/src/Services/Slots/SlotPipeline.php',
+        'GatherGrove\\Booking\\Services\\Slots\\SlotStage' => __DIR__ . '/../..' . '/src/Services/Slots/SlotStage.php',
+        'GatherGrove\\Booking\\Services\\Slots\\SlotTrace' => __DIR__ . '/../..' . '/src/Services/Slots/SlotTrace.php',
+        'GatherGrove\\Booking\\Services\\Slots\\WindowStage' => __DIR__ . '/../..' . '/src/Services/Slots/WindowStage.php',
         'GatherGrove\\Booking\\Services\\StaffRecipients' => __DIR__ . '/../..' . '/src/Services/StaffRecipients.php',
         'GatherGrove\\Booking\\Services\\StalePendingReleaser' => __DIR__ . '/../..' . '/src/Services/StalePendingReleaser.php',
         'GatherGrove\\Booking\\Services\\SubRequestNotifier' => __DIR__ . '/../..' . '/src/Services/SubRequestNotifier.php',
@@ -997,9 +1017,9 @@ class ComposerStaticInit19980ceca6f6569e6212436b7aeb0cde
     public static function getInitializer(ClassLoader $loader)
     {
         return \Closure::bind(function () use ($loader) {
-            $loader->prefixLengthsPsr4 = ComposerStaticInit19980ceca6f6569e6212436b7aeb0cde::$prefixLengthsPsr4;
-            $loader->prefixDirsPsr4 = ComposerStaticInit19980ceca6f6569e6212436b7aeb0cde::$prefixDirsPsr4;
-            $loader->classMap = ComposerStaticInit19980ceca6f6569e6212436b7aeb0cde::$classMap;
+            $loader->prefixLengthsPsr4 = ComposerStaticInit1ed4c25ec8b341768d01baa85ab6a054::$prefixLengthsPsr4;
+            $loader->prefixDirsPsr4 = ComposerStaticInit1ed4c25ec8b341768d01baa85ab6a054::$prefixDirsPsr4;
+            $loader->classMap = ComposerStaticInit1ed4c25ec8b341768d01baa85ab6a054::$classMap;
 
         }, null, ClassLoader::class);
     }

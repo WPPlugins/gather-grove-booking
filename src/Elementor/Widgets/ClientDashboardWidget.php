@@ -2677,14 +2677,14 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
-				"SELECT b.*, s.start_datetime, s.end_datetime, s.virtual_url, s.location_id,
+				"SELECT b.*, s.start_datetime, s.end_datetime, s.virtual_url, s.location_id, s.service_id,
 					p.post_title AS class_name,
 					ip.post_title AS instructor_name,
 					lp.post_title AS location_name,
 					mc.name AS member_name, mc.id AS member_client_id
 				FROM %i b
 				INNER JOIN %i s ON b.session_id = s.id
-				INNER JOIN {$wpdb->posts} p ON s.class_id = p.ID
+				INNER JOIN {$wpdb->posts} p ON p.ID = IF( s.class_id > 0, s.class_id, s.service_id )
 				INNER JOIN %i mc ON mc.id = b.client_id
 				LEFT JOIN {$wpdb->posts} ip ON s.instructor_id = ip.ID
 				LEFT JOIN {$wpdb->posts} lp ON s.location_id = lp.ID
@@ -2762,7 +2762,7 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 					mc.name AS member_name, mc.id AS member_client_id
 				FROM %i b
 				INNER JOIN %i s ON b.session_id = s.id
-				INNER JOIN {$wpdb->posts} p ON s.class_id = p.ID
+				INNER JOIN {$wpdb->posts} p ON p.ID = IF( s.class_id > 0, s.class_id, s.service_id )
 				INNER JOIN %i mc ON mc.id = b.client_id
 				LEFT JOIN %i a ON a.booking_id = b.id
 				WHERE FIND_IN_SET( b.client_id, %s )
@@ -4103,7 +4103,7 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 				"SELECT s.start_datetime, p.post_title AS class_name
 				FROM %i b
 				INNER JOIN %i s ON b.session_id = s.id
-				INNER JOIN {$wpdb->posts} p ON s.class_id = p.ID
+				INNER JOIN {$wpdb->posts} p ON p.ID = IF( s.class_id > 0, s.class_id, s.service_id )
 				WHERE b.client_id = %d
 				AND b.status = %s
 				AND s.start_datetime > %s
@@ -4336,7 +4336,18 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 					(string) ( $row->virtual_url ?? '' )
 				)
 			);
-			echo '<a class="gg-booking-btn gg-booking-btn--secondary" target="_blank" rel="noopener" href="' . esc_url( $gcal_url ) . '">' . esc_html__( 'Add to Calendar', 'gather-grove-booking' ) . '</a> ';
+			echo '<a class="gg-booking-btn gg-booking-btn--secondary" target="_blank" rel="noopener" href="' . esc_url( $gcal_url ) . '">' . esc_html__( 'Add to Google Calendar', 'gather-grove-booking' ) . '</a> ';
+			// The same tokenized file the confirmation email links: Apple
+			// Calendar, Outlook and anything else that opens an .ics.
+			$ics_url = \GatherGrove\Booking\Services\Calendar\BookingInvite::url_for( (int) $row->id );
+			if ( '' !== $ics_url && empty( $row->is_demo ) ) {
+				echo '<a class="gg-booking-btn gg-booking-btn--secondary" href="' . esc_url( $ics_url ) . '">' . esc_html__( 'Apple / Outlook', 'gather-grove-booking' ) . '</a> ';
+			}
+		}
+
+		// An appointment can move to another time (§4.3): its Manage page.
+		if ( (int) ( $row->service_id ?? 0 ) > 0 && (int) ( $row->parent_booking_id ?? 0 ) <= 0 ) {
+			echo '<a class="gg-booking-btn gg-booking-btn--secondary" href="' . esc_url( \GatherGrove\Booking\Services\ManageLink::url_for( (int) $row->id ) ) . '">' . esc_html__( 'Reschedule', 'gather-grove-booking' ) . '</a> ';
 		}
 
 		// The confirm prompt says what this cancel actually does (1.184.0):

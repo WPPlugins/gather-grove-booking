@@ -37,6 +37,7 @@ use GatherGrove\Booking\Frontend\AccountSection;
 use GatherGrove\Booking\Frontend\PortalTabsBridge;
 use GatherGrove\Booking\Frontend\ScheduleSection;
 use GatherGrove\Booking\Frontend\ShellStrip;
+use GatherGrove\Booking\Frontend\AppointmentEmbed;
 use GatherGrove\Booking\Frontend\ViewerRole;
 use GatherGrove\Booking\Integrations\Communities\ScheduleStrip;
 use GatherGrove\Booking\Integrations\Migration\BookingTarget;
@@ -263,6 +264,7 @@ final class Plugin {
 		$this->set( ScheduleSection::class,     static fn(): ScheduleSection     => new ScheduleSection() );
 		$this->set( AccountSection::class,      static fn(): AccountSection      => new AccountSection() );
 		$this->set( ShellStrip::class,          static fn(): ShellStrip          => new ShellStrip() );
+		$this->set( AppointmentEmbed::class,    static fn(): AppointmentEmbed    => new AppointmentEmbed() );
 		$this->set( PortalTabsBridge::class,    static fn(): PortalTabsBridge    => new PortalTabsBridge() );
 		$this->set( ViewerRole::class,          static fn(): ViewerRole          => new ViewerRole() );
 		$this->set( MilestoneInAppNotifier::class, static fn(): MilestoneInAppNotifier => new MilestoneInAppNotifier() );
@@ -435,6 +437,11 @@ final class Plugin {
 		// had to land before this one.
 		$this->get( AccountSection::class )->register_hooks();
 		$this->get( ShellStrip::class )->register_hooks();
+		// [gather_grove_appointment] + the Appointment Booking block
+		// (appointments-parity §4.4): a booking form without Elementor's editor.
+		$this->get( AppointmentEmbed::class )->register_hooks();
+		// A3: a service's provider list follows its single-provider field.
+		\GatherGrove\Booking\Services\Slots\ServiceProviders::register_hooks();
 
 		// P4: Booking's two dashboard-tab filters ALIAS core's re-homed
 		// `gather_grove/portal/tabs`. The old names stay live — this adds to

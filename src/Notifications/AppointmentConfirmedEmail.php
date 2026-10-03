@@ -68,10 +68,25 @@ final class AppointmentConfirmedEmail extends EmailNotification {
 	public function __construct(
 		private readonly int $booking_id,
 		private readonly string $purchaser_email = '',
-		private readonly string $purchaser_name  = ''
+		private readonly string $purchaser_name  = '',
+		private readonly bool $rescheduled = false
 	) {
 		$this->is_purchaser_copy = '' !== $this->purchaser_email;
 		$this->load();
+	}
+
+	/**
+	 * The same email, after the appointment moved (AppointmentReschedule):
+	 * its own editable template, subject and heading; the details card shows
+	 * the new time and the calendar links carry it.
+	 */
+	public static function rescheduled( int $booking_id ): self {
+		return new self( $booking_id, '', '', true );
+	}
+
+	/** The Settings → Email template this send reads. */
+	private function template_key(): string {
+		return $this->rescheduled ? 'appointment_rescheduled' : 'appointment_confirmed';
 	}
 
 	public function get_recipient(): string {
@@ -79,7 +94,7 @@ final class AppointmentConfirmedEmail extends EmailNotification {
 	}
 
 	protected function get_subject(): string {
-		$stored = (string) SettingsManager::get( 'email.templates.appointment_confirmed.subject', '' );
+		$stored = (string) SettingsManager::get( 'email.templates.' . $this->template_key() . '.subject', '' );
 		if ( '' !== $stored ) {
 			return $this->replace_placeholders( $stored );
 		}
@@ -101,8 +116,11 @@ final class AppointmentConfirmedEmail extends EmailNotification {
 
 		return $this->subject_with_labels(
 			sprintf(
-				/* translators: 1: service name  2: date */
-				__( '{service_label_singular} Confirmed – %1$s on %2$s', 'gather-grove-booking' ),
+				$this->rescheduled
+					/* translators: 1: service name  2: date */
+					? __( '{service_label_singular} Moved – %1$s, now %2$s', 'gather-grove-booking' )
+					/* translators: 1: service name  2: date */
+					: __( '{service_label_singular} Confirmed – %1$s on %2$s', 'gather-grove-booking' ),
 				$this->service_name,
 				$date
 			),
@@ -138,8 +156,11 @@ final class AppointmentConfirmedEmail extends EmailNotification {
 	}
 
 	protected function get_content(): string {
-		$stored_body = (string) SettingsManager::get( 'email.templates.appointment_confirmed.body', '' );
+		$stored_body = (string) SettingsManager::get( 'email.templates.' . $this->template_key() . '.body', '' );
 		$intro       = '' !== $stored_body ? $this->replace_placeholders( $stored_body ) : '';
+		if ( '' === $intro && $this->rescheduled ) {
+			$intro = __( 'Your appointment has moved. Here are the new details.', 'gather-grove-booking' );
+		}
 
 		$balance_due = $this->balance_due_amount();
 
@@ -208,6 +229,9 @@ final class AppointmentConfirmedEmail extends EmailNotification {
 				'has_deposit'         => null !== $this->total_amount && $balance_due > 0,
 				'gcal_url'            => $gcal_url,
 				'ics_url'             => $this->ics_url(),
+				// The emailed "Manage booking" page (§4.3) — the booked
+				// person's own copy only; never on a demo booking.
+				'manage_url'          => $this->is_demo || $this->is_purchaser_copy ? '' : \GatherGrove\Booking\Services\ManageLink::url_for( $this->booking_id ),
 				'virtual_url'         => $this->virtual_url,
 				'cancellation_policy' => $this->cancellation_policy,
 				'intro'           => $intro,
@@ -218,18 +242,21 @@ final class AppointmentConfirmedEmail extends EmailNotification {
 						$this->client_name
 					)
 					: $this->template_heading_for(
-						'appointment_confirmed',
+						$this->template_key(),
 						sprintf(
-							/* translators: %s: client display name */
-							__( "You're booked, %s!", 'gather-grove-booking' ),
+							$this->rescheduled
+								/* translators: %s: client display name */
+								? __( 'Your new time, %s', 'gather-grove-booking' )
+								/* translators: %s: client display name */
+								: __( "You're booked, %s!", 'gather-grove-booking' ),
 							$this->client_name
 						),
 						$tokens
 					),
-				'extra_info'      => $this->template_extra_info_for( 'appointment_confirmed', '', $tokens ),
-				'cta_label'       => $this->template_cta_label_for( 'appointment_confirmed', __( 'Add to Google Calendar', 'gather-grove-booking' ), $tokens ),
-				'cta_url'         => $this->template_cta_url_for( 'appointment_confirmed', $gcal_url ),
-				'signoff'         => $this->template_signoff_for( 'appointment_confirmed', '', $tokens ),
+				'extra_info'      => $this->template_extra_info_for( $this->template_key(), '', $tokens ),
+				'cta_label'       => $this->template_cta_label_for( $this->template_key(), __( 'Add to Google Calendar', 'gather-grove-booking' ), $tokens ),
+				'cta_url'         => $this->template_cta_url_for( $this->template_key(), $gcal_url ),
+				'signoff'         => $this->template_signoff_for( $this->template_key(), '', $tokens ),
 			]
 		);
 	}
@@ -259,7 +286,7 @@ final class AppointmentConfirmedEmail extends EmailNotification {
 	}
 
 	protected function get_notification_type(): string {
-		return 'appointment_confirmed';
+		return $this->template_key();
 	}
 
 	protected function get_related_id(): int {

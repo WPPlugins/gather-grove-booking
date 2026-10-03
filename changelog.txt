@@ -2,6 +2,14 @@
 
 Gather Grove Booking: releases older than those listed in readme.txt.
 
+= 1.194.0 =
+* New: Gather Grove → Settings → Email delivery. Connect your own Postmark account once and your site's email — booking confirmations, reminders, receipts and password resets — can go through it instead of your web server, with delivery and bounce reports, a test email, and DNS records that show whether each one is live. Nothing changes until you connect an account and switch it on.
+* If another email plugin (FluentSMTP, WP Mail SMTP, Post SMTP or Easy WP SMTP) sends your site's mail today, the screen says so and leaves it in charge until you choose to switch.
+
+= 1.193.0 =
+* Your studio's brand — name, logo, palette, colors and fonts — now lives in Gather Grove → Settings → Brand, shared by every Gather Grove plugin, so a studio can set it even without Booking. Nothing to re-enter: your saved brand carries over as it is.
+* Booking → Settings → Brand keeps the Reports chart color and links to the new Brand screen.
+
 = 1.192.0 =
 * A clear notice, with an update link, when Elementor is older than 3.5 (the booking widgets need 3.5 or newer).
 * Tells Elementor the plugin is tested up to Elementor 4.3.2 / Elementor Pro 4.3.0 (the Plugins-screen compatibility tag).

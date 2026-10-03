@@ -23,6 +23,13 @@ defined( 'ABSPATH' ) || exit;
 
 use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\Services\DemoMode;
+use GatherGrove\Booking\Services\Slots\BookingRules;
+use GatherGrove\Booking\Services\Slots\ClientLimitStage;
+use GatherGrove\Booking\Services\Slots\DailyLimitStage;
+use GatherGrove\Booking\Services\Slots\DateOverrides;
+use GatherGrove\Booking\Services\Slots\ServiceLengths;
+use GatherGrove\Booking\Services\Slots\ServiceProviders;
+use GatherGrove\Booking\Services\Slots\SlotPipeline;
 use GatherGrove\Booking\Utilities\DateTimeHelper;
 use WP_Post;
 
@@ -81,6 +88,29 @@ final class ServiceMetaBox {
 		$deposit_value  = (string) get_post_meta( $post->ID, 'gg_service_deposit_value', true );
 		$label_singular = (string) get_post_meta( $post->ID, 'gg_service_label_singular', true );
 		$cancel_policy  = (string) get_post_meta( $post->ID, 'gg_service_cancellation_policy', true );
+
+		// Booking rules (appointments-parity §4.2). A brand-new service starts
+		// from the defaults; an existing one shows what it has (absent = off),
+		// so re-saving an old service never quietly adds a limit.
+		$is_new        = 'auto-draft' === $post->post_status;
+		$notice_min    = $is_new ? BookingRules::DEFAULT_NOTICE_MIN : BookingRules::notice_minutes( $post->ID );
+		$notice_unit   = (string) get_post_meta( $post->ID, 'gg_service_min_notice_unit', true );
+		$notice_unit   = $is_new ? BookingRules::DEFAULT_NOTICE_UNIT : ( isset( BookingRules::NOTICE_UNITS[ $notice_unit ] ) ? $notice_unit : 'hours' );
+		$notice_value  = $notice_min > 0 ? (int) round( $notice_min / BookingRules::NOTICE_UNITS[ $notice_unit ] ) : 0;
+		$window        = BookingRules::window( $post->ID );
+		$daily_limit   = DailyLimitStage::limit( $post->ID );
+		$client_rule   = ClientLimitStage::rule( $post->ID );
+		$extra_lengths = array_slice( ServiceLengths::all( $post->ID ), 1 );
+		
+		// available" picks, and whether clients may choose.
+		$multi           = SlotPipeline::multi_provider_enabled();
+		$extra_providers = array_slice( ServiceProviders::for_service( $post->ID ), 1 );
+		$assign          = 'priority' === (string) get_post_meta( $post->ID, 'gg_service_assign', true ) ? 'priority' : 'balanced';
+		$client_picks    = 'no' !== (string) get_post_meta( $post->ID, 'gg_service_client_picks', true );
+		if ( $is_new ) {
+			$window['mode'] = BookingRules::DEFAULT_WINDOW_MODE;
+			$window['days'] = BookingRules::DEFAULT_WINDOW_DAYS;
+		}
 
 		$required_memberships_raw = get_post_meta( $post->ID, 'gg_service_membership_required', true );
 		$required_memberships     = is_array( $required_memberships_raw )
@@ -187,12 +217,27 @@ final class ServiceMetaBox {
 				</td>
 			</tr>
 			<tr>
+				<th scope="row"><?php esc_html_e( 'Other Lengths', 'gather-grove-booking' ); ?></th>
+				<td>
+					<table class="gg-service-lengths" id="gg-service-lengths">
+						<tbody>
+						<?php foreach ( $extra_lengths as $i => $length ) : ?>
+							<?php $this->render_length_row( (string) $i, $length['min'], number_format( $length['price'], 2, '.', '' ) ); ?>
+						<?php endforeach; ?>
+						</tbody>
+					</table>
+					<template id="gg-service-length-template"><?php $this->render_length_row( '__INDEX__', 0, '' ); ?></template>
+					<button type="button" class="button" id="gg-service-length-add"><?php esc_html_e( '+ Add a length', 'gather-grove-booking' ); ?></button>
+					<p class="description"><?php esc_html_e( 'Offer this service for other lengths too, each with its own price — a 30, 60 or 90-minute massage. Clients choose the length first. The Slot Length and Price above are the default. A session pack covers any length.', 'gather-grove-booking' ); ?></p>
+				</td>
+			</tr>
+			<tr>
 				<th scope="row"><label for="gg_service_interval_min"><?php esc_html_e( 'Slot Interval', 'gather-grove-booking' ); ?></label></th>
 				<td>
 					<input type="number" id="gg_service_interval_min" name="gg_service_interval_min"
 						value="<?php echo esc_attr( $interval > 0 ? (string) $interval : '' ); ?>"
 						min="5" step="5" class="small-text" placeholder="<?php echo esc_attr( $duration > 0 ? (string) $duration : '30' ); ?>"> <?php esc_html_e( 'minutes', 'gather-grove-booking' ); ?>
-					<p class="description"><?php esc_html_e( 'Time between slot start times. Leave blank for back-to-back slots (same as Slot Length). Set higher than Slot Length to leave gaps — e.g. 45-minute appointments starting every 60 minutes.', 'gather-grove-booking' ); ?></p>
+					<p class="description"><?php esc_html_e( 'Time between slot start times. Leave blank for back-to-back slots (same as Slot Length). Set it lower to offer more start times — a 60-minute session every 15 minutes — or higher to leave gaps. A provider is never booked twice at once.', 'gather-grove-booking' ); ?></p>
 				</td>
 			</tr>
 			<tr>
@@ -222,6 +267,69 @@ final class ServiceMetaBox {
 				</td>
 			</tr>
 			<tr>
+				<th scope="row"><label for="gg_service_min_notice_value"><?php esc_html_e( 'Minimum Notice', 'gather-grove-booking' ); ?></label></th>
+				<td>
+					<?php esc_html_e( 'Don’t let people book less than', 'gather-grove-booking' ); ?>
+					<input type="number" id="gg_service_min_notice_value" name="gg_service_min_notice_value"
+						value="<?php echo esc_attr( (string) $notice_value ); ?>"
+						min="0" step="1" class="small-text">
+					<select name="gg_service_min_notice_unit" aria-label="<?php esc_attr_e( 'Notice unit', 'gather-grove-booking' ); ?>">
+						<option value="minutes" <?php selected( $notice_unit, 'minutes' ); ?>><?php esc_html_e( 'minutes', 'gather-grove-booking' ); ?></option>
+						<option value="hours" <?php selected( $notice_unit, 'hours' ); ?>><?php esc_html_e( 'hours', 'gather-grove-booking' ); ?></option>
+						<option value="days" <?php selected( $notice_unit, 'days' ); ?>><?php esc_html_e( 'days', 'gather-grove-booking' ); ?></option>
+					</select>
+					<?php esc_html_e( 'ahead.', 'gather-grove-booking' ); ?>
+					<p class="description"><?php esc_html_e( 'Times closer than this are not offered, so nobody books the slot that starts in ten minutes. 0 turns it off.', 'gather-grove-booking' ); ?></p>
+				</td>
+			</tr>
+			<tr>
+				<th scope="row"><label for="gg_service_window_mode"><?php esc_html_e( 'Booking Window', 'gather-grove-booking' ); ?></label></th>
+				<td>
+					<select name="gg_service_window_mode" id="gg_service_window_mode">
+						<option value="" <?php selected( $window['mode'], '' ); ?>><?php esc_html_e( 'Any date in the future', 'gather-grove-booking' ); ?></option>
+						<option value="rolling" <?php selected( $window['mode'], 'rolling' ); ?>><?php esc_html_e( 'Up to a number of days ahead', 'gather-grove-booking' ); ?></option>
+						<option value="open_days" <?php selected( $window['mode'], 'open_days' ); ?>><?php esc_html_e( 'A number of days ahead, counting only days with opening hours', 'gather-grove-booking' ); ?></option>
+						<option value="fixed" <?php selected( $window['mode'], 'fixed' ); ?>><?php esc_html_e( 'Between two dates', 'gather-grove-booking' ); ?></option>
+					</select>
+					<span class="gg-service-window-days">
+						&nbsp;<input type="number" name="gg_service_window_days"
+							value="<?php echo esc_attr( (string) ( $window['days'] > 0 ? $window['days'] : BookingRules::DEFAULT_WINDOW_DAYS ) ); ?>"
+							min="1" max="730" step="1" class="small-text"> <?php esc_html_e( 'days', 'gather-grove-booking' ); ?>
+					</span>
+					<span class="gg-service-window-dates">
+						&nbsp;<input type="date" name="gg_service_window_from" value="<?php echo esc_attr( $window['from'] ); ?>" aria-label="<?php esc_attr_e( 'First date', 'gather-grove-booking' ); ?>">
+						<?php esc_html_e( 'to', 'gather-grove-booking' ); ?>
+						<input type="date" name="gg_service_window_until" value="<?php echo esc_attr( $window['until'] ); ?>" aria-label="<?php esc_attr_e( 'Last date', 'gather-grove-booking' ); ?>">
+					</span>
+					<p class="description"><?php esc_html_e( 'How far ahead people can book. "Counting only days with opening hours" skips the days this service is closed, so 10 days on a twice-a-week service reaches about five weeks out.', 'gather-grove-booking' ); ?></p>
+				</td>
+			</tr>
+			<tr>
+				<th scope="row"><label for="gg_service_daily_limit"><?php esc_html_e( 'Daily Limit', 'gather-grove-booking' ); ?></label></th>
+				<td>
+					<?php esc_html_e( 'No more than', 'gather-grove-booking' ); ?>
+					<input type="number" id="gg_service_daily_limit" name="gg_service_daily_limit"
+						value="<?php echo esc_attr( $daily_limit > 0 ? (string) $daily_limit : '' ); ?>"
+						min="0" step="1" class="small-text" placeholder="<?php esc_attr_e( 'any', 'gather-grove-booking' ); ?>">
+					<?php esc_html_e( 'appointments a day.', 'gather-grove-booking' ); ?>
+					<p class="description"><?php esc_html_e( 'Once a day has this many, its other times stop showing. Leave blank for no limit. People joining a group time that already has bookings don\'t count as a new appointment.', 'gather-grove-booking' ); ?></p>
+				</td>
+			</tr>
+			<tr>
+				<th scope="row"><label for="gg_service_client_limit"><?php esc_html_e( 'Limit per Person', 'gather-grove-booking' ); ?></label></th>
+				<td>
+					<?php esc_html_e( 'Each person can book', 'gather-grove-booking' ); ?>
+					<input type="number" id="gg_service_client_limit" name="gg_service_client_limit"
+						value="<?php echo esc_attr( $client_rule['limit'] > 0 ? (string) $client_rule['limit'] : '' ); ?>"
+						min="0" step="1" class="small-text" placeholder="<?php esc_attr_e( 'any', 'gather-grove-booking' ); ?>">
+					<select name="gg_service_client_limit_period" aria-label="<?php esc_attr_e( 'Per', 'gather-grove-booking' ); ?>">
+						<option value="day" <?php selected( $client_rule['period'], 'day' ); ?>><?php esc_html_e( 'per day', 'gather-grove-booking' ); ?></option>
+						<option value="week" <?php selected( $client_rule['period'], 'week' ); ?>><?php esc_html_e( 'per week', 'gather-grove-booking' ); ?></option>
+					</select>
+					<p class="description"><?php esc_html_e( 'Stops one person taking every opening. Leave blank for no limit.', 'gather-grove-booking' ); ?></p>
+				</td>
+			</tr>
+			<tr>
 				<th scope="row"><label for="gg_service_instructor_id"><?php esc_html_e( 'Instructor / Provider', 'gather-grove-booking' ); ?></label></th>
 				<td>
 					<select name="gg_service_instructor_id" id="gg_service_instructor_id">
@@ -240,6 +348,29 @@ final class ServiceMetaBox {
 					</a>
 				</td>
 			</tr>
+			<?php if ( $multi ) : ?>
+			<tr>
+				<th scope="row"><?php esc_html_e( 'Also Bookable With', 'gather-grove-booking' ); ?></th>
+				<td>
+					<input type="hidden" name="gg_service_providers_present" value="1">
+					<fieldset class="gg-service-extra-providers">
+						<?php foreach ( $instructors as $ins ) : ?>
+							<label style="display:inline-block;margin:0 16px 6px 0;">
+								<input type="checkbox" name="gg_service_extra_providers[]" value="<?php echo esc_attr( (string) $ins->ID ); ?>" <?php checked( in_array( (int) $ins->ID, $extra_providers, true ) ); ?>>
+								<?php echo esc_html( get_the_title( $ins ) ); ?>
+							</label>
+						<?php endforeach; ?>
+					</fieldset>
+					<p class="description"><?php esc_html_e( 'Everyone ticked can be booked for this service as well as the provider above — a massage any of your therapists can give. Each uses the weekly hours below marked with their name, or the hours marked "Everyone" when they have none of their own.', 'gather-grove-booking' ); ?></p>
+					<p>
+						<?php esc_html_e( 'When a client picks "Anyone available":', 'gather-grove-booking' ); ?><br>
+						<label><input type="radio" name="gg_service_assign" value="balanced" <?php checked( $assign, 'balanced' ); ?>> <?php esc_html_e( 'Spread bookings evenly (whoever has fewest that day)', 'gather-grove-booking' ); ?></label><br>
+						<label><input type="radio" name="gg_service_assign" value="priority" <?php checked( $assign, 'priority' ); ?>> <?php esc_html_e( 'Fill in order: the provider above first, then the others', 'gather-grove-booking' ); ?></label>
+					</p>
+					<label><input type="checkbox" name="gg_service_client_picks" value="1" <?php checked( $client_picks ); ?>> <?php esc_html_e( 'Let clients choose who they book with', 'gather-grove-booking' ); ?></label>
+				</td>
+			</tr>
+			<?php endif; ?>
 			<tr>
 				<th scope="row"><label for="gg_service_location_id"><?php esc_html_e( 'Location', 'gather-grove-booking' ); ?></label></th>
 				<td>
@@ -470,8 +601,24 @@ final class ServiceMetaBox {
 	// Render — Weekly Availability (inlined into Service Details metabox)
 	// -------------------------------------------------------------------
 
+	/**
+	 * The "Who" choices on a weekly-hours row: provider id => name, empty
+	 * when the service has one provider (no column then).
+	 *
+	 * @var array<int, string>
+	 */
+	private array $row_providers = [];
+
 	private function render_availability( WP_Post $post ): void {
 		$rows = \GatherGrove\Booking\Services\AvailabilityService::get_availability_rows( $post->ID );
+
+		$this->row_providers = [];
+		$list                = ServiceProviders::for_service( $post->ID );
+		if ( count( $list ) > 1 && SlotPipeline::multi_provider_enabled() ) {
+			foreach ( $list as $pid ) {
+				$this->row_providers[ $pid ] = get_the_title( $pid );
+			}
+		}
 		$tz   = DateTimeHelper::get_site_timezone();
 
 		$days = [
@@ -506,6 +653,9 @@ final class ServiceMetaBox {
 					<th><?php esc_html_e( 'Capacity', 'gather-grove-booking' ); ?></th>
 					<th><?php esc_html_e( 'Valid From', 'gather-grove-booking' ); ?></th>
 					<th><?php esc_html_e( 'Valid Until', 'gather-grove-booking' ); ?></th>
+					<?php if ( [] !== $this->row_providers ) : ?>
+						<th><?php esc_html_e( 'Who', 'gather-grove-booking' ); ?></th>
+					<?php endif; ?>
 					<th></th>
 				</tr>
 			</thead>
@@ -571,6 +721,122 @@ final class ServiceMetaBox {
 		wp_add_inline_script( 'gather-grove-admin', $inline_js );
 		?>
 		<?php
+		$this->render_date_overrides( $post );
+	}
+
+	/**
+	 * Date-specific hours (appointments-parity §4.2): a date listed here
+	 * replaces that weekday's hours — closed all day, or its own windows.
+	 */
+	private function render_date_overrides( WP_Post $post ): void {
+		$overrides = DateOverrides::for_service( $post->ID );
+		$rows      = [];
+		foreach ( $overrides as $date => $entry ) {
+			if ( $entry['closed'] ) {
+				$rows[] = [ 'date' => $date, 'closed' => true, 'start' => '', 'end' => '' ];
+				continue;
+			}
+			foreach ( $entry['windows'] as $w ) {
+				$rows[] = [ 'date' => $date, 'closed' => false, 'start' => $w[0], 'end' => $w[1] ];
+			}
+		}
+		?>
+		<h4 style="margin:24px 0 6px;"><?php esc_html_e( 'Date-specific hours', 'gather-grove-booking' ); ?></h4>
+		<p class="description" style="margin:0 0 10px;"><?php esc_html_e( 'Close a single day, or open different hours on it. A date listed here replaces that weekday\'s normal hours. Add the same date twice for two separate windows.', 'gather-grove-booking' ); ?></p>
+		<table class="widefat striped" id="gg-booking-date-overrides" style="max-width:640px;">
+			<thead>
+				<tr>
+					<th><?php esc_html_e( 'Date', 'gather-grove-booking' ); ?></th>
+					<th><?php esc_html_e( 'Closed all day', 'gather-grove-booking' ); ?></th>
+					<th><?php esc_html_e( 'Start', 'gather-grove-booking' ); ?></th>
+					<th><?php esc_html_e( 'End', 'gather-grove-booking' ); ?></th>
+					<th></th>
+				</tr>
+			</thead>
+			<tbody>
+				<?php foreach ( $rows as $i => $row ) : ?>
+					<?php $this->render_date_override_row( (string) $i, $row ); ?>
+				<?php endforeach; ?>
+			</tbody>
+		</table>
+		<p style="margin-top:10px;">
+			<button type="button" class="button" id="gg-booking-date-override-add"><?php esc_html_e( '+ Add a date', 'gather-grove-booking' ); ?></button>
+		</p>
+		<template id="gg-booking-date-override-template">
+			<?php $this->render_date_override_row( '__INDEX__', [ 'date' => '', 'closed' => true, 'start' => '10:00', 'end' => '14:00' ] ); ?>
+		</template>
+		<?php
+		ob_start();
+		?>
+( function () {
+	var table = document.getElementById( 'gg-booking-date-overrides' );
+	var addBtn = document.getElementById( 'gg-booking-date-override-add' );
+	var tmpl  = document.getElementById( 'gg-booking-date-override-template' );
+	if ( ! table || ! addBtn || ! tmpl ) { return; }
+
+	function syncRow( tr ) {
+		var closed = tr.querySelector( '.gg-date-override-closed' );
+		tr.querySelectorAll( 'input[type="time"]' ).forEach( function ( input ) {
+			input.disabled = !! ( closed && closed.checked );
+		} );
+	}
+
+	addBtn.addEventListener( 'click', function () {
+		var idx = Date.now();
+		var wrap = document.createElement( 'tbody' );
+		wrap.innerHTML = tmpl.innerHTML.replace( /__INDEX__/g, String( idx ) );
+		var tr = wrap.firstElementChild;
+		table.querySelector( 'tbody' ).appendChild( tr );
+		syncRow( tr );
+		var date = tr.querySelector( 'input[type="date"]' );
+		if ( date ) { date.focus(); }
+	} );
+
+	table.addEventListener( 'change', function ( e ) {
+		if ( e.target.classList.contains( 'gg-date-override-closed' ) ) { syncRow( e.target.closest( 'tr' ) ); }
+	} );
+
+	table.addEventListener( 'click', function ( e ) {
+		var btn = e.target.closest( '.gg-booking-date-override-remove' );
+		if ( ! btn ) { return; }
+		var tr = btn.closest( 'tr' );
+		if ( tr ) { tr.parentNode.removeChild( tr ); }
+	} );
+
+	table.querySelectorAll( 'tbody tr' ).forEach( syncRow );
+} )();
+		<?php
+		wp_add_inline_script( 'gather-grove-admin', (string) ob_get_clean() );
+	}
+
+	/**
+	 * One "Other Lengths" row: minutes and price.
+	 */
+	private function render_length_row( string $idx, int $minutes, string $price ): void {
+		$name = 'gg_service_lengths[' . $idx . ']';
+		?>
+		<tr>
+			<td><input type="number" name="<?php echo esc_attr( $name . '[min]' ); ?>" value="<?php echo esc_attr( $minutes > 0 ? (string) $minutes : '' ); ?>" min="5" max="720" step="5" class="small-text" aria-label="<?php esc_attr_e( 'Minutes', 'gather-grove-booking' ); ?>"> <?php esc_html_e( 'minutes for', 'gather-grove-booking' ); ?></td>
+			<td><input type="number" name="<?php echo esc_attr( $name . '[price]' ); ?>" value="<?php echo esc_attr( $price ); ?>" min="0" step="0.01" class="small-text" style="width:80px;" aria-label="<?php esc_attr_e( 'Price', 'gather-grove-booking' ); ?>"></td>
+			<td><button type="button" class="button-link gg-service-length-remove" title="<?php esc_attr_e( 'Remove length', 'gather-grove-booking' ); ?>">&times;</button></td>
+		</tr>
+		<?php
+	}
+
+	/**
+	 * @param array{date:string, closed:bool, start:string, end:string} $row
+	 */
+	private function render_date_override_row( string $idx, array $row ): void {
+		$name = 'gg_date_overrides[' . $idx . ']';
+		?>
+		<tr>
+			<td><input type="date" name="<?php echo esc_attr( $name . '[date]' ); ?>" value="<?php echo esc_attr( $row['date'] ); ?>"></td>
+			<td><input type="checkbox" class="gg-date-override-closed" name="<?php echo esc_attr( $name . '[closed]' ); ?>" value="1" <?php checked( $row['closed'] ); ?> aria-label="<?php esc_attr_e( 'Closed all day', 'gather-grove-booking' ); ?>"></td>
+			<td><input type="time" name="<?php echo esc_attr( $name . '[start]' ); ?>" value="<?php echo esc_attr( '' !== $row['start'] ? $row['start'] : '10:00' ); ?>"></td>
+			<td><input type="time" name="<?php echo esc_attr( $name . '[end]' ); ?>" value="<?php echo esc_attr( '' !== $row['end'] ? $row['end'] : '14:00' ); ?>"></td>
+			<td><button type="button" class="button-link gg-booking-date-override-remove" title="<?php esc_attr_e( 'Remove date', 'gather-grove-booking' ); ?>">&times;</button></td>
+		</tr>
+		<?php
 	}
 
 	/**
@@ -603,6 +869,16 @@ final class ServiceMetaBox {
 			<td><input type="number" name="gg_availability[<?php echo esc_attr( (string) $idx ); ?>][capacity]" value="<?php echo esc_attr( (string) $capacity ); ?>" min="1" step="1" class="small-text" style="width:55px;"></td>
 			<td><input type="date" name="gg_availability[<?php echo esc_attr( (string) $idx ); ?>][valid_from]" value="<?php echo esc_attr( $valid_from ); ?>"></td>
 			<td><input type="date" name="gg_availability[<?php echo esc_attr( (string) $idx ); ?>][valid_until]" value="<?php echo esc_attr( $valid_to ); ?>"></td>
+			<?php if ( [] !== $this->row_providers ) : ?>
+				<td>
+					<select name="gg_availability[<?php echo esc_attr( (string) $idx ); ?>][instructor_id]" aria-label="<?php esc_attr_e( 'Who these hours are for', 'gather-grove-booking' ); ?>">
+						<option value="0"><?php esc_html_e( 'Everyone', 'gather-grove-booking' ); ?></option>
+						<?php foreach ( $this->row_providers as $pid => $pname ) : ?>
+							<option value="<?php echo esc_attr( (string) $pid ); ?>" <?php selected( (int) ( $row->instructor_id ?? 0 ), $pid ); ?>><?php echo esc_html( $pname ); ?></option>
+						<?php endforeach; ?>
+					</select>
+				</td>
+			<?php endif; ?>
 			<td>
 				<input type="hidden" name="gg_availability[<?php echo esc_attr( (string) $idx ); ?>][timezone]" value="<?php echo esc_attr( $row_tz ); ?>">
 				<button type="button" class="button-link gg-booking-availability-remove" title="<?php esc_attr_e( 'Remove row', 'gather-grove-booking' ); ?>">&times;</button>
@@ -661,9 +937,10 @@ final class ServiceMetaBox {
 		// Interval defaults to duration (back-to-back slots) when blank.
 		$interval_raw   = absint( $_POST['gg_service_interval_min']          ?? 0 );
 		$interval       = $interval_raw > 0 ? max( 5, $interval_raw ) : $duration;
-		// Interval must never be shorter than the slot length, or generated
-		// slots would overlap and double-book the provider (Phase 2.1).
-		$interval       = max( $interval, $duration );
+		// An interval shorter than the length is allowed (a 60-minute session
+		// offered every 15 minutes): the slot pipeline's provider / room
+		// conflict stage keeps one provider from being booked twice, and with
+		// no provider each overlapping start is its own session.
 		$capacity       = max( 1, absint( $_POST['gg_service_capacity']      ?? 1 ) );
 		$buffer_before  = absint( $_POST['gg_service_buffer_before_min']     ?? 0 );
 		$buffer_after   = absint( $_POST['gg_service_buffer_after_min']      ?? 0 );
@@ -673,6 +950,39 @@ final class ServiceMetaBox {
 		update_post_meta( $post_id, 'gg_service_capacity',          $capacity );
 		update_post_meta( $post_id, 'gg_service_buffer_before_min', $buffer_before );
 		update_post_meta( $post_id, 'gg_service_buffer_after_min',  $buffer_after );
+
+		// Booking rules (appointments-parity §4.2).
+		$notice_unit  = sanitize_key( wp_unslash( $_POST['gg_service_min_notice_unit'] ?? 'hours' ) );
+		$notice_unit  = isset( BookingRules::NOTICE_UNITS[ $notice_unit ] ) ? $notice_unit : 'hours';
+		$notice_value = absint( $_POST['gg_service_min_notice_value'] ?? 0 );
+		update_post_meta( $post_id, 'gg_service_min_notice_min', min( 525600, $notice_value * BookingRules::NOTICE_UNITS[ $notice_unit ] ) );
+		update_post_meta( $post_id, 'gg_service_min_notice_unit', $notice_unit );
+
+		$window_mode = sanitize_key( wp_unslash( $_POST['gg_service_window_mode'] ?? '' ) );
+		$window_mode = in_array( $window_mode, BookingRules::WINDOW_MODES, true ) ? $window_mode : '';
+		$window_from  = sanitize_text_field( wp_unslash( $_POST['gg_service_window_from'] ?? '' ) );
+		$window_until = sanitize_text_field( wp_unslash( $_POST['gg_service_window_until'] ?? '' ) );
+		$window_from  = 1 === preg_match( '/^\d{4}-\d{2}-\d{2}$/', $window_from ) ? $window_from : '';
+		$window_until = 1 === preg_match( '/^\d{4}-\d{2}-\d{2}$/', $window_until ) ? $window_until : '';
+		if ( '' !== $window_from && '' !== $window_until && $window_until < $window_from ) {
+			[ $window_from, $window_until ] = [ $window_until, $window_from ];
+		}
+		if ( 'fixed' === $window_mode && '' === $window_from && '' === $window_until ) {
+			$window_mode = '';
+		}
+		update_post_meta( $post_id, 'gg_service_window_mode', $window_mode );
+		update_post_meta( $post_id, 'gg_service_window_days', min( 730, max( 1, absint( $_POST['gg_service_window_days'] ?? BookingRules::DEFAULT_WINDOW_DAYS ) ) ) );
+		update_post_meta( $post_id, 'gg_service_window_from', $window_from );
+		update_post_meta( $post_id, 'gg_service_window_until', $window_until );
+		update_post_meta( $post_id, 'gg_service_daily_limit', min( 500, absint( $_POST['gg_service_daily_limit'] ?? 0 ) ) );
+
+		$length_rows = isset( $_POST['gg_service_lengths'] )
+			? map_deep( (array) wp_unslash( $_POST['gg_service_lengths'] ), 'sanitize_text_field' ) // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- sanitized field-wise via map_deep, then strictly typed by ServiceLengths::normalise().
+			: [];
+		update_post_meta( $post_id, ServiceLengths::META, ServiceLengths::encode( array_values( $length_rows ), $duration ) );
+		update_post_meta( $post_id, 'gg_service_client_limit', min( 500, absint( $_POST['gg_service_client_limit'] ?? 0 ) ) );
+		$client_period = sanitize_key( wp_unslash( $_POST['gg_service_client_limit_period'] ?? 'day' ) );
+		update_post_meta( $post_id, 'gg_service_client_limit_period', in_array( $client_period, ClientLimitStage::PERIODS, true ) ? $client_period : 'day' );
 
 		$instructor_id = absint( $_POST['gg_service_instructor_id'] ?? 0 );
 		$location_id   = absint( $_POST['gg_service_location_id']   ?? 0 );
@@ -684,6 +994,18 @@ final class ServiceMetaBox {
 		if ( $room_id       > 0 && 'ggrove_room'       !== get_post_type( $room_id ) )       { $room_id       = 0; }
 
 		update_post_meta( $post_id, 'gg_service_instructor_id', $instructor_id );
+
+		
+		// ticked, in the order the screen lists them.
+		if ( ! empty( $_POST['gg_service_providers_present'] ) && SlotPipeline::multi_provider_enabled() ) {
+			$extras = isset( $_POST['gg_service_extra_providers'] ) && is_array( $_POST['gg_service_extra_providers'] )
+				? array_map( 'absint', wp_unslash( $_POST['gg_service_extra_providers'] ) )
+				: [];
+			ServiceProviders::save( $post_id, array_merge( [ $instructor_id ], $extras ) );
+			update_post_meta( $post_id, 'gg_service_assign', 'priority' === sanitize_key( wp_unslash( $_POST['gg_service_assign'] ?? '' ) ) ? 'priority' : 'balanced' );
+			update_post_meta( $post_id, 'gg_service_client_picks', empty( $_POST['gg_service_client_picks'] ) ? 'no' : 'yes' );
+		}
+
 		update_post_meta( $post_id, 'gg_service_location_id',   $location_id );
 		update_post_meta( $post_id, 'gg_service_room_id',       $room_id );
 
@@ -765,6 +1087,11 @@ final class ServiceMetaBox {
 			? map_deep( (array) wp_unslash( $_POST['gg_availability'] ), 'sanitize_text_field' ) // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- sanitized field-wise via map_deep here, then strictly typed inside save_availability_rows().
 			: [];
 		$this->save_availability_rows( $post_id, $availability_raw, $duration, $interval );
+
+		$override_rows = isset( $_POST['gg_date_overrides'] )
+			? map_deep( (array) wp_unslash( $_POST['gg_date_overrides'] ), 'sanitize_text_field' ) // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- sanitized field-wise via map_deep, then strictly typed by DateOverrides::from_rows().
+			: [];
+		update_post_meta( $post_id, DateOverrides::META, (string) wp_json_encode( DateOverrides::from_rows( $override_rows, (string) wp_date( 'Y-m-d' ) ), JSON_UNESCAPED_UNICODE ) );
 	}
 
 	/**
@@ -787,6 +1114,11 @@ final class ServiceMetaBox {
 
 		$site_tz = DateTimeHelper::get_site_timezone();
 		$now_utc = gmdate( 'Y-m-d H:i:s' );
+		// A row may belong to one of the service's providers (A3); anything
+		// else is the service's own hours.
+		$providers = count( ServiceProviders::for_service( $service_id ) ) > 1 && SlotPipeline::multi_provider_enabled()
+			? ServiceProviders::for_service( $service_id )
+			: [];
 
 		foreach ( $raw as $row ) {
 			if ( ! is_array( $row ) ) { continue; }
@@ -825,9 +1157,10 @@ final class ServiceMetaBox {
 				'valid_from'        => $valid_from,
 				'valid_until'       => $valid_until,
 				'timezone'          => $tz,
+				'instructor_id'     => in_array( absint( $row['instructor_id'] ?? 0 ), $providers, true ) ? absint( $row['instructor_id'] ) : null,
 				'created_at'        => $now_utc,
 				'updated_at'        => $now_utc,
-			], [ '%d', '%d', '%s', '%s', '%d', '%d', '%d', '%s', '%s', '%s', '%s', '%s' ] );
+			], [ '%d', '%d', '%s', '%s', '%d', '%d', '%d', '%s', '%s', '%s', '%d', '%s', '%s' ] );
 		}
 	}
 }

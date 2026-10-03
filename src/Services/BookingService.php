@@ -924,7 +924,9 @@ final class BookingService {
 			if ( ! $is_admin_override && ! $explicit_amount ) {
 				$subject_for_price = $this->resolve_booking_subject( $session );
 				$price_meta_key    = 'service' === $subject_for_price['kind'] ? 'gg_service_price' : 'gg_class_price_dropin';
-				$subject_price     = (float) get_post_meta( $subject_for_price['post_id'], $price_meta_key, true );
+				$subject_price     = 'service' === $subject_for_price['kind']
+					? Slots\ServiceLengths::price_for_session( (int) $subject_for_price['post_id'], (string) $session->start_datetime, (string) $session->end_datetime )
+					: (float) get_post_meta( $subject_for_price['post_id'], $price_meta_key, true );
 				if ( 0.0 === $subject_price && 'package' !== $payment_method ) {
 					$payment_status = 'free';
 					$payment_method = 'free';

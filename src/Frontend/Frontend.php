@@ -102,6 +102,7 @@ final class Frontend {
 		add_action( 'template_redirect',  [ $this, 'maybe_render_calendar_feed' ], 5 );
 		add_action( 'template_redirect',  [ $this, 'maybe_render_booking_invite' ], 5 );
 		add_action( 'template_redirect',  [ $this, 'maybe_render_enrollment_invite' ], 5 );
+		add_action( 'template_redirect',  [ $this, 'maybe_render_manage_booking' ], 5 );
 		add_action( 'admin_post_nopriv_gather_grove_instructor_setup', [ $this, 'handle_instructor_setup_submit' ] );
 		add_action( 'admin_post_gather_grove_instructor_setup',        [ $this, 'handle_instructor_setup_submit' ] );
 		add_filter( 'query_vars',         [ $this, 'add_query_vars' ] );
@@ -441,6 +442,15 @@ final class Frontend {
 			'top'
 		);
 
+		// "Manage booking" page linked from appointment emails — reschedule or
+		// cancel without logging in. The id sits beside its HMAC, as for the
+		// invites; see Services\ManageLink.
+		add_rewrite_rule(
+			'^gather-grove-booking/manage/([0-9]+)/([a-f0-9]{32})/?$',
+			'index.php?gg_manage_booking=$matches[1]&gg_manage_token=$matches[2]',
+			'top'
+		);
+
 		// --- Legacy (pre-1.0) → 301-redirected to the canonical form ----------
 		// The `gg_legacy_url` flag tells maybe_redirect_legacy_public_urls()
 		// which canonical URL to send the visitor to (preserving the token).
@@ -468,6 +478,8 @@ final class Frontend {
 		$vars[] = 'gg_instr_setup_token';
 		$vars[] = 'gg_legacy_url';
 		$vars[] = 'gg_calendar_token';
+		$vars[] = 'gg_manage_booking';
+		$vars[] = 'gg_manage_token';
 		$vars[] = 'gg_invite_booking';
 		$vars[] = 'gg_invite_enrollment';
 		$vars[] = 'gg_invite_token';
@@ -519,9 +531,10 @@ final class Frontend {
 	 * where they are not logged in — with the HMAC token as the credential,
 	 * the same posture as the public invoice and instructor-feed links.
 	 *
-	 * A wrong token, an unknown booking, a demo booking and a cancelled
-	 * booking all 404 identically, so the endpoint is not an oracle for
-	 * which booking ids exist.
+	 * A wrong token, an unknown booking and a demo booking all 404
+	 * identically, so the endpoint is not an oracle for which booking ids
+	 * exist. A cancelled booking (valid token) is served as
+	 * STATUS:CANCELLED so re-opening the link removes the event.
 	 */
 	public function maybe_render_booking_invite(): void {
 		$booking_id = (int) get_query_var( 'gg_invite_booking', 0 );
@@ -591,6 +604,39 @@ final class Frontend {
 
 		// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- text/calendar payload, not HTML; content is RFC 5545-escaped by IcsBuilder.
 		echo $ics;
+		exit;
+	}
+
+	/**
+	 * The emailed "Manage booking" page (appointments-parity §4.3): the
+	 * appointment, a new-time picker and a cancel button, for whoever holds
+	 * the link. A bad or unknown token is the same 404 as a missing booking.
+	 */
+	public function maybe_render_manage_booking(): void {
+		$booking_id = (int) get_query_var( 'gg_manage_booking', 0 );
+		if ( $booking_id <= 0 ) {
+			return;
+		}
+		$token = (string) get_query_var( 'gg_manage_token', '' );
+
+		$booking = \GatherGrove\Booking\Services\ManageLink::verify( $booking_id, $token )
+			? \GatherGrove\Booking\Services\AppointmentReschedule::load( $booking_id )
+			: null;
+		if ( null === $booking || (int) $booking->service_id <= 0 ) {
+			wp_die(
+				esc_html__( 'This link is no longer valid.', 'gather-grove-booking' ),
+				esc_html__( 'Not Found', 'gather-grove-booking' ),
+				[ 'response' => 404 ]
+			);
+		}
+
+		nocache_headers();
+		header( 'X-Robots-Tag: noindex, nofollow', true );
+
+		$view = \GatherGrove\Booking\Services\ManageLink::view( $booking, current_user_can( 'gg_manage_bookings' ) );
+		$view['token'] = $token;
+
+		include GATHER_GROVE_PLUGIN_DIR . 'templates/manage-booking.php';
 		exit;
 	}
 

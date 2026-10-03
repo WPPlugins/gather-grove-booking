@@ -71,6 +71,9 @@ final class BookingFormController {
 						// success message), not just its Style CSS.
 						'host_post'       => [ 'required' => false, 'sanitize_callback' => 'absint', 'default' => 0 ],
 						'host_el'         => [ 'required' => false, 'sanitize_callback' => 'sanitize_text_field', 'default' => '' ],
+						// One of the service's lengths (Slots\ServiceLengths) —
+						// the popup re-renders for it when the client picks one.
+						'length'          => [ 'required' => false, 'sanitize_callback' => 'absint', 'default' => 0 ],
 					],
 				],
 			]
@@ -94,6 +97,7 @@ final class BookingFormController {
 				[
 					'date_view'       => (string) $request->get_param( 'date_view' ),
 					'calendar_layout' => (string) $request->get_param( 'calendar_layout' ),
+					'gg_length'       => absint( $request->get_param( 'length' ) ),
 				],
 				$host_post,
 				$host_el

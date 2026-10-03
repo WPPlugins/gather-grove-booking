@@ -86,14 +86,21 @@ final class InstructorCalendarFeed {
 	public static function flush_for_booking( $booking_id ): void {
 		global $wpdb;
 
-		$session = $wpdb->get_row(
-			$wpdb->prepare(
-				'SELECT s.id, s.instructor_id, s.sub_instructor_id FROM %i b JOIN %i s ON s.id = b.session_id WHERE b.id = %d',
-				DbTables::bookings(),
-				DbTables::sessions(),
-				(int) $booking_id
-			)
+		$session_id = (int) $wpdb->get_var(
+			$wpdb->prepare( 'SELECT session_id FROM %i WHERE id = %d', DbTables::bookings(), (int) $booking_id )
 		);
+		self::flush_for_session( $session_id );
+	}
+
+	/**
+	 * Flushes the feed of everyone teaching a session.
+	 */
+	public static function flush_for_session( int $session_id ): void {
+		global $wpdb;
+
+		$session = $session_id > 0
+			? $wpdb->get_row( $wpdb->prepare( 'SELECT id, instructor_id, sub_instructor_id FROM %i WHERE id = %d', DbTables::sessions(), $session_id ) )
+			: null;
 		if ( ! $session ) {
 			return;
 		}

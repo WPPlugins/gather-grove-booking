@@ -238,6 +238,7 @@ final class MessageHandshake {
 			'booking_confirmed'            => __( 'Booking confirmation', 'gather-grove-booking' ),
 			'booking_purchase_receipt'     => __( 'Booking purchase receipt', 'gather-grove-booking' ),
 			'appointment_confirmed'        => __( 'Appointment confirmation', 'gather-grove-booking' ),
+			'appointment_rescheduled'      => __( 'Appointment moved', 'gather-grove-booking' ),
 			'booking_cancelled'            => __( 'Booking cancellation', 'gather-grove-booking' ),
 			'booking_approval_request'     => __( 'Booking approval request (staff)', 'gather-grove-booking' ),
 			'booking_rejected'             => __( 'Booking request declined', 'gather-grove-booking' ),

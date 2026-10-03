@@ -813,6 +813,16 @@ final class BookingsPage {
 	}
 
 	/**
+	 * An upcoming appointment that can still be moved to another time.
+	 */
+	private static function is_movable_appointment( object $item ): bool {
+		return (int) ( $item->service_id ?? 0 ) > 0
+			&& in_array( (string) ( $item->status ?? '' ), [ 'confirmed', 'pending_approval' ], true )
+			&& (int) ( $item->parent_booking_id ?? 0 ) <= 0
+			&& (int) strtotime( (string) ( $item->start_datetime ?? '' ) . ' UTC' ) > time();
+	}
+
+	/**
 	 * View / Cancel / Mark Settled. Cancel and Mark Settled stay <button>
 	 * elements (they trigger JS-driven state changes, not navigation);
 	 * .button-link strips the chrome so they read as links.
@@ -829,6 +839,16 @@ final class BookingsPage {
 		);
 
 		$links = sprintf( '<a href="%s">%s</a>', esc_url( $view_url ), esc_html__( 'View', 'gather-grove-booking' ) );
+
+		// Move an appointment (§4.3): the booking's Manage page, which a
+		// member of staff uses in staff mode (no cancellation window).
+		if ( self::is_movable_appointment( $item ) ) {
+			$links .= sprintf(
+				'<a href="%s" target="_blank" rel="noopener">%s</a>',
+				esc_url( \GatherGrove\Booking\Services\ManageLink::url_for( $id ) ),
+				esc_html__( 'Move', 'gather-grove-booking' )
+			);
+		}
 
 		if ( 'confirmed' === ( $item->status ?? '' ) ) {
 			$links .= sprintf(
@@ -1890,6 +1910,14 @@ final class BookingsPage {
 				absint( $booking->id )
 			),
 			Ui::page_action( '← ' . __( 'Back to Bookings', 'gather-grove-booking' ), $back_url, 'gg-booking-back-link' )
+			. ( self::is_movable_appointment( (object) [
+				'service_id'        => $session->service_id ?? 0,
+				'status'            => $booking->status,
+				'parent_booking_id' => $booking->parent_booking_id ?? 0,
+				'start_datetime'    => $session->start_datetime ?? '',
+			] )
+				? Ui::page_action( __( 'Move to another time', 'gather-grove-booking' ), \GatherGrove\Booking\Services\ManageLink::url_for( absint( $booking->id ) ) )
+				: '' )
 		);
 
 		// Two-column grid: Booking + Session details. Layout lives in CSS

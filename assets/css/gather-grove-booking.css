@@ -7421,6 +7421,68 @@ svg.gg-booking-login-button__icon {
 	justify-content: var( --gg-appt-meta-justify, flex-start );
 }
 
+/* Provider choice (appointments A3): "With [Anyone available ▾]". */
+.gg-booking-appointment-widget .gg-booking-appointment-provider-pick {
+	margin: 0 0 16px;
+}
+
+.gg-booking-appointment-widget .gg-booking-appointment-provider-pick label {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	font-size: 0.95em;
+	color: var( --gg-color-text, var(--gg-color-text) );
+}
+
+.gg-booking-appointment-widget .gg-booking-appointment-provider {
+	padding: 8px 10px;
+	border: 1px solid var( --gg-color-border, var(--gg-color-border) );
+	border-radius: 6px;
+	background: var( --gg-surface, var(--gg-color-surface) );
+	color: inherit;
+	font: inherit;
+}
+
+/* Length choice (ServiceLengths, appointments-parity §4.2) — links, not
+   buttons, so the Kit's button rules never reach them; (0,2,0) scope keeps
+   theme link colours off too. */
+.gg-booking-appointment-widget .gg-booking-appointment-lengths {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin: 0 0 20px;
+}
+
+.gg-booking-appointment-widget .gg-booking-appointment-length {
+	display: inline-flex;
+	align-items: baseline;
+	gap: 6px;
+	padding: 10px 14px;
+	border: 1px solid var( --gg-color-border, var(--gg-color-border) );
+	border-radius: 6px;
+	background: var( --gg-surface, var(--gg-color-surface) );
+	color: var( --gg-color-text, var(--gg-color-text) );
+	text-decoration: none;
+	font-size: 0.95em;
+	transition: border-color 0.15s ease, filter 0.15s ease;
+}
+
+.gg-booking-appointment-widget .gg-booking-appointment-length:hover {
+	border-color: var( --gg-color-primary, var(--gg-color-primary) );
+	filter: brightness( 0.97 );
+}
+
+.gg-booking-appointment-widget .gg-booking-appointment-length.is-active {
+	background: var( --gg-color-primary, var(--gg-color-primary) );
+	border-color: var( --gg-color-primary, var(--gg-color-primary) );
+	color: var(--gg-color-surface);
+}
+
+.gg-booking-appointment-widget .gg-booking-appointment-length-price {
+	opacity: 0.8;
+	font-size: 0.9em;
+}
+
 .gg-booking-appointment-price {
 	color: var( --gg-color-text, var(--gg-color-text) );
 	font-weight: 600;

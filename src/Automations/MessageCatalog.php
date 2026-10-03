@@ -96,6 +96,7 @@ final class MessageCatalog {
 		// Bookings & reminders.
 		'booking_confirmed'            => 'bookings',
 		'appointment_confirmed'        => 'bookings',
+		'appointment_rescheduled'      => 'bookings',
 		'booking_cancelled'            => 'bookings',
 		'booking_approval_request'     => 'bookings',
 		'booking_rejected'             => 'bookings',

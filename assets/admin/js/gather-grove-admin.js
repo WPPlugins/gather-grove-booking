@@ -6265,3 +6265,77 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 		row.hidden = open;
 	} );
 } )();
+
+// =============================================================================
+// Service edit screen → Booking Window: show the days field for the "days
+// ahead" modes and the date pair for "between two dates" (appointments-parity
+// §4.2). Without JS every input stays visible and the server ignores the ones
+// the mode doesn't use.
+// =============================================================================
+( function () {
+	'use strict';
+
+	var select = document.getElementById( 'gg_service_window_mode' );
+	if ( ! select ) {
+		return;
+	}
+	var cell  = select.closest( 'td' );
+	var days  = cell && cell.querySelector( '.gg-service-window-days' );
+	var dates = cell && cell.querySelector( '.gg-service-window-dates' );
+
+	function sync() {
+		var mode = select.value;
+		if ( days ) {
+			days.hidden = ! ( 'rolling' === mode || 'open_days' === mode );
+		}
+		if ( dates ) {
+			dates.hidden = 'fixed' !== mode;
+		}
+	}
+
+	select.addEventListener( 'change', sync );
+	sync();
+} )();
+
+// =============================================================================
+// Service edit screen → Other Lengths: add / remove rows (appointments-parity
+// §4.2, ServiceLengths). At most five extra lengths.
+// =============================================================================
+( function () {
+	'use strict';
+
+	var table = document.getElementById( 'gg-service-lengths' );
+	var add   = document.getElementById( 'gg-service-length-add' );
+	var tmpl  = document.getElementById( 'gg-service-length-template' );
+	if ( ! table || ! add || ! tmpl ) {
+		return;
+	}
+
+	var MAX = 5;
+	function sync() {
+		add.disabled = table.querySelectorAll( 'tbody tr' ).length >= MAX;
+	}
+
+	add.addEventListener( 'click', function () {
+		var holder = document.createElement( 'tbody' );
+		holder.innerHTML = tmpl.innerHTML.replace( /__INDEX__/g, String( Date.now() ) );
+		var row = holder.firstElementChild;
+		table.querySelector( 'tbody' ).appendChild( row );
+		var first = row.querySelector( 'input' );
+		if ( first ) {
+			first.focus();
+		}
+		sync();
+	} );
+
+	table.addEventListener( 'click', function ( e ) {
+		var btn = e.target.closest( '.gg-service-length-remove' );
+		if ( ! btn ) {
+			return;
+		}
+		btn.closest( 'tr' ).remove();
+		sync();
+	} );
+
+	sync();
+} )();

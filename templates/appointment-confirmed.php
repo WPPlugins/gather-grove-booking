@@ -17,6 +17,7 @@
  *   bool   $has_deposit     True when total_amount > amount_paid (deposit booking).
  *   string $gcal_url        Google Calendar "Add to Calendar" URL.
  *   string $ics_url         Tokenized .ics invite URL, or '' when none.
+ *   string $manage_url      The "Manage booking" page (reschedule / cancel), or ''.
  *   string $virtual_url     Virtual meeting link, or '' for in-person.
  *   string $intro           Editable intro paragraph from SettingsManager, or ''.
  *   string $heading         Resolved heading copy.
@@ -225,6 +226,15 @@ $gg_heading = isset( $heading ) && '' !== $heading
 	<a href="<?php echo esc_url( $ics_url ); ?>"
 		style="color:<?php echo esc_attr( $gg_link ); ?>;font-weight:600;text-decoration:underline;">
 		<?php esc_html_e( 'Add to Apple Calendar or Outlook', 'gather-grove-booking' ); ?>
+	</a>
+</p>
+<?php endif; ?>
+
+<?php if ( ! empty( $manage_url ) ) : ?>
+<p style="margin:0 0 28px;text-align:center;font-size:14px;">
+	<a href="<?php echo esc_url( $manage_url ); ?>"
+		style="color:<?php echo esc_attr( $gg_link ); ?>;font-weight:600;text-decoration:underline;">
+		<?php esc_html_e( 'Need to change it? Reschedule or cancel', 'gather-grove-booking' ); ?>
 	</a>
 </p>
 <?php endif; ?>

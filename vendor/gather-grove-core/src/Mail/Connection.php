@@ -148,7 +148,7 @@ final class Connection {
 	}
 
 	/**
-	 * The name a recipient sees in their inbox.
+	 * The name a recipient sees in their mail client.
 	 *
 	 * 🚨 **Blank is not "no name" — it is a bad name.** A bare address in a
 	 * `From` header makes every mail client invent a display name from the

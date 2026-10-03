@@ -83,6 +83,18 @@ final class EmailSettings {
 			'has_cta'      => true,
 			'placeholders' => '{client_name}, {service_name}, {session_date}, {session_time}, {location_name}, {instructor_name}, {deposit_paid}, {balance_due}, {total_amount}, {instructor_label_singular}, {instructor_label_plural}',
 		],
+		'appointment_rescheduled' => [
+			'label'        => 'Appointment Rescheduled',
+			'subject'      => 'Your appointment has moved — {service_name}',
+			'heading'      => 'Your new time, {client_name}',
+			'body'         => 'Your appointment has moved. Here are the new details.',
+			'extra_info'   => '',
+			'signoff'      => '',
+			'cta_label'    => 'Add to Google Calendar',
+			'cta_url'      => '',
+			'has_cta'      => true,
+			'placeholders' => '{client_name}, {service_name}, {session_date}, {session_time}, {location_name}, {instructor_name}, {deposit_paid}, {balance_due}, {total_amount}, {instructor_label_singular}, {instructor_label_plural}',
+		],
 		'enrollment_confirmed' => [
 			'label'        => 'Course Enrollment Confirmed',
 			'subject'      => "You're enrolled — {class_name}",

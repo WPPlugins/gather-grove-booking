@@ -160,7 +160,7 @@ final class Installer {
 				KEY class_block (class_id,schedule_block_id),
 				KEY course_lesson_id (course_lesson_id),
 				KEY cohort_id (cohort_id),
-				UNIQUE KEY service_slot (service_id,start_datetime)
+				UNIQUE KEY service_provider_slot (service_id,instructor_id,start_datetime)
 			) ENGINE=InnoDB {$charset_collate};"
 		);
 
@@ -650,11 +650,13 @@ final class Installer {
 				valid_from DATE NULL,
 				valid_until DATE NULL,
 				timezone VARCHAR(64) NOT NULL DEFAULT 'UTC',
+				instructor_id BIGINT UNSIGNED NULL,
 				created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 				updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
 				PRIMARY KEY  (id),
 				KEY service_id (service_id),
-				KEY service_day (service_id,day_of_week)
+				KEY service_day (service_id,day_of_week),
+				KEY service_instructor (service_id,instructor_id)
 			) ENGINE=InnoDB {$charset_collate};"
 		);
 
@@ -1015,6 +1017,27 @@ final class Installer {
 				UNIQUE KEY closure_session_booking (closure_id,session_id,booking_id),
 				KEY idx_closure_status (closure_id,status),
 				KEY idx_session (session_id)
+			) ENGINE=InnoDB {$charset_collate};"
+		);
+
+		// -----------------------------------------------------------------------
+		// {prefix}gg_service_providers — who can be booked for a service
+		// (appointments A3). One row per provider; priority orders "anyone
+		// available" assignment (lowest first) and the client's provider list.
+		// A service with no rows falls back to its gg_service_instructor_id
+		// meta (Slots\ServiceProviders).
+		// -----------------------------------------------------------------------
+		dbDelta(
+			"CREATE TABLE " . DbTables::service_providers() . " (
+				id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+				service_id BIGINT UNSIGNED NOT NULL,
+				instructor_id BIGINT UNSIGNED NOT NULL,
+				priority SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+				active TINYINT(1) NOT NULL DEFAULT 1,
+				created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+				PRIMARY KEY  (id),
+				UNIQUE KEY service_instructor (service_id,instructor_id),
+				KEY instructor_id (instructor_id)
 			) ENGINE=InnoDB {$charset_collate};"
 		);
 	}

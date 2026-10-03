@@ -87,6 +87,13 @@ final class BookingsController {
 						'sanitize_callback' => 'sanitize_textarea_field',
 						'default'           => '',
 					],
+					// The booking's manage-link token (§4.3): a logged-out
+					// client cancels from the emailed Manage page.
+					'token'  => [
+						'required'          => false,
+						'sanitize_callback' => 'sanitize_key',
+						'default'           => '',
+					],
 				],
 			],
 		] );
@@ -1677,6 +1684,12 @@ final class BookingsController {
 		$booking_id = Booking::resolve_handle( $request->get_param( 'id' ) );
 
 		if ( current_user_can( 'gg_manage_bookings' ) ) {
+			return true;
+		}
+
+		// Whoever holds the booking's emailed manage link (§4.3).
+		$token = (string) $request->get_param( 'token' );
+		if ( '' !== $token && $booking_id > 0 && \GatherGrove\Booking\Services\ManageLink::verify( $booking_id, $token ) ) {
 			return true;
 		}
 

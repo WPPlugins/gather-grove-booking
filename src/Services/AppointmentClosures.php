@@ -34,8 +34,8 @@ final class AppointmentClosures {
 	 *
 	 * @return array{service_id:int, class_id:int, location_id:int, room_id:int, instructor_ids:array<int>}
 	 */
-	public static function context( int $service_id ): array {
-		$instructor_id = max( 0, (int) get_post_meta( $service_id, 'gg_service_instructor_id', true ) );
+	public static function context( int $service_id, int $provider_id = 0 ): array {
+		$instructor_id = $provider_id > 0 ? $provider_id : max( 0, (int) get_post_meta( $service_id, 'gg_service_instructor_id', true ) );
 
 		return [
 			'service_id'     => $service_id,
@@ -53,7 +53,7 @@ final class AppointmentClosures {
 	 *
 	 * @return array<int, array<string, mixed>>
 	 */
-	public static function filter_slots( array $slots, int $service_id ): array {
+	public static function filter_slots( array $slots, int $service_id, int $provider_id = 0 ): array {
 		if ( empty( $slots ) || $service_id <= 0 ) {
 			return $slots;
 		}
@@ -79,7 +79,7 @@ final class AppointmentClosures {
 			return $slots;
 		}
 
-		$ctx = self::context( $service_id );
+		$ctx = self::context( $service_id, $provider_id );
 		return self::filter_with( $slots, $closures, $ctx, ClosureService::location_timezone( $ctx['location_id'] ) );
 	}
 
@@ -111,8 +111,8 @@ final class AppointmentClosures {
 	 * Server-side check for one slot at booking time. Returns a message the
 	 * client can read, or '' when no closure covers the slot.
 	 */
-	public static function closed_message( int $service_id, string $slot_start_utc, string $slot_end_utc ): string {
-		$closure = ClosureService::covers( self::context( $service_id ), $slot_start_utc, $slot_end_utc );
+	public static function closed_message( int $service_id, string $slot_start_utc, string $slot_end_utc, int $provider_id = 0 ): string {
+		$closure = ClosureService::covers( self::context( $service_id, $provider_id ), $slot_start_utc, $slot_end_utc );
 		if ( null === $closure ) {
 			return '';
 		}

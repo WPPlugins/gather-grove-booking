@@ -66,6 +66,7 @@ final class NotificationService {
 		// charged. Settled bookings (free/comp/paid/package) fire both actions
 		// in sequence from BookingService post-commit.
 		add_action( 'gather_grove_booking_payment_confirmed', [ $this, 'on_booking_payment_confirmed' ], 10, 4 );
+		add_action( AppointmentReschedule::ACTION, [ $this, 'on_appointment_rescheduled' ], 10, 1 );
 		add_action( 'gather_grove_booking_cancelled',  [ $this, 'on_booking_cancelled'  ], 10, 2 );
 		// Every other way of paying already receipts the payer; paying an
 		// invoice sent nothing at all until 1.90.0. The hook was fired from
@@ -1068,6 +1069,25 @@ final class NotificationService {
 				]
 			);
 		}
+	}
+
+	/**
+	 * An appointment moved (AppointmentReschedule): the client gets the
+	 * "rescheduled" email with the new time and fresh calendar links. A
+	 * reminder already sent for the old time is relabelled `reminder_moved`
+	 * (kept in the log, no longer the dedupe key) so the new time is reminded.
+	 */
+	public function on_appointment_rescheduled( $booking_id ): void {
+		global $wpdb;
+		$wpdb->update(
+			DbTables::notifications_log(),
+			[ 'notification_type' => 'reminder_moved' ],
+			[ 'related_id' => (int) $booking_id, 'related_type' => 'booking', 'notification_type' => 'reminder' ],
+			[ '%s' ],
+			[ '%d', '%s', '%s' ]
+		);
+
+		AppointmentConfirmedEmail::rescheduled( (int) $booking_id )->send();
 	}
 
 	// -------------------------------------------------------------------------

@@ -221,7 +221,7 @@ final class AppointmentBookingWidget extends \Elementor\Widget_Base {
 			'min'         => 1,
 			'max'         => 60,
 			'default'     => 14,
-			'description' => esc_html__( 'How many days of dates to surface in the picker strip.', 'gather-grove-booking' ),
+			'description' => esc_html__( 'How many days of dates to show. The service\'s own Booking Window (on the service) still decides how far ahead people can book; this can only show fewer days.', 'gather-grove-booking' ),
 		] );
 
 		$this->add_control( 'show_service_title', [
@@ -1592,6 +1592,17 @@ final class AppointmentBookingWidget extends \Elementor\Widget_Base {
 			$settings['show_service_title'] = 'no';
 		}
 
+		// The length the popup is drawn for, and how to fetch it again for
+		// another length (ServiceLengths) — the JS re-requests this fragment.
+		$settings['gg_length']   = (int) ( $overrides['gg_length'] ?? 0 );
+		$settings['gg_fragment'] = http_build_query( array_filter( [
+			'service'         => (string) $service_id,
+			'date_view'       => (string) ( $overrides['date_view'] ?? '' ),
+			'calendar_layout' => (string) ( $overrides['calendar_layout'] ?? '' ),
+			'host_post'       => $host_post > 0 ? (string) $host_post : '',
+			'host_el'         => $host_el,
+		] ) );
+
 		// The buffer opens and closes on one straight-line path. render_inner
 		// runs the full widget body, so the catch discards the buffer before
 		// rethrowing — a throw can never leak an open buffer into the REST
@@ -1611,6 +1622,59 @@ final class AppointmentBookingWidget extends \Elementor\Widget_Base {
 			'config'   => [],
 			'packages' => [],
 		];
+	}
+
+	/**
+	 * The booking form for a page built without Elementor's editor — the
+	 * `[gather_grove_appointment]` shortcode and the "Appointment Booking"
+	 * block (Frontend\AppointmentEmbed, appointments-parity §4.4). Same body
+	 * as the widget, with the widget's defaults; enqueues what the widget
+	 * would have declared.
+	 *
+	 * @param array{date_view?:string, calendar_layout?:string, days_ahead?:int, show_title?:bool, show_description?:bool} $options
+	 */
+	public static function render_standalone( int $service_id, array $options = [] ): string {
+		$service = $service_id > 0 ? get_post( $service_id ) : null;
+		if ( ! $service || 'ggrove_service' !== $service->post_type || 'publish' !== $service->post_status ) {
+			return current_user_can( 'edit_posts' )
+				? '<p class="gg-booking-notice gg-booking-notice--error">' . esc_html__( 'Choose a published service for this booking form.', 'gather-grove-booking' ) . '</p>'
+				: '';
+		}
+
+		$view   = (string) ( $options['date_view'] ?? 'strip' );
+		$layout = (string) ( $options['calendar_layout'] ?? 'split' );
+
+		$settings = [
+			'days_ahead'               => max( 1, min( 60, (int) ( $options['days_ahead'] ?? 14 ) ) ),
+			'show_service_title'       => ( $options['show_title'] ?? true ) ? 'yes' : 'no',
+			'show_service_description' => ( $options['show_description'] ?? true ) ? 'yes' : 'no',
+			'show_price'               => 'yes',
+			'show_duration'            => 'yes',
+			'book_button_label'        => '',
+			'date_view'                => in_array( $view, [ 'strip', 'calendar' ], true ) ? $view : 'strip',
+			'calendar_layout'          => in_array( $layout, [ 'split', 'stacked' ], true ) ? $layout : 'split',
+			'calendar_mobile_fallback' => 'yes',
+		];
+
+		// Elementor registers Booking's front-end handles on every page it
+		// loads; should it not have on this one, register them here so the
+		// form never renders without its script and config.
+		if ( ! wp_script_is( 'gather-grove-appointment-booking', 'registered' ) ) {
+			$manager = \GatherGrove\Booking\Plugin::instance()->get( \GatherGrove\Booking\Elementor\ElementorManager::class );
+			$manager->register_styles();
+			$manager->register_scripts();
+		}
+		wp_enqueue_style( 'gather-grove-booking' );
+		wp_enqueue_script( 'gather-grove-appointment-booking' );
+
+		ob_start();
+		try {
+			self::render_inner( $service_id, $settings, false );
+		} catch ( \Throwable $e ) {
+			ob_end_clean();
+			throw $e;
+		}
+		return (string) ob_get_clean();
 	}
 
 	/**
@@ -1675,8 +1739,18 @@ final class AppointmentBookingWidget extends \Elementor\Widget_Base {
 			return;
 		}
 
-		$price    = (float) get_post_meta( $service_id, 'gg_service_price', true );
-		$duration = (int) get_post_meta( $service_id, 'gg_service_duration_min', true );
+		// The length being booked (ServiceLengths): the popup passes it in the
+		// fragment settings, an on-page widget reads ?gg_length=. Everything
+		// priced below — deposit, balance options, promo, card — follows it.
+		$asked    = (int) ( $settings['gg_length'] ?? 0 );
+		if ( $asked <= 0 && ! $in_modal ) {
+			// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- a display choice (which length to show), validated against the service's own lengths.
+			$asked = absint( wp_unslash( $_GET['gg_length'] ?? 0 ) );
+		}
+		$lengths  = \GatherGrove\Booking\Services\Slots\ServiceLengths::all( $service_id );
+		$length   = \GatherGrove\Booking\Services\Slots\ServiceLengths::find( $service_id, $asked > 0 ? $asked : null ) ?? $lengths[0];
+		$price    = $length['price'];
+		$duration = $length['min'];
 		$currency = (string) SettingsManager::get( 'general.currency', 'USD' );
 		$deposit  = DepositCalculator::for_service( $service_id, $price );
 
@@ -1698,6 +1772,10 @@ final class AppointmentBookingWidget extends \Elementor\Widget_Base {
 			$data_attrs .= ' data-gg-waiver-first="1"';
 		}
 		$data_attrs .= sprintf( ' data-price="%s"', esc_attr( number_format( $price, 2, '.', '' ) ) );
+		$data_attrs .= sprintf( ' data-duration="%d"', (int) $duration );
+		if ( $in_modal && '' !== (string) ( $settings['gg_fragment'] ?? '' ) ) {
+			$data_attrs .= sprintf( ' data-gg-fragment="%s"', esc_attr( (string) $settings['gg_fragment'] ) );
+		}
 		$data_attrs .= sprintf( ' data-currency="%s"', esc_attr( $currency ) );
 		$data_attrs .= sprintf( ' data-deposit="%s"', esc_attr( $deposit['has_deposit'] ? '1' : '0' ) );
 		$data_attrs .= sprintf( ' data-deposit-amount="%s"', esc_attr( number_format( $deposit['deposit_amount'], 2, '.', '' ) ) );
@@ -1735,6 +1813,41 @@ final class AppointmentBookingWidget extends \Elementor\Widget_Base {
 			echo '<span class="gg-booking-appointment-duration">' . esc_html( DurationFormatter::format( $duration ) ) . '</span>';
 		}
 		echo '</div>';
+
+		// Provider choice (A3): "Anyone available" or one named provider, when
+		// the service has several and lets clients choose. The times reload
+		// for the choice; the booking carries it.
+		$providers = \GatherGrove\Booking\Services\Slots\SlotPipeline::providers( $service_id );
+		if ( count( $providers ) > 1 && 'no' !== (string) get_post_meta( $service_id, 'gg_service_client_picks', true ) ) {
+			echo '<div class="gg-booking-appointment-provider-pick"><label>';
+			echo '<span class="gg-booking-appointment-provider-label">' . esc_html__( 'With', 'gather-grove-booking' ) . '</span> ';
+			echo '<select class="gg-booking-appointment-provider">';
+			echo '<option value="0">' . esc_html__( 'Anyone available', 'gather-grove-booking' ) . '</option>';
+			foreach ( $providers as $pid ) {
+				printf( '<option value="%d">%s</option>', (int) $pid, esc_html( get_the_title( $pid ) ) );
+			}
+			echo '</select></label></div>';
+		}
+
+		// Length choice (ServiceLengths): picked before a day and a time. On a
+		// page each is a link back to the page for that length; in the popup
+		// the script re-fetches the form for it.
+		if ( count( $lengths ) > 1 ) {
+			echo '<div class="gg-booking-appointment-lengths" role="group" aria-label="' . esc_attr__( 'Length', 'gather-grove-booking' ) . '">';
+			foreach ( $lengths as $option ) {
+				$current = $option['min'] === $duration;
+				printf(
+					'<a class="gg-booking-appointment-length%s" href="%s" data-gg-length="%d"%s>%s <span class="gg-booking-appointment-length-price">%s</span></a>',
+					$current ? ' is-active' : '',
+					esc_url( $in_modal ? '#' : add_query_arg( 'gg_length', $option['min'] ) ),
+					(int) $option['min'],
+					$current ? ' aria-current="true"' : '',
+					esc_html( DurationFormatter::format( $option['min'] ) ),
+					esc_html( $option['price'] > 0 ? CurrencyHelper::format( $option['price'], $currency ) : __( 'Free', 'gather-grove-booking' ) )
+				);
+			}
+			echo '</div>';
+		}
 
 		// Gate panels — render exclusively, never alongside the form.
 		$required_memberships = get_post_meta( $service_id, 'gg_service_membership_required', true );
@@ -1809,6 +1922,18 @@ final class AppointmentBookingWidget extends \Elementor\Widget_Base {
 			$today = new \DateTimeImmutable( 'now', new \DateTimeZone( 'UTC' ) );
 		}
 
+		// The service's booking window (appointments-parity §4.2) is the
+		// authority: Days Ahead can narrow it, never widen it. A window that
+		// opens later starts the dates there.
+		$bounds = \GatherGrove\Booking\Services\Slots\BookingRules::service_bounds( $service_id, $today->format( 'Y-m-d' ) );
+		if ( null !== $bounds['first'] && $bounds['first'] > $today->format( 'Y-m-d' ) ) {
+			$today = new \DateTimeImmutable( $bounds['first'] . ' 00:00:00', $today->getTimezone() );
+		}
+		if ( null !== $bounds['last'] ) {
+			$span       = (int) floor( ( strtotime( $bounds['last'] . ' UTC' ) - strtotime( $today->format( 'Y-m-d' ) . ' UTC' ) ) / DAY_IN_SECONDS ) + 1;
+			$days_ahead = max( 1, min( $days_ahead, $span ) );
+		}
+
 		// Date UI (rule 147 A1b). Two surfaces share the same
 		// `.gg-booking-appointment-day[data-date]` buttons, so the JS day-click
 		// delegation + loadSlots() + the whole slot/payment/book flow below are
@@ -1819,6 +1944,7 @@ final class AppointmentBookingWidget extends \Elementor\Widget_Base {
 		$date_view       = (string) ( $settings['date_view'] ?? 'strip' );
 		$mobile_fallback = 'yes' === (string) ( $settings['calendar_mobile_fallback'] ?? 'yes' );
 		$rows            = AvailabilityService::get_availability_rows( $service_id );
+		self::$picker_overrides = \GatherGrove\Booking\Services\Slots\DateOverrides::for_service( $service_id );
 
 		// Initial date = today if the service is offered today, else the first
 		// offered day in the window (strip mode keeps today as-is). The JS reads
@@ -2301,27 +2427,17 @@ final class AppointmentBookingWidget extends \Elementor\Widget_Base {
 	 *
 	 * @param array<int, object> $rows
 	 */
+	/**
+	 * The date-specific hours of the service render_picker() is drawing, so
+	 * the day strip and calendar grey out a closed date and light up an
+	 * extra one (DateOverrides).
+	 *
+	 * @var array<string, array{closed:bool, windows:list<mixed>}>
+	 */
+	private static array $picker_overrides = [];
+
 	private static function service_offers_date( array $rows, \DateTimeImmutable $date ): bool {
-		if ( empty( $rows ) ) {
-			return true;
-		}
-		$weekday = (int) $date->format( 'w' ); // 0 = Sunday.
-		$ymd     = $date->format( 'Y-m-d' );
-		foreach ( $rows as $row ) {
-			if ( (int) ( $row->day_of_week ?? -1 ) !== $weekday ) {
-				continue;
-			}
-			$from  = (string) ( $row->valid_from ?? '' );
-			$until = (string) ( $row->valid_until ?? '' );
-			if ( '' !== $from && '0000-00-00' !== $from && $ymd < $from ) {
-				continue;
-			}
-			if ( '' !== $until && '0000-00-00' !== $until && $ymd > $until ) {
-				continue;
-			}
-			return true;
-		}
-		return false;
+		return \GatherGrove\Booking\Services\Slots\BookingRules::offers_date( $rows, $date->format( 'Y-m-d' ), self::$picker_overrides );
 	}
 
 	private static function render_login_gate(): void {

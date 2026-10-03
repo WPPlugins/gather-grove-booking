@@ -227,8 +227,12 @@ final class IcsBuilder {
 				. ':mailto:' . $attendee['email'];
 		}
 
-		$lines[] = 'STATUS:CONFIRMED';
-		$lines[] = 'SEQUENCE:0';
+		// STATUS / SEQUENCE let a calendar replace an event it already has
+		// (same UID): a moved booking re-downloads with a higher SEQUENCE, a
+		// cancelled one as STATUS:CANCELLED (appointments-parity §5.3).
+		$status  = strtoupper( (string) ( $event['status'] ?? 'CONFIRMED' ) );
+		$lines[] = 'STATUS:' . ( in_array( $status, [ 'CONFIRMED', 'CANCELLED', 'TENTATIVE' ], true ) ? $status : 'CONFIRMED' );
+		$lines[] = 'SEQUENCE:' . max( 0, (int) ( $event['sequence'] ?? 0 ) );
 		$lines[] = 'END:VEVENT';
 
 		return $lines;

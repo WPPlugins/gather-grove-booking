@@ -388,6 +388,9 @@ final class InstructorMetaBox {
 				</td>
 			</tr>
 			<?php
+			// Provider calendars that block appointment slots (iCal import,
+			
+			
 			// Custom Labels Stage 2 — per-instructor override. Blank values
 			// inherit the global Custom Labels setting (rule 124). Defaults
 			// shown as placeholders so studios see what they'd get without
@@ -478,6 +481,9 @@ final class InstructorMetaBox {
 			$cadence_val = 'immediate';
 		}
 		update_post_meta( $post_id, 'gg_instructor_notification_cadence', $cadence_val );
+
+		
+		
 
 		// Calendar feed token regeneration (opt-in checkbox; revokes the old
 		// subscribe URL immediately).

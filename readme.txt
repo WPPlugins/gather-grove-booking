@@ -4,7 +4,7 @@ Tags: class booking, yoga, studio, appointments, elementor
 Requires at least: 6.9
 Tested up to: 7.1
 Requires PHP: 8.2
-Stable tag: 1.215.2
+Stable tag: 1.217.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -145,6 +145,22 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 6. Settings — currency, timezone, formats and page URLs, plus the Booking, Notifications, Brand, Email, Payments and Integrations tabs.
 
 == Changelog ==
+
+= 1.217.1 =
+* Changed: the WordPress Dashboard widget's styles now apply only inside the widget, and the app install prompt, push button and offline page load their scripts and styles the standard WordPress way.
+
+= 1.217.0 =
+
+= 1.216.0 =
+* New: minimum notice and a booking window (days ahead, open days only, or between two dates) for each appointment service.
+* New: more than one length per service, each with its own price.
+* New: start times closer together than the appointment length, without double-booking.
+* New: a daily limit and a limit per person.
+* New: date-specific hours — close a day or open different hours on it.
+* New: clients can reschedule or cancel from a link in their confirmation email; staff can move appointments from Bookings.
+* New: an Appointment Booking block and [gather_grove_appointment] shortcode for pages built without Elementor's editor.
+* New: calendar invites update when an appointment moves or is cancelled.
+* Fix: appointments now show on the client dashboard (only class bookings did).
 
 = 1.215.2 =
 * Fix: a closure that closes appointments now also stops new appointments being booked inside it.
@@ -295,14 +311,6 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 
 = 1.194.1 =
 * Email delivery now shows when Postmark last reported back on each stream ("Last report: Delivered, 3 mins ago"), and puts a count on the Gather Grove menu if your site sent email more than 30 minutes ago and no report has come back.
-
-= 1.194.0 =
-* New: Gather Grove → Settings → Email delivery. Connect your own Postmark account once and your site's email — booking confirmations, reminders, receipts and password resets — can go through it instead of your web server, with delivery and bounce reports, a test email, and DNS records that show whether each one is live. Nothing changes until you connect an account and switch it on.
-* If another email plugin (FluentSMTP, WP Mail SMTP, Post SMTP or Easy WP SMTP) sends your site's mail today, the screen says so and leaves it in charge until you choose to switch.
-
-= 1.193.0 =
-* Your studio's brand — name, logo, palette, colors and fonts — now lives in Gather Grove → Settings → Brand, shared by every Gather Grove plugin, so a studio can set it even without Booking. Nothing to re-enter: your saved brand carries over as it is.
-* Booking → Settings → Brand keeps the Reports chart color and links to the new Brand screen.
 
 Older releases are listed in changelog.txt, included with the plugin and viewable at https://plugins.svn.wordpress.org/gather-grove-booking/trunk/changelog.txt
 

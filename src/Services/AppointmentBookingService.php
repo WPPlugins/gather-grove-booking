@@ -10,7 +10,9 @@
  * (slot_interval_min) determine which slot starts are legal. Anything
  * else returns an `invalid_slot` error before any DB writes.
  *
- * Concurrency: gg_sessions has UNIQUE KEY service_slot (service_id,
+ * Concurrency: gg_sessions has UNIQUE KEY service_provider_slot (service_id,
+ * instructor_id, start_datetime) — one row per provider per start (A3; it
+ * was service_slot (service_id,
  * start_datetime). Two clients booking the same fresh slot at the same
  * instant both reach create_or_reuse_session() — the loser hits the
  * duplicate key, retries the SELECT, and shares the winner's session
@@ -46,7 +48,7 @@ final class AppointmentBookingService {
 	 *
 	 * @return array
 	 */
-	public static function validate_slot( int $service_id, string $slot_start_utc ): array {
+	public static function validate_slot( int $service_id, string $slot_start_utc, ?int $duration_min = null, int $provider_id = 0 ): array {
 		if ( $service_id <= 0 ) {
 			return self::error( 'invalid_service', __( 'Invalid service.', 'gather-grove-booking' ) );
 		}
@@ -65,9 +67,25 @@ final class AppointmentBookingService {
 			return self::error( 'invalid_slot', __( 'Invalid slot time.', 'gather-grove-booking' ) );
 		}
 
-		$rows = AvailabilityService::get_availability_rows( $service_id );
-		if ( empty( $rows ) ) {
+		$rows      = AvailabilityService::rows_for( $service_id, $provider_id );
+		$overrides = Slots\DateOverrides::for_service( $service_id );
+		if ( empty( $rows ) && empty( $overrides ) ) {
 			return self::error( 'no_availability', __( 'This service has no availability configured.', 'gather-grove-booking' ) );
+		}
+
+		// Date-specific hours replace the weekly hours on their date.
+		$date = (string) wp_date( 'Y-m-d', $slot_utc->getTimestamp() );
+		if ( isset( $overrides[ $date ] ) ) {
+			$rows = Slots\DateOverrides::rows_for( $service_id, $date, $overrides[ $date ], wp_timezone_string() );
+		}
+
+		// One of the service's lengths (Slots\ServiceLengths); a length it
+		// isn't offered for is refused before anything is written.
+		if ( null !== $duration_min && $duration_min > 0 ) {
+			if ( null === Slots\ServiceLengths::find( $service_id, $duration_min ) ) {
+				return self::error( 'invalid_length', __( 'That length isn\'t offered for this service.', 'gather-grove-booking' ) );
+			}
+			$rows = AvailabilityService::with_length( $rows, $duration_min );
 		}
 
 		foreach ( $rows as $row ) {
@@ -76,7 +94,7 @@ final class AppointmentBookingService {
 				continue;
 			}
 
-			$resolved = self::resolve_attributes( $service_id, $row, $match['end_utc'] );
+			$resolved = self::resolve_attributes( $service_id, $row, $match['end_utc'], $provider_id );
 
 			return [
 				'status'   => 'ok',
@@ -112,21 +130,13 @@ final class AppointmentBookingService {
 			];
 		}
 
-		$validation = self::validate_slot( $service_id, $slot_start_utc );
-		if ( 'ok' !== ( $validation['status'] ?? '' ) ) {
-			return [
-				'status'     => 'error',
-				'booking_id' => 0,
-				'message'    => $validation['message']    ?? '',
-				'error_code' => $validation['error_code'] ?? 'invalid_slot',
-			];
-		}
+		$duration_min = isset( $args['duration_min'] ) ? absint( $args['duration_min'] ) : 0;
+		$requested    = isset( $args['provider_id'] ) ? absint( $args['provider_id'] ) : 0;
 
-		$row      = $validation['row'];
-		$resolved = $validation['resolved'];
-
-		// Provider / room / buffer check (#256), re-run here because the
-		// listing the client saw can be minutes old or hand-written. The lock
+		// The slot pipeline's booking-time check (closures, provider / room /
+		// buffers #256, external busy time, limits), re-run here because the
+		// listing the client saw can be minutes old or hand-written — and,
+		// with several providers (A3), the provider is chosen here. The lock
 		// makes check-then-book atomic across appointment bookings: without
 		// it two clients could take one provider on two different services
 		// in the same instant, each seeing the other's slot as free.
@@ -141,25 +151,16 @@ final class AppointmentBookingService {
 		}
 
 		try {
-			$closed = AppointmentClosures::closed_message( $service_id, $slot_start_utc, (string) ( $resolved['end_utc'] ?? '' ) );
-			if ( '' !== $closed ) {
+			$choice = self::choose( $service_id, $slot_start_utc, $duration_min > 0 ? $duration_min : null, (int) ( $args['client_id'] ?? 0 ), $requested );
+			if ( 'ok' !== $choice['status'] ) {
 				return [
 					'status'     => 'error',
 					'booking_id' => 0,
-					'message'    => $closed,
-					'error_code' => 'studio_closed',
+					'message'    => (string) $choice['message'],
+					'error_code' => (string) $choice['error_code'],
 				];
 			}
-
-			$conflict = AppointmentConflicts::conflict_message( $service_id, $slot_start_utc, (string) ( $resolved['end_utc'] ?? '' ) );
-			if ( '' !== $conflict ) {
-				return [
-					'status'     => 'error',
-					'booking_id' => 0,
-					'message'    => $conflict,
-					'error_code' => 'slot_conflict',
-				];
-			}
+			$resolved = $choice['resolved'];
 
 			return $this->book_validated( $args, $service_id, $slot_start_utc, $resolved );
 		} finally {
@@ -200,10 +201,132 @@ final class AppointmentBookingService {
 
 		// Strip our service-specific keys before handing off — BookingService
 		// only knows about session_id.
-		unset( $booking_args['service_id'], $booking_args['slot_start_utc'] );
+		unset( $booking_args['service_id'], $booking_args['slot_start_utc'], $booking_args['duration_min'], $booking_args['provider_id'] );
 
 		$booking_service = new BookingService();
 		return $booking_service->create_booking( $booking_args );
+	}
+
+	/**
+	 * Picks who takes a slot (appointments A3) and returns the slot as they
+	 * would take it.
+	 *
+	 * The client's chosen provider when they named one (it must be one of the
+	 * service's), else every provider in assignment order — "balanced"
+	 * (fewest appointments that studio day, then least recently booked) or
+	 * "priority" (the list as ordered), per `gg_service_assign`. A candidate
+	 * is taken when the slot is in their hours, every slot-pipeline rule lets
+	 * them have it, and their session at that start has a seat. Called under
+	 * the appointment lock by book(), and without it by the card pre-checks.
+	 *
+	 * @return array{status:string, provider_id?:int, resolved?:array<string,mixed>, error_code?:string, message?:string}
+	 */
+	public static function choose( int $service_id, string $slot_start_utc, ?int $duration_min, int $client_id, int $requested = 0, int $exclude_booking_id = 0 ): array {
+		$providers = Slots\SlotPipeline::providers( $service_id );
+
+		if ( $requested > 0 ) {
+			if ( ! in_array( $requested, $providers, true ) ) {
+				return self::error( 'invalid_provider', __( 'That person isn\'t available for this service.', 'gather-grove-booking' ) );
+			}
+			$candidates = [ $requested ];
+		} else {
+			$candidates = [] === $providers ? [ 0 ] : self::assignment_order( $service_id, $providers, $slot_start_utc );
+		}
+
+		$last = null;
+		$full = null;
+		foreach ( $candidates as $provider ) {
+			$slot = self::validate_slot( $service_id, $slot_start_utc, $duration_min, $provider );
+			if ( 'ok' !== ( $slot['status'] ?? '' ) ) {
+				$last = $last ?? $slot;
+				continue;
+			}
+			$end     = (string) ( $slot['resolved']['end_utc'] ?? '' );
+			$refusal = Slots\SlotPipeline::refusal( $service_id, $slot_start_utc, $end, null, $client_id, $exclude_booking_id, $provider );
+			if ( null !== $refusal ) {
+				$last = self::error( $refusal['code'], $refusal['message'] );
+				continue;
+			}
+			if ( self::provider_slot_full( $service_id, $provider, $slot_start_utc ) ) {
+				$full = $full ?? [ 'status' => 'ok', 'provider_id' => $provider, 'resolved' => $slot['resolved'] ];
+				continue;
+			}
+			return [ 'status' => 'ok', 'provider_id' => $provider, 'resolved' => $slot['resolved'] ];
+		}
+
+		// Everyone who could take it is full: hand back the first of them, so
+		// BookingService waitlists the client exactly as it always has.
+		if ( null !== $full ) {
+			return $full;
+		}
+
+		return $last ?? self::error( 'invalid_slot', __( 'The selected time is not an available slot.', 'gather-grove-booking' ) );
+	}
+
+	/**
+	 * Providers in the order "anyone available" tries them.
+	 *
+	 * @param list<int> $providers In priority order.
+	 *
+	 * @return list<int>
+	 */
+	public static function assignment_order( int $service_id, array $providers, string $slot_start_utc ): array {
+		if ( count( $providers ) <= 1 || 'priority' === (string) get_post_meta( $service_id, 'gg_service_assign', true ) ) {
+			return $providers;
+		}
+
+		global $wpdb;
+		$tz       = wp_timezone();
+		$day      = new \DateTimeImmutable( (string) wp_date( 'Y-m-d', (int) strtotime( $slot_start_utc . ' UTC' ) ) . ' 00:00:00', $tz );
+		$from     = $day->setTimezone( new \DateTimeZone( 'UTC' ) )->format( 'Y-m-d H:i:s' );
+		$to       = $day->modify( '+1 day' )->setTimezone( new \DateTimeZone( 'UTC' ) )->format( 'Y-m-d H:i:s' );
+		$in       = implode( ',', array_map( 'intval', $providers ) ); // Bound as one string for FIND_IN_SET.
+		$sessions = DbTables::sessions();
+		$bookings = DbTables::bookings();
+
+		$day_counts = $wpdb->get_results( $wpdb->prepare(
+			"SELECT instructor_id, COUNT(*) AS n FROM %i
+			 WHERE FIND_IN_SET( instructor_id, %s ) AND status = 'scheduled' AND seats_taken > 0
+			   AND COALESCE( service_id, 0 ) > 0 AND start_datetime >= %s AND start_datetime < %s
+			 GROUP BY instructor_id",
+			$sessions, $in, $from, $to
+		), OBJECT_K );
+		$last_booked = $wpdb->get_results( $wpdb->prepare(
+			"SELECT s.instructor_id, MAX( b.created_at ) AS at FROM %i b JOIN %i s ON s.id = b.session_id
+			 WHERE FIND_IN_SET( s.instructor_id, %s ) AND COALESCE( s.service_id, 0 ) > 0
+			 GROUP BY s.instructor_id",
+			$bookings, $sessions, $in
+		), OBJECT_K );
+
+		$rank = array_flip( $providers );
+		$out  = $providers;
+		usort( $out, static function ( int $a, int $b ) use ( $day_counts, $last_booked, $rank ): int {
+			$na = (int) ( $day_counts[ $a ]->n ?? 0 );
+			$nb = (int) ( $day_counts[ $b ]->n ?? 0 );
+			if ( $na !== $nb ) {
+				return $na <=> $nb;
+			}
+			$la = (string) ( $last_booked[ $a ]->at ?? '' );
+			$lb = (string) ( $last_booked[ $b ]->at ?? '' );
+			if ( $la !== $lb ) {
+				return strcmp( $la, $lb ); // Never booked ('') sorts first.
+			}
+			return $rank[ $a ] <=> $rank[ $b ];
+		} );
+		return $out;
+	}
+
+	/** Whether the provider's session at this start has no seat left. */
+	private static function provider_slot_full( int $service_id, int $provider_id, string $slot_start_utc ): bool {
+		global $wpdb;
+		$row = $wpdb->get_row( $wpdb->prepare(
+			"SELECT capacity, seats_taken FROM %i WHERE service_id = %d AND instructor_id = %d AND start_datetime = %s AND status = 'scheduled'",
+			DbTables::sessions(),
+			$service_id,
+			$provider_id,
+			$slot_start_utc
+		) );
+		return $row && (int) $row->seats_taken >= (int) $row->capacity;
 	}
 
 	// -------------------------------------------------------------------
@@ -228,24 +351,25 @@ final class AppointmentBookingService {
 	 * Takes the appointment lock, waiting up to 10 seconds. Named locks are
 	 * per connection and independent of the booking transaction.
 	 */
-	private static function acquire_lock(): bool {
+	public static function acquire_lock(): bool {
 		global $wpdb;
 		return '1' === (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK( %s, 10 )', self::lock_name() ) );
 	}
 
-	private static function release_lock(): void {
+	public static function release_lock(): void {
 		global $wpdb;
 		$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK( %s )', self::lock_name() ) );
 	}
 
 	/**
 	 * Atomically inserts or fetches the gg_sessions row for this slot.
-	 * Pairs with the UNIQUE KEY service_slot (service_id, start_datetime)
+	 * Pairs with the UNIQUE KEY service_provider_slot (service_id,
+	 * instructor_id, start_datetime) — before A3, service_slot (service_id, start_datetime)
 	 * added in Stage 3.B so concurrent inserts collapse to a single row.
 	 *
 	 * Returns 0 on failure.
 	 */
-	private function create_or_reuse_session( int $service_id, string $slot_start_utc, array $resolved ): int {
+	public function create_or_reuse_session( int $service_id, string $slot_start_utc, array $resolved ): int {
 		global $wpdb;
 
 		$table   = DbTables::sessions();
@@ -284,7 +408,7 @@ final class AppointmentBookingService {
 		// follow-up SELECT found no row for the new slot — every appointment
 		// after the first on an install failed with session_create_failed
 		// (caught on the chakrabreathing 1.94.0 deploy). A concurrent
-		// same-slot duplicate still collapses via the service_slot key; the
+		// same-slot duplicate still collapses via the service_provider_slot key; the
 		// loser's freshly generated uuid is simply discarded.
 		$wpdb->query(
 			$wpdb->prepare(
@@ -325,19 +449,21 @@ final class AppointmentBookingService {
 		$session_id = (int) $wpdb->get_var(
 			$wpdb->prepare(
 				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-				"SELECT id FROM %i WHERE service_id = %d AND start_datetime = %s LIMIT 1",
+				"SELECT id FROM %i WHERE service_id = %d AND instructor_id = %d AND start_datetime = %s LIMIT 1",
 				$table,
 				$service_id,
+				(int) ( $resolved['instructor_id'] ?? 0 ),
 				$slot_start_utc
 			)
 		);
 
-		// The slot's row may be a cancelled one — a closure, or an admin
-		// cancelling the session. The listing (scheduled rows only) offers the
-		// slot again, but the unique key lands every new booking on that row
-		// and BookingService refuses a cancelled session, so the slot was
-		// shown and could never be booked. Reopen it when nobody holds a seat;
-		// a closure still in force was already refused before this point.
+		// The slot's row may be a leftover nobody holds a seat in: cancelled
+		// (a closure, an admin cancelling the session — BookingService refuses
+		// a cancelled session, so the slot was shown and could never be
+		// booked) or scheduled after its booking was cancelled, possibly for
+		// another of the service's lengths. Reset it to this booking's end,
+		// capacity and people whenever nobody holds a seat; a closure still in
+		// force was already refused before this point.
 		if ( $session_id > 0 ) {
 			$wpdb->query(
 				$wpdb->prepare(
@@ -345,7 +471,7 @@ final class AppointmentBookingService {
 					 SET status = 'scheduled', cancelled_at = NULL, cancelled_by = NULL, cancellation_reason = NULL,
 					     end_datetime = %s, capacity = %d, instructor_id = %d, location_id = %d, room_id = %d,
 					     virtual_url = %s, virtual_url_source = NULL, zoom_meeting_id = NULL, updated_at = %s
-					 WHERE id = %d AND status = 'cancelled' AND seats_taken = 0",
+					 WHERE id = %d AND status IN ( 'cancelled', 'scheduled' ) AND seats_taken = 0",
 					$table,
 					$end_utc,
 					(int) ( $resolved['capacity'] ?? 1 ),
@@ -434,11 +560,11 @@ final class AppointmentBookingService {
 		];
 	}
 
-	private static function resolve_attributes( int $service_id, object $row, string $end_utc ): array {
+	private static function resolve_attributes( int $service_id, object $row, string $end_utc, int $provider_id = 0 ): array {
 		return [
 			'slot_duration_min' => (int) $row->slot_duration_min,
 			'capacity'          => max( 1, (int) $row->capacity ),
-			'instructor_id'     => (int) get_post_meta( $service_id, 'gg_service_instructor_id', true ),
+			'instructor_id'     => $provider_id > 0 ? $provider_id : (int) get_post_meta( $service_id, 'gg_service_instructor_id', true ),
 			'location_id'       => (int) get_post_meta( $service_id, 'gg_service_location_id',   true ),
 			'room_id'           => (int) get_post_meta( $service_id, 'gg_service_room_id',       true ),
 			'end_utc'           => $end_utc,

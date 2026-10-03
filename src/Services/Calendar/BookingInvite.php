@@ -127,12 +127,14 @@ final class BookingInvite {
 	 * BookingConfirmedEmail::get_attachments() and its appointment twin.
 	 *
 	 * Returns null for: an unknown booking, a demo booking (a sandbox
-	 * booking must never seed a real calendar), a cancelled booking, or a
-	 * session missing the datetimes / title an invite needs.
+	 * booking must never seed a real calendar), a session missing the
+	 * datetimes / title an invite needs, or — unless $include_cancelled — a
+	 * cancelled booking (the per-booking file serves it as CANCELLED; a
+	 * course file leaves its cancelled dates out).
 	 *
 	 * @return array<string, mixed>|null
 	 */
-	public static function event_for( int $booking_id ): ?array {
+	public static function event_for( int $booking_id, bool $include_cancelled = false ): ?array {
 		if ( $booking_id <= 0 ) {
 			return null;
 		}
@@ -145,7 +147,7 @@ final class BookingInvite {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		$row = $wpdb->get_row(
 			$wpdb->prepare(
-				"SELECT b.id, b.status, b.is_demo, b.session_id,
+				"SELECT b.id, b.status, b.is_demo, b.session_id, b.created_at, b.updated_at,
 				        s.start_datetime, s.end_datetime, s.virtual_url,
 				        s.class_id, s.service_id, s.location_id, s.instructor_id
 				 FROM %i b
@@ -165,7 +167,8 @@ final class BookingInvite {
 			return null;
 		}
 
-		if ( in_array( (string) ( $row->status ?? '' ), self::DEAD_STATUSES, true ) ) {
+		$cancelled = in_array( (string) ( $row->status ?? '' ), self::DEAD_STATUSES, true );
+		if ( $cancelled && ! $include_cancelled ) {
 			return null;
 		}
 
@@ -237,6 +240,12 @@ final class BookingInvite {
 			'location'    => $ics_location,
 			'description' => $description,
 			'url'         => $virtual_url,
+			'status'      => $cancelled ? 'CANCELLED' : 'CONFIRMED',
+			// Minutes the booking row has been changed since it was made:
+			// only ever grows (updated_at moves forward on a move, a cancel,
+			// a payment), so a re-downloaded invite always outranks the copy
+			// a calendar already holds under the same UID.
+			'sequence'    => max( 0, (int) floor( ( (int) strtotime( (string) ( $row->updated_at ?? '' ) . ' UTC' ) - (int) strtotime( (string) ( $row->created_at ?? '' ) . ' UTC' ) ) / 60 ) ),
 		];
 	}
 
@@ -252,7 +261,9 @@ final class BookingInvite {
 	 * source.
 	 */
 	public static function ics_for( int $booking_id ): string {
-		$event = self::event_for( $booking_id );
+		// A cancelled booking is served as STATUS:CANCELLED rather than a
+		// 404, so opening its link again takes the event off the calendar.
+		$event = self::event_for( $booking_id, true );
 		if ( null === $event ) {
 			return '';
 		}

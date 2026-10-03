@@ -8,9 +8,7 @@
  * capacity}.
  *
  * Does NOT touch gg_sessions on read — slots are computed on-demand.
- * filter_against_sessions() then removes full slots of this service and,
- * through AppointmentConflicts, any slot the provider or room can't take
- * (their classes, their other services, the service's buffers).
+ * Slots\SlotPipeline decides which of these candidates are bookable.
  *
  * See Appointments arc Stage 3.A.
  */
@@ -54,6 +52,24 @@ final class AvailabilityService {
 	}
 
 	/**
+	 * The weekly rows that apply to one provider of a service (appointments
+	 * A3): their own rows (`instructor_id` = them) when they have any, else
+	 * the service's rows (`instructor_id` NULL). Provider 0 = the service's.
+	 *
+	 * @return array<int, object>
+	 */
+	public static function rows_for( int $service_id, int $provider_id ): array {
+		$all = self::get_availability_rows( $service_id );
+		if ( $provider_id > 0 ) {
+			$own = array_values( array_filter( $all, static fn( object $r ): bool => (int) ( $r->instructor_id ?? 0 ) === $provider_id ) );
+			if ( [] !== $own ) {
+				return $own;
+			}
+		}
+		return array_values( array_filter( $all, static fn( object $r ): bool => (int) ( $r->instructor_id ?? 0 ) <= 0 ) );
+	}
+
+	/**
 	 * Generates available slot tuples for a service across a UTC date range.
 	 *
 	 * Steps:
@@ -89,14 +105,17 @@ final class AvailabilityService {
 	public static function generate_slots(
 		int $service_id,
 		string $range_start_utc,
-		string $range_end_utc
+		string $range_end_utc,
+		?int $duration_min = null,
+		int $provider_id = 0
 	): array {
 		if ( $service_id <= 0 ) {
 			return [];
 		}
 
-		$rows = self::get_availability_rows( $service_id );
-		if ( empty( $rows ) ) {
+		$rows      = self::with_length( self::rows_for( $service_id, $provider_id ), $duration_min );
+		$overrides = Slots\DateOverrides::for_service( $service_id );
+		if ( empty( $rows ) && empty( $overrides ) ) {
 			return [];
 		}
 
@@ -125,6 +144,26 @@ final class AvailabilityService {
 			);
 		}
 
+		// Date-specific hours replace the weekly hours on their date.
+		if ( ! empty( $overrides ) ) {
+			$slots = array_values( array_filter(
+				$slots,
+				static fn( array $slot ): bool => ! isset( $overrides[ (string) wp_date( 'Y-m-d', (int) strtotime( $slot['start_utc'] . ' UTC' ) ) ] )
+			) );
+
+			$first = (string) wp_date( 'Y-m-d', $range_start->getTimestamp() - DAY_IN_SECONDS );
+			$last  = (string) wp_date( 'Y-m-d', $range_end->getTimestamp() + DAY_IN_SECONDS );
+			$tz    = wp_timezone_string();
+			foreach ( $overrides as $date => $entry ) {
+				if ( $date < $first || $date > $last ) {
+					continue;
+				}
+				foreach ( self::with_length( Slots\DateOverrides::rows_for( $service_id, $date, $entry, $tz ), $duration_min ) as $row ) {
+					$slots = array_merge( $slots, self::expand_row_to_slots( $row, $range_start, $range_end, $service_id ) );
+				}
+			}
+		}
+
 		// Sort by start time so callers don't have to.
 		usort( $slots, static function ( array $a, array $b ): int {
 			return strcmp( $a['start_utc'], $b['start_utc'] );
@@ -134,9 +173,10 @@ final class AvailabilityService {
 	}
 
 	/**
-	 * Removes slots that collide with existing service-bound gg_sessions
-	 * rows (status='scheduled' only — cancelled/completed sessions don't
-	 * block). Returns a new array with the same tuple shape.
+	 * Removes slots the slot pipeline (Slots\SlotPipeline) would: full
+	 * sessions of this service, studio closures, the provider's and room's
+	 * other sessions, external busy time. Returns a new array with the same
+	 * tuple shape. New callers use SlotPipeline::listing().
 	 *
 	 * For multi-capacity services (e.g., kayak tour with 4 seats), a slot
 	 * is "available" until seats_taken reaches the slot's capacity. Slots
@@ -148,71 +188,45 @@ final class AvailabilityService {
 	 * @return array<int, array{start_utc:string,end_utc:string,capacity:int,service_id:int,source_row:int,seats_taken:int,session_id:?int}>
 	 */
 	public static function filter_against_sessions( array $slots, int $service_id ): array {
-		global $wpdb;
-
 		if ( empty( $slots ) || $service_id <= 0 ) {
 			return $slots;
 		}
 
-		$table = DbTables::sessions();
+		// Every stage of the slot pipeline except "already started", which
+		// callers of this older entry point apply (or not) themselves.
+		$stages = array_values( array_filter(
+			Slots\SlotPipeline::stages(),
+			static fn( Slots\SlotStage $stage ): bool => ! $stage instanceof Slots\PastStage
+		) );
 
-		$first_start = $slots[0]['start_utc'];
-		$last_end    = $slots[ count( $slots ) - 1 ]['end_utc'];
-
-		$sessions = $wpdb->get_results(
-			$wpdb->prepare(
-				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-				"SELECT id, start_datetime, end_datetime, seats_taken, capacity, status
-				FROM %i
-				WHERE service_id = %d
-				AND status = 'scheduled'
-				AND start_datetime >= %s
-				AND start_datetime < %s",
-				$table,
-				$service_id,
-				$first_start,
-				$last_end
-			)
+		return Slots\SlotPipeline::run(
+			$stages,
+			$slots,
+			Slots\SlotContext::for_service( $service_id, (string) $slots[0]['start_utc'], (string) $slots[ count( $slots ) - 1 ]['end_utc'] )
 		);
+	}
 
-		// Build a lookup keyed by start_datetime for O(1) match per slot.
-		$by_start = [];
-		foreach ( (array) $sessions as $sess ) {
-			$by_start[ $sess->start_datetime ] = $sess;
+	/**
+	 * Availability rows re-cut for one of the service's other lengths
+	 * (Slots\ServiceLengths): same windows and stride, a different slot
+	 * length. Null / 0 = the rows as stored.
+	 *
+	 * @param array<int, object> $rows
+	 *
+	 * @return array<int, object>
+	 */
+	public static function with_length( array $rows, ?int $duration_min ): array {
+		if ( null === $duration_min || $duration_min <= 0 ) {
+			return $rows;
 		}
-
-		$out = [];
-		foreach ( $slots as $slot ) {
-			$sess = $by_start[ $slot['start_utc'] ] ?? null;
-
-			if ( null === $sess ) {
-				// No existing session at this slot — full capacity available.
-				$slot['seats_taken'] = 0;
-				$slot['session_id']  = null;
-				$out[] = $slot;
-				continue;
-			}
-
-			$seats_taken = (int) $sess->seats_taken;
-			$capacity    = (int) $sess->capacity;
-			$remaining   = max( 0, $capacity - $seats_taken );
-
-			if ( $remaining <= 0 ) {
-				// Fully booked — drop the slot.
-				continue;
-			}
-
-			$slot['capacity']    = $remaining;
-			$slot['seats_taken'] = $seats_taken;
-			$slot['session_id']  = (int) $sess->id;
-			$out[] = $slot;
-		}
-
-		// Studio closures that close appointments, then the provider's other
-		// sessions (classes, other services) and the room, widened by the
-		// service's buffers (#256).
-		$out = AppointmentClosures::filter_slots( $out, $service_id );
-		return AppointmentConflicts::filter_slots( $out, $service_id );
+		return array_map(
+			static function ( object $row ) use ( $duration_min ): object {
+				$copy                    = clone $row;
+				$copy->slot_duration_min = $duration_min;
+				return $copy;
+			},
+			$rows
+		);
 	}
 
 	// -------------------------------------------------------------------
