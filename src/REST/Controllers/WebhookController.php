@@ -206,6 +206,13 @@ final class WebhookController {
 				
 				break;
 
+			// Promo holds: a membership's FIRST invoice voided or written off
+			// before it was paid hands back the code held on it.
+			case 'invoice.voided':
+			case 'invoice.marked_uncollectible':
+				
+				break;
+
 			case 'customer.subscription.deleted':
 				
 				break;
@@ -268,6 +275,18 @@ final class WebhookController {
 		// Credit + card packs and enrollments (BalanceCheckout, 1.182.0) work
 		// the same way: fulfilled in the request, card portion only here.
 		if ( in_array( $metadata['gg_object_type'] ?? '', \GatherGrove\Booking\Payments\BalanceCheckout::OBJECT_TYPES, true ) ) {
+			return;
+		}
+
+		// Add seats to a booking (rule 182): charged and fulfilled in the
+		// request (SeatsController — synchronous confirm, 3DS resubmit), each
+		// added seat carrying its share. Falling through would find a seat by
+		// its intent id and overwrite its share with the whole charge. A charge
+		// whose seats never landed (the 3DS resubmit never arrived) is logged
+		// for the studio, never auto-refunded here: the webhook can beat the
+		// browser's resubmit, and refunding then would strand that request.
+		if ( 'add_seats' === ( $metadata['gg_object_type'] ?? '' ) ) {
+			\GatherGrove\Booking\REST\Controllers\SeatsController::reconcile_intent( $payment_intent_id, $metadata );
 			return;
 		}
 
@@ -349,6 +368,16 @@ final class WebhookController {
 				(int) $booking->id
 			),
 			strtoupper( (string) ( $data['currency'] ?? '' ) )
+		);
+
+		// The code the booker used is counted now that the card has actually
+		// been charged (rule 67) — never when the intent was minted. Drop-ins
+		// and appointments carry it in the intent's gg_promo_* metadata.
+		// Idempotent per booking, on top of the completed-status guard above.
+		\GatherGrove\Booking\Services\PromoCodeService::record_booking_promo_from_intent(
+			(int) $booking->id,
+			(int) ( $booking->client_id ?? 0 ),
+			$metadata
 		);
 
 		// Approval workflow gate (rule 125): if the booking is in

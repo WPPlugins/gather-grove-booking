@@ -980,6 +980,29 @@
 			state.busy = false;
 			setBookBusy( false );
 
+			// Keep-the-bundle: the bundle was bought and kept, only the time was
+			// refused after the charge (the slot went while the card was
+			// processing). A success with a warning — never the red error box,
+			// never "not charged": the buyer owns the bundle. The server's
+			// message says both halves. No appointment-confirmed event, so a
+			// modal host stays open and the message is read; "Choose another
+			// time" reloads so the new bundle is offered as a way to pay.
+			if ( 'package_only' === body.status ) {
+				var warn = '<div class="gg-booking-appointment-success gg-booking-appointment-success--bundle-only">';
+				warn    += '<div class="gg-booking-notice gg-booking-notice--warning" role="status">'
+					+ escapeHtml( body.message || 'Your bundle is ready, but we couldn\'t book that time. Use it to book another time.' )
+					+ '</div>';
+				warn    += '<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-appointment-pick-again">'
+					+ escapeHtml( 'Choose another time' ) + '</button>';
+				warn    += '</div>';
+				root.innerHTML = warn;
+				var again = root.querySelector( '.gg-booking-appointment-pick-again' );
+				if ( again ) {
+					again.addEventListener( 'click', function () { window.location.reload(); } );
+				}
+				return;
+			}
+
 			var msg = body.message || 'Appointment booked!';
 			var html = '<div class="gg-booking-appointment-success">';
 			html    += '<h3>' + escapeHtml( msg ) + '</h3>';

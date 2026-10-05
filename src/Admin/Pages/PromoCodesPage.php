@@ -13,6 +13,7 @@ namespace GatherGrove\Booking\Admin\Pages;
 defined( 'ABSPATH' ) || exit;
 
 use GatherGrove\Booking\Admin\Ui;
+use GatherGrove\Booking\Integrations\Promotable\PromotionCodes;
 use GatherGrove\Booking\Models\PromoCode;
 use GatherGrove\Booking\Services\ClassTargeting;
 use GatherGrove\Booking\Services\PromoCodeService;
@@ -22,12 +23,32 @@ use GatherGrove\Booking\Utilities\DateTimeHelper;
 
 final class PromoCodesPage {
 
+	/** admin-post action: make one code work on every purchase type. */
+	public const WIDEN_ACTION = 'gather_grove_promo_widen';
+
+	/** admin-post action: put the narrowed-codes notice away. */
+	public const DISMISS_ACTION = 'gather_grove_promo_narrow_dismiss';
+
+	/**
+	 * User meta: the narrowed code ids the user had already seen when they
+	 * dismissed the notice. It comes back only when a code not in this list
+	 * joins the narrowed set.
+	 */
+	public const DISMISSED_META = 'gather_grove_promo_narrow_dismissed';
+
+	/** Query arg carrying a widened code id back to the list. */
+	public const WIDENED_ARG = 'gg_promo_widened';
+
 	/**
 	 * Registers AJAX hooks for promo code CRUD.
 	 */
 	public function register_ajax_hooks(): void {
 		add_action( 'wp_ajax_gather_grove_save_promo_code', [ $this, 'ajax_save_promo_code' ] );
 		add_action( 'wp_ajax_gather_grove_delete_promo_code', [ $this, 'ajax_delete_promo_code' ] );
+		// The "only works on some purchases" notice (rule 170): widen one code
+		// to every purchase type, or put the notice away.
+		add_action( 'admin_post_' . self::WIDEN_ACTION, [ $this, 'handle_widen' ] );
+		add_action( 'admin_post_' . self::DISMISS_ACTION, [ $this, 'handle_dismiss_narrowed' ] );
 	}
 
 	/**
@@ -69,7 +90,7 @@ final class PromoCodesPage {
 			Ui::page_open( __( 'Promo Codes', 'gather-grove-booking' ), Ui::page_action( __( 'Add Promo Code', 'gather-grove-booking' ), $create_url ) );
 			Ui::empty_state(
 				__( 'No promo codes yet.', 'gather-grove-booking' ),
-				__( 'Create discount codes for drop-in bookings, package purchases, or membership signups.', 'gather-grove-booking' ),
+				__( 'Create discount codes for drop-in classes, class packs, memberships, appointments and courses.', 'gather-grove-booking' ),
 				sprintf( '<a href="%s" class="button button-primary">%s</a>', esc_url( $create_url ), esc_html__( 'Create Your First Promo Code', 'gather-grove-booking' ) ),
 				'🏷️'
 			);
@@ -87,8 +108,11 @@ final class PromoCodesPage {
 			__( 'Promo Codes', 'gather-grove-booking' ),
 			Ui::page_action( __( 'Add Promo Code', 'gather-grove-booking' ), $create_url ),
 			$total,
-			__( 'Discount codes for drop-in bookings, package purchases and membership signups. A code is consumed only when its payment succeeds.', 'gather-grove-booking' )
+			__( 'Discount codes for drop-in classes, class packs, memberships, appointments and courses. A code is consumed only when its payment succeeds.', 'gather-grove-booking' )
 		);
+
+		$this->render_widened_banner();
+		$this->render_narrowed_notice( $all_items, $now );
 
 		Ui::card_open( '', '', '', 'gg-booking-card--table' );
 		Ui::table_open( [
@@ -119,8 +143,7 @@ final class PromoCodesPage {
 			$this->eligibility_cell( $item );
 			echo '</td>';
 
-			$limit = null !== $item->uses_limit ? (string) (int) $item->uses_limit : '∞';
-			echo '<td class="gg-booking-table__num">' . esc_html( (string) (int) $item->uses_count . ' / ' . $limit ) . '</td>';
+			echo '<td class="gg-booking-table__num">' . esc_html( self::uses_cell( $item ) ) . '</td>';
 			echo '<td>' . esc_html( $this->date_cell( (string) ( $item->expires_at ?? '' ) ) ) . '</td>';
 
 			echo '<td>';
@@ -220,16 +243,17 @@ final class PromoCodesPage {
 	 */
 	public static function type_labels(): array {
 		return [
-			PromoCode::APPLIES_ALL => __( 'Everything', 'gather-grove-booking' ),
+			PromoCode::APPLIES_ALL => __( 'All purchase types', 'gather-grove-booking' ),
 			'dropin'               => __( 'Drop-in', 'gather-grove-booking' ),
 			'packages'             => __( 'Class packs', 'gather-grove-booking' ),
 			'memberships'          => __( 'Memberships', 'gather-grove-booking' ),
 			'appointments'         => __( 'Appointments', 'gather-grove-booking' ),
+			'courses'              => __( 'Courses', 'gather-grove-booking' ),
 		];
 	}
 
 	/**
-	 * One line for the list's Applies To column: "Everything",
+	 * One line for the list's Applies To column: "All purchase types",
 	 * "Drop-in + Class packs", plus " · Ceramics" when a category limit exists.
 	 *
 	 * @param string   $applies_to     Stored applies_to value.
@@ -382,18 +406,254 @@ final class PromoCodesPage {
 	}
 
 	/**
-	 * Computed status: Inactive > Expired > Exhausted > Active.
+	 * The Uses column: "3 / 10" — or, while some uses are on hold (promo
+	 * holds: an invoice or pay-at-the-door booking not paid yet),
+	 * "3 used · 1 on hold / 10". Only paid uses are "used"; a hold still takes
+	 * a slot under the limit.
+	 */
+	public static function uses_cell( object $item ): string {
+		$used  = (int) ( $item->uses_count ?? 0 );
+		$held  = (int) ( $item->held_count ?? 0 );
+		$limit = null !== ( $item->uses_limit ?? null ) ? (string) (int) $item->uses_limit : '∞';
+
+		if ( $held <= 0 ) {
+			return $used . ' / ' . $limit;
+		}
+
+		return sprintf(
+			/* translators: 1: paid uses, 2: uses on hold until a bill is paid, 3: usage limit (a number, or ∞). */
+			__( '%1$d used · %2$d on hold / %3$s', 'gather-grove-booking' ),
+			$used,
+			$held,
+			$limit
+		);
+	}
+
+	/**
+	 * Uses that take a slot under the limit: paid uses plus uses on hold.
+	 */
+	public static function spoken_for( object $item ): int {
+		return (int) ( $item->uses_count ?? 0 ) + (int) ( $item->held_count ?? 0 );
+	}
+
+	/**
+	 * Computed status: Inactive > Expired > Exhausted > Active. A code whose
+	 * every remaining use is on hold is Exhausted — nobody can use it now.
 	 */
 	private function status_badge( object $item, string $now_utc ): void {
 		if ( 0 === (int) $item->active ) {
 			Ui::badge( __( 'Inactive', 'gather-grove-booking' ), 'muted' );
 		} elseif ( ! empty( $item->expires_at ) && $item->expires_at < $now_utc ) {
 			Ui::badge( __( 'Expired', 'gather-grove-booking' ), 'error' );
-		} elseif ( null !== $item->uses_limit && (int) $item->uses_count >= (int) $item->uses_limit ) {
+		} elseif ( null !== $item->uses_limit && self::spoken_for( $item ) >= (int) $item->uses_limit ) {
 			Ui::badge( __( 'Exhausted', 'gather-grove-booking' ), 'warning' );
 		} else {
 			Ui::badge( __( 'Active', 'gather-grove-booking' ), 'success' );
 		}
+	}
+
+	// ------------------------------------------------------------------
+	// "Only works on some purchases" notice (rule 170)
+	// ------------------------------------------------------------------
+
+	/**
+	 * The codes the notice lists: usable right now (switched on, not expired,
+	 * not used up) and limited to some purchase types — an explicit set that
+	 * leaves at least one of PromoCode::TYPES out (or, from junk, nothing at
+	 * all). A promotion's early-bird code is left out on purpose: it is
+	 * limited to one class and already works on the ways that class is sold
+	 * (drop-in + courses — PromotionCodes::APPLIES_TO).
+	 *
+	 * @param object[] $rows    Promo code rows (PromoCode::get_all()).
+	 * @param string   $now_utc 'Y-m-d H:i:s' UTC.
+	 * @return object[] The matching rows, in the order given.
+	 */
+	public static function narrowed_codes( array $rows, string $now_utc ): array {
+		$out = [];
+		foreach ( $rows as $row ) {
+			if ( 1 !== (int) ( $row->active ?? 0 )
+				|| ( ! empty( $row->expires_at ) && (string) $row->expires_at < $now_utc )
+				|| ( null !== ( $row->uses_limit ?? null ) && self::spoken_for( $row ) >= (int) $row->uses_limit )
+			) {
+				continue;
+			}
+			if ( [] === self::missing_types( (string) ( $row->applies_to ?? '' ) ) ) {
+				continue;
+			}
+			if ( PromotionCodes::is_promotion_code( $row ) ) {
+				continue;
+			}
+			$out[] = $row;
+		}
+		return $out;
+	}
+
+	/**
+	 * The purchase types (PromoCode::TYPES keys) a stored applies_to does NOT
+	 * reach, read through the rule-170 reader. [] for 'all'.
+	 *
+	 * @return string[]
+	 */
+	public static function missing_types( string $applies_to ): array {
+		$types = PromoCode::applies_to_types( $applies_to );
+		if ( [ PromoCode::APPLIES_ALL ] === $types ) {
+			return [];
+		}
+		return array_values( array_diff( PromoCode::TYPES, $types ) );
+	}
+
+	/**
+	 * Whether the current user put the notice away while it listed every one
+	 * of these codes. A code that joins the set later brings it back.
+	 *
+	 * @param object[] $narrowed Rows from narrowed_codes().
+	 */
+	private static function narrowed_notice_dismissed( array $narrowed ): bool {
+		$seen = get_user_meta( get_current_user_id(), self::DISMISSED_META, true );
+		$seen = is_array( $seen ) ? array_map( 'intval', $seen ) : [];
+		foreach ( $narrowed as $row ) {
+			if ( ! in_array( (int) $row->id, $seen, true ) ) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * The notice itself: each narrowed code, what it does and does not work
+	 * on, and a one-click "Make this code work on everything". Nothing
+	 * changes until the studio clicks.
+	 *
+	 * @param object[] $all_items Every promo code row.
+	 * @param string   $now_utc   'Y-m-d H:i:s' UTC.
+	 */
+	private function render_narrowed_notice( array $all_items, string $now_utc ): void {
+		$narrowed = self::narrowed_codes( $all_items, $now_utc );
+		if ( [] === $narrowed || self::narrowed_notice_dismissed( $narrowed ) ) {
+			return;
+		}
+
+		$labels   = self::type_labels();
+		$list_url = add_query_arg( 'page', 'gg-booking-promo-codes', admin_url( 'admin.php' ) );
+		$post_url = admin_url( 'admin-post.php' );
+
+		echo '<div class="gg-banner gg-banner--info gg-promo-narrowed-notice" role="status">';
+		echo '<div class="gg-banner__body">';
+		echo '<span class="gg-banner__title">' . esc_html(
+			sprintf(
+				/* translators: %d: number of promo codes. */
+				_n( '%d code only works on some purchases', '%d codes only work on some purchases', count( $narrowed ), 'gather-grove-booking' ),
+				count( $narrowed )
+			)
+		) . '</span>';
+		echo '<p>' . esc_html__( 'Promo codes can now work on everything — drop-in classes, class packs, memberships, appointments and courses. The codes below are still limited to some of these. Make a code work everywhere with one click, or leave it as it is. Any class or category limit on the code stays the same.', 'gather-grove-booking' ) . '</p>';
+		echo '<ul class="gg-promo-narrowed-list" style="margin:8px 0 0;">';
+		foreach ( $narrowed as $row ) {
+			$id      = (int) $row->id;
+			$missing = array_map( static fn ( string $t ): string => $labels[ $t ] ?? $t, self::missing_types( (string) $row->applies_to ) );
+			echo '<li style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 6px;">';
+			echo '<code>' . esc_html( strtoupper( (string) $row->code ) ) . '</code> ';
+			echo '<span>' . esc_html(
+				sprintf(
+					/* translators: 1: purchase types the code works on, e.g. "Drop-in + Class packs"; 2: types it does not, e.g. "Memberships, Courses". */
+					__( 'Works on: %1$s. Not on: %2$s.', 'gather-grove-booking' ),
+					self::applies_to_summary( (string) $row->applies_to ),
+					implode( ', ', $missing )
+				)
+			) . '</span>';
+			echo '<form method="post" action="' . esc_url( $post_url ) . '" style="display:inline;margin:0;">';
+			echo '<input type="hidden" name="action" value="' . esc_attr( self::WIDEN_ACTION ) . '">';
+			echo '<input type="hidden" name="promo_id" value="' . esc_attr( (string) $id ) . '">';
+			wp_nonce_field( self::WIDEN_ACTION . '_' . $id, '_wpnonce', false );
+			echo '<button type="submit" class="button button-small">' . esc_html__( 'Make this code work on everything', 'gather-grove-booking' ) . '</button>';
+			echo '</form>';
+			echo '<a href="' . esc_url( add_query_arg( [ 'action' => 'edit', 'promo_id' => $id ], $list_url ) ) . '">' . esc_html__( 'Edit', 'gather-grove-booking' ) . '</a>';
+			echo '</li>';
+		}
+		echo '</ul>';
+		echo '</div>';
+		echo '<div class="gg-banner__actions">';
+		echo '<form method="post" action="' . esc_url( $post_url ) . '" style="margin:0;">';
+		echo '<input type="hidden" name="action" value="' . esc_attr( self::DISMISS_ACTION ) . '">';
+		wp_nonce_field( self::DISMISS_ACTION, '_wpnonce', false );
+		echo '<button type="submit" class="button-link">' . esc_html__( 'Dismiss', 'gather-grove-booking' ) . '</button>';
+		echo '</form>';
+		echo '</div>';
+		echo '</div>';
+	}
+
+	/**
+	 * "SUMMER10 now works on every purchase type." after a widen.
+	 */
+	private function render_widened_banner(): void {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- display only; the change itself was nonce-checked in handle_widen().
+		$id  = isset( $_GET[ self::WIDENED_ARG ] ) ? absint( $_GET[ self::WIDENED_ARG ] ) : 0;
+		$row = $id > 0 ? PromoCode::find_by_id( $id ) : null;
+		if ( null === $row ) {
+			return;
+		}
+		Ui::banner(
+			sprintf(
+				/* translators: %s: promo code. */
+				__( '%s now works on every purchase type.', 'gather-grove-booking' ),
+				strtoupper( (string) $row->code )
+			),
+			'success'
+		);
+	}
+
+	/**
+	 * Makes one listed code work on every purchase type (applies_to = 'all').
+	 * Only `applies_to` changes; a code no longer in the narrowed set (already
+	 * widened, switched off, a promotion's code) is left alone.
+	 *
+	 * @return bool Whether the code was widened.
+	 */
+	public static function widen( int $promo_id ): bool {
+		$row = $promo_id > 0 ? PromoCode::find_by_id( $promo_id ) : null;
+		if ( null === $row || [] === self::narrowed_codes( [ $row ], current_time( 'mysql', true ) ) ) {
+			return false;
+		}
+		return PromoCode::update( $promo_id, [ 'applies_to' => PromoCode::APPLIES_ALL ] );
+	}
+
+	/**
+	 * admin-post: "Make this code work on everything" (per-code nonce +
+	 * gg_manage_bookings, like every save on this screen).
+	 */
+	public function handle_widen(): void {
+		if ( ! current_user_can( 'gg_manage_bookings' ) ) {
+			wp_die( esc_html__( 'You do not have permission to change promo codes.', 'gather-grove-booking' ), '', [ 'response' => 403 ] );
+		}
+		$promo_id = isset( $_POST['promo_id'] ) ? absint( $_POST['promo_id'] ) : 0; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- verified on the next line, per code.
+		check_admin_referer( self::WIDEN_ACTION . '_' . $promo_id );
+
+		$args = [ 'page' => 'gg-booking-promo-codes' ];
+		if ( self::widen( $promo_id ) ) {
+			$args[ self::WIDENED_ARG ] = $promo_id;
+		}
+		wp_safe_redirect( add_query_arg( $args, admin_url( 'admin.php' ) ) );
+		exit;
+	}
+
+	/**
+	 * admin-post: put the notice away for this user, remembering which codes
+	 * it listed.
+	 */
+	public function handle_dismiss_narrowed(): void {
+		if ( ! current_user_can( 'gg_manage_bookings' ) ) {
+			wp_die( esc_html__( 'You do not have permission to change promo codes.', 'gather-grove-booking' ), '', [ 'response' => 403 ] );
+		}
+		check_admin_referer( self::DISMISS_ACTION );
+
+		$ids = array_map(
+			static fn ( object $row ): int => (int) $row->id,
+			self::narrowed_codes( PromoCode::get_all(), current_time( 'mysql', true ) )
+		);
+		update_user_meta( get_current_user_id(), self::DISMISSED_META, $ids );
+
+		wp_safe_redirect( add_query_arg( 'page', 'gg-booking-promo-codes', admin_url( 'admin.php' ) ) );
+		exit;
 	}
 
 	/**
@@ -532,20 +792,26 @@ final class PromoCodesPage {
 		echo '</td>';
 		echo '</tr>';
 
-		// Applies to — one or more purchase types (rule 170). "Everything"
-		// wins and greys the rest out (the inline JS); the save re-checks.
+		// Applies to — one or more purchase types (rule 170). "All purchase
+		// types" is the first, recommended choice and what a NEW code starts
+		// on; while it is ticked the individual types are greyed out (the
+		// inline JS) — untick it to narrow the code. The save re-checks.
 		$type_labels = [
-			'dropin'       => [ __( 'Drop-in classes', 'gather-grove-booking' ), __( 'also a whole course booked on its class', 'gather-grove-booking' ) ],
+			'dropin'       => [ __( 'Drop-in classes', 'gather-grove-booking' ), __( 'single sessions, including a drop-in on a course that allows one', 'gather-grove-booking' ) ],
 			'packages'     => [ __( 'Class packs', 'gather-grove-booking' ), __( 'also course-access packages', 'gather-grove-booking' ) ],
 			'memberships'  => [ __( 'Memberships', 'gather-grove-booking' ), '' ],
 			'appointments' => [ __( 'Appointments (1:1 services)', 'gather-grove-booking' ), '' ],
+			'courses'      => [ __( 'Courses & series', 'gather-grove-booking' ), __( 'enrolling in a whole course at its course price', 'gather-grove-booking' ) ],
 		];
 		echo '<tr>';
 		echo '<th scope="row">' . esc_html__( 'Applies To', 'gather-grove-booking' ) . '</th>';
 		echo '<td><fieldset id="gg-booking-promo-applies">';
 		echo '<legend class="screen-reader-text">' . esc_html__( 'Applies To', 'gather-grove-booking' ) . '</legend>';
-		echo '<label><input type="checkbox" id="gg-promo-applies-all" name="applies_to[]" value="all"' . checked( $applies_all, true, false ) . '> ';
-		echo '<strong>' . esc_html__( 'Everything', 'gather-grove-booking' ) . '</strong></label><br>';
+		echo '<label class="gg-promo-applies-all-label" style="display:inline-block;margin-bottom:6px;"><input type="checkbox" id="gg-promo-applies-all" name="applies_to[]" value="all"' . checked( $applies_all, true, false ) . '> ';
+		echo '<strong>' . esc_html__( 'All purchase types', 'gather-grove-booking' ) . '</strong> ';
+		echo '<span class="description">' . esc_html__( '(recommended)', 'gather-grove-booking' ) . '</span></label><br>';
+		echo '<span class="description" style="display:block;margin:0 0 8px 1.5em;">' . esc_html__( 'Drop-in classes, class packs, memberships, appointments and courses — and any purchase type added later.', 'gather-grove-booking' ) . '</span>';
+		echo '<span class="description" style="display:block;margin:0 0 4px 1.5em;">' . esc_html__( 'Or only these:', 'gather-grove-booking' ) . '</span>';
 		foreach ( $type_labels as $type_key => $type_label ) {
 			echo '<label style="margin-left:1.5em;"><input type="checkbox" class="gg-promo-applies-type" name="applies_to[]" value="' . esc_attr( $type_key ) . '"'
 				. checked( ! $applies_all && in_array( $type_key, $applies_types, true ), true, false )
@@ -557,11 +823,11 @@ final class PromoCodesPage {
 			echo '<br>';
 		}
 		echo '</fieldset>';
-		echo '<p class="description">' . esc_html__( 'Tick one or more. "Everything" covers every purchase type, including ones added later.', 'gather-grove-booking' ) . '</p></td>';
+		echo '<p class="description">' . esc_html__( 'A new code works on everything. To limit it, untick "All purchase types" and tick the ones you want. A class or category limit below still applies either way.', 'gather-grove-booking' ) . '</p></td>';
 		echo '</tr>';
 
 		// Membership renewals — only meaningful when the code can hit a
-		// membership checkout, so the row hides unless Everything or
+		// membership checkout, so the row hides unless All purchase types or
 		// Memberships is ticked.
 		$renewals_row_hidden = ! PromoCode::can_discount_renewals( $applies_types );
 		echo '<tr id="gg-promo-renewals-row"' . ( $renewals_row_hidden ? ' style="display:none;"' : '' ) . '>';
@@ -793,7 +1059,7 @@ final class PromoCodesPage {
 			}
 			typeSel.addEventListener('change', toggle);
 
-			// Applies To checkboxes (rule 170): "Everything" greys out the
+			// Applies To checkboxes (rule 170): "All purchase types" greys out the
 			// individual types (disabled boxes are not posted). The renewals
 			// row shows only when the code can reach a membership checkout
 			// (server ignores the flag otherwise).

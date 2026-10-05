@@ -213,7 +213,14 @@
 	// Promo Code — shared helper
 	// -----------------------------------------------------------------------
 
-	function applyPromoCode( codeInput, applyBtn, feedbackEl, context, getAmount, onSuccess ) {
+	function applyPromoCode( codeInput, applyBtn, feedbackEl, context, getAmount, onSuccess, extra ) {
+		// extra (optional, 1.218.0): { classId, email } for a checkout outside
+		// the booking form (the enrollment panel) whose class and email inputs
+		// are not the ones read below. packageId: the pack / membership being
+		// bought, so the preview runs the same package + class-limit checks the
+		// purchase will (a code limited to one pack, or to Ceramics, answers
+		// honestly here instead of showing a discount the purchase drops).
+		extra = extra || {};
 		var code = codeInput.value.trim();
 		if ( ! code ) {
 			return;
@@ -229,6 +236,9 @@
 			|| document.getElementById( 'gg-booking-purchaser-email' )
 			|| document.getElementById( 'gg-booking-wl-email' );
 		var buyerEmail = emailInput ? emailInput.value.trim() : '';
+		if ( typeof extra.email === 'string' && extra.email ) {
+			buyerEmail = extra.email;
+		}
 
 		// Group-discount codes ("X off when booking N+") gate on the order
 		// quantity. Send the current group_size so the preview rejects a 2+ code
@@ -248,9 +258,10 @@
 				code:     code,
 				context:  context,
 				amount:   getAmount(),
-				class_id: getConfig( 'sessionClassId', 0 ),
-				email:    buyerEmail,
-				quantity: quantity
+				class_id: extra.classId || getConfig( 'sessionClassId', 0 ),
+				email:      buyerEmail,
+				quantity:   quantity,
+				package_id: parseInt( extra.packageId || 0, 10 ) || 0
 			} )
 		} )
 		.then( function ( r ) { return r.json(); } )
@@ -305,12 +316,133 @@
 		handle: handleGiftCardCode,
 		// The shared "Gift card or promo code" request, for checkouts outside
 		// this IIFE (the enrollment panel): same endpoint, same handling.
-		apply: function ( codeInput, applyBtn, feedbackEl, amount, onPromo ) {
-			applyPromoCode( codeInput, applyBtn, feedbackEl, 'dropin', function () { return amount; }, onPromo || function () {} );
+		// opts (1.218.0): { context, classId, email } — the enrollment panel
+		// validates promo codes as 'courses' against its own class.
+		apply: function ( codeInput, applyBtn, feedbackEl, amount, onPromo, opts ) {
+			opts = opts || {};
+			applyPromoCode(
+				codeInput,
+				applyBtn,
+				feedbackEl,
+				opts.context || 'dropin',
+				function () { return amount; },
+				onPromo || function () {},
+				{ classId: opts.classId || 0, email: opts.email || '' }
+			);
 		},
 		portions: function ( amount, balance ) { return ggCreditPortions( amount, balance ); },
 		money: function ( amount ) { return formatMoney( amount ); }
 	};
+
+	// -----------------------------------------------------------------------
+	// Promo code on the booking form — which ways to pay take one (1.223.0)
+	// -----------------------------------------------------------------------
+
+	/** Whether the selected way to pay shows the code box. */
+	function ggPromoShowsFor( method, opt ) {
+		var isOwned = opt ? opt.dataset.isOwned === '1' : false;
+		return method === 'dropin'
+			|| method === 'balance'
+			|| method === 'balance_and_card'
+			|| method === 'subscribe'
+			|| ( method === 'package' && ! isOwned );
+	}
+
+	/** The /promo/validate context for a way to pay (the server checks the same). */
+	function ggPromoContextFor( method, opt ) {
+		if ( method === 'subscribe' ) {
+			return 'memberships';
+		}
+		if ( method === 'package' && ! ( opt && opt.dataset.isOwned === '1' ) ) {
+			return 'packages';
+		}
+		return 'dropin';
+	}
+
+	/** What an applied code was validated FOR — switching to anything else drops it. */
+	function ggPromoKeyFor( method, opt ) {
+		var context = ggPromoContextFor( method, opt );
+		var pkg     = 'dropin' === context ? 0 : parseInt( ( opt && opt.dataset.packageId ) || '0', 10 ) || 0;
+		return context + ':' + pkg;
+	}
+
+	/** The option's price after the applied code (form.ggGetPromoDiscount). */
+	function ggPromoFinal( opt, form ) {
+		var price    = parseFloat( ( opt && opt.dataset.price ) || '0' ) || 0;
+		var discount = form && form.ggGetPromoDiscount ? ( parseFloat( form.ggGetPromoDiscount() ) || 0 ) : 0;
+		return Math.max( 0, Math.round( ( price - discount ) * 100 ) / 100 );
+	}
+
+	/** The viewer's credit on a credit option (data-balance), or null when unknown. */
+	function ggOptionBalance( opt ) {
+		if ( ! opt || undefined === opt.dataset.balance || '' === opt.dataset.balance ) {
+			return null;
+		}
+		var balance = parseFloat( opt.dataset.balance );
+		return isNaN( balance ) ? null : balance;
+	}
+
+	/**
+	 * Whether the card is still needed once a code brought the price to
+	 * `finalAmount`; null = leave the card as the method picked it.
+	 *   - studio credit / book now, pay later: never;
+	 *   - credit + card: only for what the credit does not cover;
+	 *   - a membership: always — renewals bill the card;
+	 *   - a drop-in card or a pack: while anything is left to pay.
+	 */
+	function ggPromoNeedsCard( method, opt, finalAmount ) {
+		if ( method === 'balance' ) {
+			return false;
+		}
+		if ( method === 'subscribe' ) {
+			return null;
+		}
+		if ( method === 'balance_and_card' ) {
+			var balance = ggOptionBalance( opt );
+			if ( finalAmount <= 0 ) {
+				return false;
+			}
+			return null === balance ? true : 'balance' !== ggCreditPortions( finalAmount, balance ).mode;
+		}
+		return finalAmount > 0;
+	}
+
+	/**
+	 * How credit pays the discounted total on the credit options — the code
+	 * comes off first, the credit covers what is left:
+	 *   "Your credit covers the whole $15.00 — no card needed."
+	 *   "Credit −$10.00 · Card $5.00"
+	 *   "Credit −$10.00 · $5.00 due after booking" (book now, pay later)
+	 * '' for every other way to pay, or when the credit is unknown.
+	 */
+	function ggPromoCreditNote( method, opt, finalAmount ) {
+		if ( ( method !== 'balance' && method !== 'balance_and_card' ) || finalAmount <= 0 ) {
+			return '';
+		}
+		var balance = ggOptionBalance( opt );
+		if ( null === balance ) {
+			return '';
+		}
+		var i18n = getConfig( 'i18n', {} );
+		if ( balance >= finalAmount ) {
+			return String( i18n.creditCoversAll || 'Your credit covers the whole %s \u2014 no card needed.' )
+				.replace( '%s', formatMoney( finalAmount ) );
+		}
+		if ( method === 'balance_and_card' ) {
+			var portions = ggCreditPortions( finalAmount, balance );
+			return String( i18n.creditSplit || 'Credit \u2212%1$s \u00b7 Card %2$s' )
+				.replace( '%1$s', formatMoney( portions.balance ) )
+				.replace( '%2$s', formatMoney( portions.card ) );
+		}
+		// Book now, pay later: the credit there is spent, the rest is owed.
+		var owed = Math.round( ( finalAmount - Math.max( 0, balance ) ) * 100 ) / 100;
+		if ( balance > 0 ) {
+			return String( i18n.creditPayLater || 'Credit \u2212%1$s \u00b7 %2$s due after booking' )
+				.replace( '%1$s', formatMoney( balance ) )
+				.replace( '%2$s', formatMoney( owed ) );
+		}
+		return String( i18n.payLaterDue || '%s due after booking' ).replace( '%s', formatMoney( owed ) );
+	}
 
 	// -----------------------------------------------------------------------
 	// Booking Form
@@ -431,26 +563,72 @@
 		var promoFeedback  = document.getElementById( 'gg-booking-promo-feedback' );
 		var promoSummary   = document.getElementById( 'gg-booking-promo-summary' );
 
-		// Show/hide promo row based on payment method selection.
+		// What the applied code was validated for — 'dropin:0',
+		// 'packages:<id>', 'memberships:<id>' — and the totals it produced.
+		var appliedPromoKey   = '';
+		var appliedPromoOrig  = 0;
+		var appliedPromoFinal = 0;
+
+		// Show/hide promo row based on payment method selection. Every way to
+		// pay that has a price takes a code (1.223.0): a drop-in card, studio
+		// credit (covering it all, or book now, pay later), credit + card, a
+		// pack to buy and a membership to start (subscribe-and-book).
 		if ( select && promoRow ) {
 			select.addEventListener( 'change', function () {
-				var method    = this.value;
 				var selOpt    = this.options[ this.selectedIndex ];
-				var isOwned   = selOpt ? selOpt.dataset.isOwned === '1' : false;
-				var showPromo = method === 'dropin' || method === 'balance_and_card' || ( method === 'package' && ! isOwned );
+				var showPromo = ggPromoShowsFor( this.value, selOpt );
 
 				promoRow.style.display = showPromo ? '' : 'none';
 
-				// Reset promo state when switching away.
-				if ( ! showPromo ) {
+				// Reset promo state when switching away — or to a purchase the
+				// code was not validated for (a drop-in code is re-checked as a
+				// membership code before it can discount a membership).
+				if ( ! showPromo || ( appliedPromoKey && appliedPromoKey !== ggPromoKeyFor( this.value, selOpt ) ) ) {
 					appliedPromoId  = 0;
 					appliedDiscount = 0;
-					if ( promoCodeInput ) promoCodeInput.value = '';
+					appliedPromoKey = '';
+					if ( promoCodeInput ) { promoCodeInput.value = ''; promoCodeInput.disabled = false; }
 					if ( promoFeedback ) promoFeedback.textContent = '';
 					if ( promoSummary ) { promoSummary.style.display = 'none'; promoSummary.innerHTML = ''; }
 					if ( promoApplyBtn ) promoApplyBtn.textContent = 'Apply';
+					return;
 				}
+
+				// Same code, another way to pay it (card ↔ credit): redraw what
+				// the code leaves to pay and who pays it.
+				renderPromoSummary();
 			} );
+		}
+
+		/**
+		 * The applied code's summary — was / now, and on the credit options how
+		 * the discounted total is paid — plus whether the card is still needed.
+		 */
+		function renderPromoSummary() {
+			if ( ! appliedPromoId || ! promoSummary ) {
+				return;
+			}
+			var sel    = document.getElementById( 'gg-booking-payment-select' );
+			var opt    = sel ? sel.options[ sel.selectedIndex ] : null;
+			var method = sel ? sel.value : 'dropin';
+
+			promoSummary.innerHTML = '<span class="gg-booking-promo-original">$' + appliedPromoOrig.toFixed( 2 ) + '</span> <span class="gg-booking-promo-final">$' + appliedPromoFinal.toFixed( 2 ) + '</span>';
+			var note = ggPromoCreditNote( method, opt, appliedPromoFinal );
+			if ( note ) {
+				var noteEl = document.createElement( 'span' );
+				noteEl.className   = 'gg-booking-promo-credit';
+				noteEl.textContent = ' ' + note;
+				promoSummary.appendChild( noteEl );
+			}
+			promoSummary.style.display = '';
+
+			var cardWrapperP = document.getElementById( 'gg-booking-card-wrapper' );
+			if ( cardWrapperP ) {
+				var needs = ggPromoNeedsCard( method, opt, appliedPromoFinal );
+				if ( null !== needs ) {
+					cardWrapperP.style.display = needs ? '' : 'none';
+				}
+			}
 		}
 
 		// Wire up promo Apply / Remove button.
@@ -461,6 +639,7 @@
 					appliedPromoId    = 0;
 					appliedDiscount   = 0;
 					appliedGrantToken = '';
+					appliedPromoKey   = '';
 					promoCodeInput.value       = '';
 					promoCodeInput.disabled    = false;
 					promoFeedback.textContent  = '';
@@ -490,10 +669,10 @@
 				var currentOpt    = currentSelect ? currentSelect.options[ currentSelect.selectedIndex ] : null;
 
 				// Context mirrors the selected payment method: purchasing a new
-				// package to book → 'packages'; otherwise drop-in.
+				// package to book → 'packages', starting a membership →
+				// 'memberships'; otherwise (card, credit, pay later) drop-in.
 				var currentMethod  = currentSelect ? currentSelect.value : 'dropin';
-				var currentIsOwned = currentOpt ? currentOpt.dataset.isOwned === '1' : false;
-				var promoContext   = ( currentMethod === 'package' && ! currentIsOwned ) ? 'packages' : 'dropin';
+				var promoContext   = ggPromoContextFor( currentMethod, currentOpt );
 
 				applyPromoCode(
 					promoCodeInput,
@@ -506,21 +685,20 @@
 					function ( data ) {
 						appliedPromoId  = data.promo_id;
 						appliedDiscount = data.discount;
+						appliedPromoKey = ggPromoKeyFor( currentMethod, currentOpt );
 						promoFeedback.textContent = data.label + ' applied!';
 						promoFeedback.style.color = '#166534';
 						promoCodeInput.disabled   = true;
 						promoApplyBtn.textContent = 'Remove';
 
-						var origAmt = parseFloat( currentOpt ? ( currentOpt.dataset.price || getConfig( 'dropinPrice', 0 ) ) : getConfig( 'dropinPrice', 0 ) );
-						promoSummary.innerHTML = '<span class="gg-booking-promo-original">$' + origAmt.toFixed( 2 ) + '</span> <span class="gg-booking-promo-final">$' + data.final_amount.toFixed( 2 ) + '</span>';
-						promoSummary.style.display = '';
+						appliedPromoOrig  = parseFloat( currentOpt ? ( currentOpt.dataset.price || getConfig( 'dropinPrice', 0 ) ) : getConfig( 'dropinPrice', 0 ) );
+						appliedPromoFinal = parseFloat( data.final_amount ) || 0;
 
-						// Hide card when promo zeroes out the price.
-						var cardWrapperP = document.getElementById( 'gg-booking-card-wrapper' );
-						if ( cardWrapperP ) {
-							cardWrapperP.style.display = data.final_amount > 0 ? '' : 'none';
-						}
-					}
+						// Was / now, how credit pays the discounted total, and
+						// the card hidden when nothing is left for it.
+						renderPromoSummary();
+					},
+					{ packageId: ( 'packages' === promoContext || 'memberships' === promoContext ) && currentOpt ? ( currentOpt.dataset.packageId || 0 ) : 0 }
 				);
 			} );
 		}
@@ -608,6 +786,7 @@
 			appliedPromoId    = 0;
 			appliedDiscount   = 0;
 			appliedGrantToken = '';
+			appliedPromoKey   = '';
 			if ( promoCodeInput ) { promoCodeInput.disabled = false; }
 			if ( promoApplyBtn ) { promoApplyBtn.textContent = 'Apply'; }
 			if ( promoFeedback ) { promoFeedback.textContent = ''; }
@@ -1628,6 +1807,15 @@
 			// balance with a clear error.
 			formData.payment_method = 'balance';
 			postBooking( formData, form, submitBtn, feedback, null, null );
+		} else if ( paymentMethod === 'balance_and_card'
+			&& form.ggGetPromoId && form.ggGetPromoId() > 0
+			&& ! ( formData.group_size > 1 )
+			&& false === ggPromoNeedsCard( paymentMethod, selectedOption, ggPromoFinal( selectedOption, form ) ) ) {
+			// A code brought the (one-seat) price within the credit, or to
+			// nothing: the credit pays it all, so there is no card to tokenise.
+			// The server re-derives the same split (and books a $0 total free).
+			formData.payment_method = 'balance';
+			postBooking( formData, form, submitBtn, feedback, null, null );
 		} else if ( paymentMethod === 'balance_and_card' ) {
 			// Split payment (rule 85): debit the available balance and charge the
 			// card for the remainder, in one checkout. Synchronous-confirm, like
@@ -2157,7 +2345,10 @@
 					return;
 				}
 
-				if ( result.body.status === 'confirmed' || result.body.status === 'waitlisted' ) {
+				// 'package_only' (1.219.0): the pack was bought and kept, only
+				// the seat was refused — a success with a warning, never a red
+				// error (the card WAS charged, for a pack the buyer now owns).
+				if ( result.body.status === 'confirmed' || result.body.status === 'waitlisted' || result.body.status === 'package_only' ) {
 					handleBookingSuccess( result.body, formData, form, submitBtn, feedback );
 				} else {
 					showInlineError( feedback, ( result.body && result.body.message ) || getConfig( 'i18n', {} ).genericError );
@@ -2314,7 +2505,9 @@
 				// and 'pending_approval' (approval-gated class) are non-failure
 				// outcomes and must not render as a generic error. Matches the
 				// pre-3DS branch of purchaseAndBook.
-				if ( result.ok && ( result.body.status === 'confirmed' || result.body.status === 'waitlisted' || result.body.status === 'pending_approval' ) ) {
+				// 'package_only' (1.219.0): pack kept, seat refused — see
+				// purchaseAndBook.
+				if ( result.ok && ( result.body.status === 'confirmed' || result.body.status === 'waitlisted' || result.body.status === 'pending_approval' || result.body.status === 'package_only' ) ) {
 					handleBookingSuccess( result.body, formData, form, submitBtn, feedback );
 				} else {
 					showInlineError( feedback, ( result.body && result.body.message ) || getConfig( 'i18n', {} ).genericError );
@@ -2900,10 +3093,20 @@
 			: ( inModal ? '' : ( getConfig( 'myAccountUrl', '' ) || '' ) );
 
 		// Show success message.
-		var successEl = document.getElementById( 'gg-booking-success' );
-		var i18n      = getConfig( 'i18n', {} );
+		var successEl   = document.getElementById( 'gg-booking-success' );
+		var i18n        = getConfig( 'i18n', {} );
+		var packageOnly = body.status === 'package_only';
 		var successMessage;
-		if ( body.status === 'waitlisted' ) {
+		if ( packageOnly ) {
+			// 1.219.0: the pack was bought and kept; only the seat was
+			// refused. The server's message says both halves ("Your 8-Class
+			// Pack is ready … We couldn't book this class: … "). Shown as a
+			// warning, and held on screen (no redirect, no modal auto-close)
+			// so it is read.
+			successMessage = body.message || i18n.packageOnly ||
+				'Your pack is ready, but we couldn\'t book this class. Use your pack to book another class anytime.';
+			redirectUrl = '';
+		} else if ( body.status === 'waitlisted' ) {
 			successMessage = i18n.waitlistAdded ||
 				"You've been added to the waitlist. We'll notify you if a spot opens up.";
 			if ( redirectUrl ) {
@@ -2925,6 +3128,10 @@
 		if ( successEl ) {
 			successEl.style.display = 'block';
 			successEl.textContent = successMessage;
+			if ( packageOnly ) {
+				successEl.classList.remove( 'gg-booking-notice--success' );
+				successEl.classList.add( 'gg-booking-notice--warning' );
+			}
 		}
 		setSubmitting( submitBtn, false );
 
@@ -2946,7 +3153,7 @@
 				detail: {
 					bookingId: body.booking_id,
 					sessionId: payload.session_id,
-					holdOpen:  hasAltPayment
+					holdOpen:  hasAltPayment || packageOnly
 				}
 			} )
 		);
@@ -4442,7 +4649,8 @@
 						if ( modal && data.final_amount > 0 ) {
 							syncPackageCardVisibility( modal );
 						}
-					}
+					},
+					{ packageId: modal ? ( modal.dataset.packageId || 0 ) : 0 }
 				);
 			} );
 		}
@@ -4700,6 +4908,26 @@
 						}
 						if ( errEl ) {
 							errEl.textContent = data.message || 'Please answer the intake questions before purchasing.';
+						}
+						btn.disabled    = false;
+						btn.textContent = 'Complete Purchase';
+						return;
+					}
+
+					// The code was refused (gg_promo_invalid) — on every package
+					// and membership rail, before anything was charged or a
+					// subscription started. Say so beside the code box and keep
+					// its Remove button: the buyer removes the code (or fixes it)
+					// and presses Complete Purchase again.
+					if ( ! response.ok && data && data.code === 'gg_promo_invalid' ) {
+						var refusedMsg      = data.message || ( getConfig( 'i18n', {} ).promoRefused || 'That promo code can no longer be used.' );
+						var promoFeedbackEl = document.getElementById( 'gg-booking-promo-feedback-modal' );
+						if ( promoFeedbackEl ) {
+							promoFeedbackEl.textContent = refusedMsg;
+							promoFeedbackEl.style.color = '#b91c1c';
+						}
+						if ( errEl ) {
+							errEl.textContent = refusedMsg + ' ' + ( getConfig( 'i18n', {} ).promoRefusedHint || 'Nothing was charged. Remove the code to continue.' );
 						}
 						btn.disabled    = false;
 						btn.textContent = 'Complete Purchase';
@@ -5050,6 +5278,9 @@
 				opt.dataset.price = dropinPrice;
 				if ( bal.card_due !== undefined ) {
 					opt.dataset.cardDue = bal.card_due;
+				}
+				if ( bal.balance !== undefined ) {
+					opt.dataset.balance = bal.balance;
 				}
 				opt.dataset.creditDefault = bal.covers ? '1' : '0';
 				opt.dataset.isOwned = '0';
@@ -5569,13 +5800,37 @@
 			} );
 		}
 
-		// Gift card + studio credit (1.182.0). Courses take no promo codes, so
-		// a valid promo answer here is refused with a plain explanation.
+		// One code box (1.182.0 gift cards, 1.218.0 promo codes) + studio
+		// credit. A gift card is redeemed into the buyer's credit (shared
+		// handler); a promo code is validated as 'courses' against this class
+		// and, when valid, lowers what is due — the server re-validates it from
+		// the code alone on submit (rule 68), so the amount shown here is a
+		// preview, never an instruction.
 		var creditRow    = document.getElementById( 'gg-booking-enrollment-credit' );
 		var useCreditEl  = document.getElementById( 'gg-booking-enrollment-use-credit' );
 		var giftApplyEl  = document.getElementById( 'gg-booking-enrollment-gift-apply' );
+		var giftCodeEl   = document.getElementById( 'gg-booking-enrollment-gift-code' );
+		var giftFbEl     = document.getElementById( 'gg-booking-enrollment-gift-feedback' );
+		var priceValueEl = panel ? panel.querySelector( '.gg-booking-enrollment-panel__price-value' ) : null;
+		var priceValueText = priceValueEl ? priceValueEl.textContent : '';
+		var submitBtnEl  = document.getElementById( 'gg-booking-enrollment-submit' );
+		var submitLabel  = submitBtnEl ? submitBtnEl.textContent : '';
+		// { code, total, discount, label } once a promo code is applied.
+		var appliedPromo = null;
 
-		function enrollDue() {
+		function enrollI18n( key, fallback ) {
+			return ( config.i18n && config.i18n[ key ] ) || fallback;
+		}
+
+		function enrollMoney( amount ) {
+			return window.GGGiftCardCode
+				? window.GGGiftCardCode.money( amount )
+				: ( config.currencySymbol || '$' ) + parseFloat( amount ).toFixed( 2 );
+		}
+
+		// What the course costs before any code: the chosen amount on a
+		// pay-what-you-want course, else the course price.
+		function enrollBase() {
 			if ( pwywEnabled ) {
 				var chosenEl = document.getElementById( 'gg-booking-enrollment-chosen-amount' );
 				var chosen   = chosenEl ? parseFloat( chosenEl.value ) : NaN;
@@ -5584,14 +5839,88 @@
 			return coursePrice;
 		}
 
+		// What is due now — after a promo code, when one is applied.
+		function enrollDue() {
+			return appliedPromo ? appliedPromo.total : enrollBase();
+		}
+
+		// The price line, the submit button and the code feedback follow the
+		// applied code; removing it puts every one back exactly as rendered.
+		function renderEnrollPromo() {
+			if ( priceValueEl ) {
+				priceValueEl.textContent = '';
+				if ( appliedPromo ) {
+					var was = document.createElement( 's' );
+					was.className   = 'gg-booking-enrollment-panel__price-was';
+					was.textContent = priceValueText;
+					priceValueEl.appendChild( was );
+					priceValueEl.appendChild( document.createTextNode( ' ' + enrollMoney( appliedPromo.total ) ) );
+				} else {
+					priceValueEl.textContent = priceValueText;
+				}
+			}
+			if ( submitBtnEl && ! pwywEnabled ) {
+				if ( ! appliedPromo ) {
+					submitBtnEl.textContent = submitLabel;
+				} else if ( appliedPromo.total <= 0 ) {
+					submitBtnEl.textContent = enrollI18n( 'enrollFree', 'Enroll for Free' );
+				} else {
+					submitBtnEl.textContent = enrollI18n( 'enrollFor', 'Enroll — %s' ).replace( '%s', enrollMoney( appliedPromo.total ) );
+				}
+			}
+			if ( giftFbEl ) {
+				giftFbEl.textContent = '';
+				if ( appliedPromo ) {
+					giftFbEl.style.color = '#166534';
+					var msg = appliedPromo.total <= 0
+						? enrollI18n( 'coursePromoFree', 'Your code covers the whole course — no payment needed.' )
+						: enrollI18n( 'coursePromoApplied', '%1$s applied — %2$s. New total: %3$s' )
+							.replace( '%1$s', appliedPromo.code )
+							.replace( '%2$s', appliedPromo.label || ( '−' + enrollMoney( appliedPromo.discount ) ) )
+							.replace( '%3$s', enrollMoney( appliedPromo.total ) );
+					giftFbEl.appendChild( document.createTextNode( msg + ' ' ) );
+					var removeBtn = document.createElement( 'button' );
+					removeBtn.type      = 'button';
+					removeBtn.className = 'gg-booking-promo-remove';
+					removeBtn.textContent = enrollI18n( 'removeCode', 'Remove' );
+					removeBtn.addEventListener( 'click', function () {
+						appliedPromo = null;
+						if ( giftCodeEl ) {
+							giftCodeEl.disabled = false;
+							giftCodeEl.value    = '';
+						}
+						if ( giftApplyEl ) {
+							giftApplyEl.disabled = false;
+						}
+						renderEnrollPromo();
+						syncEnrollCredit();
+					} );
+					giftFbEl.appendChild( removeBtn );
+				}
+			}
+			if ( giftCodeEl ) {
+				giftCodeEl.disabled = !! appliedPromo;
+			}
+			if ( giftApplyEl ) {
+				giftApplyEl.disabled = !! appliedPromo;
+			}
+		}
+
 		function syncEnrollCredit() {
-			var none = { use: false, covers: false };
+			var none    = { use: false, covers: false };
+			var cardRow = document.getElementById( 'gg-booking-enrollment-card-row' );
+			var due     = enrollDue();
+			// A code that covers the whole course needs no card and no credit.
+			if ( appliedPromo && due <= 0 ) {
+				if ( creditRow ) { creditRow.style.display = 'none'; }
+				if ( cardRow ) { cardRow.style.display = 'none'; }
+				return none;
+			}
 			if ( ! creditRow || ! window.GGGiftCardCode ) {
+				if ( cardRow ) { cardRow.style.display = ''; }
 				return none;
 			}
 			var balance = parseFloat( creditRow.dataset.balance || '0' );
-			var due     = enrollDue();
-			var cardRow = document.getElementById( 'gg-booking-enrollment-card-row' );
 			if ( balance <= 0 || due <= 0 ) {
 				creditRow.style.display = 'none';
 				if ( cardRow ) { cardRow.style.display = ''; }
@@ -5630,13 +5959,34 @@
 		if ( chosenAmountEl ) {
 			chosenAmountEl.addEventListener( 'input', syncEnrollCredit );
 		}
-		if ( giftApplyEl && window.GGGiftCardCode ) {
+		if ( giftApplyEl && giftCodeEl && giftFbEl && window.GGGiftCardCode ) {
 			giftApplyEl.addEventListener( 'click', function () {
-				var codeEl = document.getElementById( 'gg-booking-enrollment-gift-code' );
-				var fbEl   = document.getElementById( 'gg-booking-enrollment-gift-feedback' );
-				window.GGGiftCardCode.apply( codeEl, giftApplyEl, fbEl, Math.max( 0.5, enrollDue() ), function () {
-					fbEl.textContent = ( config.i18n && config.i18n.courseNoPromo ) || 'Promo codes can\'t be used on courses — this box takes gift cards.';
-					fbEl.style.color = '#b91c1c';
+				var typedEmailEl = document.getElementById( 'gg-booking-enrollment-email' );
+				window.GGGiftCardCode.apply( giftCodeEl, giftApplyEl, giftFbEl, Math.max( 0.5, enrollBase() ), function ( data ) {
+					// A valid promo code. Pay-what-you-want already lets the
+					// buyer set the price, so the server refuses a code there.
+					if ( pwywEnabled ) {
+						giftFbEl.textContent = enrollI18n( 'coursePwywNoPromo', 'Promo codes can\'t be used on a pay-what-you-want course — just enter the amount that works for you.' );
+						giftFbEl.style.color = '#b91c1c';
+						return;
+					}
+					var total = Math.max( 0, parseFloat( data.final_amount ) || 0 );
+					// Same rounding as the server: under Stripe's 50¢ floor is free.
+					if ( total > 0 && total < 0.5 ) {
+						total = 0;
+					}
+					appliedPromo = {
+						code:     giftCodeEl.value.trim().toUpperCase(),
+						total:    Math.round( total * 100 ) / 100,
+						discount: Math.max( 0, coursePrice - total ),
+						label:    data.label || ''
+					};
+					renderEnrollPromo();
+					syncEnrollCredit();
+				}, {
+					context: 'courses',
+					classId: classId,
+					email:   typedEmailEl ? typedEmailEl.value.trim() : ''
 				} );
 			} );
 		}
@@ -5738,6 +6088,12 @@
 				}
 			}
 
+			// Promo code (1.218.0): the CODE only — the server re-derives the
+			// discount from it (rule 68).
+			if ( appliedPromo ) {
+				payload.promo_code = appliedPromo.code;
+			}
+
 			if ( ! isLoggedIn ) {
 				var nameEl  = document.getElementById( 'gg-booking-enrollment-name' );
 				var emailEl = document.getElementById( 'gg-booking-enrollment-email' );
@@ -5775,7 +6131,8 @@
 				waiverFirst.apply( payload );
 			}
 
-			if ( ! paymentRequired ) {
+			// Nothing to pay: a free course, or a code that covers all of it.
+			if ( ! paymentRequired || ( appliedPromo && enrollDue() <= 0 ) ) {
 				postEnrollment( payload, feedback, submitBtn );
 				return;
 			}
@@ -6138,5 +6495,439 @@
 		document.addEventListener( 'DOMContentLoaded', init );
 	} else {
 		init();
+	}
+} )();
+
+/*
+ * Add seats to my booking (rule 182).
+ *
+ * The booking form renders `[data-gg-add-seats]` (with the offer as JSON)
+ * when the viewer already holds a booking on this session: "You're booked
+ * (N seats) — Add seats". The panel names each new seat (a household member
+ * or a guest), picks how to pay — one of the viewer's packs, studio credit,
+ * a card at the class price, or buying a pack and spending it on the seats
+ * (purchase-and-book with add_to_booking_id) — and posts it. Cards are
+ * charged server-side (requires_action → handleCardAction → re-POST with the
+ * confirmed payment_intent_id). `package_only` (pack bought, seats refused)
+ * is a held yellow warning, never an error: the buyer owns the pack.
+ */
+( function () {
+	'use strict';
+
+	function cfg( key, fallback ) {
+		var live = window.gatherGroveBooking || {};
+		return live[ key ] !== undefined ? live[ key ] : fallback;
+	}
+
+	function money( amount, currency ) {
+		var n = Number( amount ) || 0;
+		try {
+			return new Intl.NumberFormat( undefined, { style: 'currency', currency: currency || 'USD' } ).format( n );
+		} catch ( e ) {
+			return '$' + n.toFixed( 2 );
+		}
+	}
+
+	function el( tag, attrs, text ) {
+		var node = document.createElement( tag );
+		Object.keys( attrs || {} ).forEach( function ( k ) {
+			if ( 'className' === k ) {
+				node.className = attrs[ k ];
+			} else {
+				node.setAttribute( k, attrs[ k ] );
+			}
+		} );
+		if ( text !== undefined && text !== null ) {
+			node.textContent = String( text );
+		}
+		return node;
+	}
+
+	function post( path, body ) {
+		return fetch( String( cfg( 'restUrl', '/wp-json/gather-grove/booking/v1/' ) ) + path, {
+			method: 'POST',
+			credentials: 'same-origin',
+			headers: { 'Content-Type': 'application/json', 'X-WP-Nonce': String( cfg( 'nonce', '' ) ) },
+			body: JSON.stringify( body )
+		} ).then( function ( r ) {
+			return r.json().then( function ( json ) { return { ok: r.ok, body: json || {} }; } );
+		} );
+	}
+
+	function initPanel( root ) {
+		var offer;
+		try {
+			offer = JSON.parse( root.getAttribute( 'data-gg-add-seats' ) || '{}' );
+		} catch ( e ) {
+			return;
+		}
+		if ( ! offer || ! offer.ok ) {
+			return;
+		}
+		var t        = offer.i18n || {};
+		var openBtn  = root.querySelector( '[data-gg-add-seats-open]' );
+		var panel    = root.querySelector( '.gg-booking-add-seats__panel' );
+		var feedback = root.querySelector( '.gg-booking-add-seats__feedback' );
+		if ( ! openBtn || ! panel || ! feedback ) {
+			return;
+		}
+
+		var state = { count: 1, stripe: null, card: null, busy: false };
+
+		var countInput = el( 'input', { type: 'number', min: '1', max: String( offer.max_add ), value: '1', className: 'gg-booking-input gg-booking-add-seats__count', 'aria-label': t.howMany || 'How many seats?' } );
+		var rows       = el( 'div', { className: 'gg-booking-add-seats__rows' } );
+		var payWrap    = el( 'div', { className: 'gg-booking-add-seats__pay' } );
+		var promoInput = el( 'input', { type: 'text', className: 'gg-booking-input gg-booking-add-seats__promo', placeholder: t.promo || 'Promo code (optional)', autocomplete: 'off' } );
+		// Pay-What-You-Want (rule 135): the amount per seat, inside the class's bounds.
+		var pwyw       = offer.pwyw || null;
+		var pwywInput  = pwyw ? el( 'input', { type: 'number', step: '0.01', min: String( pwyw.min || 0 ), className: 'gg-booking-input gg-booking-add-seats__pwyw', 'aria-label': t.perSeat || 'Amount per seat' } ) : null;
+		if ( pwywInput ) {
+			if ( pwyw.max ) {
+				pwywInput.setAttribute( 'max', String( pwyw.max ) );
+			}
+			pwywInput.value = Number( pwyw.suggested || pwyw.min || 0 ).toFixed( 2 );
+		}
+		var cardWrap   = el( 'div', { className: 'gg-booking-add-seats__card', style: 'display:none;' } );
+		var cardMount  = el( 'div', { className: 'gg-booking-booking-form__input gg-booking-add-seats__card-element' } );
+		var submit     = el( 'button', { type: 'button', className: 'gg-booking-btn gg-booking-btn--primary gg-booking-add-seats__submit' }, t.submit || 'Add seats' );
+		cardWrap.appendChild( cardMount );
+
+		var countLabel = el( 'label', { className: 'gg-booking-booking-form__label' }, t.howMany || 'How many seats?' );
+		countLabel.appendChild( countInput );
+		panel.appendChild( countLabel );
+		panel.appendChild( rows );
+		if ( pwywInput ) {
+			var pwywLabel = el( 'label', { className: 'gg-booking-booking-form__label' }, t.perSeat || 'Amount per seat' );
+			pwywLabel.appendChild( pwywInput );
+			panel.appendChild( pwywLabel );
+			pwywInput.addEventListener( 'change', renderPay );
+		}
+		panel.appendChild( payWrap );
+		panel.appendChild( promoInput );
+		panel.appendChild( cardWrap );
+		panel.appendChild( submit );
+
+		function memberOptions() {
+			return ( offer.members || [] ).filter( function ( m ) { return m.available; } );
+		}
+
+		function renderRows() {
+			var keep = [];
+			Array.prototype.forEach.call( rows.querySelectorAll( '.gg-booking-add-seats__row' ), function ( row ) {
+				keep.push( {
+					who:   row.querySelector( 'select' ) ? row.querySelector( 'select' ).value : 'guest',
+					name:  row.querySelector( '.gg-booking-add-seats__name' ).value,
+					email: row.querySelector( '.gg-booking-add-seats__email' ).value
+				} );
+			} );
+			rows.innerHTML = '';
+			for ( var i = 0; i < state.count; i++ ) {
+				var prev = keep[ i ] || { who: 'guest', name: '', email: '' };
+				var row  = el( 'div', { className: 'gg-booking-add-seats__row', 'data-seat': String( i ) } );
+				var members = memberOptions();
+				if ( members.length ) {
+					var who = el( 'select', { className: 'gg-booking-input gg-booking-add-seats__who', 'aria-label': t.who || 'Who is coming?' } );
+					who.appendChild( el( 'option', { value: 'guest' }, t.aGuest || 'A guest' ) );
+					members.forEach( function ( m ) {
+						who.appendChild( el( 'option', { value: String( m.client_id ) }, m.name ) );
+					} );
+					who.value = prev.who;
+					who.addEventListener( 'change', syncRow );
+					row.appendChild( who );
+				}
+				var name  = el( 'input', { type: 'text', className: 'gg-booking-input gg-booking-add-seats__name', placeholder: ( t.guestName || 'Guest name' ) + ' (' + ( t.required || 'required' ) + ')' } );
+				var email = el( 'input', { type: 'email', className: 'gg-booking-input gg-booking-add-seats__email', placeholder: t.guestEmail || 'Guest email (optional)' } );
+				name.value  = prev.name;
+				email.value = prev.email;
+				row.appendChild( name );
+				row.appendChild( email );
+				rows.appendChild( row );
+				syncRow.call( row.querySelector( 'select' ) || row );
+			}
+		}
+
+		function syncRow() {
+			var row = this.closest ? this.closest( '.gg-booking-add-seats__row' ) : null;
+			if ( ! row ) {
+				return;
+			}
+			var sel     = row.querySelector( 'select' );
+			var isGuest = ! sel || 'guest' === sel.value;
+			row.querySelector( '.gg-booking-add-seats__name' ).style.display  = isGuest ? '' : 'none';
+			row.querySelector( '.gg-booking-add-seats__email' ).style.display = isGuest ? '' : 'none';
+			if ( rows.children.length === state.count ) {
+				renderPay();
+			}
+		}
+
+		// What one seat costs (server-quoted, rule 182): a member's own price
+		// (their membership may cover them), else the guest price; PWYW uses
+		// the amount per seat for everyone not covered.
+		function seatPrice( row ) {
+			var sel    = row.querySelector( 'select' );
+			var member = null;
+			if ( sel && 'guest' !== sel.value ) {
+				member = ( offer.members || [] ).filter( function ( m ) { return String( m.client_id ) === sel.value; } )[ 0 ] || null;
+			}
+			if ( member && member.covered ) {
+				return 0;
+			}
+			if ( pwywInput ) {
+				return Math.max( 0, Number( pwywInput.value ) || 0 );
+			}
+			return member && member.price !== undefined ? Number( member.price ) : Number( offer.unit_price || 0 );
+		}
+
+		function paidCount() {
+			var n = 0;
+			Array.prototype.forEach.call( rows.querySelectorAll( '.gg-booking-add-seats__row' ), function ( row ) {
+				var sel    = row.querySelector( 'select' );
+				var member = sel && 'guest' !== sel.value ? ( offer.members || [] ).filter( function ( m ) { return String( m.client_id ) === sel.value; } )[ 0 ] : null;
+				if ( ! ( member && member.covered ) ) {
+					n++;
+				}
+			} );
+			return rows.children.length ? n : state.count;
+		}
+
+		function total() {
+			var rowsList = rows.querySelectorAll( '.gg-booking-add-seats__row' );
+			if ( ! rowsList.length ) {
+				return Math.round( ( pwywInput ? Number( pwywInput.value ) || 0 : Number( offer.unit_price || 0 ) ) * state.count * 100 ) / 100;
+			}
+			var cents = 0;
+			Array.prototype.forEach.call( rowsList, function ( row ) {
+				cents += Math.round( seatPrice( row ) * 100 );
+			} );
+			return cents / 100;
+		}
+
+		function renderPay() {
+			var chosen = payWrap.querySelector( 'input:checked' );
+			var was    = chosen ? chosen.value : '';
+			payWrap.innerHTML = '';
+			if ( total() <= 0 ) {
+				payWrap.appendChild( el( 'p', { className: 'gg-booking-field-hint' }, t.noCharge || 'No charge for these seats.' ) );
+				cardWrap.style.display = 'none';
+				return;
+			}
+			var options = [];
+			var paying  = paidCount();
+			( offer.packs || [] ).forEach( function ( p ) {
+				if ( null === p.remaining || p.remaining >= paying ) {
+					options.push( { value: 'pack:' + p.client_package_id, label: ( t.usePack || 'Use my %s' ).replace( '%s', p.name ) + ( null === p.remaining ? '' : ' (' + p.remaining + ' ' + ( t.left || 'left' ) + ')' ) } );
+				}
+			} );
+			if ( Number( offer.session_credits || 0 ) >= paying ) {
+				options.push( { value: 'session_credit', label: ( t.useSessionCredits || 'Use session credits (%s left)' ).replace( '%s', String( offer.session_credits ) ) } );
+			}
+			if ( Number( offer.balance || 0 ) >= total() ) {
+				options.push( { value: 'balance', label: ( t.useCredit || 'Studio credit (%s available)' ).replace( '%s', money( offer.balance, offer.currency ) ) } );
+			}
+			if ( offer.card ) {
+				options.push( { value: 'stripe', label: ( t.payCard || 'Pay %s by card' ).replace( '%s', money( total(), offer.currency ) ) } );
+				( offer.buy_packs || [] ).forEach( function ( b ) {
+					if ( ! b.sessions || b.sessions >= state.count ) {
+						options.push( { value: 'buy:' + b.package_id, label: ( t.buyPack || 'Buy the %1$s (%2$s) and use it' ).replace( '%1$s', b.name ).replace( '%2$s', money( b.price, offer.currency ) ) } );
+					}
+				} );
+			}
+			options.forEach( function ( o, i ) {
+				var label = el( 'label', { className: 'gg-booking-add-seats__option' } );
+				var radio = el( 'input', { type: 'radio', name: 'gg_add_seats_pay_' + offer.booking_id, value: o.value } );
+				if ( o.value === was || ( ! was && 0 === i ) ) {
+					radio.checked = true;
+				}
+				radio.addEventListener( 'change', syncPay );
+				label.appendChild( radio );
+				label.appendChild( document.createTextNode( ' ' + o.label ) );
+				payWrap.appendChild( label );
+			} );
+			if ( ! options.length ) {
+				payWrap.appendChild( el( 'p', { className: 'gg-booking-field-hint' }, t.noWay || 'There is no way to pay for these seats online. Please contact the studio.' ) );
+			}
+			syncPay();
+		}
+
+		function payChoice() {
+			var chosen = payWrap.querySelector( 'input:checked' );
+			return chosen ? chosen.value : ( total() <= 0 ? 'free' : '' );
+		}
+
+		function syncPay() {
+			var v       = payChoice();
+			var needsCard = 'stripe' === v || 0 === v.indexOf( 'buy:' );
+			cardWrap.style.display   = needsCard ? '' : 'none';
+			promoInput.style.display = ( 'stripe' === v || 'balance' === v ) ? '' : 'none';
+			if ( needsCard && ! state.card && typeof window.Stripe === 'function' && cfg( 'stripePublishableKey', '' ) ) {
+				state.stripe = window.Stripe( cfg( 'stripePublishableKey', '' ) );
+				state.card   = state.stripe.elements().create( 'card' );
+				state.card.mount( cardMount );
+			}
+		}
+
+		function seats() {
+			var out = [];
+			Array.prototype.forEach.call( rows.querySelectorAll( '.gg-booking-add-seats__row' ), function ( row ) {
+				var sel = row.querySelector( 'select' );
+				if ( sel && 'guest' !== sel.value ) {
+					out.push( { client_id: parseInt( sel.value, 10 ) } );
+				} else {
+					out.push( {
+						name:  row.querySelector( '.gg-booking-add-seats__name' ).value.trim(),
+						email: row.querySelector( '.gg-booking-add-seats__email' ).value.trim()
+					} );
+				}
+			} );
+			return out;
+		}
+
+		function show( message, kind ) {
+			feedback.className   = 'gg-booking-notice gg-booking-notice--' + kind + ' gg-booking-add-seats__feedback';
+			feedback.textContent = message;
+			feedback.style.display = 'block';
+		}
+
+		function busy( on ) {
+			state.busy      = on;
+			submit.disabled = on;
+		}
+
+		function route( res, path, payload ) {
+			var body = res.body || {};
+			if ( res.ok && 'requires_action' === body.status && body.client_secret && state.stripe ) {
+				return state.stripe.handleCardAction( body.client_secret ).then( function ( r ) {
+					if ( r.error ) {
+						busy( false );
+						show( r.error.message || t.authFailed || 'Card authentication failed.', 'error' );
+						return;
+					}
+					var again = Object.assign( {}, payload, { payment_intent_id: r.paymentIntent.id } );
+					delete again.payment_method_id;
+					return post( path, again ).then( function ( r2 ) { return route( r2, path, payload ); } );
+				} );
+			}
+			busy( false );
+			if ( res.ok && 'seats_added' === body.status ) {
+				panel.hidden = true;
+				openBtn.hidden = true;
+				show( body.message || t.added || 'Seats added.', 'success' );
+				var count = root.querySelector( '[data-gg-add-seats-count]' );
+				if ( count && body.seats ) {
+					count.textContent = String( body.seats );
+				}
+				document.dispatchEvent( new CustomEvent( 'gather-grove-booking:seats-added', { detail: { bookingId: offer.booking_id, seats: body.seats || 0 } } ) );
+				return;
+			}
+			if ( res.ok && 'package_only' === body.status ) {
+				// The pack was bought and kept; only the seats were refused.
+				panel.hidden = true;
+				show( body.message || t.packOnly || 'Your pack is ready, but we couldn\'t add the seats.', 'warning' );
+				return;
+			}
+			var msg = ( body && body.message ) || t.failed || 'The seats could not be added. Please try again.';
+			show( msg, 'error' );
+			var sign = body && body.data && body.data.sign_url;
+			if ( sign ) {
+				var link = el( 'a', { href: sign, className: 'gg-booking-add-seats__sign', target: '_blank', rel: 'noopener' }, t.signNow || 'Sign the waiver' );
+				feedback.appendChild( document.createTextNode( ' ' ) );
+				feedback.appendChild( link );
+			}
+		}
+
+		function send() {
+			if ( state.busy ) {
+				return;
+			}
+			var list = seats();
+			for ( var i = 0; i < list.length; i++ ) {
+				if ( ! list[ i ].client_id && ! list[ i ].name ) {
+					show( t.nameNeeded || 'Each guest needs a name.', 'error' );
+					return;
+				}
+			}
+			var choice = payChoice();
+			if ( '' === choice ) {
+				show( t.choosePay || 'Please choose how to pay for the extra seats.', 'error' );
+				return;
+			}
+
+			var path    = 'bookings/' + encodeURIComponent( offer.booking_id ) + '/seats';
+			var payload = { seats: list };
+			if ( 0 === choice.indexOf( 'pack:' ) ) {
+				payload.payment_method    = 'package';
+				payload.client_package_id = parseInt( choice.slice( 5 ), 10 );
+			} else if ( 0 === choice.indexOf( 'buy:' ) ) {
+				path    = 'packages/purchase-and-book';
+				payload = { package_id: parseInt( choice.slice( 4 ), 10 ), session_id: offer.session_id, add_to_booking_id: offer.booking_id, seats: list, gg_check: '' };
+			} else {
+				payload.payment_method = choice;
+				if ( promoInput.value.trim() ) {
+					payload.promo_code = promoInput.value.trim();
+				}
+			}
+			if ( pwywInput && 0 !== choice.indexOf( 'buy:' ) ) {
+				payload.chosen_amount = Math.max( 0, Number( pwywInput.value ) || 0 );
+			}
+
+			busy( true );
+			feedback.style.display = 'none';
+			var needsCard = 'stripe' === choice || 0 === choice.indexOf( 'buy:' );
+			var go = function ( p ) {
+				return post( path, p ).then( function ( res ) { return route( res, path, p ); } );
+			};
+			var run = needsCard
+				? ( state.stripe && state.card
+					? state.stripe.createPaymentMethod( { type: 'card', card: state.card } ).then( function ( pm ) {
+						if ( pm.error ) {
+							busy( false );
+							show( pm.error.message || t.cardIncomplete || 'Please complete your card details.', 'error' );
+							return;
+						}
+						return go( Object.assign( {}, payload, { payment_method_id: pm.paymentMethod.id } ) );
+					} )
+					: Promise.resolve().then( function () {
+						busy( false );
+						show( t.cardNotReady || 'Card field is not ready.', 'error' );
+					} ) )
+				: go( payload );
+			run.catch( function () {
+				busy( false );
+				show( t.network || 'Network error. Please try again.', 'error' );
+			} );
+		}
+
+		countInput.addEventListener( 'change', function () {
+			var n = parseInt( countInput.value, 10 ) || 1;
+			state.count      = Math.max( 1, Math.min( Number( offer.max_add ) || 1, n ) );
+			countInput.value = String( state.count );
+			renderRows();
+			renderPay();
+		} );
+		submit.addEventListener( 'click', send );
+		openBtn.addEventListener( 'click', function () {
+			panel.hidden = ! panel.hidden;
+			if ( ! panel.hidden && ! rows.children.length ) {
+				renderRows();
+				renderPay();
+			}
+		} );
+
+		if ( '1' === root.getAttribute( 'data-open' ) ) {
+			openBtn.click();
+			if ( root.scrollIntoView ) {
+				root.scrollIntoView( { block: 'center' } );
+			}
+		}
+	}
+
+	function initAll() {
+		Array.prototype.forEach.call( document.querySelectorAll( '[data-gg-add-seats]' ), initPanel );
+	}
+
+	if ( document.readyState === 'loading' ) {
+		document.addEventListener( 'DOMContentLoaded', initAll );
+	} else {
+		initAll();
 	}
 } )();

@@ -202,4 +202,63 @@ final class ClassPrice {
 
 		return CurrencyHelper::format( self::amount( $class_id ), $currency );
 	}
+
+	/**
+	 * What one drop-in seat on a session costs before any member price or
+	 * promo — the class's `gg_class_price_dropin` through the
+	 * `gather_grove_booking_price` filter. The ONE reader the booking form's
+	 * charge (BookingsController) and an added seat (rule 182) share, so a
+	 * studio's price filter prices both.
+	 *
+	 * @param int $class_id   The ggrove_class post id.
+	 * @param int $session_id The session (passed to the filter).
+	 * @param int $user_id    The WP user buying (passed to the filter).
+	 */
+	public static function dropin_for_session( int $class_id, int $session_id, int $user_id ): float {
+		$price = $class_id > 0 ? (float) get_post_meta( $class_id, 'gg_class_price_dropin', true ) : 0.0;
+
+		/** Filter the resolved session price before payment intent creation. */
+		return (float) apply_filters( 'gather_grove_booking_price', $price, $session_id, $user_id );
+	}
+
+	/**
+	 * Why a Pay-What-You-Want amount is refused for this class, or null when
+	 * it is fine (rule 135). The bounds the booking form enforces: $0 only
+	 * when the class allows free ({@see self::allows_free()}); otherwise at
+	 * least max( Stripe's $0.50, the class minimum ); never above a set
+	 * maximum.
+	 *
+	 * @return array{code:string, message:string}|null
+	 */
+	public static function pwyw_refusal( int $class_id, float $chosen ): ?array {
+		$chosen = round( $chosen, 2 );
+		$min    = (float) get_post_meta( $class_id, 'gg_class_pwyw_min', true );
+		$max    = (float) get_post_meta( $class_id, 'gg_class_pwyw_max', true );
+
+		if ( ! ( $chosen <= 0.0 && self::allows_free( $class_id ) ) ) {
+			$effective_min = max( 0.50, $min );
+			if ( $chosen < $effective_min ) {
+				return [
+					'code'    => 'gg_pwyw_below_min',
+					'message' => sprintf(
+						/* translators: %s: minimum amount with currency */
+						__( 'Minimum amount is $%s. Please increase the amount.', 'gather-grove-booking' ),
+						number_format( $effective_min, 2 )
+					),
+				];
+			}
+		}
+		if ( $max > 0 && $chosen > $max ) {
+			return [
+				'code'    => 'gg_pwyw_above_max',
+				'message' => sprintf(
+					/* translators: %s: maximum amount with currency */
+					__( 'Maximum amount is $%s. Please reduce the amount.', 'gather-grove-booking' ),
+					number_format( $max, 2 )
+				),
+			];
+		}
+
+		return null;
+	}
 }

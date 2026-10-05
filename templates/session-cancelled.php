@@ -13,6 +13,8 @@
  *                                sentence per outcome (rule 172), or [] when unknown.
  *   string $booked_for           Household member the booking was for, when the
  *                                email goes to the household's address, or ''.
+ *   array  $seat_names           Everyone in the booking's seats (booker first) when it
+ *                                held more than one, or [] (rule 182 follow-up).
  *   string $schedule_url         Link to the studio's class schedule.
  *   string $intro                Editable intro paragraph from SettingsManager, or ''.
  *   array  $styles               Resolved email.* style values.
@@ -100,6 +102,17 @@ $gg_font_size  = absint( $styles['base_font_size']         ?? 15 );
 					</td>
 					<td style="color:<?php echo esc_attr( $gg_body_text ); ?>;font-size:<?php echo (int) $gg_font_size; ?>px;vertical-align:top;">
 						<?php echo esc_html( (string) $booked_for ); ?>
+					</td>
+				</tr>
+				<?php endif; ?>
+
+				<?php if ( ! empty( $seat_names ) && is_array( $seat_names ) ) : ?>
+				<tr>
+					<td style="color:<?php echo esc_attr( $gg_muted ); ?>;font-size:13px;vertical-align:top;text-transform:uppercase;letter-spacing:0.5px;">
+						<?php esc_html_e( 'Seats', 'gather-grove-booking' ); ?>
+					</td>
+					<td style="color:<?php echo esc_attr( $gg_body_text ); ?>;font-size:<?php echo (int) $gg_font_size; ?>px;vertical-align:top;">
+						<?php echo esc_html( implode( ', ', array_map( 'strval', $seat_names ) ) ); ?>
 					</td>
 				</tr>
 				<?php endif; ?>

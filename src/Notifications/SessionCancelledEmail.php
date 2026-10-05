@@ -41,6 +41,8 @@ final class SessionCancelledEmail extends EmailNotification {
 	/** @var list<string> */
 	private array  $current_refund_lines  = [];
 	private string $current_booked_for    = '';
+	/** @var list<string> */
+	private array  $current_seat_names    = [];
 
 	/** Emails actually handed to the mailer by the last send(). */
 	private int $sent = 0;
@@ -119,6 +121,7 @@ final class SessionCancelledEmail extends EmailNotification {
 				'credit_issued'       => $this->credit_issued,
 				'refund_lines'        => $this->current_refund_lines,
 				'booked_for'          => $this->current_booked_for,
+				'seat_names'          => $this->current_seat_names,
 				'schedule_url'        => home_url( '/' ),
 				'intro'               => $this->stored_intro,
 				'heading'             => $this->template_heading_for( 'session_cancelled', '', $tokens ),
@@ -201,24 +204,21 @@ final class SessionCancelledEmail extends EmailNotification {
 
 		$all_sent = true;
 
-		foreach ( $rows as $row ) {
-			$row    = (array) $row;
-			$person = \GatherGrove\Booking\Services\SessionCancelNotifier::resolve_person(
-				(int) ( $row['client_id'] ?? 0 ),
-				(string) ( $row['guest_email'] ?? '' ),
-				(string) ( $row['guest_name'] ?? '' )
-			);
+		// One email per ADDRESS (rule 182 follow-up): the booker hears about
+		// every seat on their booking and every added seat's money; anyone
+		// else in a seat with an address of their own hears too; nobody gets
+		// two copies. Outcomes only exist when the canceller retired the
+		// bookings first (rule 172); the legacy path says nothing about money.
+		$recipients = \GatherGrove\Booking\Services\SessionCancelNotifier::client_recipients( $rows, null !== $this->bookings );
 
-			$this->current_recipient    = $person['email'];
-			$this->current_client_name  = $person['name'];
+		foreach ( $recipients as $person ) {
+			$this->current_recipient    = (string) $person['email'];
+			$this->current_client_name  = (string) $person['name'];
 			$this->current_user_id      = $person['user_id'];
-			$this->current_booked_for   = $person['booked_for'];
-			$this->current_booking_id_v = (int) ( $row['booking_id'] ?? 0 );
-			// Outcomes only exist when the canceller retired the bookings
-			// first (rule 172); the legacy path says nothing about money.
-			$this->current_refund_lines = null !== $this->bookings
-				? \GatherGrove\Booking\Services\SessionCancelNotifier::outcome_lines( $row )
-				: [];
+			$this->current_booked_for   = (string) $person['booked_for'];
+			$this->current_booking_id_v = (int) $person['booking_id'];
+			$this->current_refund_lines = (array) $person['refund_lines'];
+			$this->current_seat_names   = (array) $person['seat_names'];
 
 			if ( empty( $this->current_recipient ) ) {
 				continue;
@@ -248,7 +248,7 @@ final class SessionCancelledEmail extends EmailNotification {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
 		$bookings = $wpdb->get_results(
 			$wpdb->prepare(
-				"SELECT b.id, b.client_id, b.guest_name, b.guest_email, b.parent_booking_id
+				"SELECT b.id, b.client_id, b.guest_name, b.guest_email, b.parent_booking_id, b.payment_method
 				 FROM %i b
 				 WHERE b.session_id = %d AND b.status = 'confirmed'",
 				DbTables::bookings(),
@@ -264,6 +264,7 @@ final class SessionCancelledEmail extends EmailNotification {
 				'guest_email'       => (string) ( $booking->guest_email ?? '' ),
 				'guest_name'        => (string) ( $booking->guest_name ?? '' ),
 				'parent_booking_id' => (int) ( $booking->parent_booking_id ?? 0 ),
+				'payment_method'    => (string) ( $booking->payment_method ?? '' ),
 			];
 		}
 		return $rows;

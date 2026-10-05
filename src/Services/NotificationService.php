@@ -144,6 +144,10 @@ final class NotificationService {
 		// been added" notice carrying the waiver signing link when one is
 		// outstanding. Email-less guests get nothing (door collection).
 		add_action( 'gather_grove_guest_seat_created', [ $this, 'on_guest_seat_created' ], 10, 4 );
+		// Seats added to an existing booking (rule 182): ONE email to whoever
+		// added them, for all of them (rule 157). Named guests still get their
+		// own guest-seat notice above.
+		add_action( 'gather_grove_booking_seats_added', [ $this, 'on_seats_added' ], 10, 4 );
 		// Approval-gated memberships (request first, pay on approval). Requested
 		// → studio admins; approved/rejected → the buyer. No money moves at
 		// request or rejection time, so there is no refund email here.
@@ -877,6 +881,27 @@ final class NotificationService {
 	 */
 	public function on_guest_seat_created( int $booking_id, int $guest_client_id, int $parent_booking_id, int $session_id ): void {
 		$email = new GuestSeatEmail( $booking_id );
+		if ( ! is_email( $email->get_recipient() ) ) {
+			return;
+		}
+		$email->send();
+	}
+
+	/**
+	 * Fires on gather_grove_booking_seats_added (rule 182). One "seats added"
+	 * confirmation to the person who added them, listing every new seat and
+	 * how it was paid — one purchase, one email (rule 157).
+	 *
+	 * @param int   $booking_id       The booking that grew.
+	 * @param int[] $seat_booking_ids The new seat rows.
+	 */
+	public function on_seats_added( int $booking_id, array $seat_booking_ids, int $session_id, int $actor_client_id ): void {
+		// Staff who unticked "email the client", or the orphaned-charge job
+		// (which sends its own one email) — AddSeats::SUPPRESS_EMAIL_PREFIX.
+		if ( get_transient( AddSeats::SUPPRESS_EMAIL_PREFIX . $booking_id ) ) {
+			return;
+		}
+		$email = new \GatherGrove\Booking\Notifications\SeatsAddedEmail( $booking_id, $seat_booking_ids, $actor_client_id );
 		if ( ! is_email( $email->get_recipient() ) ) {
 			return;
 		}

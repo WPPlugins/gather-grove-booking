@@ -107,6 +107,12 @@ final class BookingAmountDisplay {
 		if ( $parent_id <= 0 ) {
 			return null;
 		}
+		// A seat ADDED to the booking later (rule 182) carries its own payment
+		// (card share, credit, pack session) — show that, not "Included".
+		$method = isset( $row->payment_method ) ? (string) $row->payment_method : 'group';
+		if ( '' !== $method && 'group' !== $method ) {
+			return null;
+		}
 
 		return '<span class="gg-booking-amount-included">'
 			. esc_html__( 'Included', 'gather-grove-booking' )

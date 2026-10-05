@@ -1375,10 +1375,7 @@ final class BookingFormWidget extends \Elementor\Widget_Base {
 		// duplicate guard. The toggle is locked so they can't uncheck it
 		// (unchecking would just produce the duplicate error on submit).
 		if ( $is_already_booked ) {
-			echo '<div class="gg-booking-notice gg-booking-notice--info" style="margin-bottom:16px;">';
-			echo '<strong>' . esc_html__( "You're already booked for this class.", 'gather-grove-booking' ) . '</strong> ';
-			echo esc_html__( 'Use the form below to book this class for someone else.', 'gather-grove-booking' );
-			echo '</div>';
+			$this->render_add_seats( $session_id, $current_client_id );
 		}
 
 		$this->render_booking_fields( $settings, $offer_prefill );
@@ -2167,6 +2164,94 @@ final class BookingFormWidget extends \Elementor\Widget_Base {
 	}
 
 	/**
+	 * "You're booked (N seats) — Add seats" (rule 182). Replaces the old dead
+	 * end — an already-booked viewer was only offered "send this as a gift".
+	 * The offer (seats left, price, household members, packs, credit, packs
+	 * to buy) is rendered as JSON for the add-seats panel in the booking JS;
+	 * when seats cannot be added the reason is said plainly instead. The gift
+	 * toggle below stays for booking a friend their own seat.
+	 *
+	 * `?gg_add_seats=1` (the My Account "Add seats" link) opens the panel.
+	 */
+	private function render_add_seats( int $session_id, int $client_id ): void {
+		$booking_id = \GatherGrove\Booking\Services\AddSeats::booking_for( $session_id, $client_id );
+		$offer      = $booking_id > 0
+			? \GatherGrove\Booking\REST\Controllers\SeatsController::options_for( $booking_id, $client_id )
+			: [ 'ok' => false, 'seats' => 1, 'message' => '' ];
+		$seats      = max( 1, (int) ( $offer['seats'] ?? 1 ) );
+
+		echo '<div class="gg-booking-notice gg-booking-notice--info gg-booking-add-seats" style="margin-bottom:16px;"';
+		if ( ! empty( $offer['ok'] ) ) {
+			$offer['i18n'] = self::add_seats_i18n();
+			echo ' data-gg-add-seats="' . esc_attr( (string) wp_json_encode( $offer ) ) . '"';
+			// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- a UI hint, nothing is changed.
+			echo ! empty( $_GET['gg_add_seats'] ) ? ' data-open="1"' : '';
+		}
+		echo '>';
+		echo '<strong>' . wp_kses(
+			sprintf(
+				/* translators: %s: number of seats on the booking, wrapped in a span */
+				_n( 'You\'re booked (%s seat).', 'You\'re booked (%s seats).', $seats, 'gather-grove-booking' ),
+				'<span data-gg-add-seats-count>' . (int) $seats . '</span>'
+			),
+			[ 'span' => [ 'data-gg-add-seats-count' => [] ] ]
+		) . '</strong> ';
+
+		if ( ! empty( $offer['ok'] ) ) {
+			echo esc_html__( 'Bringing someone? Add seats to your booking.', 'gather-grove-booking' ) . ' ';
+			echo '<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-add-seats__open" data-gg-add-seats-open>' . esc_html__( 'Add seats', 'gather-grove-booking' ) . '</button>';
+			echo '<div class="gg-booking-add-seats__panel" hidden></div>';
+		} elseif ( '' !== (string) ( $offer['message'] ?? '' ) ) {
+			echo esc_html( (string) $offer['message'] ) . ' ';
+		}
+		echo '<div class="gg-booking-add-seats__feedback" role="status" style="display:none;"></div>';
+		echo '<p style="margin:8px 0 0;">' . esc_html__( 'To book someone their own seat as a gift instead, use the form below.', 'gather-grove-booking' ) . '</p>';
+		echo '</div>';
+	}
+
+	/** Translated strings for the add-seats panel (rule 182). @return array<string, string> */
+	private static function add_seats_i18n(): array {
+		return [
+			'howMany'        => __( 'How many more seats?', 'gather-grove-booking' ),
+			'who'            => __( 'Who is coming?', 'gather-grove-booking' ),
+			'aGuest'         => __( 'A guest', 'gather-grove-booking' ),
+			'guestName'      => __( 'Guest name', 'gather-grove-booking' ),
+			'required'       => __( 'required', 'gather-grove-booking' ),
+			'guestEmail'     => __( 'Guest email (optional)', 'gather-grove-booking' ),
+			'promo'          => __( 'Promo code (optional)', 'gather-grove-booking' ),
+			'submit'         => __( 'Add seats', 'gather-grove-booking' ),
+			'noCharge'       => __( 'No charge for these seats.', 'gather-grove-booking' ),
+			/* translators: %s: pack name */
+			'usePack'        => __( 'Use my %s', 'gather-grove-booking' ),
+			'left'           => __( 'left', 'gather-grove-booking' ),
+			/* translators: %s: available studio credit */
+			'useCredit'      => __( 'Studio credit (%s available)', 'gather-grove-booking' ),
+			/* translators: %s: number of session credits left */
+			'useSessionCredits' => __( 'Use session credits (%s left)', 'gather-grove-booking' ),
+			'perSeat'        => __( 'Amount per seat', 'gather-grove-booking' ),
+			/* translators: %s: amount */
+			'payCard'        => __( 'Pay %s by card', 'gather-grove-booking' ),
+			/* translators: 1: pack name, 2: pack price */
+			'buyPack'        => __( 'Buy the %1$s (%2$s) and use it', 'gather-grove-booking' ),
+			'noWay'          => sprintf(
+				/* translators: %s: the studio with its determiner (e.g. "the studio"), or its name alone */
+				__( 'There is no way to pay for these seats online. Please contact %s.', 'gather-grove-booking' ),
+				LabelHelper::studio_ref( 'the' )
+			),
+			'nameNeeded'     => __( 'Each guest needs a name.', 'gather-grove-booking' ),
+			'choosePay'      => __( 'Please choose how to pay for the extra seats.', 'gather-grove-booking' ),
+			'added'          => __( 'Seats added.', 'gather-grove-booking' ),
+			'packOnly'       => __( 'Your pack is ready, but we couldn\'t add the seats.', 'gather-grove-booking' ),
+			'failed'         => __( 'The seats could not be added. Please try again.', 'gather-grove-booking' ),
+			'signNow'        => __( 'Sign the waiver', 'gather-grove-booking' ),
+			'authFailed'     => __( 'Card authentication failed.', 'gather-grove-booking' ),
+			'cardIncomplete' => __( 'Please complete your card details.', 'gather-grove-booking' ),
+			'cardNotReady'   => __( 'Card field is not ready.', 'gather-grove-booking' ),
+			'network'        => __( 'Network error. Please try again.', 'gather-grove-booking' ),
+		];
+	}
+
+	/**
 	 * Renders the group-booking seats stepper (v0.7.65, rule 130).
 	 *
 	 * Visible only when the class has gg_class_allow_group_booking=1 AND
@@ -2393,10 +2478,13 @@ final class BookingFormWidget extends \Elementor\Widget_Base {
 					$card_fmt
 				);
 
+				// data-balance (1.223.0): the booking JS re-splits the total
+				// after a promo code with the same math (ggCreditPortions).
 				printf(
-					'<option value="balance_and_card" data-package-id="0" data-client-package-id="0" data-is-owned="0" data-price="%s" data-card-due="%s"%s>%s</option>',
+					'<option value="balance_and_card" data-package-id="0" data-client-package-id="0" data-is-owned="0" data-price="%s" data-card-due="%s" data-balance="%s"%s>%s</option>',
 					esc_attr( (string) $dropin_price ),
 					esc_attr( (string) $card_portion ),
+					esc_attr( (string) round( $viewer_balance, 2 ) ),
 					empty( $owned_valid ) ? ' selected' : '',
 					esc_html( $label )
 				);
@@ -2437,8 +2525,9 @@ final class BookingFormWidget extends \Elementor\Widget_Base {
 				}
 
 				printf(
-					'<option value="balance" data-package-id="0" data-client-package-id="0" data-is-owned="1" data-price="%s"%s>%s</option>',
+					'<option value="balance" data-package-id="0" data-client-package-id="0" data-is-owned="1" data-price="%s" data-balance="%s"%s>%s</option>',
 					esc_attr( (string) $dropin_price ),
+					esc_attr( (string) round( $viewer_balance, 2 ) ),
 					empty( $owned_valid ) ? ' selected' : '',
 					esc_html( $label )
 				);

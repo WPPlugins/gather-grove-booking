@@ -182,6 +182,185 @@ final class SessionCancelNotifier {
 	}
 
 	/**
+	 * Who gets the session-cancelled email, and what each is told (rule 172;
+	 * rule 182 follow-up). One entry per ADDRESS — never two emails to one
+	 * inbox for one session:
+	 *
+	 *   - the booker of each top-level booking: their own money lines, plus a
+	 *     line per seat ADDED later (which carries its own payment — "Sam's
+	 *     seat: $20.00 has been refunded to your card…"), and the names of
+	 *     everyone in their seats;
+	 *   - everyone else in a seat — a named guest or a household member — who
+	 *     has an address of their OWN (their account's, or the one the booker
+	 *     gave for them): told the class is off and that any payment goes
+	 *     back to whoever booked the seat. A seat with no address of its own
+	 *     is covered by the booker's email (no household fallback here — that
+	 *     is how the booker used to get a second copy).
+	 *
+	 * Entries sharing an address merge: their lines and seat names join.
+	 *
+	 * @param list<array<string, mixed>> $rows          Retired-booking rows (outcomes_for() shape)
+	 *                                                  or the legacy confirmed-booking rows.
+	 * @param bool                       $with_outcomes Rows carry outcomes (rule 172) — say where money went.
+	 *
+	 * @return list<array{email:string, name:string, user_id:?int, booked_for:string, booking_id:int, refund_lines:list<string>, seat_names:list<string>}>
+	 */
+	public static function client_recipients( array $rows, bool $with_outcomes ): array {
+		$parents  = [];
+		$children = [];
+		foreach ( $rows as $row ) {
+			$row    = (array) $row;
+			$parent = (int) ( $row['parent_booking_id'] ?? 0 );
+			if ( $parent > 0 ) {
+				$children[ $parent ][] = $row;
+			} else {
+				$parents[ (int) ( $row['booking_id'] ?? 0 ) ] = $row;
+			}
+		}
+
+		$out = [];
+		$add = static function ( array $person, int $booking_id, array $lines, array $names ) use ( &$out ): void {
+			$key = strtolower( trim( (string) $person['email'] ) );
+			if ( '' === $key ) {
+				return;
+			}
+			if ( ! isset( $out[ $key ] ) ) {
+				$out[ $key ] = [
+					'email'        => (string) $person['email'],
+					'name'         => (string) $person['name'],
+					'user_id'      => $person['user_id'] ?? null,
+					'booked_for'   => (string) ( $person['booked_for'] ?? '' ),
+					'booking_id'   => $booking_id,
+					'refund_lines' => [],
+					'seat_names'   => [],
+				];
+			}
+			$out[ $key ]['refund_lines'] = array_values( array_unique( array_merge( $out[ $key ]['refund_lines'], $lines ) ) );
+			$out[ $key ]['seat_names']   = array_values( array_unique( array_merge( $out[ $key ]['seat_names'], $names ) ) );
+		};
+
+		foreach ( $parents as $booking_id => $row ) {
+			$person = self::resolve_person(
+				(int) ( $row['client_id'] ?? 0 ),
+				(string) ( $row['guest_email'] ?? '' ),
+				(string) ( $row['guest_name'] ?? '' )
+			);
+			$lines = $with_outcomes ? self::outcome_lines( $row ) : [];
+			$kids  = $children[ $booking_id ] ?? [];
+			unset( $children[ $booking_id ] );
+
+			$names = [];
+			foreach ( $kids as $kid ) {
+				$name    = self::seat_name( $kid );
+				$names[] = $name;
+				if ( $with_outcomes && self::carries_own_payment( $kid ) ) {
+					foreach ( self::outcome_lines( array_merge( $kid, [ 'parent_booking_id' => 0 ] ) ) as $line ) {
+						$lines[] = sprintf(
+							/* translators: 1: name of the person in an added seat, 2: what happened to that seat's payment (a full sentence) */
+							__( '%1$s\'s seat: %2$s', 'gather-grove-booking' ),
+							$name,
+							$line
+						);
+					}
+				}
+			}
+			if ( [] !== $names ) {
+				$booker = '' !== $person['booked_for'] ? $person['booked_for'] : self::seat_name( $row );
+				array_unshift( $names, $booker );
+			}
+			$add( $person, (int) $booking_id, $lines, $names );
+
+			$booker_name = '' !== (string) $person['name'] ? (string) $person['name'] : self::seat_name( $row );
+			foreach ( $kids as $kid ) {
+				$own = self::seat_person( $kid );
+				if ( '' === $own['email'] || 0 === strcasecmp( $own['email'], (string) $person['email'] ) ) {
+					continue; // No address of their own, or the booker's — the booker's email covers it.
+				}
+				$add(
+					$own,
+					(int) ( $kid['booking_id'] ?? 0 ),
+					$with_outcomes ? [ self::seat_holder_line( $booker_name ) ] : [],
+					[]
+				);
+			}
+		}
+
+		// A seat whose booking is not in this batch (defensive — a cascade
+		// always retires both): written to as its own booking.
+		foreach ( $children as $kids ) {
+			foreach ( $kids as $kid ) {
+				$own = self::seat_person( $kid );
+				if ( '' === $own['email'] ) {
+					$own = self::resolve_person( (int) ( $kid['client_id'] ?? 0 ), (string) ( $kid['guest_email'] ?? '' ), (string) ( $kid['guest_name'] ?? '' ) );
+				}
+				$lines = $with_outcomes && self::carries_own_payment( $kid )
+					? self::outcome_lines( array_merge( $kid, [ 'parent_booking_id' => 0 ] ) )
+					: [];
+				$add( $own, (int) ( $kid['booking_id'] ?? 0 ), $lines, [] );
+			}
+		}
+
+		return array_values( $out );
+	}
+
+	/** A seat added later carries its own payment; an original guest seat's is its booker's. */
+	public static function carries_own_payment( array $row ): bool {
+		$method = (string) ( $row['payment_method'] ?? '' );
+		return '' !== $method && AddSeats::INCLUDED_METHOD !== $method;
+	}
+
+	/** What the person in someone else's seat is told about money. */
+	public static function seat_holder_line( string $booker ): string {
+		return '' !== $booker
+			? sprintf(
+				/* translators: %s: name of the person who booked the seat */
+				__( '%s booked this seat for you — anything paid for it goes back to them.', 'gather-grove-booking' ),
+				$booker
+			)
+			: __( 'This seat was booked for you — anything paid for it goes back to whoever booked it.', 'gather-grove-booking' );
+	}
+
+	/**
+	 * The person in a seat, by their OWN address only: their account's, else
+	 * the address stored on their client row (a guest's). No household
+	 * fallback — see client_recipients().
+	 *
+	 * @param array<string, mixed> $row
+	 *
+	 * @return array{email:string, name:string, user_id:?int, booked_for:string}
+	 */
+	public static function seat_person( array $row ): array {
+		global $wpdb;
+
+		$person    = [ 'email' => '', 'name' => self::seat_name( $row ), 'user_id' => null, 'booked_for' => '' ];
+		$client_id = (int) ( $row['client_id'] ?? 0 );
+		if ( $client_id <= 0 ) {
+			$person['email'] = (string) ( $row['guest_email'] ?? '' );
+			return $person;
+		}
+		$client = $wpdb->get_row( $wpdb->prepare( 'SELECT user_id, email FROM %i WHERE id = %d', DbTables::clients(), $client_id ) );
+		if ( ! $client ) {
+			return $person;
+		}
+		$user = (int) ( $client->user_id ?? 0 ) > 0 ? get_userdata( (int) $client->user_id ) : null;
+		if ( $user && is_email( (string) $user->user_email ) ) {
+			$person['email']   = (string) $user->user_email;
+			$person['user_id'] = (int) $user->ID;
+			return $person;
+		}
+		if ( is_email( (string) ( $client->email ?? '' ) ) ) {
+			$person['email'] = (string) $client->email;
+		}
+		return $person;
+	}
+
+	/** The name of the person in a seat (their client row, else the guest name). */
+	public static function seat_name( array $row ): string {
+		$name = ClientService::display_name( (int) ( $row['client_id'] ?? 0 ) );
+		return '' !== $name ? $name : (string) ( $row['guest_name'] ?? '' );
+	}
+
+	/**
 	 * What a client is told about their booking's money — one sentence per
 	 * outcome (BookingService::outcomes_for()). A guest seat carried on the
 	 * buyer's booking gets none: the buyer's own email covers the payment.

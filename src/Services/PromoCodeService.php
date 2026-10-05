@@ -4,7 +4,9 @@
  *
  * Validates promo codes against context, limits, and expiry.
  * apply() increments the usage counter and records a redemption row —
- * call ONLY after successful payment.
+ * call ONLY after successful payment. hold() puts a use ON HOLD for money
+ * billed later (counts toward limits, not as a use); redeem / release
+ * settle it when the bill is paid or dropped.
  */
 
 declare( strict_types=1 );
@@ -24,6 +26,14 @@ final class PromoCodeService {
 
 	/** validate() context for 1:1 service (appointment) bookings (#181). */
 	public const CONTEXT_APPOINTMENTS = 'appointments';
+
+	/**
+	 * validate() context for a whole-course enrollment bought on the course
+	 * panel (1.218.0, POST /enrollments/purchase). The class limit is checked
+	 * against the course's class, exactly like a drop-in; a code locked to
+	 * packages (`package_ids`) never applies, because no package is bought.
+	 */
+	public const CONTEXT_COURSES = 'courses';
 
 	/**
 	 * Validates a promo code for a given purchase context and amount.
@@ -46,7 +56,7 @@ final class PromoCodeService {
 	 * $context is the single type of THIS purchase.
 	 *
 	 * @param string $code            The promo code entered by the user.
-	 * @param string $context         Purchase context: 'dropin' | 'packages' | 'memberships' | 'appointments'.
+	 * @param string $context         Purchase context: 'dropin' | 'packages' | 'memberships' | 'appointments' | 'courses'.
 	 * @param float  $original_amount The original price before discount.
 	 * @param int    $class_id        Optional session class for restriction checks.
 	 * @param string $email           Buyer email (logged-in user's email or guest input).
@@ -88,7 +98,9 @@ final class PromoCodeService {
 			return [ 'valid' => false, 'message' => __( 'This promo code has expired.', 'gather-grove-booking' ) ];
 		}
 
-		if ( null !== $promo->uses_limit && (int) $promo->uses_count >= (int) $promo->uses_limit ) {
+		// Uses on hold (an outstanding invoice / pay-at-the-door booking) are
+		// spoken for, so they count toward the limit too (promo holds).
+		if ( null !== $promo->uses_limit && (int) $promo->uses_count + (int) ( $promo->held_count ?? 0 ) >= (int) $promo->uses_limit ) {
 			return [ 'valid' => false, 'message' => __( 'This promo code has reached its usage limit.', 'gather-grove-booking' ) ];
 		}
 
@@ -483,7 +495,8 @@ final class PromoCodeService {
 	 * for per-client-limit enforcement on subsequent validations.
 	 *
 	 * @param int   $promo_id The promo code row ID.
-	 * @param array $context  Optional: email, client_id, booking_id, client_package_id.
+	 * @param array $context  Optional: email, client_id, booking_id, client_package_id,
+	 *                        enrollment_id (a whole-course enrollment, 1.218.0).
 	 * @return bool False when the code was already at its uses_limit (audit B11).
 	 */
 	public static function apply( int $promo_id, array $context = [] ): bool {
@@ -497,6 +510,7 @@ final class PromoCodeService {
 				'client_id'         => (int) ( $context['client_id'] ?? 0 ),
 				'booking_id'        => (int) ( $context['booking_id'] ?? 0 ),
 				'client_package_id' => (int) ( $context['client_package_id'] ?? 0 ),
+				'enrollment_id'     => (int) ( $context['enrollment_id'] ?? 0 ),
 			] );
 			return false;
 		}
@@ -509,38 +523,382 @@ final class PromoCodeService {
 			'email'             => $email,
 			'booking_id'        => isset( $context['booking_id'] ) ? (int) $context['booking_id'] : null,
 			'client_package_id' => isset( $context['client_package_id'] ) ? (int) $context['client_package_id'] : null,
+			'enrollment_id'     => isset( $context['enrollment_id'] ) ? (int) $context['enrollment_id'] : null,
 		] );
 
 		return true;
 	}
 
 	/**
-	 * Releases the redemption(s) recorded against a booking: deletes the
-	 * gg_promo_redemptions rows and hands each use back to its code.
+	 * Puts one use of a code ON HOLD for money billed later (promo holds) — an
+	 * invoiced membership, a pay-at-the-door booking, a "book now, pay later"
+	 * booking against studio credit. The hold counts toward uses_limit and the
+	 * buyer's per-client limit at once, so a limited code cannot be oversold
+	 * while bills are out, but it is not a use (uses_count, Reports) until
+	 * the bill is paid — redeem_held_for_booking() / redeem_held_for_package()
+	 * — and it is handed back if the bill is dropped (release_for_booking() /
+	 * release_held_for_package()).
 	 *
-	 * Called from the cancellation core for a booking that was never paid
-	 * (payment_status pending — the card was declined / abandoned after
-	 * apply() already ran at PaymentIntent creation) and from the admin refund
-	 * path. Idempotent: a booking with no redemption is a no-op.
-	 *
-	 * @param int $booking_id
-	 * @return int Number of redemptions released.
+	 * @param int    $promo_id The promo code row ID.
+	 * @param array  $context  Same keys as apply().
+	 * @param string $reason   PromoRedemption::HOLD_* — why the money is outstanding.
+	 * @return int The held redemption row id; 0 when the code was already at its limit.
 	 */
-	public static function release_for_booking( int $booking_id ): int {
-		$promo_ids = PromoRedemption::delete_by_booking( $booking_id );
-
-		foreach ( $promo_ids as $promo_id ) {
-			PromoCode::decrement_uses( $promo_id );
+	public static function hold( int $promo_id, array $context, string $reason ): int {
+		if ( ! PromoCode::reserve_hold( $promo_id ) ) {
+			Logger::warning( 'PromoCodeService::hold — code at its uses_limit; hold not recorded', [
+				'promo_id'          => $promo_id,
+				'reason'            => $reason,
+				'booking_id'        => (int) ( $context['booking_id'] ?? 0 ),
+				'client_package_id' => (int) ( $context['client_package_id'] ?? 0 ),
+			] );
+			return 0;
 		}
 
-		if ( ! empty( $promo_ids ) ) {
+		return PromoRedemption::create( [
+			'promo_code_id'     => $promo_id,
+			'client_id'         => isset( $context['client_id'] ) ? (int) $context['client_id'] : null,
+			'email'             => strtolower( trim( (string) ( $context['email'] ?? '' ) ) ),
+			'booking_id'        => isset( $context['booking_id'] ) ? (int) $context['booking_id'] : null,
+			'client_package_id' => isset( $context['client_package_id'] ) ? (int) $context['client_package_id'] : null,
+			'enrollment_id'     => isset( $context['enrollment_id'] ) ? (int) $context['enrollment_id'] : null,
+			'status'            => PromoRedemption::STATUS_HELD,
+			'hold_reason'       => $reason,
+		] );
+	}
+
+	/**
+	 * A held use becomes a real one — the bill was paid. Idempotent: only the
+	 * call that moves the row from `held` moves the counter.
+	 */
+	public static function redeem_held( int $redemption_id, int $promo_id ): bool {
+		if ( ! PromoRedemption::transition( $redemption_id, PromoRedemption::STATUS_HELD, PromoRedemption::STATUS_REDEEMED ) ) {
+			return false;
+		}
+		PromoCode::convert_hold( $promo_id );
+		return true;
+	}
+
+	/**
+	 * Hands a held or redeemed use back. Idempotent per row.
+	 */
+	public static function release_redemption( int $redemption_id, int $promo_id, string $from ): bool {
+		if ( ! in_array( $from, [ PromoRedemption::STATUS_HELD, PromoRedemption::STATUS_REDEEMED ], true )
+			|| ! PromoRedemption::transition( $redemption_id, $from, PromoRedemption::STATUS_RELEASED )
+		) {
+			return false;
+		}
+		if ( PromoRedemption::STATUS_HELD === $from ) {
+			PromoCode::drop_hold( $promo_id );
+		} else {
+			PromoCode::decrement_uses( $promo_id );
+		}
+		return true;
+	}
+
+	/**
+	 * The booking's bill was paid (staff marked a pay-at-the-door booking
+	 * paid): every use held against it becomes real. No-op without a hold.
+	 *
+	 * @return int How many holds were redeemed.
+	 */
+	public static function redeem_held_for_booking( int $booking_id ): int {
+		$done = 0;
+		foreach ( PromoRedemption::live_for_booking( $booking_id ) as $row ) {
+			if ( PromoRedemption::STATUS_HELD === (string) $row->status
+				&& self::redeem_held( (int) $row->id, (int) $row->promo_code_id )
+			) {
+				++$done;
+			}
+		}
+		return $done;
+	}
+
+	/**
+	 * A membership's first invoice was paid: its held code becomes a use.
+	 *
+	 * @return int How many holds were redeemed.
+	 */
+	public static function redeem_held_for_package( int $client_package_id ): int {
+		$done = 0;
+		foreach ( PromoRedemption::live_for_package( $client_package_id ) as $row ) {
+			if ( PromoRedemption::STATUS_HELD === (string) $row->status
+				&& self::redeem_held( (int) $row->id, (int) $row->promo_code_id )
+			) {
+				++$done;
+			}
+		}
+		return $done;
+	}
+
+	/**
+	 * A membership's first invoice was voided / marked uncollectible, or the
+	 * membership ended before it was paid: its held code is handed back. A
+	 * code already redeemed (the invoice WAS paid) is left alone.
+	 *
+	 * @return int How many holds were released.
+	 */
+	public static function release_held_for_package( int $client_package_id ): int {
+		$done = 0;
+		foreach ( PromoRedemption::live_for_package( $client_package_id ) as $row ) {
+			if ( PromoRedemption::STATUS_HELD === (string) $row->status
+				&& self::release_redemption( (int) $row->id, (int) $row->promo_code_id, PromoRedemption::STATUS_HELD )
+			) {
+				++$done;
+			}
+		}
+		if ( $done > 0 ) {
+			Logger::info( 'PromoCodeService::release_held_for_package — held code handed back', [
+				'client_package_id' => $client_package_id,
+				'released'          => $done,
+			] );
+		}
+		return $done;
+	}
+
+	/**
+	 * A payer's studio credit is back at zero or above — what they owed on
+	 * "book now, pay later" bookings has been paid — so every code held on
+	 * those bookings becomes a use. Called by BalanceService after each
+	 * credit that leaves the balance non-negative; a no-op (one SELECT) when
+	 * nothing is held.
+	 *
+	 * @return int How many holds were redeemed.
+	 */
+	public static function redeem_held_credit_for_payer( int $payer_client_id ): int {
+		$done = 0;
+		foreach ( PromoRedemption::held_credit_for_payer( $payer_client_id ) as $row ) {
+			if ( self::redeem_held( (int) $row->id, (int) $row->promo_code_id ) ) {
+				++$done;
+			}
+		}
+		return $done;
+	}
+
+	/**
+	 * Why a booking's money is still outstanding — the hold reason a code on
+	 * it takes — or '' when it is settled and the code counts now:
+	 *
+	 *   - owed at the door (PayAtDoor: pay at the door, or Venmo / Zelle /
+	 *     other the booker will send) → HOLD_AT_DOOR, redeemed when staff mark
+	 *     it paid;
+	 *   - paid from studio credit that went below zero ("book now, pay
+	 *     later") → HOLD_CREDIT, redeemed when the payer's credit is back at
+	 *     zero or above;
+	 *   - anything else (free, credit that covered it, a card that charged) → ''.
+	 */
+	public static function booking_hold_reason( int $booking_id ): string {
+		global $wpdb;
+
+		$row = $wpdb->get_row(
+			$wpdb->prepare(
+				'SELECT id, payment_method, payment_status FROM %i WHERE id = %d',
+				DbTables::bookings(),
+				$booking_id
+			)
+		);
+		if ( ! $row ) {
+			return '';
+		}
+		if ( PayAtDoor::is_owed( $row ) ) {
+			return PromoRedemption::HOLD_AT_DOOR;
+		}
+		if ( 'balance' === (string) $row->payment_method && BalanceService::booking_overdrawn( $booking_id ) ) {
+			return PromoRedemption::HOLD_CREDIT;
+		}
+		return '';
+	}
+
+	/**
+	 * The one refusal every checkout rail sends when the code it was given
+	 * does not validate (or no longer exists): 400 `gg_promo_invalid` with
+	 * validate()'s own message — sent BEFORE anything is charged, created or
+	 * subscribed, so the buyer can remove the code and try again. A rail
+	 * never drops a bad code and charges full price behind the buyer's back.
+	 *
+	 * @param array<string, mixed>|null $result validate()'s answer; null when the code row is gone.
+	 */
+	public static function refusal( ?array $result ): \WP_Error {
+		return new \WP_Error(
+			'gg_promo_invalid',
+			(string) ( $result['message'] ?? __( 'Invalid promo code.', 'gather-grove-booking' ) ),
+			[ 'status' => 400 ]
+		);
+	}
+
+	/**
+	 * Records a code against a booking whose money has settled (rule 67): the
+	 * redemption (uses_count + the gg_promo_redemptions row, via apply()) and
+	 * the negative `promo_discount` ledger row (rule 69).
+	 *
+	 * The ONE writer for a booking's code — the drop-in rail when nothing is
+	 * left to confirm (free after the code, studio credit, pay later, a card
+	 * already confirmed) and the payment_intent.succeeded webhook for a card
+	 * confirmed in the browser (record_booking_promo_from_intent()). A card
+	 * booking is never counted when its PaymentIntent is minted: an abandoned
+	 * or declined card must not spend a use (1.223.0).
+	 *
+	 * Idempotent per booking: the ledger row is the marker, so a webhook
+	 * redelivery or a resubmit cannot count the code twice.
+	 *
+	 * Promo holds: a booking whose money is still outstanding (owed at the
+	 * door, or "book now, pay later" against credit — booking_hold_reason())
+	 * HOLDS the code instead; it becomes a use when the bill is paid. The
+	 * promo_discount row is written either way — the price WAS discounted —
+	 * and Reports count it only once its redemption is redeemed.
+	 *
+	 * Family Promo (Option A): with a grant order id, every member's booking
+	 * logs its own discount, but apply() fires once per order — claimed by the
+	 * first member to settle (PromoGrantService::claim_apply()).
+	 *
+	 * @param int    $booking_id       The booking the code discounted.
+	 * @param int    $ledger_client_id Client the promo_discount row is booked to (the booked client).
+	 * @param int    $promo_id         The code.
+	 * @param float  $discount         The discount honoured on this booking.
+	 * @param string $email            The BUYER's email (rule 82).
+	 * @param int    $buyer_client_id  The buyer's gg_clients.id.
+	 * @param string $grant_order_id   Family grant order id, '' for a single booking.
+	 * @return bool True when this call recorded it; false when there was nothing to do.
+	 */
+	public static function record_booking_promo(
+		int $booking_id,
+		int $ledger_client_id,
+		int $promo_id,
+		float $discount,
+		string $email,
+		int $buyer_client_id,
+		string $grant_order_id = ''
+	): bool {
+		global $wpdb;
+
+		if ( $booking_id <= 0 || $promo_id <= 0 ) {
+			return false;
+		}
+
+		$already = (int) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT id FROM %i WHERE booking_id = %d AND type = 'promo_discount' LIMIT 1",
+				DbTables::transactions(),
+				$booking_id
+			)
+		);
+		if ( $already > 0 ) {
+			return false;
+		}
+
+		if ( '' === $grant_order_id || PromoGrantService::claim_apply( $grant_order_id ) ) {
+			$context = [
+				'email'      => $email,
+				'client_id'  => $buyer_client_id,
+				'booking_id' => $booking_id,
+			];
+			// Money still outstanding (pay at the door, book now / pay later):
+			// the code is held, not used, until it is paid (promo holds).
+			$hold_reason = self::booking_hold_reason( $booking_id );
+			if ( '' !== $hold_reason ) {
+				self::hold( $promo_id, $context, $hold_reason );
+			} else {
+				self::apply( $promo_id, $context );
+			}
+		}
+
+		$promo = PromoCode::find_by_id( $promo_id );
+		TransactionService::log(
+			'promo_discount',
+			max( 0, $ledger_client_id ),
+			-round( $discount, 2 ),
+			[
+				'booking_id'  => $booking_id,
+				'description' => 'Promo: ' . ( $promo ? $promo->code : '' ),
+			]
+		);
+
+		return true;
+	}
+
+	/**
+	 * The PaymentIntent metadata that carries a booking's code to the settle
+	 * webhook (string-only, as Stripe requires). Empty when no code applied.
+	 *
+	 * Keys are `gg_promo_*` so they never collide with a rail's own metadata
+	 * (`gg_client_id` on an appointment intent is the BOOKED client, not the
+	 * buyer who used the code).
+	 *
+	 * @return array<string, string>
+	 */
+	public static function booking_intent_metadata( int $promo_id, float $discount, string $email, int $buyer_client_id, string $grant_order_id = '' ): array {
+		if ( $promo_id <= 0 ) {
+			return [];
+		}
+
+		$meta = [
+			'gg_promo_id'        => (string) $promo_id,
+			'gg_promo_discount'  => (string) round( $discount, 2 ),
+			'gg_promo_email'     => strtolower( trim( $email ) ),
+			'gg_promo_client_id' => (string) max( 0, $buyer_client_id ),
+		];
+		if ( '' !== $grant_order_id ) {
+			$meta['gg_promo_grant'] = $grant_order_id;
+		}
+
+		return $meta;
+	}
+
+	/**
+	 * Records the code a settled booking PaymentIntent carries in its metadata
+	 * (booking_intent_metadata()). Called by the payment_intent.succeeded
+	 * webhook once the booking is marked paid. No-op without a code.
+	 *
+	 * @param array<string, mixed> $metadata The intent's metadata.
+	 */
+	public static function record_booking_promo_from_intent( int $booking_id, int $ledger_client_id, array $metadata ): bool {
+		$promo_id = absint( $metadata['gg_promo_id'] ?? 0 );
+		if ( $promo_id <= 0 ) {
+			return false;
+		}
+
+		return self::record_booking_promo(
+			$booking_id,
+			$ledger_client_id,
+			$promo_id,
+			(float) ( $metadata['gg_promo_discount'] ?? 0 ),
+			sanitize_email( (string) ( $metadata['gg_promo_email'] ?? '' ) ),
+			absint( $metadata['gg_promo_client_id'] ?? 0 ),
+			sanitize_text_field( (string) ( $metadata['gg_promo_grant'] ?? '' ) )
+		);
+	}
+
+	/**
+	 * Releases the use(s) recorded against a booking: each live row (held or
+	 * redeemed) is marked `released` and its code gets the slot back — a held
+	 * one off held_count, a redeemed one off uses_count. The row is kept for
+	 * the audit trail.
+	 *
+	 * Called from the cancellation core for a booking that was never paid
+	 * (pay at the door, or a card booking created before 1.223.0 that counted
+	 * its code when the PaymentIntent was minted), when studio credit is handed
+	 * back, and from the refund paths. Idempotent: a booking with nothing live
+	 * is a no-op.
+	 *
+	 * @param int $booking_id
+	 * @return int Number of uses released.
+	 */
+	public static function release_for_booking( int $booking_id ): int {
+		$released = [];
+		foreach ( PromoRedemption::live_for_booking( $booking_id ) as $row ) {
+			if ( self::release_redemption( (int) $row->id, (int) $row->promo_code_id, (string) $row->status ) ) {
+				$released[] = (int) $row->promo_code_id;
+			}
+		}
+
+		if ( ! empty( $released ) ) {
 			Logger::info( 'PromoCodeService::release_for_booking — redemption released', [
 				'booking_id' => $booking_id,
-				'promo_ids'  => $promo_ids,
+				'promo_ids'  => $released,
 			] );
 		}
 
-		return count( $promo_ids );
+		return count( $released );
 	}
 
 	/**

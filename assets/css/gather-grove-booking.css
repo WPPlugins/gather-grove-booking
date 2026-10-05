@@ -6285,6 +6285,21 @@ a.gg-booking-inbox__main:focus-visible .gg-booking-inbox__title {
 .gg-booking-promo-input { flex: 1; }
 .gg-booking-promo-apply-btn { white-space: nowrap; }
 .gg-booking-promo-feedback { margin-top: 6px; font-size: 13px; min-height: 18px; }
+
+/* Enrollment panel: an applied promo code (1.218.0). */
+.gg-booking-promo-remove {
+	padding: 0;
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	text-decoration: underline;
+	cursor: pointer;
+}
+.gg-booking-enrollment-panel__price-was {
+	color: var(--gg-color-text-muted);
+	font-weight: 400;
+}
 .gg-booking-promo-summary {
 	margin-top: 8px;
 	padding: 8px 12px;
@@ -9734,4 +9749,39 @@ body.gg-starter-page .gg-starter-cta__sub {
 	text-transform: uppercase;
 	letter-spacing: 0.04em;
 	color: var(--gg-color-text-muted);
+}
+
+/* Add seats to my booking (rule 182) — the booking form's already-booked panel. */
+.gg-booking-add-seats__open {
+	margin-left: 4px;
+}
+
+.gg-booking-add-seats__panel {
+	display: grid;
+	gap: 10px;
+	margin-top: 12px;
+}
+
+.gg-booking-add-seats__panel[hidden] {
+	display: none;
+}
+
+.gg-booking-add-seats__row {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.gg-booking-add-seats__row > * {
+	flex: 1 1 30%;
+	min-width: 0;
+}
+
+.gg-booking-add-seats__option {
+	display: block;
+	margin: 4px 0;
+}
+
+.gg-booking-add-seats__feedback {
+	margin-top: 12px;
 }

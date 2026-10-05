@@ -13,6 +13,7 @@ namespace GatherGrove\Booking;
 
 defined( 'ABSPATH' ) || exit;
 
+use GatherGrove\Booking\Integrations\Promotable\PromotionCodes;
 use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\Services\ClientService;
 use GatherGrove\Booking\Services\TransactionService;
@@ -785,6 +786,44 @@ final class Upgrader {
 			}
 		}
 
+		// Promo codes on courses (1.218.0): gg_promo_redemptions.enrollment_id
+		// links a redemption to the whole-course enrollment it discounted.
+		// NULL on every existing row is correct — no enrollment ever took a
+		// code before this release — so there is nothing to backfill. Fresh
+		// installs get the column from Installer::install_tables().
+		if ( ! get_option( 'gather_grove_migration_promo_redemption_enrollment_v1' ) ) {
+			if ( self::add_promo_redemption_enrollment_column() ) {
+				update_option( 'gather_grove_migration_promo_redemption_enrollment_v1', '1' );
+			}
+		}
+
+		// Promo holds: a code used on something billed later (an invoiced
+		// membership, pay at the door, book now / pay later) is held until the
+		// bill is paid. gg_promo_codes.held_count + gg_promo_redemptions.status
+		// (held | redeemed | released), hold_reason, held_at, released_at.
+		// Every existing row is a redemption that already counted, so the
+		// column default ('redeemed') and held_count = 0 are exactly right —
+		// nothing to backfill. Fresh installs get them from Installer.
+		if ( ! get_option( 'gather_grove_migration_promo_holds_v1' ) ) {
+			if ( self::add_promo_hold_columns() ) {
+				update_option( 'gather_grove_migration_promo_holds_v1', '1' );
+			}
+		}
+
+		// Promote This codes on courses: a promotion's early-bird code is
+		// limited to one class, so it now applies to both ways that class is
+		// sold — drop-in AND whole-course enrollment (PromotionCodes::
+		// APPLIES_TO). Codes made before were saved drop-in only, so an
+		// early-bird code for a series was refused on the series checkout.
+		// Widen each one once (applies_to only; hand-made codes are never
+		// touched). Idempotent; a failed write leaves the flag unset so the
+		// next load retries.
+		if ( ! get_option( 'gather_grove_migration_promotion_codes_courses_v1' ) ) {
+			if ( null !== PromotionCodes::widen_existing() ) {
+				update_option( 'gather_grove_migration_promotion_codes_courses_v1', '1' );
+			}
+		}
+
 		// Appointments A3 (several providers per service): the
 		// gg_service_providers table and gg_availability.instructor_id
 		// (dbDelta), the session key widened to (service, provider, start) so
@@ -1367,6 +1406,36 @@ final class Upgrader {
 			'cancelled_at'        => 'DATETIME NULL AFTER `cancellation_reason`',
 			'cancelled_by'        => 'BIGINT UNSIGNED NULL AFTER `cancelled_at`',
 		], 'Session cancellation columns' );
+	}
+
+	/**
+	 * Adds gg_promo_redemptions.enrollment_id (1.218.0 — promo codes on
+	 * courses). SHOW COLUMNS pattern (rule 26) via apply_column_migration();
+	 * false leaves the flag unset so the migration retries on the next load.
+	 */
+	private static function add_promo_redemption_enrollment_column(): bool {
+		return self::apply_column_migration( DbTables::promo_redemptions(), [
+			'enrollment_id' => 'BIGINT UNSIGNED NULL AFTER `client_package_id`',
+		], 'Promo redemption enrollment_id column' );
+	}
+
+	/**
+	 * Adds the promo-hold columns (SHOW COLUMNS pattern, rule 26). Both tables
+	 * must succeed; false leaves the flag unset so the next load retries.
+	 */
+	private static function add_promo_hold_columns(): bool {
+		$codes = self::apply_column_migration( DbTables::promo_codes(), [
+			'held_count' => 'SMALLINT UNSIGNED NOT NULL DEFAULT 0 AFTER `uses_count`',
+		], 'Promo code held_count column' );
+
+		$redemptions = self::apply_column_migration( DbTables::promo_redemptions(), [
+			'status'      => "VARCHAR(10) NOT NULL DEFAULT 'redeemed' AFTER `redeemed_at`",
+			'hold_reason' => 'VARCHAR(20) NULL AFTER `status`',
+			'held_at'     => 'DATETIME NULL AFTER `hold_reason`',
+			'released_at' => 'DATETIME NULL AFTER `held_at`',
+		], 'Promo redemption hold columns' );
+
+		return $codes && $redemptions;
 	}
 
 	private static function add_session_virtual_url_source_column(): bool {

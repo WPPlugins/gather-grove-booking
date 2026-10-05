@@ -159,6 +159,8 @@ final class Admin {
 		// and Client detail pages.
 		$this->manual_booking_ajax = new ManualBookingAjax();
 		$this->manual_booking_ajax->register_ajax_hooks();
+		// Booking detail → "Add seats" (rule 182, staff mode).
+		( new \GatherGrove\Booking\Admin\Ajax\AdminAddSeatsAjax() )->register_ajax_hooks();
 
 		// Email export (Reports page) — CSV download of client segments.
 		

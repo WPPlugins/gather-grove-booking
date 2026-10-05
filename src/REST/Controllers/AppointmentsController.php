@@ -913,12 +913,14 @@ final class AppointmentsController {
 		$booking_id = (int) ( $result['booking_id'] ?? 0 );
 
 		// Promo (#181): record the redemption + the discount ledger row against
-		// the booking — at the same point the class rail does (when the booking
-		// exists and the charge is about to be minted). If the PaymentIntent
-		// below fails, cancel_booking() releases it again (pending-cancel rule).
-		$is_booked = in_array( $status, [ 'confirmed', 'pending_approval' ], true );
+		// the booking once nothing is left to confirm (free, pack, credit, pay
+		// at the door, a verified intent). A card the browser still has to
+		// confirm carries the code on its PaymentIntent instead, and the
+		// payment_intent.succeeded webhook counts it (rule 67, 1.223.0).
+		$is_booked     = in_array( $status, [ 'confirmed', 'pending_approval' ], true );
+		$promo_on_card = 'stripe' === $payment_method && '' === $existing_pi_id && $charge_amount > 0;
 
-		if ( $is_booked && $booking_id > 0 ) {
+		if ( $is_booked && $booking_id > 0 && ! $promo_on_card ) {
 			$this->record_promo( $promo_id, $promo_result, $buyer_email, $actor_client_id, $client_id, $booking_id );
 		}
 
@@ -1001,14 +1003,19 @@ final class AppointmentsController {
 			$intent_result = $gateway->create_payment_intent(
 				$charge_amount,
 				$currency,
-				[
-					'booking_id'      => (string) $booking_id,
-					'gg_service_id'   => (string) $service_id,
-					'gg_client_id'    => (string) $client_id,
-					'gg_object_type'  => 'appointment',
-					'gg_is_deposit'   => $deposit['has_deposit'] ? '1' : '0',
-					'plugin'          => 'gather-grove-booking',
-				]
+				array_merge(
+					[
+						'booking_id'      => (string) $booking_id,
+						'gg_service_id'   => (string) $service_id,
+						'gg_client_id'    => (string) $client_id,
+						'gg_object_type'  => 'appointment',
+						'gg_is_deposit'   => $deposit['has_deposit'] ? '1' : '0',
+						'plugin'          => 'gather-grove-booking',
+					],
+					null !== $promo_result && ! empty( $promo_result['valid'] )
+						? PromoCodeService::booking_intent_metadata( $promo_id, (float) ( $promo_result['discount'] ?? 0 ), $buyer_email, $actor_client_id )
+						: []
+				)
 			);
 
 			if ( ! $intent_result['success'] ) {
@@ -1143,9 +1150,91 @@ final class AppointmentsController {
 		return ( new \GatherGrove\Booking\Payments\Gateways\StripeGateway() )->refund( $payment_intent_id, null, 'requested_by_customer' );
 	}
 
+	/** A pre-charge bundle refusal: 409, the reason, and "nothing was charged". */
+	private static function bundle_refused_before_charge( string $code, string $reason ): \WP_Error {
+		if ( '' === trim( $reason ) ) {
+			$reason = __( 'That time cannot be booked.', 'gather-grove-booking' );
+		}
+		return new \WP_Error(
+			'already_booked' === $code ? 'gg_already_booked' : 'gg_booking_refused',
+			sprintf(
+				/* translators: %s: why the time cannot be booked (a full sentence) */
+				__( '%s Nothing was charged.', 'gather-grove-booking' ),
+				$reason
+			),
+			[
+				'status'             => 409,
+				'booking_error_code' => $code,
+			]
+		);
+	}
+
 	/**
-	 * Fulfilment failed after the charge settled (most commonly the slot was
-	 * taken while Stripe processed the card). Refund the intent, cancel the
+	 * The bundle was bought but the time was refused after the charge. The
+	 * bundle is kept — active, purchase completed — and the buyer is told
+	 * both halves. HTTP 200: money moved and something real was bought.
+	 *
+	 * Mail: the bundle's own receipt already went out from purchase_package()
+	 * (gather_grove_package_purchased), and a refused booking sends nothing,
+	 * so this is one purchase, one email (rule 157) — nothing is sent here.
+	 *
+	 * @param array<string, mixed> $booking_result book()'s refusal.
+	 */
+	private function bundle_only_response( int $client_package_id, int $package_id, int $quantity, float $amount, int $service_id, array $booking_result ): \WP_REST_Response {
+		global $wpdb;
+
+		$reason = trim( (string) ( $booking_result['message'] ?? '' ) );
+		if ( '' === $reason ) {
+			$reason = __( 'Booking could not be completed.', 'gather-grove-booking' );
+		}
+
+		$pack      = $wpdb->get_row( $wpdb->prepare( 'SELECT sessions_total, sessions_remaining FROM %i WHERE id = %d', DbTables::client_packages(), $client_package_id ) );
+		$remaining = null === ( $pack->sessions_remaining ?? null ) ? null : (int) $pack->sessions_remaining;
+		$name      = get_the_title( $package_id );
+		$ready     = null === $remaining
+			/* translators: %s: bundle name */
+			? sprintf( __( 'Your %s is ready.', 'gather-grove-booking' ), $name )
+			: sprintf(
+				/* translators: 1: bundle name, 2: number of sessions on it */
+				_n( 'Your %1$s is ready (%2$d session).', 'Your %1$s is ready (%2$d sessions).', $remaining, 'gather-grove-booking' ),
+				$name,
+				$remaining
+			);
+
+		Logger::warning( 'purchase_bundle_and_book: bundle kept, booking refused after payment (package_only).', [
+			'package_id'        => $package_id,
+			'service_id'        => $service_id,
+			'client_package_id' => $client_package_id,
+			'booking_error'     => $reason,
+		] );
+
+		return rest_ensure_response( [
+			'status'             => 'package_only',
+			'booking_id'         => 0,
+			'requires_payment'   => false,
+			'booking_error'      => $reason,
+			'booking_error_code' => (string) ( $booking_result['error_code'] ?? '' ),
+			'message'            => sprintf(
+				/* translators: 1: "Your 3-Session Bundle is ready (3 sessions)." 2: why the time could not be booked (a full sentence) */
+				__( '%1$s We couldn\'t book that time: %2$s Use it to book another time.', 'gather-grove-booking' ),
+				$ready,
+				$reason
+			),
+			'bundle'             => [
+				'client_package_id'  => $client_package_id,
+				'package_id'         => $package_id,
+				'quantity'           => $quantity,
+				'amount'             => $amount,
+				'sessions_total'     => null === ( $pack->sessions_total ?? null ) ? null : (int) $pack->sessions_total,
+				'sessions_remaining' => $remaining,
+			],
+		] );
+	}
+
+	/**
+	 * Fulfilment genuinely failed after the charge settled (the bundle row
+	 * could not be written, the booking threw — a refused time keeps the
+	 * bundle instead, bundle_only_response()). Refund the intent, cancel the
 	 * orphaned pack row, flip the purchase transaction to refunded so it
 	 * drops out of revenue (audit D2-2), log the refund row, and answer with
 	 * a clean error. Mirrors purchase_and_book()'s compensation.
@@ -1297,21 +1386,13 @@ final class AppointmentsController {
 			return;
 		}
 
-		PromoCodeService::apply( $promo_id, [
-			'email'      => $buyer_email,
-			'client_id'  => $buyer_client_id,
-			'booking_id' => $booking_id,
-		] );
-
-		$promo_obj = PromoCode::find_by_id( $promo_id );
-		TransactionService::log(
-			'promo_discount',
+		PromoCodeService::record_booking_promo(
+			$booking_id,
 			$client_id,
-			-(float) ( $promo_result['discount'] ?? 0 ),
-			[
-				'booking_id'  => $booking_id,
-				'description' => 'Promo: ' . ( $promo_obj ? $promo_obj->code : '' ),
-			]
+			$promo_id,
+			(float) ( $promo_result['discount'] ?? 0 ),
+			$buyer_email,
+			$buyer_client_id
 		);
 	}
 }

@@ -4,7 +4,7 @@ Tags: class booking, yoga, studio, appointments, elementor
 Requires at least: 6.9
 Tested up to: 7.1
 Requires PHP: 8.2
-Stable tag: 1.217.1
+Stable tag: 1.226.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -146,6 +146,47 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 
 == Changelog ==
 
+= 1.226.1 =
+* Maintenance release: brings the free plugin up to date with the latest booking improvements, including adding seats to an existing booking.
+
+= 1.226.0 =
+* New: added seats now get member, pay-what-you-want pricing and can use session credits; they trigger Zoom, automations, Communities rosters and instructor emails like any booking.
+* New: staff can add seats from the admin booking screen (packs, credit, session credits, comp, or paid offline).
+* New: a card payment for added seats whose bank check never finished is sorted out automatically (seats added or refunded) and the buyer is emailed.
+* Fix: when the studio cancels a class, everyone in the booking who has an email is told, and the booker's email lists every seat and its refund.
+* Fix: Promote This revenue now includes money from added seats.
+
+= 1.225.0 =
+
+= 1.224.0 =
+* Fix: an invalid promo code is now refused on every checkout (memberships, packs, drop-ins, family orders) instead of quietly charging full price.
+* New: a promo code used on something paid later (pay at the door, book now pay later, invoiced memberships) is held while the bill is open, counts once it's paid, and is released if the bill is cancelled or voided. Promo Codes shows N used · M on hold.
+
+= 1.223.0 =
+* New: promo codes when starting a membership from the booking form, when studio credit covers the class, and with "book now, pay later" (a pay-later code's use comes back if the booking is cancelled in time).
+* Fix: a promo code is counted as used only once the payment actually goes through, so an abandoned or declined card no longer uses up a code.
+
+= 1.222.0 =
+
+= 1.221.0 =
+* New: clients can add seats (guests or family members) to a class they're already booked into, from the booking form or My Account, paying with a class pack, studio credit or card.
+* Fix: buying an appointment bundle while booking keeps the bundle even when that time can't be booked (it used to be refunded automatically); a time already taken is caught before anything is charged.
+
+= 1.220.0 =
+* New: new promo codes work on all purchase types by default, and the Promo Codes screen lists codes limited to some purchases with a one-click "Make this code work on everything".
+* Fix: Promote This early-bird codes now work on a course or series as well as drop-in sessions (codes already sent out are switched over automatically).
+* Fix: in the package shop, a code limited to a different pack no longer shows a discount the purchase then drops.
+
+= 1.219.0 =
+* Fix: a client who buys a class pack while booking keeps the pack even when the class can't be booked (it used to be refunded and cancelled automatically). They see that the pack is ready and why the class wasn't booked.
+* Fix: a client who is already booked into a class is told so before paying for a pack-and-booking, and nothing is charged.
+* Fix: paying for a pack-and-class with studio credit left the credit's owner off the purchase record.
+
+= 1.218.0 =
+* New: promo codes work on courses and series. Enter one in the course's "Gift card or promo code" box to see the discount and the new total before paying.
+* New: "Courses & series" under a promo code's Applies To. Codes set to Everything already work on courses; codes with their own list need it ticked.
+* Fix: a promo code entered on a course used to be turned away, and the full price was charged.
+
 = 1.217.1 =
 * Changed: the WordPress Dashboard widget's styles now apply only inside the widget, and the app install prompt, push button and offline page load their scripts and styles the standard WordPress way.
 
@@ -284,33 +325,6 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 * Fixed: Gather Grove Managers no longer see Classes, Packages, Instructors, Locations, Rooms, Appointments and Waivers links that only led to "Sorry, you are not allowed to access this page." Those screens are for Studio Directors, Gather Grove Admins and site administrators.
 * Changed: the Gather Grove Booking menu is reordered: daily work first, then your catalog, then Waivers with Waiver Compliance right after it, then sales, Reports and Settings.
 * Changed: editing classes and the rest of the catalog now needs the Gather Grove catalog permission instead of WordPress's general "edit posts" permission. Site administrators keep full access. If an Editor or Author on your site used to edit classes, give them the Studio Director role.
-
-= 1.197.0 =
-* Fixed: a client who owns two or more packs of the same package now sees the total left across all of them on the booking form ("5 sessions remaining across 2 packs"), not just one pack's count. Before, someone with an old pack (1 left) and a new pack (3 left) was shown "1 left" and could not book a group of 3.
-* Fixed: a group booking can now use seats from more than one pack of the same package. Bookings always use the pack that expires first, then the oldest one.
-* Fixed: when a booking that used several packs is cancelled, each seat goes back to the pack it came from.
-* Changed: My Account shows packs of the same package on one card, with the total on top and each pack (bought date, seats left, expiry) listed underneath.
-* Fixed: the "sessions remaining" shown by the Package: Sessions Remaining widget tag, on the appointment booking form and in the "your pack expires soon" email now counts all of a client's packs of that package. The "you finished your package" email is no longer sent while the client still has another pack of the same package with sessions left.
-* New: in Clients → a client → Packages, click a pack's name to see its history: every booking that used it (class, date, who came, how many seats, whether they were returned), plus staff adjustments, with the balance after each line.
-
-= 1.196.0 =
-* New: your site's list of account names is hidden from visitors who are not logged in. WordPress normally publishes it, which hands password-guessers half of what they need. Logged-in editors are not affected.
-* New: after 10 failed logins from one address in 15 minutes, that address has to wait before trying again, on the WordPress login page and on the sign-in form. Someone who mistypes is never locked out for longer than 15 minutes. Both protections can be turned off (see the FAQ).
-* Fixed: a member caught by that limit is now told "Too many login attempts. Please wait a few minutes and try again." instead of being told their password is wrong.
-* Fixed: on sites behind Cloudflare, sign-in, sign-up and promo-code limits now count each visitor separately. Before, every visitor shared one count, so one person's failed attempts could block everyone.
-* Changed: bundled Gather Grove Core updated to 0.65.0.
-
-= 1.195.0 =
-* Fixed: opening a client's page under Clients no longer shows a critical error.
-* Fixed: the client dashboard no longer shows an error for a member whose membership or pack was set up before the site changed plans; their details show read-only.
-* Fixed: a booking request that can't go ahead is now refused before any account is created for the visitor.
-* Fixed: the class calendar no longer errors on a course left over from an earlier setup.
-* Changed: all your Gather Grove menus now sit together in the WordPress admin sidebar. On a site with other plugins (WooCommerce, Elementor, an SEO plugin) they used to be scattered between them. A menu-editor plugin can still rearrange them.
-* Changed: now requires WordPress 6.9 or later. The bundled Action Scheduler, which runs background tasks such as reminders and is shared across Gather Grove plugins, is updated to its current release, 4.2.0, and that release needs 6.9.
-* Changed: bundled Gather Grove Core updated to 0.64.6.
-
-= 1.194.1 =
-* Email delivery now shows when Postmark last reported back on each stream ("Last report: Delivered, 3 mins ago"), and puts a count on the Gather Grove menu if your site sent email more than 30 minutes ago and no report has come back.
 
 Older releases are listed in changelog.txt, included with the plugin and viewable at https://plugins.svn.wordpress.org/gather-grove-booking/trunk/changelog.txt
 

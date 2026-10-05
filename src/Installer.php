@@ -456,6 +456,7 @@ final class Installer {
 				applies_to VARCHAR(64) NOT NULL DEFAULT 'all',
 				uses_limit SMALLINT UNSIGNED NULL,
 				uses_count SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+				held_count SMALLINT UNSIGNED NOT NULL DEFAULT 0,
 				per_client_limit SMALLINT UNSIGNED NULL,
 				new_clients_only TINYINT(1) NOT NULL DEFAULT 0,
 				min_quantity SMALLINT UNSIGNED NOT NULL DEFAULT 1,
@@ -477,6 +478,11 @@ final class Installer {
 		// -----------------------------------------------------------------------
 		// {prefix}gg_promo_redemptions — per-redemption audit rows for promo codes.
 		// Used for per-client-limit enforcement (COUNT by promo + email).
+		// enrollment_id (1.218.0) links a redemption made on a whole-course
+		// enrollment (promo context 'courses'); NULL on every other rail.
+		// status (promo holds): held | redeemed | released — see
+		// Models\PromoRedemption. hold_reason says why a held row's money is
+		// still outstanding; held_at / released_at stamp the transitions.
 		// -----------------------------------------------------------------------
 		dbDelta(
 			"CREATE TABLE " . DbTables::promo_redemptions() . " (
@@ -486,9 +492,18 @@ final class Installer {
 				email VARCHAR(200) NOT NULL DEFAULT '',
 				booking_id BIGINT UNSIGNED NULL,
 				client_package_id BIGINT UNSIGNED NULL,
+				enrollment_id BIGINT UNSIGNED NULL,
 				redeemed_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+				status VARCHAR(10) NOT NULL DEFAULT 'redeemed',
+				hold_reason VARCHAR(20) NULL,
+				held_at DATETIME NULL,
+				released_at DATETIME NULL,
 				PRIMARY KEY  (id),
 				KEY idx_promo (promo_code_id),
+				KEY idx_enrollment (enrollment_id),
+				KEY idx_booking (booking_id),
+				KEY idx_client_package (client_package_id),
+				KEY idx_status (status),
 				KEY idx_email (email),
 				KEY idx_promo_email (promo_code_id, email)
 			) ENGINE=InnoDB {$charset_collate};"

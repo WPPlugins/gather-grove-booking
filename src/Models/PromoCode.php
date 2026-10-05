@@ -95,11 +95,19 @@ final class PromoCode {
 
 	/**
 	 * The purchase types a code can be limited to, in canonical storage order.
-	 * Each is also a validate() context. Course enrollments ride these too: a
-	 * course-access package (CourseCheckout) validates as 'packages', and an
-	 * enrollment-mode class booked on the booking form validates as 'dropin'.
+	 * Each is also a validate() context.
+	 *
+	 * 'courses' (1.218.0) is a whole-course enrollment bought on the course
+	 * panel (EnrollmentsController::purchase(), POST /enrollments/purchase).
+	 * It was appended LAST so every stored set keeps its canonical order, and
+	 * it needs no data migration: a code saved as 'all' admits it at once
+	 * (applies_to_context()), while a code saved with an explicit set
+	 * ("dropin,packages") does not silently gain it — the studio ticks
+	 * Courses on that code to opt in. A course-access package (CourseCheckout)
+	 * still validates as 'packages'; a single drop-in session on a course
+	 * that allows them (rule 155) is still a 'dropin'.
 	 */
-	public const TYPES = [ 'dropin', 'packages', 'memberships', 'appointments' ];
+	public const TYPES = [ 'dropin', 'packages', 'memberships', 'appointments', 'courses' ];
 
 	/**
 	 * Parses a stored / posted applies_to value into its purchase types — the
@@ -146,7 +154,7 @@ final class PromoCode {
 	 * 'all' admits every context; otherwise the context must be in the set.
 	 *
 	 * @param mixed  $applies_to Stored string, array, or a promo row object.
-	 * @param string $context    'dropin' | 'packages' | 'memberships' | 'appointments'.
+	 * @param string $context    'dropin' | 'packages' | 'memberships' | 'appointments' | 'courses'.
 	 */
 	public static function applies_to_context( mixed $applies_to, string $context ): bool {
 		$types = self::applies_to_types( $applies_to );
@@ -419,7 +427,9 @@ final class PromoCode {
 
 	/**
 	 * Increments the usage counter for a promo code — atomically, and only
-	 * while the code is still under its uses_limit (audit B11).
+	 * while the code is still under its uses_limit (audit B11). Uses on hold
+	 * (reserve_hold()) count toward the limit too, so a paid buyer cannot take
+	 * a slot an outstanding invoice is holding.
 	 *
 	 * validate() is a check; the Stripe round-trip sits between it and this
 	 * act, so N concurrent redemptions of a uses_limit=1 code all passed the
@@ -439,8 +449,81 @@ final class PromoCode {
 				"UPDATE %i
 				 SET uses_count = uses_count + 1
 				 WHERE id = %d
-				   AND ( uses_limit IS NULL OR uses_count < uses_limit )",
+				   AND ( uses_limit IS NULL OR uses_count + held_count < uses_limit )",
 				$table,
+				$id
+			)
+		);
+
+		return false !== $affected && $affected > 0;
+	}
+
+	/**
+	 * Takes one of the code's uses ON HOLD (promo holds) — for money
+	 * not yet collected: an invoiced membership, a pay-at-the-door booking, a
+	 * "book now, pay later" booking against studio credit.
+	 *
+	 * A hold takes a slot under uses_limit exactly as a use does (the WHERE
+	 * counts uses + holds), so a limited code cannot be oversold while bills
+	 * are out, but it is not a use: uses_count — what the admin list and
+	 * Reports call "used" — moves only when the bill is paid
+	 * (convert_hold()). Atomic in the UPDATE, like increment_uses().
+	 *
+	 * @return bool True when the hold was taken; false at the limit.
+	 */
+	public static function reserve_hold( int $id ): bool {
+		global $wpdb;
+
+		$affected = $wpdb->query(
+			$wpdb->prepare(
+				"UPDATE %i
+				 SET held_count = held_count + 1
+				 WHERE id = %d
+				   AND ( uses_limit IS NULL OR uses_count + held_count < uses_limit )",
+				DbTables::promo_codes(),
+				$id
+			)
+		);
+
+		return false !== $affected && $affected > 0;
+	}
+
+	/**
+	 * A held use became a real one: the bill was paid. The slot moves from
+	 * held_count to uses_count — never re-checked against uses_limit, since
+	 * the hold already owns it.
+	 */
+	public static function convert_hold( int $id ): bool {
+		global $wpdb;
+
+		$affected = $wpdb->query(
+			$wpdb->prepare(
+				"UPDATE %i
+				 SET held_count = IF( held_count > 0, held_count - 1, 0 ),
+				     uses_count = uses_count + 1
+				 WHERE id = %d",
+				DbTables::promo_codes(),
+				$id
+			)
+		);
+
+		return false !== $affected && $affected > 0;
+	}
+
+	/**
+	 * A held use was given back without ever being paid (the bill was
+	 * voided, the booking cancelled). Floored at zero.
+	 */
+	public static function drop_hold( int $id ): bool {
+		global $wpdb;
+
+		$affected = $wpdb->query(
+			$wpdb->prepare(
+				"UPDATE %i
+				 SET held_count = held_count - 1
+				 WHERE id = %d
+				   AND held_count > 0",
+				DbTables::promo_codes(),
 				$id
 			)
 		);

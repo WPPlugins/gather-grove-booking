@@ -167,6 +167,8 @@ final class FundingSourceService {
 			'can_use'           => true,
 			'covers'            => true,
 			'card_due'          => (float) $portions['card'],
+			// The credit itself (1.223.0) — the booking JS re-splits after a code.
+			'balance'           => round( (float) $balance, 2 ),
 		];
 	}
 
@@ -218,6 +220,9 @@ final class FundingSourceService {
 			// Covers the whole price from real credit — the only balance option
 			// the form may pick by default (never "book now, pay later").
 			'covers'            => $has_full,
+			// The credit itself (1.223.0) — the booking JS shows how it pays a
+			// discounted total, or what is still owed (book now, pay later).
+			'balance'           => round( $balance, 2 ),
 		];
 	}
 

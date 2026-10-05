@@ -254,6 +254,68 @@ final class CancellationRefund {
 	}
 
 	/**
+	 * One answer for several refund() results — a booking whose added seats
+	 * (rule 182) each returned their own share. Amounts add up per
+	 * destination; the message names the total. A card part wins the status
+	 * when both moved (the client must know a card refund is coming); an
+	 * error anywhere is reported as an error.
+	 *
+	 * @param list<array{status:string, amount:float, destination:string, message:string}> $results
+	 *
+	 * @return array{status:string, amount:float, destination:string, message:string}
+	 */
+	public static function combine( array $results ): array {
+		$card   = 0.0;
+		$credit = 0.0;
+		$error  = null;
+		foreach ( $results as $r ) {
+			$status = (string) ( $r['status'] ?? 'none' );
+			if ( 'refunded' === $status ) {
+				$card += (float) $r['amount'];
+			} elseif ( 'credited' === $status ) {
+				$credit += (float) $r['amount'];
+			} elseif ( 'error' === $status ) {
+				$error = $r;
+			}
+		}
+
+		$parts = [];
+		if ( $card > 0 ) {
+			$parts[] = sprintf(
+				/* translators: %s: amount refunded to the card */
+				__( '%s refunded to your card (it can take 5–10 business days to appear).', 'gather-grove-booking' ),
+				CurrencyHelper::format( $card )
+			);
+		}
+		if ( $credit > 0 ) {
+			$parts[] = sprintf(
+				/* translators: %s: amount returned as studio credit */
+				__( '%s returned to your studio credit.', 'gather-grove-booking' ),
+				CurrencyHelper::format( $credit )
+			);
+		}
+
+		if ( null !== $error ) {
+			return [
+				'status'      => 'error',
+				'amount'      => round( $card + $credit, 2 ),
+				'destination' => (string) ( $error['destination'] ?? self::TO_CARD ),
+				'message'     => implode( ' ', $parts ),
+			];
+		}
+		if ( [] === $parts ) {
+			return [ 'status' => 'none', 'amount' => 0.0, 'destination' => self::client_cancel_destination(), 'message' => '' ];
+		}
+
+		return [
+			'status'      => $card > 0 ? 'refunded' : 'credited',
+			'amount'      => round( $card + $credit, 2 ),
+			'destination' => $card > 0 ? self::TO_CARD : self::TO_CREDIT,
+			'message'     => implode( ' ', $parts ),
+		];
+	}
+
+	/**
 	 * What a client sees before they cancel — the confirm prompt on My
 	 * Account. Says honestly whether this is a late cancel and where their
 	 * money or session goes.
@@ -270,18 +332,19 @@ final class CancellationRefund {
 			);
 		}
 
-		$txn = self::card_payment( $booking );
-		if ( null !== $txn ) {
+		$txn    = self::card_payment( $booking );
+		$amount = ( null !== $txn ? (float) $txn->amount : 0.0 ) + self::added_seats_card_total( (int) ( $booking->id ?? 0 ) );
+		if ( $amount > 0 ) {
 			return self::TO_CARD === self::client_cancel_destination()
 				? sprintf(
 					/* translators: %s: amount */
 					__( 'Cancel this booking? Your %s will be refunded to your card.', 'gather-grove-booking' ),
-					CurrencyHelper::format( (float) $txn->amount )
+					CurrencyHelper::format( $amount )
 				)
 				: sprintf(
 					/* translators: %s: amount */
 					__( 'Cancel this booking? Your %s will be returned as studio credit for your next class.', 'gather-grove-booking' ),
-					CurrencyHelper::format( (float) $txn->amount )
+					CurrencyHelper::format( $amount )
 				);
 		}
 
@@ -304,10 +367,17 @@ final class CancellationRefund {
 			return $none;
 		}
 
+		// The booking and the seats added to it later (rule 182), which carry
+		// their own payments: the email about a cancelled booking states the
+		// whole booking's money. Original guest seats hold none, so they add 0.
 		$refund = (float) $wpdb->get_var(
 			$wpdb->prepare(
-				"SELECT COALESCE( SUM( amount ), 0 ) FROM %i WHERE booking_id = %d AND type = 'refund' AND status = 'completed'",
+				"SELECT COALESCE( SUM( amount ), 0 ) FROM %i
+				 WHERE type = 'refund' AND status = 'completed'
+				   AND ( booking_id = %d OR booking_id IN ( SELECT id FROM %i WHERE parent_booking_id = %d ) )",
 				DbTables::transactions(),
+				$booking_id,
+				DbTables::bookings(),
 				$booking_id
 			)
 		);
@@ -318,9 +388,12 @@ final class CancellationRefund {
 		$credit = (float) $wpdb->get_var(
 			$wpdb->prepare(
 				"SELECT COALESCE( SUM( amount ), 0 ) FROM %i
-				 WHERE booking_id = %d AND type = 'balance_credit' AND status = 'completed'
+				 WHERE type = 'balance_credit' AND status = 'completed'
+				   AND ( booking_id = %d OR booking_id IN ( SELECT id FROM %i WHERE parent_booking_id = %d ) )
 				   AND JSON_UNQUOTE( JSON_EXTRACT( meta, '$.source' ) ) = 'cancel_refund'",
 				DbTables::transactions(),
+				$booking_id,
+				DbTables::bookings(),
 				$booking_id
 			)
 		);
@@ -329,6 +402,35 @@ final class CancellationRefund {
 		}
 
 		return $none;
+	}
+
+	/**
+	 * Card money still sitting on the seats added to a booking (rule 182) —
+	 * each carries its own share of the card charge. 0 when none.
+	 */
+	public static function added_seats_card_total( int $booking_id ): float {
+		global $wpdb;
+
+		if ( $booking_id <= 0 ) {
+			return 0.0;
+		}
+
+		return round( (float) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COALESCE( SUM( t.amount ), 0 )
+				 FROM %i t
+				 INNER JOIN %i b ON b.id = t.booking_id
+				 WHERE b.parent_booking_id = %d
+				   AND b.status IN ( 'confirmed', 'pending_approval' )
+				   AND b.payment_method IN ( 'stripe', 'balance_and_card' )
+				   AND b.payment_status IN ( 'completed', 'paid' )
+				   AND t.type = 'booking_payment'
+				   AND t.status = 'completed'",
+				DbTables::transactions(),
+				DbTables::bookings(),
+				$booking_id
+			)
+		), 2 );
 	}
 
 	/** Puts payment_status back when a claimed refund could not complete. */

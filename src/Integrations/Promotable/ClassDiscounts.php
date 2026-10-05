@@ -4,12 +4,15 @@
  *
  * A promotion's early-bird code is an ordinary Booking promo code made with
  * {@see PromoCode::create()}: `{PREFIX}-{SLUG6}-{4 digits}` (shown upper-case,
- * stored lower-case like every code), `applies_to` = `dropin` — the purchase
- * type a class checkout validates as, enrollment-mode classes included
- * (rule 170) — limited to the one class through the unified targeting shape
+ * stored lower-case like every code), `applies_to` = `dropin,courses`
+ * ({@see PromotionCodes::APPLIES_TO}: the two ways one class is sold — a
+ * drop-in session and a whole-course enrollment; never packs or memberships,
+ * rule 170) — limited to the one class through the unified targeting shape
  * `{include:{class_ids:[id]}}`, one use per person, active, expiring at the
- * promotion's UTC deadline. It then shows up (and can be edited or switched
- * off) on Booking → Promo Codes like any other code.
+ * promotion's UTC deadline. Codes made before courses took codes were
+ * `dropin` only; the Upgrader widens them once
+ * ({@see PromotionCodes::widen_existing()}). It then shows up (and can be
+ * edited or switched off) on Booking → Promo Codes like any other code.
  *
  * no plan guard here; {@see ClassPromotable::discounts()} always answers.
  *
@@ -86,7 +89,7 @@ final class ClassDiscounts implements PromotableDiscounts, PromotableDiscountUpd
 				'code'             => $code,
 				'type'             => $kind,
 				'amount'           => $amount,
-				'applies_to'       => [ 'dropin' ],
+				'applies_to'       => PromotionCodes::APPLIES_TO,
 				'uses_limit'       => $uses_limit,
 				'per_client_limit' => $per_person,
 				'expires_at'       => $expires_at,
@@ -174,46 +177,11 @@ final class ClassDiscounts implements PromotableDiscounts, PromotableDiscountUpd
 	}
 
 	/**
-	 * Whether a promo code row is one {@see create()} made: the
-	 * `{PREFIX}-{SLUG6}-{NNNN}` shape, `applies_to` exactly `dropin`, and
-	 * restricted to exactly one class (and nothing else).
+	 * Whether a promo code row is one {@see create()} made — see
+	 * {@see PromotionCodes::is_promotion_code()}, which holds the shape.
 	 */
 	public static function is_promotion_code( object $row ): bool {
-		if ( 1 !== preg_match( '/^[a-z0-9]{1,12}-[a-z0-9]{1,6}-\d{4}$/', (string) ( $row->code ?? '' ) ) ) {
-			return false;
-		}
-		if ( 'dropin' !== (string) ( $row->applies_to ?? '' ) ) {
-			return false;
-		}
-		// Empty keys an admin re-save may add (`exclude: {}`, `category_ids: []`)
-		// do not change what the code covers.
-		$restrictions = self::without_empties( json_decode( (string) ( $row->restrictions ?? '' ), true ) );
-		if ( ! is_array( $restrictions ) || [ 'include' ] !== array_keys( $restrictions ) || [ 'class_ids' ] !== array_keys( (array) $restrictions['include'] ) ) {
-			return false;
-		}
-		$ids = $restrictions['include']['class_ids'];
-		return is_array( $ids ) && 1 === count( $ids ) && 'ggrove_class' === get_post_type( (int) reset( $ids ) );
-	}
-
-	/**
-	 * A decoded JSON value with empty arrays / strings / nulls removed, recursively.
-	 *
-	 * @param mixed $value Decoded JSON.
-	 * @return mixed
-	 */
-	private static function without_empties( $value ) {
-		if ( ! is_array( $value ) ) {
-			return $value;
-		}
-		$out = [];
-		foreach ( $value as $key => $item ) {
-			$item = self::without_empties( $item );
-			if ( null === $item || '' === $item || [] === $item ) {
-				continue;
-			}
-			$out[ $key ] = $item;
-		}
-		return $out;
+		return PromotionCodes::is_promotion_code( $row );
 	}
 
 	/**

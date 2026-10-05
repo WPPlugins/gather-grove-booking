@@ -319,46 +319,24 @@ final class BookingService {
 			return $this->error_result( __( 'Group size must be at least 1.', 'gather-grove-booking' ) );
 		}
 
-		// Validate session exists, is scheduled, and starts in the future.
+		// Validate session exists, is scheduled, starts in the future and is
+		// still open for registration; then the Step 2 duplicate check. Both
+		// live in session_refusal() so a pre-charge caller (purchase-and-book,
+		// 1.219.0) asks the SAME questions before any money moves.
 		$preflight = Session::find( $session_id );
-
-		if ( null === $preflight ) {
-			return $this->error_result( __( 'Session not found.', 'gather-grove-booking' ) );
-		}
-
-		if ( 'scheduled' !== $preflight->status
-			&& ! ( $allow_completed && 'completed' === $preflight->status )
-		) {
-			return $this->error_result( __( 'This session is not available for booking.', 'gather-grove-booking' ) );
-		}
-
-		if ( ! $bypass_started && strtotime( $preflight->start_datetime ) <= time() ) {
-			return $this->error_result( __( 'This session has already started or passed.', 'gather-grove-booking' ) );
-		}
-
-		// Registration-close cutoff (global default → per-class override, anchored
-		// to this session's start; see RegistrationWindow). Admin/front-desk
-		// walk-in flows pass bypass_registration_window to register late in person.
-		if ( ! $bypass_reg_window
-			&& (int) ( $preflight->class_id ?? 0 ) > 0
-			&& ! \GatherGrove\Booking\Services\RegistrationWindow::is_open( (int) $preflight->class_id, (string) $preflight->start_datetime )
-		) {
-			return $this->error_result(
-				__( 'Registration for this session has closed.', 'gather-grove-booking' ),
-				'registration_closed'
-			);
-		}
-
-		// -----------------------------------------------------------------------
-		// Step 2 — Duplicate booking check (non-locking read).
-		// -----------------------------------------------------------------------
-
-		if ( null !== $client_id && Booking::exists_for_session_and_client( $session_id, $client_id ) ) {
-			return $this->error_result( __( 'You are already booked for this session.', 'gather-grove-booking' ) );
-		}
-
-		if ( null === $client_id && '' !== $guest_email && Booking::exists_for_session_and_email( $session_id, $guest_email ) ) {
-			return $this->error_result( __( 'You are already booked for this session.', 'gather-grove-booking' ) );
+		$refusal   = $this->session_refusal(
+			$session_id,
+			$preflight,
+			$client_id,
+			$guest_email,
+			[
+				'allow_completed_session'    => $allow_completed,
+				'bypass_started_gate'        => $bypass_started,
+				'bypass_registration_window' => $bypass_reg_window,
+			]
+		);
+		if ( null !== $refusal ) {
+			return $refusal;
 		}
 
 		// -----------------------------------------------------------------------
@@ -395,7 +373,7 @@ final class BookingService {
 			] );
 			// It actually paid (webhook late) — that IS their booking.
 			if ( StalePendingReleaser::SETTLED === $outcome ) {
-				return $this->error_result( __( 'You are already booked for this session.', 'gather-grove-booking' ) );
+				return $this->error_result( __( 'You are already booked for this session.', 'gather-grove-booking' ), 'already_booked' );
 			}
 		}
 
@@ -407,30 +385,9 @@ final class BookingService {
 		// its payment, so it counts.
 		// -----------------------------------------------------------------------
 
-		if ( null !== $client_id ) {
-			$overlap = $wpdb->get_var(
-				$wpdb->prepare(
-					"SELECT COUNT(*)
-					 FROM %i b
-					 INNER JOIN %i s
-					   ON b.session_id = s.id
-					 WHERE b.client_id  = %d
-					   AND b.status IN ( 'confirmed', 'pending_approval' )
-					   AND b.session_id != %d
-					   AND s.start_datetime < %s
-					   AND s.end_datetime   > %s",
-					DbTables::bookings(),
-					DbTables::sessions(),
-					$client_id,
-					$session_id,
-					$preflight->end_datetime,
-					$preflight->start_datetime
-				)
-			);
-
-			if ( (int) $overlap > 0 ) {
-				return $this->error_result( __( 'You already have something booked at this time.', 'gather-grove-booking' ) );
-			}
+		$overlap_refusal = $this->overlap_refusal( $session_id, $preflight, $client_id );
+		if ( null !== $overlap_refusal ) {
+			return $overlap_refusal;
 		}
 
 		// -----------------------------------------------------------------------
@@ -737,7 +694,7 @@ final class BookingService {
 				);
 				if ( $dup > 0 ) {
 					$wpdb->query( 'ROLLBACK' );
-					return $this->error_result( __( 'You are already booked for this session.', 'gather-grove-booking' ) );
+					return $this->error_result( __( 'You are already booked for this session.', 'gather-grove-booking' ), 'already_booked' );
 				}
 			} elseif ( '' !== $guest_email ) {
 				$dup = (int) $wpdb->get_var(
@@ -757,7 +714,7 @@ final class BookingService {
 				);
 				if ( $dup > 0 ) {
 					$wpdb->query( 'ROLLBACK' );
-					return $this->error_result( __( 'You are already booked for this session.', 'gather-grove-booking' ) );
+					return $this->error_result( __( 'You are already booked for this session.', 'gather-grove-booking' ), 'already_booked' );
 				}
 			}
 
@@ -1348,6 +1305,13 @@ final class BookingService {
 		// suppressor transients, etc. hook here regardless of payment outcome).
 		do_action( 'gather_grove_booking_confirmed', $booking_id, $session_id, $client_id ?? 0 );
 
+		// Each named guest's seat exists too (rule 182 follow-up): the same
+		// per-seat event, so the lobby roster, caches and the ecosystem bridge
+		// see the person in it. It settles with the parent (SeatEvents).
+		foreach ( $guest_seats as $seat ) {
+			SeatEvents::held( (int) $seat['booking_id'], $session_id, (int) $seat['client_id'] );
+		}
+
 		// Approval workflow (rule 125): pending_approval bookings DO settle
 		// payment normally (caller's payment_status reflects that) but the
 		// client-facing confirmation email is deferred — payment_confirmed
@@ -1558,6 +1522,16 @@ final class BookingService {
 
 		$session_id = (int) $booking->session_id;
 
+		// Seats added to this booking later (rule 182) carry their OWN payment
+		// (a card share, a credit debit, a pack draw) — unlike an original
+		// guest seat, whose money sits on this row. Read them before the
+		// cascade so their money can be returned the same way this row's is.
+		$paid_children = empty( $booking->parent_booking_id ) ? $this->paid_children( $booking_id ) : [];
+		// Every seat the cascade below releases fires its own cancel event
+		// afterwards (SeatEvents::released()) — each one fired its own
+		// booking_confirmed when it was written.
+		$cascaded_seats = empty( $booking->parent_booking_id ) ? $this->live_children( $booking_id ) : [];
+
 		try {
 
 			$wpdb->query( 'START TRANSACTION' );
@@ -1608,8 +1582,9 @@ final class BookingService {
 				// Cancelling the buyer's (parent) booking: named guests can't
 				// attend a booking that no longer exists — cascade the child
 				// rows. Status-only: the parent's group_size restore below
-				// returns EVERY seat, and no per-child cancellation action
-				// fires (the buyer's own notification covers the group; the
+				// returns EVERY seat. Each child then fires its own silent
+				// cancel event after the parent's (SeatEvents::released() —
+				// the buyer's own notification covers the group; the
 				// waitlist promotes off the parent's freed seats).
 				// Children inherit the parent's terminal status so a late cancel
 				// doesn't leave the group half-cancelled / half-late-cancelled.
@@ -1688,16 +1663,42 @@ final class BookingService {
 		// payment back to the studio's chosen destination — studio credit by
 		// default, or the card. A late cancel keeps it (rule 156). Idempotent:
 		// a booking the admin Refund button already refunded is skipped.
+		$refunds = [];
 		if ( ! $is_late ) {
-			CancellationRefund::refund(
-				$booking,
-				CancellationRefund::client_cancel_destination(),
-				sprintf(
-					/* translators: %d: booking ID */
-					__( 'Booking #%d cancelled in time — payment returned', 'gather-grove-booking' ),
-					$booking_id
-				)
-			);
+			$refunds = [
+				CancellationRefund::refund(
+					$booking,
+					CancellationRefund::client_cancel_destination(),
+					sprintf(
+						/* translators: %d: booking ID */
+						__( 'Booking #%d cancelled in time — payment returned', 'gather-grove-booking' ),
+						$booking_id
+					)
+				),
+			];
+		}
+
+		// Rule 182: every added seat cascaded above gets back what it paid,
+		// by the same rules as this booking (a late cancel keeps it all).
+		foreach ( $paid_children as $child ) {
+			$this->restore_entitlements( $child, [ 'is_late' => $is_late ] );
+			if ( ! $is_late ) {
+				$refunds[] = CancellationRefund::refund(
+					$child,
+					CancellationRefund::client_cancel_destination(),
+					sprintf(
+						/* translators: 1: seat booking ID, 2: booking ID */
+						__( 'Added seat #%1$d on booking #%2$d cancelled in time — payment returned', 'gather-grove-booking' ),
+						(int) $child->id,
+						$booking_id
+					)
+				);
+			}
+		}
+		if ( ! $is_late && count( $refunds ) > 1 ) {
+			// What the client is told is the whole booking's money, not the
+			// last seat's.
+			CancellationRefund::$last = CancellationRefund::combine( $refunds );
 		}
 
 		// Post-commit: fire the cancellation action (NotificationService hooks
@@ -1711,6 +1712,7 @@ final class BookingService {
 			$booking_id,
 			$reason
 		);
+		SeatEvents::released( $cascaded_seats, $reason, $is_late );
 
 		// Bundle-handshakes §2.8 activity stream — `session.cancelled`.
 		// Actor = the current WP user (admin/member/instructor); 0 for
@@ -1949,8 +1951,10 @@ final class BookingService {
 		// Marked paid, yet nothing refundable ran (cash, check, an alt payment,
 		// a card payment with no refundable row): staff must refund by hand —
 		// flagged like a failed card refund (1.202.0).
+		// An original guest seat's money is its parent's ('group'); a seat
+		// added later (rule 182) carries its own, so it is flagged the same.
 		if ( [] === $outcomes
-			&& (int) ( $booking->parent_booking_id ?? 0 ) <= 0
+			&& ( (int) ( $booking->parent_booking_id ?? 0 ) <= 0 || AddSeats::INCLUDED_METHOD !== (string) ( $booking->payment_method ?? '' ) )
 			&& 'manual' === SessionCancelNotifier::nothing_moved_kind( [
 				'payment_method' => (string) ( $booking->payment_method ?? '' ),
 				'payment_status' => (string) ( $booking->payment_status ?? '' ),
@@ -1997,8 +2001,11 @@ final class BookingService {
 	 *   - is_late (bool, default false) — rule 156: a late cancel forfeits
 	 *     the credit, keeps the invoice collectable and keeps the pack debit.
 	 *   - release_promo (bool|null, default null) — null = only when the
-	 *     booking was never paid (payment_status 'pending'); a paid booking's
-	 *     redemption is released by whichever path returns the money.
+	 *     booking was never paid (payment_status 'pending' / 'failed' / pay at
+	 *     the door 'unpaid'); a paid booking's redemption is released by
+	 *     whichever path returns the money — including the credit return
+	 *     below for a booking paid wholly from studio credit (or booked now,
+	 *     pay later against it).
 	 *   - refund_balance (bool) — accepted for compatibility; since 1.183.0
 	 *     studio credit is ALWAYS returned on a non-late retirement.
 	 *   - balance_reason (string) — ledger description for that credit.
@@ -2015,7 +2022,7 @@ final class BookingService {
 		$payment_method = (string) ( $booking->payment_method ?? '' );
 		$release_promo  = array_key_exists( 'release_promo', $opts ) && null !== $opts['release_promo']
 			? (bool) $opts['release_promo']
-			: in_array( $payment_status, [ 'pending', PayAtDoor::STATUS ], true );
+			: in_array( $payment_status, [ 'pending', 'failed', PayAtDoor::STATUS ], true );
 
 		$result = [
 			'promo_released'   => 0,
@@ -2105,6 +2112,19 @@ final class BookingService {
 			);
 			$result['balance_refunded'] = $returned['amount'] > 0;
 			$result['balance_amount']   = round( (float) $returned['amount'], 2 );
+		}
+
+		// A booking paid wholly from studio credit — or booked now, pay later
+		// against it — whose credit just went back was never paid for: hand
+		// its code back too, exactly as a card refund does (CancellationRefund).
+		// A split credit + card booking keeps it here; its card refund path
+		// releases it. Unless the caller decided explicitly (release_promo).
+		if ( $result['balance_refunded']
+			&& 'balance' === $payment_method
+			&& ! $release_promo
+			&& ! ( array_key_exists( 'release_promo', $opts ) && false === $opts['release_promo'] )
+		) {
+			$result['promo_released'] = PromoCodeService::release_for_booking( $booking_id );
 		}
 
 		return $result;
@@ -2351,6 +2371,211 @@ final class BookingService {
 		);
 
 		return $results ?: [];
+	}
+
+	/**
+	 * Every live child seat of a booking — original guest seats and added
+	 * ones — as the parent's cancel is about to cascade them.
+	 *
+	 * @return list<object> Rows with id, session_id, client_id.
+	 */
+	private function live_children( int $booking_id ): array {
+		global $wpdb;
+
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT id, session_id, client_id FROM %i
+				 WHERE parent_booking_id = %d
+				   AND status IN ( 'confirmed', 'pending_approval' )",
+				DbTables::bookings(),
+				$booking_id
+			)
+		);
+
+		return is_array( $rows ) ? $rows : [];
+	}
+
+	/**
+	 * The class type an added seat's session credit is drawn for (rule 182) —
+	 * the same term create_booking() draws a booking's credit for.
+	 *
+	 * @param object $session A gg_sessions row (class_id / service_id).
+	 */
+	public function session_class_type_id( object $session ): int {
+		return $this->resolve_session_class_type_id( $session );
+	}
+
+	/**
+	 * The live child rows of a booking that carry their own payment — seats
+	 * added after the booking was made (rule 182). An original guest seat
+	 * (payment_method 'group') holds no money and is not one of them.
+	 *
+	 * @return object[] Full booking rows.
+	 */
+	private function paid_children( int $booking_id ): array {
+		global $wpdb;
+
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT * FROM %i
+				 WHERE parent_booking_id = %d
+				   AND status IN ( 'confirmed', 'pending_approval' )
+				   AND COALESCE( payment_method, '' ) NOT IN ( '', %s )",
+				DbTables::bookings(),
+				$booking_id,
+				AddSeats::INCLUDED_METHOD
+			)
+		);
+
+		return is_array( $rows ) ? $rows : [];
+	}
+
+	// ---------------------------------------------------------------------------
+	// Pre-charge checks (1.219.0)
+	// ---------------------------------------------------------------------------
+
+	/**
+	 * Would create_booking() turn this person away from this session no
+	 * matter how they pay?
+	 *
+	 * Asks exactly the questions create_booking() asks before it looks at
+	 * money — the session is scheduled, has not started, is still open for
+	 * registration, the person is not already booked on it, and they have
+	 * nothing else booked at the same time — through the same helpers, so
+	 * the two can never disagree. A rail that takes money BEFORE it books
+	 * (purchase-and-book) calls this first: a refusal here means nothing has
+	 * been charged and nothing has been created.
+	 *
+	 * Read-only. It does not lock, so create_booking() still re-checks under
+	 * the session lock — a race between this answer and the booking is
+	 * possible and the booking stays the authority.
+	 *
+	 * Pass a null client to ask only the questions that do not depend on who
+	 * is booking (a guest whose account does not exist yet).
+	 *
+	 * @return array{status: string, booking_id: int, message: string, error_code: string, data: array<string, mixed>}|null
+	 *         Null when nothing here refuses; otherwise create_booking()'s own
+	 *         error shape, with error_code set (e.g. 'already_booked').
+	 */
+	public function preflight( int $session_id, ?int $client_id, string $guest_email = '' ): ?array {
+		if ( $session_id <= 0 ) {
+			return $this->error_result( __( 'Invalid session ID.', 'gather-grove-booking' ), 'session_unavailable' );
+		}
+		$session = Session::find( $session_id );
+		$client  = null !== $client_id && $client_id > 0 ? $client_id : null;
+
+		return $this->session_refusal( $session_id, $session, $client, $guest_email, [] )
+			?? $this->overlap_refusal( $session_id, $session, $client );
+	}
+
+	/**
+	 * Would this person be turned away for having something else booked in
+	 * this window? The Step 2b overlap question, asked for a time span rather
+	 * than a session — an appointment slot often has no session row until it
+	 * is booked. Same helper create_booking() uses, so the two cannot drift.
+	 * `$session_id` (when the slot's session already exists) is left out of
+	 * the comparison, exactly as create_booking() leaves out its own session.
+	 *
+	 * @return array{status: string, booking_id: int, message: string, error_code: string, data: array<string, mixed>}|null
+	 */
+	public function window_refusal( int $client_id, string $start_utc, string $end_utc, int $session_id = 0 ): ?array {
+		if ( $client_id <= 0 || '' === $start_utc || '' === $end_utc ) {
+			return null;
+		}
+		return $this->overlap_refusal(
+			$session_id,
+			(object) [ 'start_datetime' => $start_utc, 'end_datetime' => $end_utc ],
+			$client_id
+		);
+	}
+
+	/**
+	 * The session-level refusals and the Step 2 duplicate check, shared by
+	 * create_booking() and preflight(). Bypass flags are the create_booking()
+	 * args of the same names (server-side only).
+	 *
+	 * @param array<string, bool> $bypass allow_completed_session, bypass_started_gate, bypass_registration_window.
+	 */
+	private function session_refusal( int $session_id, ?object $session, ?int $client_id, string $guest_email, array $bypass ): ?array {
+		if ( null === $session ) {
+			return $this->error_result( __( 'Session not found.', 'gather-grove-booking' ), 'session_unavailable' );
+		}
+
+		if ( 'scheduled' !== $session->status
+			&& ! ( ! empty( $bypass['allow_completed_session'] ) && 'completed' === $session->status )
+		) {
+			return $this->error_result( __( 'This session is not available for booking.', 'gather-grove-booking' ), 'session_unavailable' );
+		}
+
+		if ( empty( $bypass['bypass_started_gate'] ) && strtotime( $session->start_datetime ) <= time() ) {
+			return $this->error_result( __( 'This session has already started or passed.', 'gather-grove-booking' ), 'session_started' );
+		}
+
+		// Registration-close cutoff (global default → per-class override, anchored
+		// to this session's start; see RegistrationWindow). Admin/front-desk
+		// walk-in flows pass bypass_registration_window to register late in person.
+		if ( empty( $bypass['bypass_registration_window'] )
+			&& (int) ( $session->class_id ?? 0 ) > 0
+			&& ! \GatherGrove\Booking\Services\RegistrationWindow::is_open( (int) $session->class_id, (string) $session->start_datetime )
+		) {
+			return $this->error_result(
+				__( 'Registration for this session has closed.', 'gather-grove-booking' ),
+				'registration_closed'
+			);
+		}
+
+		// Step 2 — Duplicate booking check (non-locking read). The locking
+		// re-check is Step 4c, inside the transaction.
+		if ( null !== $client_id && Booking::exists_for_session_and_client( $session_id, $client_id ) ) {
+			return $this->error_result( __( 'You are already booked for this session.', 'gather-grove-booking' ), 'already_booked' );
+		}
+
+		if ( null === $client_id && '' !== $guest_email && Booking::exists_for_session_and_email( $session_id, $guest_email ) ) {
+			return $this->error_result( __( 'You are already booked for this session.', 'gather-grove-booking' ), 'already_booked' );
+		}
+
+		return null;
+	}
+
+	/**
+	 * Step 2b — Time overlap check, shared by create_booking() and
+	 * preflight(). Prevents a logged-in client from booking two sessions that
+	 * overlap in time. Guest bookings are not checked — we don't have reliable
+	 * identity across guest bookings. A booking awaiting approval holds its
+	 * seat and its payment, so it counts.
+	 */
+	private function overlap_refusal( int $session_id, ?object $session, ?int $client_id ): ?array {
+		global $wpdb;
+
+		if ( null === $client_id || null === $session ) {
+			return null;
+		}
+
+		$overlap = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COUNT(*)
+				 FROM %i b
+				 INNER JOIN %i s
+				   ON b.session_id = s.id
+				 WHERE b.client_id  = %d
+				   AND b.status IN ( 'confirmed', 'pending_approval' )
+				   AND b.session_id != %d
+				   AND s.start_datetime < %s
+				   AND s.end_datetime   > %s",
+				DbTables::bookings(),
+				DbTables::sessions(),
+				$client_id,
+				$session_id,
+				$session->end_datetime,
+				$session->start_datetime
+			)
+		);
+
+		if ( (int) $overlap > 0 ) {
+			return $this->error_result( __( 'You already have something booked at this time.', 'gather-grove-booking' ), 'time_overlap' );
+		}
+
+		return null;
 	}
 
 	// ---------------------------------------------------------------------------

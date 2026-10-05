@@ -40,7 +40,11 @@ use GatherGrove\Booking\Services\ClientService;
  * abandoned card checkout is not a registration that was cancelled.
  *
  * **Money is net cash.** Drop-in: `amount_paid` minus completed `refund`
- * transactions on the booking. Series: `purchase_price − refund_amount`.
+ * transactions on the booking, PLUS the same for every seat added to it
+ * later (rule 182: an added seat is a child row carrying its OWN card /
+ * credit / at-the-desk payment — `seats` already counts it through the
+ * parent's `group_size`, and its money belongs to the same registration).
+ * Series: `purchase_price − refund_amount`.
  * A pack / membership / session-credit booking is `pass` at 0; comp and free
  * are 0.
  *
@@ -120,7 +124,16 @@ final class ClassResults {
 				        b.amount_paid, b.currency, b.client_package_id, b.session_credit_id,
 				        ( SELECT COALESCE( SUM( ABS( t.amount ) ), 0 ) FROM %i t
 				           WHERE t.booking_id = b.id AND t.type = 'refund' AND t.status = 'completed' ) AS refunded,
-				        ( SELECT MAX( r.promo_code_id ) FROM %i r WHERE r.booking_id = b.id ) AS promo_code_id
+				        ( SELECT MAX( r.promo_code_id ) FROM %i r WHERE r.booking_id = b.id AND r.status <> 'released' ) AS promo_code_id,
+				        ( SELECT COALESCE( SUM( ch.amount_paid ), 0 ) FROM %i ch
+				           WHERE ch.parent_booking_id = b.id
+				             AND ch.payment_method IN ( 'stripe', 'balance', 'cash', 'check', 'admin_override' )
+				             AND ch.payment_status IN ( 'paid', 'completed', 'refunded', 'partially_refunded' ) ) AS seats_paid,
+				        ( SELECT COALESCE( SUM( ABS( t.amount ) ), 0 ) FROM %i t
+				           INNER JOIN %i ch ON ch.id = t.booking_id
+				           WHERE ch.parent_booking_id = b.id
+				             AND ch.payment_method IN ( 'stripe', 'balance', 'cash', 'check', 'admin_override' )
+				             AND t.type = 'refund' AND t.status = 'completed' ) AS seats_refunded
 				 FROM %i b
 				 WHERE b.session_id = %d
 				   AND b.is_demo = 0
@@ -134,6 +147,9 @@ final class ClassResults {
 				 LIMIT %d",
 				DbTables::transactions(),
 				DbTables::promo_redemptions(),
+				DbTables::bookings(),
+				DbTables::transactions(),
+				DbTables::bookings(),
 				DbTables::bookings(),
 				$session_id,
 				$since,
@@ -184,6 +200,7 @@ final class ClassResults {
 				            FROM %i r
 				           WHERE r.booking_id IS NULL
 				             AND r.client_package_id IS NULL
+				             AND r.status <> 'released'
 				             AND ( r.client_id = e.client_id
 				                OR r.client_id = c.household_parent_id
 				                OR ( r.email <> '' AND r.email = LOWER( COALESCE( u.user_email, c.email, '' ) ) ) )
@@ -245,6 +262,8 @@ final class ClassResults {
 		$cents = 'money' === $paid_with
 			? max( 0, (int) round( ( (float) $row->amount_paid - (float) $row->refunded ) * 100 ) )
 			: 0;
+		// Seats added later pay for themselves, whatever paid the booking.
+		$cents += max( 0, (int) round( ( (float) ( $row->seats_paid ?? 0 ) - (float) ( $row->seats_refunded ?? 0 ) ) * 100 ) );
 
 		$guest_email = strtolower( trim( (string) ( $row->guest_email ?? '' ) ) );
 		$booker      = (int) ( $row->booked_by_user_id ?? 0 );

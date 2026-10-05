@@ -247,7 +247,9 @@ final class InstructorBookingEmail extends EmailNotification {
 			if ( empty( $this->client_name ) && ! empty( $booking->client_id ) ) {
 				$display_name = (string) $wpdb->get_var(
 					$wpdb->prepare(
-						"SELECT u.display_name
+						// A login-less seat (a named guest, a dependent) has no
+						// WP user — its client row carries the name.
+						"SELECT COALESCE( NULLIF( u.display_name, '' ), c.name, '' )
 						 FROM %i c
 						 LEFT JOIN {$wpdb->users} u ON u.ID = c.user_id
 						 WHERE c.id = %d",

@@ -1171,7 +1171,23 @@ final class ElementorManager {
 				'creditCoversAll'    => __( 'Your credit covers the whole %s — no card needed.', 'gather-grove-booking' ),
 				/* translators: 1: credit applied, 2: amount charged to the card */
 				'creditSplit'        => __( 'Credit −%1$s · Card %2$s', 'gather-grove-booking' ),
-				'courseNoPromo'      => __( 'Promo codes can\'t be used on courses — this box takes gift cards.', 'gather-grove-booking' ),
+				// Promo code on the credit options (1.223.0) — book now, pay later.
+				/* translators: 1: credit applied, 2: amount still owed */
+				'creditPayLater'     => __( 'Credit −%1$s · %2$s due after booking', 'gather-grove-booking' ),
+				/* translators: %s: amount owed */
+				'payLaterDue'        => __( '%s due after booking', 'gather-grove-booking' ),
+				// A code refused at checkout (gg_promo_invalid) — Package Shop.
+				'promoRefused'       => __( 'That promo code can no longer be used.', 'gather-grove-booking' ),
+				'promoRefusedHint'   => __( 'Nothing was charged. Remove the code to continue.', 'gather-grove-booking' ),
+				// Promo codes on courses (1.218.0) — the enrollment panel's code box.
+				'coursePwywNoPromo'  => __( 'Promo codes can\'t be used on a pay-what-you-want course — just enter the amount that works for you.', 'gather-grove-booking' ),
+				/* translators: 1: promo code, 2: discount label e.g. "50% off", 3: new total */
+				'coursePromoApplied' => __( '%1$s applied — %2$s. New total: %3$s', 'gather-grove-booking' ),
+				'coursePromoFree'    => __( 'Your code covers the whole course — no payment needed.', 'gather-grove-booking' ),
+				'removeCode'         => __( 'Remove', 'gather-grove-booking' ),
+				/* translators: %s: price (already formatted) */
+				'enrollFor'          => __( 'Enroll — %s', 'gather-grove-booking' ),
+				'enrollFree'         => __( 'Enroll for Free', 'gather-grove-booking' ),
 				'buyFor'        => __( 'buy for', 'gather-grove-booking' ),
 				'buyForYourself' => __( 'buy for yourself', 'gather-grove-booking' ),
 				// Family Accounts (Phase 3) — multi-member booking summary.

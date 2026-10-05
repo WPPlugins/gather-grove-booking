@@ -102,6 +102,8 @@ final class MessageCatalog {
 		'booking_rejected'             => 'bookings',
 		'reminder'                     => 'bookings',
 		'guest_seat'                   => 'bookings',
+		'seats_added'                  => 'bookings',
+		'seats_charge_resolved'        => 'bookings',
 		'session_cancelled'            => 'bookings',
 		'instructor_session_cancelled' => 'bookings',
 		'instructor_booking'           => 'bookings',

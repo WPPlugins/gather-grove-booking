@@ -254,17 +254,52 @@ final class ClosureNotifier {
 			if ( null === $session ) {
 				continue;
 			}
-			foreach ( (array) ( $result['bookings'] ?? [] ) as $booking ) {
-				$is_child = (int) ( $booking['parent_booking_id'] ?? 0 ) > 0;
-				if ( $is_child && '' === (string) ( $booking['guest_email'] ?? '' ) ) {
-					continue; // A named guest with no address: the buyer's row covers the seat.
+			$bookings = (array) ( $result['bookings'] ?? [] );
+			$kids     = [];
+			foreach ( $bookings as $booking ) {
+				$parent = (int) ( $booking['parent_booking_id'] ?? 0 );
+				if ( $parent > 0 ) {
+					$kids[ $parent ][] = $booking;
+				}
+			}
+
+			foreach ( $bookings as $booking ) {
+				if ( (int) ( $booking['parent_booking_id'] ?? 0 ) > 0 ) {
+					continue; // Seats are written about with their booking, below.
 				}
 
-				$person = $is_child
-					? [ 'email' => (string) $booking['guest_email'], 'name' => (string) ( $booking['guest_name'] ?? '' ), 'user_id' => null, 'booked_for' => '' ]
-					: self::booking_recipient( $booking );
+				$person = self::booking_recipient( $booking );
+				$row    = self::client_row( $session, $booking, $person );
 
-				$entries[] = [ 'person' => $person, 'row' => self::client_row( $session, $booking, $person ) ];
+				// Rule 182 follow-up: a seat added later carries its own money
+				// — say where it went in the booker's row.
+				foreach ( $kids[ (int) ( $booking['booking_id'] ?? 0 ) ] ?? [] as $kid ) {
+					if ( SessionCancelNotifier::carries_own_payment( $kid ) ) {
+						$name = SessionCancelNotifier::seat_name( $kid );
+						foreach ( SessionCancelNotifier::outcome_lines( array_merge( $kid, [ 'parent_booking_id' => 0 ] ) ) as $line ) {
+							$row['outcome_lines'][] = sprintf(
+								/* translators: 1: name of the person in an added seat, 2: what happened to that seat's payment (a full sentence) */
+								__( '%1$s\'s seat: %2$s', 'gather-grove-booking' ),
+								$name,
+								$line
+							);
+						}
+					}
+				}
+				$entries[] = [ 'person' => $person, 'row' => $row ];
+
+				// Anyone else in a seat with an address of their OWN hears too
+				// (a named guest, a household member with an account) — but
+				// never a second copy to the booker's inbox.
+				foreach ( $kids[ (int) ( $booking['booking_id'] ?? 0 ) ] ?? [] as $kid ) {
+					$own = SessionCancelNotifier::seat_person( $kid );
+					if ( '' === $own['email'] || 0 === strcasecmp( $own['email'], (string) $person['email'] ) ) {
+						continue;
+					}
+					$kid_row                  = self::client_row( $session, $kid, $own );
+					$kid_row['outcome_lines'] = [ SessionCancelNotifier::seat_holder_line( (string) $person['name'] ) ];
+					$entries[]                = [ 'person' => $own, 'row' => $kid_row ];
+				}
 			}
 		}
 

@@ -117,6 +117,10 @@ final class StripeSettingsAjax {
 			'checkout.session.async_payment_failed',
 			'invoice.payment_succeeded',
 			'invoice.payment_failed',
+			// Promo holds: an invoiced membership's first invoice voided or
+			// written off hands back the promo code held on it.
+			'invoice.voided',
+			'invoice.marked_uncollectible',
 			'customer.subscription.deleted',
 			'customer.subscription.updated',
 		];

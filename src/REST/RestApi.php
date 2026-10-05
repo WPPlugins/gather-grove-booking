@@ -32,6 +32,7 @@ use GatherGrove\Booking\REST\Controllers\GiftCardsController;
 use GatherGrove\Booking\REST\Controllers\GiftCardRedeemController;
 use GatherGrove\Booking\REST\Controllers\ScheduleFragmentController;
 use GatherGrove\Booking\REST\Controllers\ClassBrowseFragmentController;
+use GatherGrove\Booking\REST\Controllers\SeatsController;
 use GatherGrove\Booking\REST\Controllers\SessionCreditsController;
 use GatherGrove\Booking\REST\Controllers\SessionsCalendarController;
 use GatherGrove\Booking\REST\Controllers\PromoController;
@@ -153,6 +154,9 @@ final class RestApi {
 		( new BookingFormController() )->register_routes();
 		( new BookingsController() )->register_routes();
 		( new BookingApprovalController() )->register_routes();
+		// Add seats to an existing booking (rule 182). Unconditional — group
+		// bookings exist in the free build too; the pack rail inside is gated.
+		( new SeatsController() )->register_routes();
 		// Me + Guests: public tokened waiver-signing page for named guest
 		// seats. Unconditional — group bookings exist in the free build too.
 		( new GuestWaiverController() )->register_routes();

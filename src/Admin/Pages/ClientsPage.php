@@ -3001,6 +3001,19 @@ final class ClientsPage {
 				),
 				[ 'client_package_id' => $client_package_id ]
 			);
+
+			// Paid entirely with credit (e.g. the course checkout):
+			// there is no Stripe charge, so no charge.refunded webhook will
+			// ever tell Courses to take the course back. Say it here. A card
+			// refund keeps relying on that webhook, as before.
+			if ( '' === $refund_id ) {
+				\GatherGrove\Booking\Services\ProductAccess::fire_refunded(
+					\GatherGrove\Booking\Services\ProductAccess::resolve_member_id( (int) $cp->client_id ),
+					(int) $cp->package_id,
+					'membership' === (string) get_post_meta( (int) $cp->package_id, 'gg_package_type', true ) ? 'membership' : 'package',
+					[ 'refund_amount' => $credit_refund ]
+				);
+			}
 		}
 
 		\GatherGrove\Booking\Services\TransactionService::log(

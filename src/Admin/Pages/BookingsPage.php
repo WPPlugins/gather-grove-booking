@@ -1327,6 +1327,9 @@ final class BookingsPage {
 			wp_send_json_error( [ 'message' => __( 'Could not settle balance.', 'gather-grove-booking' ) ], 500 );
 		}
 
+		// The money is in: a code held on this booking becomes a use (promo holds).
+		\GatherGrove\Booking\Services\PromoCodeService::redeem_held_for_booking( $booking_id );
+
 		\GatherGrove\Booking\Services\TransactionService::log(
 			'offline_payment',
 			(int) ( $row->client_id ?? 0 ),
@@ -1488,6 +1491,16 @@ final class BookingsPage {
 
 		$refund_amount = $transaction ? (float) $transaction->amount : 0.0;
 
+		// A seat added to a booking later (rule 182) shares ONE card charge
+		// with the other seats added with it, and was paid by the booking's
+		// holder, not the person in the seat. Refund only this seat's share
+		// (never the whole charge), and credit the payer.
+		$is_added_seat = (int) ( $booking->parent_booking_id ?? 0 ) > 0
+			&& in_array( (string) $booking->payment_method, [ 'stripe', 'balance' ], true );
+		$payer_id      = $is_added_seat && $transaction && (int) $transaction->client_id > 0
+			? (int) $transaction->client_id
+			: (int) $booking->client_id;
+
 		// A booking settled from studio credit has no card to refund to (audit
 		// B12): with the default 'stripe' destination nothing would move and
 		// the client would still be told they were refunded. The credit goes
@@ -1603,7 +1616,7 @@ final class BookingsPage {
 					] );
 				}
 				$credit_result = \GatherGrove\Booking\Services\BalanceService::credit(
-					(int) $booking->client_id,
+					$payer_id,
 					$refund_amount,
 					sprintf(
 						/* translators: %s: class name */
@@ -1620,7 +1633,7 @@ final class BookingsPage {
 				$money_moved           = true;
 			} elseif ( ! empty( $stripe_id ) ) {
 				$gateway = new \GatherGrove\Booking\Payments\Gateways\StripeGateway();
-				$result  = $gateway->refund( $stripe_id, null, $reason );
+				$result  = $gateway->refund( $stripe_id, $is_added_seat ? $refund_amount : null, $reason );
 
 				if ( ! $result['success'] ) {
 					wp_send_json_error( [ 'message' => $result['error'] ] );
@@ -1671,7 +1684,7 @@ final class BookingsPage {
 
 		TransactionService::log(
 			'refund',
-			(int) $booking->client_id,
+			$payer_id,
 			-$refund_amount,
 			[
 				'booking_id'     => $booking_id,
@@ -2065,6 +2078,11 @@ final class BookingsPage {
 
 		echo '</div>'; // .gg-booking-detail-grid
 
+		// Add seats (rule 182, staff mode) — a top-level confirmed class booking.
+		if ( empty( $booking->parent_booking_id ) && 'confirmed' === (string) ( $booking->status ?? '' ) ) {
+			$this->render_add_seats_card( (int) $booking->id );
+		}
+
 		// Client Details.
 		Ui::card_open( __( 'Client Details', 'gather-grove-booking' ) );
 		echo '<table class="form-table">';
@@ -2147,6 +2165,118 @@ final class BookingsPage {
 		Ui::card_close();
 
 		Ui::page_close();
+	}
+
+	/**
+	 * The booking detail's "Add seats" card (rule 182): the holder's household
+	 * members or named guests, paid from the holder's pack / studio credit /
+	 * session credits, comp, or marked paid at the desk. Posts to
+	 * AdminAddSeatsAjax (nonce + gg_manage_bookings). When seats cannot be
+	 * added it says why instead.
+	 */
+	private function render_add_seats_card( int $booking_id ): void {
+		$offer = \GatherGrove\Booking\Admin\Ajax\AdminAddSeatsAjax::options( $booking_id );
+
+		Ui::card_open( __( 'Add seats', 'gather-grove-booking' ) );
+		if ( empty( $offer['ok'] ) ) {
+			echo '<p class="description">' . esc_html( (string) ( $offer['message'] ?? '' ) ) . '</p>';
+			Ui::card_close();
+			return;
+		}
+
+		wp_enqueue_script(
+			'gather-grove-admin-add-seats',
+			GATHER_GROVE_PLUGIN_URL . 'assets/admin/js/admin-add-seats.js',
+			[],
+			GATHER_GROVE_VERSION,
+			true
+		);
+
+		$currency = $this->currency;
+		printf(
+			'<form class="gg-admin-add-seats" data-booking-id="%d" data-nonce="%s" data-max="%d" data-ajax-url="%s" data-unit-price="%s" data-error="%s" data-name-needed="%s">',
+			absint( $booking_id ),
+			esc_attr( wp_create_nonce( \GatherGrove\Booking\Admin\Ajax\AdminAddSeatsAjax::NONCE ) ),
+			(int) $offer['max_add'],
+			esc_url( admin_url( 'admin-ajax.php' ) ),
+			esc_attr( number_format( (float) $offer['unit_price'], 2, '.', '' ) ),
+			esc_attr__( 'The seats could not be added. Please try again.', 'gather-grove-booking' ),
+			esc_attr__( 'Each guest needs a name.', 'gather-grove-booking' )
+		);
+
+		echo '<p class="description">' . esc_html( sprintf(
+			/* translators: 1: seats on the booking, 2: seats that can still be added, 3: price of one seat */
+			__( 'This booking has %1$d seat(s). Up to %2$d more can be added (capacity is never exceeded). One seat costs %3$s.', 'gather-grove-booking' ),
+			(int) $offer['seats'],
+			(int) $offer['max_add'],
+			CurrencyHelper::format( (float) $offer['unit_price'], $currency )
+		) ) . '</p>';
+
+		echo '<div class="gg-admin-add-seats__rows">';
+		echo '<div class="gg-admin-add-seats__row" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">';
+		echo '<select class="gg-admin-add-seats__who" aria-label="' . esc_attr__( 'Who is coming?', 'gather-grove-booking' ) . '">';
+		echo '<option value="guest">' . esc_html__( 'A guest', 'gather-grove-booking' ) . '</option>';
+		foreach ( (array) $offer['members'] as $member ) {
+			printf(
+				'<option value="%d"%s>%s</option>',
+				(int) $member['client_id'],
+				empty( $member['available'] ) ? ' disabled' : '',
+				esc_html( (string) $member['name'] . ( empty( $member['available'] ) ? ' — ' . __( 'already booked', 'gather-grove-booking' ) : '' ) )
+			);
+		}
+		echo '</select>';
+		echo '<input type="text" class="gg-admin-add-seats__name" placeholder="' . esc_attr__( 'Guest name', 'gather-grove-booking' ) . '" />';
+		echo '<input type="email" class="gg-admin-add-seats__email" placeholder="' . esc_attr__( 'Guest email (optional)', 'gather-grove-booking' ) . '" />';
+		echo '</div></div>';
+		echo '<p><button type="button" class="button gg-admin-add-seats__more">' . esc_html__( 'Add another seat', 'gather-grove-booking' ) . '</button></p>';
+
+		echo '<p><label>' . esc_html__( 'Payment', 'gather-grove-booking' ) . ' <select class="gg-admin-add-seats__method">';
+		foreach ( (array) $offer['packs'] as $pack ) {
+			printf(
+				'<option value="package" data-package-id="%d">%s</option>',
+				(int) $pack['client_package_id'],
+				esc_html( sprintf(
+					/* translators: 1: pack name, 2: sessions left ("unlimited" when none) */
+					__( 'Use the client\'s %1$s (%2$s left)', 'gather-grove-booking' ),
+					(string) $pack['name'],
+					null === $pack['remaining'] ? __( 'unlimited', 'gather-grove-booking' ) : (string) (int) $pack['remaining']
+				) )
+			);
+		}
+		if ( (float) $offer['balance'] > 0 ) {
+			printf(
+				'<option value="balance">%s</option>',
+				esc_html( sprintf(
+					/* translators: %s: studio credit available */
+					__( 'Studio credit (%s available)', 'gather-grove-booking' ),
+					CurrencyHelper::format( (float) $offer['balance'], $currency )
+				) )
+			);
+		}
+		if ( (int) $offer['session_credits'] > 0 ) {
+			printf(
+				'<option value="session_credit">%s</option>',
+				esc_html( sprintf(
+					/* translators: %d: session credits available */
+					_n( 'Session credit (%d available)', 'Session credits (%d available)', (int) $offer['session_credits'], 'gather-grove-booking' ),
+					(int) $offer['session_credits']
+				) )
+			);
+		}
+		if ( (float) $offer['unit_price'] <= 0 ) {
+			echo '<option value="free">' . esc_html__( 'No charge', 'gather-grove-booking' ) . '</option>';
+		}
+		echo '<option value="comp">' . esc_html__( 'Comp (no charge)', 'gather-grove-booking' ) . '</option>';
+		echo '<option value="cash">' . esc_html__( 'Paid in cash', 'gather-grove-booking' ) . '</option>';
+		echo '<option value="check">' . esc_html__( 'Paid by check', 'gather-grove-booking' ) . '</option>';
+		echo '<option value="admin_override">' . esc_html__( 'Marked paid (other)', 'gather-grove-booking' ) . '</option>';
+		echo '</select></label></p>';
+
+		echo '<p class="gg-admin-add-seats__amount-wrap"><label>' . esc_html__( 'Total collected', 'gather-grove-booking' ) . ' <input type="number" step="0.01" min="0" class="gg-admin-add-seats__amount small-text" /></label></p>';
+		echo '<p><label><input type="checkbox" class="gg-admin-add-seats__notify" checked /> ' . esc_html__( 'Email the client a "seats added" confirmation', 'gather-grove-booking' ) . '</label></p>';
+		echo '<p><button type="button" class="button button-primary gg-admin-add-seats__submit">' . esc_html__( 'Add seats', 'gather-grove-booking' ) . '</button> <span class="gg-admin-add-seats__feedback" role="status"></span></p>';
+		echo '</form>';
+		Ui::card_close();
 	}
 
 	/**

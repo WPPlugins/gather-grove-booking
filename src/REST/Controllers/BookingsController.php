@@ -577,57 +577,21 @@ final class BookingsController {
 			if ( $resolved_class_id > 0 && '1' === (string) get_post_meta( $resolved_class_id, 'gg_class_pwyw_enabled', true ) ) {
 				$chosen_raw = $request->get_param( 'chosen_amount' );
 				if ( null !== $chosen_raw && '' !== (string) $chosen_raw ) {
-					$chosen   = round( (float) $chosen_raw, 2 );
-					$pwyw_min = (float) get_post_meta( $resolved_class_id, 'gg_class_pwyw_min', true );
-					$pwyw_max = (float) get_post_meta( $resolved_class_id, 'gg_class_pwyw_max', true );
+					$chosen = round( (float) $chosen_raw, 2 );
 
-					// $0 IS NOT A SMALL PAYMENT — IT IS NO PAYMENT (rule 135).
-					// Stripe's floor governs money that reaches Stripe, and a
-					// free booking never gets there: `$payment_required` below
-					// is already `$amount > 0.00 && …`, the promo path already
-					// rounds a sub-50c result DOWN to 0.00 rather than
-					// rejecting it, and payment_status is already written
-					// 'free' at `$amount <= 0`. Every sibling floor check in
-					// this method reads `$amount > 0 && $amount < 0.50` — this
-					// one simply never got the guard.
-					//
-					// Opt-in per class, NEVER inferred from a zero minimum:
-					// ClassMetaBox writes gg_class_pwyw_min through
-					// number_format() on every save, so every class that left
-					// the field blank already stores "0.00". Reading that as
-					// consent would silently switch free bookings on for every
-					// studio already running PWYW.
-					if ( $chosen <= 0.0 && ClassPrice::allows_free( $resolved_class_id ) ) {
-						$chosen = 0.0;
-					} else {
-						// Stripe minimum is $0.50 (rule 23). Studios can set
-						// any min on the class but the booking floor is 0.50
-						// for any non-zero charge.
-						$effective_min = max( 0.50, $pwyw_min );
-
-						if ( $chosen < $effective_min ) {
-							return new \WP_Error(
-								'gg_pwyw_below_min',
-								sprintf(
-									/* translators: %s: minimum amount with currency */
-									__( 'Minimum amount is $%s. Please increase the amount.', 'gather-grove-booking' ),
-									number_format( $effective_min, 2 )
-								),
-								[ 'status' => 400 ]
-							);
-						}
+					// $0 IS NOT A SMALL PAYMENT — IT IS NO PAYMENT (rule 135):
+					// a $0 choice is fine only on a class that opted in to
+					// free (never inferred from a zero minimum — ClassMetaBox
+					// stores "0.00" for a blank one); any other amount must
+					// clear max( Stripe's $0.50, the class minimum ) and stay
+					// under a set maximum. ClassPrice::pwyw_refusal() is the
+					// one place those bounds live — added seats (rule 182)
+					// ask it too.
+					$pwyw_refusal = ClassPrice::pwyw_refusal( $resolved_class_id, $chosen );
+					if ( null !== $pwyw_refusal ) {
+						return new \WP_Error( $pwyw_refusal['code'], $pwyw_refusal['message'], [ 'status' => 400 ] );
 					}
-					if ( $pwyw_max > 0 && $chosen > $pwyw_max ) {
-						return new \WP_Error(
-							'gg_pwyw_above_max',
-							sprintf(
-								/* translators: %s: maximum amount with currency */
-								__( 'Maximum amount is $%s. Please reduce the amount.', 'gather-grove-booking' ),
-								number_format( $pwyw_max, 2 )
-							),
-							[ 'status' => 400 ]
-						);
-					}
+					$chosen = max( 0.0, $chosen );
 
 					$amount = $chosen;
 				}
@@ -691,9 +655,14 @@ final class BookingsController {
 		if ( '' !== $promo_grant_token && $amount > 0 ) {
 			// Family Promo grant path. reserve() verifies the signature, checks
 			// the cap, and decrements one slot. A missing / forged / expired /
-			// exhausted grant returns null → we book at full price (no hard
-			// failure, matching the single-mode invalid-promo fallback below).
+			// exhausted grant is REFUSED (gg_promo_invalid) before anything is
+			// booked or charged — never a silent full price, as on every rail.
 			$grant = PromoGrantService::reserve( $promo_grant_token );
+			if ( null === $grant ) {
+				return PromoCodeService::refusal( [
+					'message' => __( 'This family discount has expired or was already used. Remove the code and apply it again.', 'gather-grove-booking' ),
+				] );
+			}
 			if ( null !== $grant ) {
 				$promo = PromoCode::find_by_id( (int) $grant['promo_id'] );
 				if ( $promo ) {
@@ -726,19 +695,19 @@ final class BookingsController {
 					$buyer_client_id,
 					$group_size
 				);
-				if ( $promo_result['valid'] ) {
-					$amount = $promo_result['final_amount'];
+				if ( ! $promo_result['valid'] ) {
+					// Refused, never dropped (gg_promo_invalid): the buyer
+					// removes the code and books again at the price they see.
+					return PromoCodeService::refusal( $promo_result );
+				}
+				$amount = $promo_result['final_amount'];
 
-					// If discount brings total below Stripe minimum, treat as free.
-					if ( $amount > 0 && $amount < 0.50 ) {
-						$amount = 0.00;
-					}
-				} else {
-					$promo_id     = 0;
-					$promo_result = null;
+				// If discount brings total below Stripe minimum, treat as free.
+				if ( $amount > 0 && $amount < 0.50 ) {
+					$amount = 0.00;
 				}
 			} else {
-				$promo_id = 0;
+				return PromoCodeService::refusal( null );
 			}
 		}
 
@@ -848,6 +817,16 @@ final class BookingsController {
 		
 		// from the free build (no packages exist there).
 		
+
+		// A code that takes the whole price away leaves nothing for studio
+		// credit to pay: the booking is simply free, whichever credit option
+		// was picked (1.223.0 — the code box now shows on the credit options).
+		// Without this the "no charge — no balance debit needed" refusal below
+		// turned a 100%-off code into an error.
+		if ( ( $pay_with_balance || $pay_with_balance_and_card ) && $amount <= 0.00 && null !== $promo_result ) {
+			$pay_with_balance          = false;
+			$pay_with_balance_and_card = false;
+		}
 
 		// Stage 2.C: pay-with-balance routing. Requires a logged-in client
 		// and a positive booking amount (we don't debit balance for free
@@ -1386,14 +1365,21 @@ final class BookingsController {
 				// Create new PaymentIntent for client-side confirmation.
 				$gateway = PaymentManager::get_active();
 
+				// The code rides on the intent and is counted by the
+				// payment_intent.succeeded webhook once the card is confirmed —
+				// never here, where the card has not been charged yet (rule 67:
+				// an abandoned or declined card must not spend a use).
 				$intent_result = $gateway->create_payment_intent(
 					$amount,
 					$currency,
-					[
-						'booking_id' => (string) $booking_id,
-						'session_id' => (string) $session_id,
-						'plugin'     => 'gather-grove-booking',
-					]
+					array_merge(
+						[
+							'booking_id' => (string) $booking_id,
+							'session_id' => (string) $session_id,
+							'plugin'     => 'gather-grove-booking',
+						],
+						$this->promo_intent_metadata( $promo_id, $promo_result, $promo_is_grant, $promo_grant_order_id, $buyer_email, $buyer_client_id )
+					)
 				);
 
 				if ( $intent_result['success'] ) {
@@ -1404,19 +1390,6 @@ final class BookingsController {
 					$response_data['payment_intent_id'] = $intent_result['payment_intent_id'];
 					$response_data['amount']            = $amount;
 					$response_data['currency']          = $currency;
-
-					// Apply promo after settle (grant-aware — one redemption per
-					// family order, every member's discount logged).
-					$this->apply_promo_after_settle(
-						$promo_id,
-						$promo_result,
-						$promo_is_grant,
-						$promo_grant_order_id,
-						$buyer_email,
-						$buyer_client_id,
-						(int) ( $client_id ?: 0 ),
-						$booking_id
-					);
 				} else {
 					// Payment intent creation failed — cancel the booking to release the seat.
 					$service->cancel_booking( $booking_id, 'Payment intent creation failed.' );
@@ -1435,8 +1408,11 @@ final class BookingsController {
 			}
 		}
 
-		// Apply promo for free-after-promo bookings (no payment flow ran).
-		if ( ! $payment_required ) {
+		// Nothing left to confirm — free after the code, studio credit (or
+		// book now, pay later against it), pay at the door, a split whose card
+		// is already captured: the seat is reserved, so the code is counted now.
+		// Only a booking that exists counts (a waitlist place has no seat).
+		if ( ! $payment_required && $booking_created ) {
 			$this->apply_promo_after_settle(
 				$promo_id,
 				$promo_result,
@@ -1477,23 +1453,35 @@ final class BookingsController {
 			return;
 		}
 
-		if ( ! $is_grant || PromoGrantService::claim_apply( $grant_order_id ) ) {
-			PromoCodeService::apply( $promo_id, [
-				'email'      => $buyer_email,
-				'client_id'  => $buyer_client_id,
-				'booking_id' => $booking_id,
-			] );
+		PromoCodeService::record_booking_promo(
+			$booking_id,
+			$client_id,
+			$promo_id,
+			(float) $promo_result['discount'],
+			$buyer_email,
+			$buyer_client_id,
+			$is_grant ? $grant_order_id : ''
+		);
+	}
+
+	/**
+	 * The code a card booking carries on its PaymentIntent, for the settle
+	 * webhook to count (PromoCodeService::record_booking_promo_from_intent()).
+	 *
+	 * @param array<string, mixed>|null $promo_result
+	 * @return array<string, string>
+	 */
+	private function promo_intent_metadata( int $promo_id, ?array $promo_result, bool $is_grant, string $grant_order_id, string $buyer_email, int $buyer_client_id ): array {
+		if ( $promo_id <= 0 || ! $promo_result || empty( $promo_result['valid'] ) ) {
+			return [];
 		}
 
-		$promo_obj = PromoCode::find_by_id( $promo_id );
-		TransactionService::log(
-			'promo_discount',
-			$client_id ?: 0,
-			-$promo_result['discount'],
-			[
-				'booking_id'  => $booking_id,
-				'description' => 'Promo: ' . ( $promo_obj ? $promo_obj->code : '' ),
-			]
+		return PromoCodeService::booking_intent_metadata(
+			$promo_id,
+			(float) $promo_result['discount'],
+			$buyer_email,
+			$buyer_client_id,
+			$is_grant ? $grant_order_id : ''
 		);
 	}
 
@@ -2015,8 +2003,12 @@ final class BookingsController {
 			return 0.00;
 		}
 
-		$price_meta = 'guest' === $booking_type ? 'gg_class_price_guest' : 'gg_class_price_dropin';
-		$price      = (float) get_post_meta( $class_id, $price_meta, true );
+		if ( 'guest' !== $booking_type ) {
+			// The same reader an added seat is priced by (rule 182).
+			return ClassPrice::dropin_for_session( $class_id, $session_id, get_current_user_id() );
+		}
+
+		$price = (float) get_post_meta( $class_id, 'gg_class_price_guest', true );
 
 		/** Filter the resolved session price before payment intent creation. */
 		return (float) apply_filters( 'gather_grove_booking_price', $price, $session_id, get_current_user_id() );

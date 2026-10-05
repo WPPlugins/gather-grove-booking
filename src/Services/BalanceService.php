@@ -194,7 +194,7 @@ final class BalanceService {
 		if ( 'ok' !== ( $mutation_result['status'] ?? '' ) ) {
 			return 0;
 		}
-		return TransactionService::log(
+		$transaction_id = TransactionService::log(
 			'credit' === $direction ? 'balance_credit' : 'balance_debit',
 			$client_id,
 			(float) $mutation_result['amount'],
@@ -211,6 +211,44 @@ final class BalanceService {
 				),
 			]
 		);
+
+		// Promo holds: credit that leaves the balance at zero or above has
+		// paid whatever this client owed on "book now, pay later" bookings, so
+		// a code held on those bookings becomes a real use now.
+		if ( 'credit' === $direction && (float) $mutation_result['balance_after'] >= 0 ) {
+			PromoCodeService::redeem_held_credit_for_payer( $client_id );
+		}
+
+		return $transaction_id;
+	}
+
+	/**
+	 * Whether paying this booking from studio credit took the payer below
+	 * zero — "book now, pay later" (Stage 2.D overdraft). Read from the
+	 * booking's own debit row (`balance_after` in its meta), so it answers for
+	 * the moment of booking, not today's balance.
+	 */
+	public static function booking_overdrawn( int $booking_id ): bool {
+		global $wpdb;
+
+		if ( $booking_id <= 0 ) {
+			return false;
+		}
+
+		$metas = (array) $wpdb->get_col(
+			$wpdb->prepare(
+				"SELECT meta FROM %i WHERE booking_id = %d AND type = 'balance_debit' AND status = 'completed'",
+				DbTables::transactions(),
+				$booking_id
+			)
+		);
+		foreach ( $metas as $meta ) {
+			$decoded = json_decode( (string) $meta, true );
+			if ( is_array( $decoded ) && isset( $decoded['balance_after'] ) && (float) $decoded['balance_after'] < 0 ) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**

@@ -2677,7 +2677,7 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
-				"SELECT b.*, s.start_datetime, s.end_datetime, s.virtual_url, s.location_id, s.service_id,
+				"SELECT b.*, s.start_datetime, s.end_datetime, s.virtual_url, s.location_id, s.service_id, s.class_id AS session_class_id,
 					p.post_title AS class_name,
 					ip.post_title AS instructor_name,
 					lp.post_title AS location_name,
@@ -4350,6 +4350,13 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 			echo '<a class="gg-booking-btn gg-booking-btn--secondary" href="' . esc_url( \GatherGrove\Booking\Services\ManageLink::url_for( (int) $row->id ) ) . '">' . esc_html__( 'Reschedule', 'gather-grove-booking' ) . '</a> ';
 		}
 
+		// Add seats (rule 182): bring a guest or a household member on this
+		// booking — opens the booking form's add-seats panel for the session.
+		$add_seats_url = $this->add_seats_url( $row, $client_id );
+		if ( '' !== $add_seats_url ) {
+			echo '<a class="gg-booking-btn gg-booking-btn--secondary gg-booking-dashboard__add-seats-btn" href="' . esc_url( $add_seats_url ) . '">' . esc_html__( 'Add seats', 'gather-grove-booking' ) . '</a> ';
+		}
+
 		// The confirm prompt says what this cancel actually does (1.184.0):
 		// a late cancel inside the window, or where the payment goes back.
 		echo '<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-dashboard__cancel-btn" data-booking-id="' . esc_attr( (string) $row->id ) . '" data-confirm="' . esc_attr( \GatherGrove\Booking\Services\CancellationRefund::confirm_message( $row ) ) . '">';
@@ -4358,6 +4365,49 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 		echo '</div>';
 
 		echo '</div>';
+	}
+
+	/**
+	 * Where "Add seats" on an upcoming booking goes (rule 182): the booking
+	 * form for that session with the add-seats panel open. '' when seats
+	 * cannot be added to this booking (a guest's seat, an appointment, a
+	 * course, a class that takes one seat per booking, a full class, …) —
+	 * the button is simply not shown. Own bookings only: the panel adds to
+	 * the viewer's own booking on that session.
+	 */
+	private function add_seats_url( object $row, int $viewer_client_id ): string {
+		if ( (int) ( $row->parent_booking_id ?? 0 ) > 0
+			|| (int) ( $row->service_id ?? 0 ) > 0
+			|| (int) ( $row->enrollment_id ?? 0 ) > 0
+			|| 'confirmed' !== (string) ( $row->status ?? '' )
+			// The booking form's panel adds to the VIEWER's own booking.
+			|| (int) ( $row->client_id ?? 0 ) !== $viewer_client_id
+		) {
+			return '';
+		}
+		$class_id = (int) ( $row->session_class_id ?? 0 );
+		if ( $class_id <= 0 || 1 !== (int) get_post_meta( $class_id, 'gg_class_allow_group_booking', true ) ) {
+			return '';
+		}
+		if ( ! \GatherGrove\Booking\Services\AddSeats::eligibility( (int) $row->id, $viewer_client_id )['ok'] ) {
+			return '';
+		}
+
+		$base = \GatherGrove\Booking\Elementor\Render\BookNowButtonRenderer::booking_page_url( [] );
+		if ( '' === $base ) {
+			$base = (string) get_permalink( $class_id );
+		}
+		if ( '' === $base ) {
+			return '';
+		}
+
+		return add_query_arg(
+			[
+				'session_id'   => (int) $row->session_id,
+				'gg_add_seats' => 1,
+			],
+			$base
+		);
 	}
 
 	private function render_past_card( object $row, int $client_id = 0 ): void {

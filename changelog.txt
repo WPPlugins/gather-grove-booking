@@ -2,6 +2,33 @@
 
 Gather Grove Booking: releases older than those listed in readme.txt.
 
+= 1.197.0 =
+* Fixed: a client who owns two or more packs of the same package now sees the total left across all of them on the booking form ("5 sessions remaining across 2 packs"), not just one pack's count. Before, someone with an old pack (1 left) and a new pack (3 left) was shown "1 left" and could not book a group of 3.
+* Fixed: a group booking can now use seats from more than one pack of the same package. Bookings always use the pack that expires first, then the oldest one.
+* Fixed: when a booking that used several packs is cancelled, each seat goes back to the pack it came from.
+* Changed: My Account shows packs of the same package on one card, with the total on top and each pack (bought date, seats left, expiry) listed underneath.
+* Fixed: the "sessions remaining" shown by the Package: Sessions Remaining widget tag, on the appointment booking form and in the "your pack expires soon" email now counts all of a client's packs of that package. The "you finished your package" email is no longer sent while the client still has another pack of the same package with sessions left.
+* New: in Clients → a client → Packages, click a pack's name to see its history: every booking that used it (class, date, who came, how many seats, whether they were returned), plus staff adjustments, with the balance after each line.
+
+= 1.196.0 =
+* New: your site's list of account names is hidden from visitors who are not logged in. WordPress normally publishes it, which hands password-guessers half of what they need. Logged-in editors are not affected.
+* New: after 10 failed logins from one address in 15 minutes, that address has to wait before trying again, on the WordPress login page and on the sign-in form. Someone who mistypes is never locked out for longer than 15 minutes. Both protections can be turned off (see the FAQ).
+* Fixed: a member caught by that limit is now told "Too many login attempts. Please wait a few minutes and try again." instead of being told their password is wrong.
+* Fixed: on sites behind Cloudflare, sign-in, sign-up and promo-code limits now count each visitor separately. Before, every visitor shared one count, so one person's failed attempts could block everyone.
+* Changed: bundled Gather Grove Core updated to 0.65.0.
+
+= 1.195.0 =
+* Fixed: opening a client's page under Clients no longer shows a critical error.
+* Fixed: the client dashboard no longer shows an error for a member whose membership or pack was set up before the site changed plans; their details show read-only.
+* Fixed: a booking request that can't go ahead is now refused before any account is created for the visitor.
+* Fixed: the class calendar no longer errors on a course left over from an earlier setup.
+* Changed: all your Gather Grove menus now sit together in the WordPress admin sidebar. On a site with other plugins (WooCommerce, Elementor, an SEO plugin) they used to be scattered between them. A menu-editor plugin can still rearrange them.
+* Changed: now requires WordPress 6.9 or later. The bundled Action Scheduler, which runs background tasks such as reminders and is shared across Gather Grove plugins, is updated to its current release, 4.2.0, and that release needs 6.9.
+* Changed: bundled Gather Grove Core updated to 0.64.6.
+
+= 1.194.1 =
+* Email delivery now shows when Postmark last reported back on each stream ("Last report: Delivered, 3 mins ago"), and puts a count on the Gather Grove menu if your site sent email more than 30 minutes ago and no report has come back.
+
 = 1.194.0 =
 * New: Gather Grove → Settings → Email delivery. Connect your own Postmark account once and your site's email — booking confirmations, reminders, receipts and password resets — can go through it instead of your web server, with delivery and bounce reports, a test email, and DNS records that show whether each one is live. Nothing changes until you connect an account and switch it on.
 * If another email plugin (FluentSMTP, WP Mail SMTP, Post SMTP or Easy WP SMTP) sends your site's mail today, the screen says so and leaves it in charge until you choose to switch.

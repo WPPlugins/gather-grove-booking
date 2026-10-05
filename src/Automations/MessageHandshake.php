@@ -244,6 +244,8 @@ final class MessageHandshake {
 			'booking_rejected'             => __( 'Booking request declined', 'gather-grove-booking' ),
 			'reminder'                     => __( 'Class reminder', 'gather-grove-booking' ),
 			'guest_seat'                   => __( 'Guest seat notice', 'gather-grove-booking' ),
+			'seats_added'                  => __( 'Seats added to a booking', 'gather-grove-booking' ),
+			'seats_charge_resolved'        => __( 'Extra seats — card check finished later', 'gather-grove-booking' ),
 			// Session cancellations (rule 172, 1.201.0).
 			'session_cancelled'            => __( 'Session cancelled (client)', 'gather-grove-booking' ),
 			'instructor_session_cancelled' => __( 'Session cancelled (instructor)', 'gather-grove-booking' ),
