@@ -374,6 +374,9 @@ final class Plugin {
 		\GatherGrove\Booking\Services\SeatEvents::register_hooks();
 		// Add-seat card charges whose 3DS confirmation never came back.
 		\GatherGrove\Booking\Services\OrphanSeatCharges::register_hooks();
+		// Added seats paid by invoice: release them when the invoice is
+		// voided / expires before the class (rule 182).
+		\GatherGrove\Booking\Services\AddSeatsInvoice::register_hooks();
 		// Zoom v1 — auto meetings for virtual bookings. Listens at priority 5
 		// on booking_payment_confirmed (before NotificationService's emails at
 		// 10) so {virtual_url} is populated when the confirmation renders.

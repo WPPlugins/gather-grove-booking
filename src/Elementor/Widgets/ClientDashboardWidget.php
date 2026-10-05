@@ -4359,7 +4359,10 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 
 		// The confirm prompt says what this cancel actually does (1.184.0):
 		// a late cancel inside the window, or where the payment goes back.
-		echo '<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-dashboard__cancel-btn" data-booking-id="' . esc_attr( (string) $row->id ) . '" data-confirm="' . esc_attr( \GatherGrove\Booking\Services\CancellationRefund::confirm_message( $row ) ) . '">';
+		// Under "client's choice" refund terms (rule 184) the button carries
+		// data-refund-choice and the client picks credit or a refund first.
+		echo '<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-dashboard__cancel-btn" data-booking-id="' . esc_attr( (string) $row->id ) . '" data-confirm="' . esc_attr( \GatherGrove\Booking\Services\CancellationRefund::confirm_message( $row ) ) . '"'
+			. ( \GatherGrove\Booking\Services\CancellationRefund::offers_choice( $row ) ? ' data-refund-choice="1"' : '' ) . '>';
 		echo esc_html__( 'Cancel', 'gather-grove-booking' );
 		echo '</button>';
 		echo '</div>';

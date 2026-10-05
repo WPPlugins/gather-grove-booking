@@ -138,7 +138,7 @@ final class InstructorPostType {
 
 		register_post_meta( $post_type, 'gg_instructor_video_url', array_merge( $common, [
 			'type'              => 'string',
-			'description'       => __( 'Optional intro video URL (YouTube/Vimeo) shown on the instructor profile.', 'gather-grove-booking' ),
+			'description'       => __( 'Optional intro video URL (YouTube, Vimeo, or a video file) shown on the instructor profile.', 'gather-grove-booking' ),
 			'sanitize_callback' => 'esc_url_raw',
 		] ) );
 	}

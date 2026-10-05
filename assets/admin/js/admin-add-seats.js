@@ -7,7 +7,8 @@
  * guest name/email only for a guest, and posts to admin-ajax
  * `gather_grove_admin_add_seats` (nonce + gg_manage_bookings checked
  * server-side). Success reloads the page so the booking's seats and notes
- * are current.
+ * are current. A card on file the desk can't charge (3DS needed, declined)
+ * switches the select to "Send the client an invoice" when it is offered.
  */
 ( function () {
 	'use strict';
@@ -119,6 +120,8 @@
 			body.append( 'payment_method', method.value );
 			body.append( 'client_package_id', ( opt && opt.getAttribute( 'data-package-id' ) ) || '0' );
 			body.append( 'notify', notify && notify.checked ? '1' : '0' );
+			// One id per submit: a double click never charges a card twice.
+			body.append( 'request_id', 'r' + Date.now().toString( 36 ) + Math.random().toString( 36 ).slice( 2, 8 ) );
 			if ( amount && '' !== amount.value && amtWrap && 'none' !== amtWrap.style.display ) {
 				body.append( 'amount_paid', amount.value );
 			}
@@ -142,6 +145,12 @@
 				}
 				submit.disabled = false;
 				show( data.message || form.getAttribute( 'data-error' ) || 'The seats could not be added.', false );
+				// The card on file can't be charged from the desk (the bank
+				// wants the client, or it was declined): offer the invoice.
+				if ( data.offer_invoice && method.querySelector( 'option[value="invoice"]' ) ) {
+					method.value = 'invoice';
+					syncMethod();
+				}
 			} ).catch( function () {
 				submit.disabled = false;
 				show( form.getAttribute( 'data-error' ) || 'The seats could not be added.', false );

@@ -1038,6 +1038,7 @@ final class ClassMetaBox {
 		<?php $this->render_notifications_section( $post ); ?>
 
 		<?php $this->render_registration_window_section( $post ); ?>
+		<?php $this->render_refund_terms_section( $post ); ?>
 
 		<!-- Quick-Add Modal (Block 3) -->
 		<div id="gg-booking-quick-add-modal" class="gg-booking-admin-modal" style="display:none;">
@@ -1953,6 +1954,7 @@ final class ClassMetaBox {
 
 		$this->save_notifications_section( $post_id );
 		$this->save_registration_window_section( $post_id );
+		$this->save_refund_terms_section( $post_id );
 	}
 
 	/**
@@ -2141,6 +2143,86 @@ final class ClassMetaBox {
 	/**
 	 * Persists the per-class registration-close override (runs for all classes).
 	 */
+	/**
+	 * Per-class refund terms (rule 184): this class's own cancellation window,
+	 * where money goes on a cancel, and its late-cancel fee. Each blank field
+	 * keeps the studio's (Settings → Booking → Refund terms). RefundTerms is
+	 * the only reader.
+	 */
+	private function render_refund_terms_section( WP_Post $post ): void {
+		$on     = '1' === (string) get_post_meta( $post->ID, \GatherGrove\Booking\Services\RefundTerms::META_OVERRIDE, true );
+		$window = (string) get_post_meta( $post->ID, \GatherGrove\Booking\Services\RefundTerms::META_WINDOW, true );
+		$to     = (string) get_post_meta( $post->ID, \GatherGrove\Booking\Services\RefundTerms::META_REFUND_TO, true );
+		$fee    = (string) get_post_meta( $post->ID, \GatherGrove\Booking\Services\RefundTerms::META_LATE_FEE, true );
+		$studio = \GatherGrove\Booking\Services\RefundTerms::studio();
+		?>
+		<h3 class="gg-booking-section-title"><?php esc_html_e( 'Refund terms', 'gather-grove-booking' ); ?></h3>
+		<p class="description"><?php esc_html_e( 'What a client gets back when they cancel a booking for this class. Leave this off to use the studio\'s terms. Course enrollments use the Cancellation Refund Policy in the course section instead.', 'gather-grove-booking' ); ?></p>
+		<p class="description"><strong><?php esc_html_e( 'Studio terms:', 'gather-grove-booking' ); ?></strong> <?php echo esc_html( \GatherGrove\Booking\Services\RefundTerms::describe( $studio ) ); ?></p>
+		<table class="form-table" role="presentation">
+			<tr>
+				<th scope="row"><?php esc_html_e( 'Own terms', 'gather-grove-booking' ); ?></th>
+				<td>
+					<label>
+						<input type="checkbox" name="gg_class_refund_terms_override" value="1" <?php checked( $on ); ?>>
+						<?php esc_html_e( 'Use different refund terms for this class', 'gather-grove-booking' ); ?>
+					</label>
+				</td>
+			</tr>
+			<tr>
+				<th scope="row"><label for="gg_class_refund_window_hours"><?php esc_html_e( 'Cancellation window (hours)', 'gather-grove-booking' ); ?></label></th>
+				<td>
+					<input type="number" name="gg_class_refund_window_hours" id="gg_class_refund_window_hours" value="<?php echo esc_attr( $window ); ?>" min="0" step="1" class="small-text" placeholder="<?php echo esc_attr( (string) $studio['window_hours'] ); ?>">
+					<p class="description"><?php esc_html_e( 'Blank = the studio\'s window. 0 = cancel any time with money back.', 'gather-grove-booking' ); ?></p>
+				</td>
+			</tr>
+			<tr>
+				<th scope="row"><label for="gg_class_refund_to"><?php esc_html_e( 'Money back as', 'gather-grove-booking' ); ?></label></th>
+				<td>
+					<select name="gg_class_refund_to" id="gg_class_refund_to">
+						<option value="" <?php selected( $to, '' ); ?>><?php esc_html_e( 'Studio\'s choice', 'gather-grove-booking' ); ?></option>
+						<option value="credit" <?php selected( $to, 'credit' ); ?>><?php esc_html_e( 'Studio credit', 'gather-grove-booking' ); ?></option>
+						<option value="card" <?php selected( $to, 'card' ); ?>><?php esc_html_e( 'A refund the way they paid', 'gather-grove-booking' ); ?></option>
+						<option value="choice" <?php selected( $to, 'choice' ); ?>><?php esc_html_e( 'The client chooses', 'gather-grove-booking' ); ?></option>
+					</select>
+				</td>
+			</tr>
+			<tr>
+				<th scope="row"><label for="gg_class_late_cancel_fee_percent"><?php esc_html_e( 'Late-cancel fee (%)', 'gather-grove-booking' ); ?></label></th>
+				<td>
+					<input type="number" name="gg_class_late_cancel_fee_percent" id="gg_class_late_cancel_fee_percent" value="<?php echo esc_attr( $fee ); ?>" min="0" max="100" step="1" class="small-text">
+					<p class="description"><?php esc_html_e( 'Blank = the studio\'s rule. 0 = late cancels get nothing back. 1–99 = late cancels get their money back minus this fee.', 'gather-grove-booking' ); ?></p>
+				</td>
+			</tr>
+		</table>
+		<?php
+	}
+
+	/** Saves the per-class refund terms (rule 184). */
+	private function save_refund_terms_section( int $post_id ): void {
+		// save() verified this nonce before delegating; re-verifying keeps the
+		// guard beside the request reads it protects.
+		if ( ! isset( $_POST[ self::NONCE_NAME ] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST[ self::NONCE_NAME ] ) ), self::NONCE_ACTION ) ) {
+			return;
+		}
+		if ( ! current_user_can( 'edit_post', $post_id ) ) {
+			return;
+		}
+
+		update_post_meta( $post_id, \GatherGrove\Booking\Services\RefundTerms::META_OVERRIDE, ! empty( $_POST['gg_class_refund_terms_override'] ) ? '1' : '' );
+
+		$window = trim( sanitize_text_field( wp_unslash( $_POST['gg_class_refund_window_hours'] ?? '' ) ) );
+		update_post_meta( $post_id, \GatherGrove\Booking\Services\RefundTerms::META_WINDOW, '' !== $window && is_numeric( $window ) ? (string) absint( $window ) : '' );
+
+		$to = sanitize_key( wp_unslash( $_POST['gg_class_refund_to'] ?? '' ) );
+		update_post_meta( $post_id, \GatherGrove\Booking\Services\RefundTerms::META_REFUND_TO, in_array( $to, [ 'credit', 'card', 'choice' ], true ) ? $to : '' );
+
+		$fee = trim( sanitize_text_field( wp_unslash( $_POST['gg_class_late_cancel_fee_percent'] ?? '' ) ) );
+		update_post_meta( $post_id, \GatherGrove\Booking\Services\RefundTerms::META_LATE_FEE, '' !== $fee && is_numeric( $fee ) ? (string) \GatherGrove\Booking\Services\RefundTerms::normalize_fee( $fee ) : '' );
+
+		\GatherGrove\Booking\Services\RefundTerms::flush();
+	}
+
 	private function save_registration_window_section( int $post_id ): void {
 		// save() verified this nonce before delegating; re-verifying keeps the
 		// guard beside the request reads it protects.

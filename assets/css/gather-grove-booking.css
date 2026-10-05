@@ -3750,6 +3750,26 @@ body.gg-modal-lock {
 	margin: 0;
 }
 
+/* Refund terms (rule 184) — the plain-language terms every checkout shows. */
+.gg-booking-refund-terms {
+	margin: 12px 0 0;
+	font-size: 13px;
+	line-height: 1.6;
+	color: var(--gg-color-text-muted);
+}
+
+.gg-booking-refund-terms__label {
+	color: var(--gg-color-text);
+}
+
+.gg-booking-dashboard__refund-choice {
+	margin: 8px 0;
+}
+
+.gg-booking-dashboard__refund-choice p {
+	margin: 0 0 6px;
+}
+
 /* ----------------------------------------------------------------------- */
 /* Terms & Conditions                                                      */
 /* ----------------------------------------------------------------------- */

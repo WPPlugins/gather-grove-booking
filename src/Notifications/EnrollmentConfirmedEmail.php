@@ -251,10 +251,10 @@ final class EnrollmentConfirmedEmail extends EmailNotification {
 			$this->ics_url = EnrollmentInvite::url_for( $this->enrollment_id );
 		}
 
-		// ── Cancellation policy ───────────────────────────────────────────────
-		// Studio's own words when they have written any; otherwise a notice
-		// that promises no refund, because none is issued. See CancellationPolicy.
-		$this->cancellation_policy = CancellationPolicy::notice();
+		// ── Refund terms (rule 184) ──────────────────────────────────────────
+		// The terms the software applies, in plain words, then the studio's
+		// own policy text if any. See CancellationPolicy / RefundTerms.
+		$this->cancellation_policy = CancellationPolicy::notice( (int) $this->class_id, true );
 	}
 
 	/**

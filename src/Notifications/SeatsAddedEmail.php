@@ -184,6 +184,9 @@ final class SeatsAddedEmail extends EmailNotification {
 			case 'balance':
 				/* translators: %s: amount */
 				return sprintf( __( '%s from studio credit', 'gather-grove-booking' ), CurrencyHelper::format( $amount, $cur ) );
+			case 'invoice':
+				/* translators: %s: amount */
+				return sprintf( __( '%s on invoice', 'gather-grove-booking' ), CurrencyHelper::format( max( $amount, (float) ( $seat->total_amount ?? 0 ) ), $cur ) );
 			case 'comp':
 				return __( 'complimentary', 'gather-grove-booking' );
 			case 'session_credit':

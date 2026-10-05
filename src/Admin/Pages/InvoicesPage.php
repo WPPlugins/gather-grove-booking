@@ -175,7 +175,7 @@ final class InvoicesPage {
 			cache_users( array_map( static fn( object $i ): int => (int) ( $i->gg_invoice_client_id ?? 0 ), $items ) );
 		}
 		RowCachePrimer::prime_posts( array_map(
-			static fn( object $i ): int => in_array( (string) ( $i->gg_invoice_linked_type ?? '' ), [ 'booking', 'enrollment' ], true ) ? 0 : (int) ( $i->gg_invoice_linked_id ?? 0 ),
+			static fn( object $i ): int => in_array( (string) ( $i->gg_invoice_linked_type ?? '' ), [ 'booking', 'enrollment', 'seats' ], true ) ? 0 : (int) ( $i->gg_invoice_linked_id ?? 0 ),
 			$items
 		) );
 
@@ -339,6 +339,14 @@ final class InvoicesPage {
 
 		if ( 'enrollment' === $type ) {
 			return Invoice::enrollment_link_label( $id );
+		}
+
+		if ( 'seats' === $type ) {
+			return sprintf(
+				/* translators: %d: booking ID number */
+				__( 'Added seats on booking #%d', 'gather-grove-booking' ),
+				$id
+			);
 		}
 
 		$post = get_post( $id );
@@ -552,6 +560,12 @@ final class InvoicesPage {
 								) );
 							} elseif ( 'enrollment' === $linked_type ) {
 								echo esc_html( Invoice::enrollment_link_label( $linked_id ) );
+							} elseif ( 'seats' === $linked_type ) {
+								echo esc_html( sprintf(
+									/* translators: %d: booking ID number */
+									__( 'Added seats on booking #%d', 'gather-grove-booking' ),
+									$linked_id
+								) );
 							} else {
 								$linked_post = get_post( $linked_id );
 								echo esc_html(

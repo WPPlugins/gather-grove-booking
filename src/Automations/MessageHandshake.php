@@ -246,6 +246,8 @@ final class MessageHandshake {
 			'guest_seat'                   => __( 'Guest seat notice', 'gather-grove-booking' ),
 			'seats_added'                  => __( 'Seats added to a booking', 'gather-grove-booking' ),
 			'seats_charge_resolved'        => __( 'Extra seats — card check finished later', 'gather-grove-booking' ),
+			'seats_released'               => __( 'Extra seats released — invoice not paid', 'gather-grove-booking' ),
+			'instructor_seats_added'       => __( 'Seats added to a booking (instructor)', 'gather-grove-booking' ),
 			// Session cancellations (rule 172, 1.201.0).
 			'session_cancelled'            => __( 'Session cancelled (client)', 'gather-grove-booking' ),
 			'instructor_session_cancelled' => __( 'Session cancelled (instructor)', 'gather-grove-booking' ),
@@ -274,6 +276,10 @@ final class MessageHandshake {
 			'invoice'                      => __( 'Invoice', 'gather-grove-booking' ),
 			'invoice_receipt'              => __( 'Invoice receipt', 'gather-grove-booking' ),
 			'gift_card'                    => __( 'Gift card', 'gather-grove-booking' ),
+			// A course bought partly with studio credit that was spent
+			// elsewhere before the card cleared (CourseBalanceDue).
+			'course_balance_due'           => __( 'Course purchase — balance still due', 'gather-grove-booking' ),
+			'course_balance_refunded'      => __( 'Course purchase — card payment refunded', 'gather-grove-booking' ),
 			// Memberships.
 			'membership_requested'         => __( 'Membership request (staff)', 'gather-grove-booking' ),
 			'membership_approved'          => __( 'Membership approved', 'gather-grove-booking' ),

@@ -4,6 +4,8 @@
  *
  * Option stored as array in 'gather_grove_booking'.
  * SettingsManager keys: booking.cancellation_window_hours,
+ * booking.cancel_refund_to, booking.late_cancel_fee_percent (the Refund
+ * terms section — rule 184, read only through RefundTerms),
  * booking.waitlist_accept_window_hours, booking.guest_booking_enabled,
  * booking.require_phone,
  * booking.session_horizon_days, booking.instructor_walk_in_mode,
@@ -21,6 +23,9 @@ final class BookingSettings {
 	private const OPTION_NAME = 'gather_grove_booking';
 	private const PAGE_SLUG   = 'gg-booking-settings-booking';
 	private const SECTION_ID  = 'gg_booking_policies';
+
+	/** Rule 184: the refund terms every refund rail reads (RefundTerms). */
+	private const TERMS_SECTION_ID = 'gg_booking_refund_terms';
 
 	/**
 	 * Registers the admin_init hook. Called by Admin::boot_settings().
@@ -58,12 +63,21 @@ final class BookingSettings {
 			self::SECTION_ID
 		);
 
+		// Refund terms (rule 184). The 1.184.0 window + destination settings
+		// moved here unchanged (same keys), joined by the late-cancel fee.
+		add_settings_section(
+			self::TERMS_SECTION_ID,
+			esc_html__( 'Refund terms', 'gather-grove-booking' ),
+			[ $this, 'render_refund_terms_intro' ],
+			self::PAGE_SLUG
+		);
+
 		add_settings_field(
 			'cancellation_window_hours',
 			esc_html__( 'Cancellation Window (hours)', 'gather-grove-booking' ),
 			[ $this, 'render_cancellation_window_field' ],
 			self::PAGE_SLUG,
-			self::SECTION_ID
+			self::TERMS_SECTION_ID
 		);
 
 		add_settings_field(
@@ -71,7 +85,15 @@ final class BookingSettings {
 			esc_html__( 'Refunds for on-time cancels', 'gather-grove-booking' ),
 			[ $this, 'render_cancel_refund_to_field' ],
 			self::PAGE_SLUG,
-			self::SECTION_ID
+			self::TERMS_SECTION_ID
+		);
+
+		add_settings_field(
+			'late_cancel_fee_percent',
+			esc_html__( 'Late cancels', 'gather-grove-booking' ),
+			[ $this, 'render_late_cancel_fee_field' ],
+			self::PAGE_SLUG,
+			self::TERMS_SECTION_ID
 		);
 
 		// Audit B23: read by the Book Now / schedule widgets and the bell
@@ -251,21 +273,56 @@ final class BookingSettings {
 			(int) $value
 		);
 
-		echo '<p class="description">' . esc_html__( 'How many hours before a session clients may cancel and get their payment back. Cancelling later than this is a late cancel (nothing refunded). Set to 0 to allow on-time cancellation right up to the start.', 'gather-grove-booking' ) . '</p>';
+		echo '<p class="description">' . esc_html__( 'How many hours before a session clients may cancel and get their payment back. Cancelling later than this is a late cancel (see Late cancels below). Set to 0 to allow on-time cancellation right up to the start.', 'gather-grove-booking' ) . '</p>';
+	}
+
+	/**
+	 * The Refund terms section intro: what the terms cover, and the live
+	 * plain-language preview clients see (rule 184).
+	 */
+	public function render_refund_terms_intro(): void {
+		echo '<p>' . esc_html__( 'What a client gets back when they cancel a class booking — by card, by invoice or with studio credit. Clients see these terms, in plain words, at checkout, on invoices and in their confirmation email. A class can set its own terms on its edit screen (Refund terms). Courses keep their own whole-course refund rule.', 'gather-grove-booking' ) . '</p>';
+		echo '<p class="description"><strong>' . esc_html__( 'Clients currently see:', 'gather-grove-booking' ) . '</strong> ' . esc_html( \GatherGrove\Booking\Services\RefundTerms::describe( \GatherGrove\Booking\Services\RefundTerms::studio() ) ) . '</p>';
+	}
+
+	/**
+	 * Late cancels (rule 184): nothing back (the default — rule 156), or the
+	 * money back minus a fee the studio keeps.
+	 */
+	public function render_late_cancel_fee_field(): void {
+		$options = $this->get_options();
+		$fee     = \GatherGrove\Booking\Services\RefundTerms::normalize_fee( $options['late_cancel_fee_percent'] ?? 0 );
+		$charges = $fee > 0 && $fee < 100;
+
+		printf(
+			'<label style="display:block;margin:0 0 4px;"><input type="radio" name="%1$s" value="none"%2$s> %3$s</label>',
+			esc_attr( self::OPTION_NAME . '[late_cancel_mode]' ),
+			checked( ! $charges, true, false ),
+			esc_html__( 'Late cancels get nothing back', 'gather-grove-booking' )
+		);
+		printf(
+			'<label style="display:block;margin:0 0 4px;"><input type="radio" name="%1$s" value="fee"%2$s> %3$s <input type="number" name="%4$s" value="%5$s" min="1" max="99" step="1" class="small-text" aria-label="%6$s" />%%</label>',
+			esc_attr( self::OPTION_NAME . '[late_cancel_mode]' ),
+			checked( $charges, true, false ),
+			esc_html__( 'Late cancels get their money back minus a late-cancel fee of', 'gather-grove-booking' ),
+			esc_attr( self::OPTION_NAME . '[late_cancel_fee_percent]' ),
+			esc_attr( $charges ? (string) $fee : '' ),
+			esc_attr__( 'Late-cancel fee percent', 'gather-grove-booking' )
+		);
+
+		echo '<p class="description">' . esc_html__( 'With a fee, a client who cancels inside the window gets back what they paid (card, invoice or studio credit) minus the fee, the same way an on-time refund goes. A class-pack session is still used — it cannot be split. Staff marking Late Cancel on the roster never moves money.', 'gather-grove-booking' ) . '</p>';
 	}
 
 	/**
 	 * Where a card payment goes when a client cancels before the window
-	 * (1.184.0, rule 162). Studio-cancelled classes always refund the card.
+	 * (1.184.0, rule 162; the client's choice since rule 184). Studio-cancelled
+	 * classes always refund the card.
 	 */
 	public function render_cancel_refund_to_field(): void {
 		$options = $this->get_options();
-		$value   = 'card' === ( $options['cancel_refund_to'] ?? 'credit' ) ? 'card' : 'credit';
+		$value   = \GatherGrove\Booking\Services\RefundTerms::normalize_refund_to( (string) ( $options['cancel_refund_to'] ?? 'credit' ) );
 
-		foreach ( [
-			'credit' => __( 'Return it as studio credit (no card fees; the client spends it on their next class)', 'gather-grove-booking' ),
-			'card'   => __( 'Refund it to the card', 'gather-grove-booking' ),
-		] as $key => $label ) {
+		foreach ( \GatherGrove\Booking\Services\RefundTerms::refund_to_labels() as $key => $label ) {
 			printf(
 				'<label style="display:block;margin:0 0 4px;"><input type="radio" name="%1$s" value="%2$s"%3$s> %4$s</label>',
 				esc_attr( self::OPTION_NAME . '[cancel_refund_to]' ),
@@ -275,7 +332,7 @@ final class BookingSettings {
 			);
 		}
 
-		echo '<p class="description">' . esc_html__( 'When a client cancels before the cancellation window, their card payment comes back this way. Class-pack sessions and studio credit always come back. Cancelling inside the window is a late cancel and nothing is refunded. When the studio cancels a class, card payments are always refunded to the card.', 'gather-grove-booking' ) . '</p>';
+		echo '<p class="description">' . esc_html__( 'When a client cancels before the cancellation window, their card or paid-invoice payment comes back this way. Class-pack sessions and studio credit always come back. When the studio cancels a class, card and invoice payments are always refunded to the card.', 'gather-grove-booking' ) . '</p>';
 	}
 
 	/**
@@ -557,7 +614,9 @@ final class BookingSettings {
 		return [
 			'guest_waiver_mode'            => $guest_waiver_mode,
 			'cancellation_window_hours'    => absint( $input['cancellation_window_hours'] ?? 24 ),
-			'cancel_refund_to'             => 'card' === ( $input['cancel_refund_to'] ?? 'credit' ) ? 'card' : 'credit',
+			'cancel_refund_to'             => \GatherGrove\Booking\Services\RefundTerms::normalize_refund_to( (string) ( $input['cancel_refund_to'] ?? 'credit' ) ),
+			// Rule 184: "nothing back" stores 0; a fee is 1–99 (anything else = 0).
+			'late_cancel_fee_percent'      => self::sanitize_late_fee( $input ),
 			'booking_page_id'              => absint( $input['booking_page_id'] ?? 0 ),
 			'reminder_lead_minutes'        => min( 1440, absint( $input['reminder_lead_minutes'] ?? 60 ) ),
 			'registration_close_value'     => absint( $input['registration_close_value'] ?? 0 ),
@@ -576,6 +635,20 @@ final class BookingSettings {
 	// ---------------------------------------------------------------------------
 	// Private helpers
 	// ---------------------------------------------------------------------------
+
+	/**
+	 * The late-cancel fee from the form: 0 unless "minus a fee" is chosen
+	 * with 1–99 (rule 184).
+	 *
+	 * @param array<string, mixed> $input
+	 */
+	public static function sanitize_late_fee( array $input ): int {
+		if ( 'fee' !== (string) ( $input['late_cancel_mode'] ?? ( isset( $input['late_cancel_fee_percent'] ) ? 'fee' : 'none' ) ) ) {
+			return 0;
+		}
+		$fee = \GatherGrove\Booking\Services\RefundTerms::normalize_fee( $input['late_cancel_fee_percent'] ?? 0 );
+		return $fee >= 100 ? 0 : $fee;
+	}
 
 	/**
 	 * @return array<string, mixed>

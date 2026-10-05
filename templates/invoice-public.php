@@ -14,6 +14,9 @@
  *   bool   $is_expired    Whether the invoice has expired.
  *   bool   $is_void       Whether the invoice has been voided.
  *   string $currency      Currency code from settings.
+ *   string $refund_terms  Plain-language refund terms (rule 184), or ''.
+ *   float  $refunded_amount What a cancel has returned so far (rule 184).
+ *   string $refunded_to   'card' | 'credit' | ''.
  */
 
 defined( 'ABSPATH' ) || exit;
@@ -95,6 +98,27 @@ wp_enqueue_style( 'gather-grove-invoice', GATHER_GROVE_PLUGIN_URL . 'assets/css/
 					</div>
 					<?php endif; ?>
 				</div>
+
+				<?php if ( ! empty( $refunded_amount ) && $refunded_amount > 0 ) : ?>
+					<div class="gg-booking-inv-row">
+						<span class="gg-booking-inv-label"><?php esc_html_e( 'Refunded', 'gather-grove-booking' ); ?></span>
+						<span class="gg-booking-inv-value">
+							<?php
+							echo esc_html(
+								'credit' === ( $refunded_to ?? '' )
+									/* translators: %s: amount */
+									? sprintf( __( '%s returned as studio credit', 'gather-grove-booking' ), \GatherGrove\Booking\Utilities\CurrencyHelper::format( (float) $refunded_amount ) )
+									/* translators: %s: amount */
+									: sprintf( __( '%s refunded to the card', 'gather-grove-booking' ), \GatherGrove\Booking\Utilities\CurrencyHelper::format( (float) $refunded_amount ) )
+							);
+							?>
+						</span>
+					</div>
+				<?php endif; ?>
+
+				<?php if ( ! empty( $refund_terms ) ) : ?>
+					<p class="gg-booking-inv-terms"><strong><?php esc_html_e( 'Refund terms:', 'gather-grove-booking' ); ?></strong> <?php echo esc_html( (string) $refund_terms ); ?></p>
+				<?php endif; ?>
 
 				<?php if ( ! $is_paid && ! $is_expired && ! $is_void && '' !== $payment_url ) : ?>
 					<a href="<?php echo esc_url( $payment_url ); ?>" class="gg-booking-inv-btn">

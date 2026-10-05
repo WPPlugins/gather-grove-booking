@@ -564,6 +564,29 @@ final class ClassPostType {
 			'sanitize_callback' => [ $this, 'sanitize_refund_policy' ],
 		] ) );
 
+		// Per-class refund terms (rule 184). Strings: '' = the studio's.
+		// RefundTerms is the only reader; ClassMetaBox the writer.
+		register_post_meta( $post_type, 'gg_class_refund_terms_override', array_merge( $common, [
+			'type'              => 'string',
+			'description'       => __( "'1' when this class has its own refund terms.", 'gather-grove-booking' ),
+			'sanitize_callback' => static fn ( $v ): string => '1' === (string) $v ? '1' : '',
+		] ) );
+		register_post_meta( $post_type, 'gg_class_refund_window_hours', array_merge( $common, [
+			'type'              => 'string',
+			'description'       => __( "This class's cancellation window in hours ('' = the studio's).", 'gather-grove-booking' ),
+			'sanitize_callback' => static fn ( $v ): string => '' !== trim( (string) $v ) && is_numeric( $v ) ? (string) absint( $v ) : '',
+		] ) );
+		register_post_meta( $post_type, 'gg_class_refund_to', array_merge( $common, [
+			'type'              => 'string',
+			'description'       => __( "Where a cancel's money goes: credit, card or choice ('' = the studio's).", 'gather-grove-booking' ),
+			'sanitize_callback' => static fn ( $v ): string => in_array( (string) $v, [ 'credit', 'card', 'choice' ], true ) ? (string) $v : '',
+		] ) );
+		register_post_meta( $post_type, 'gg_class_late_cancel_fee_percent', array_merge( $common, [
+			'type'              => 'string',
+			'description'       => __( "Late-cancel fee percent 0-100 ('' = the studio's; 0 = nothing back).", 'gather-grove-booking' ),
+			'sanitize_callback' => static fn ( $v ): string => '' !== trim( (string) $v ) && is_numeric( $v ) ? (string) max( 0, min( 100, (int) round( (float) $v ) ) ) : '',
+		] ) );
+
 		// Registration-close override (per-class). See RegistrationWindow.
 		register_post_meta( $post_type, 'gg_class_registration_close_mode', array_merge( $common, [
 			'type'              => 'string',

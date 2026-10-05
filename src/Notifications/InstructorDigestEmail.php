@@ -87,7 +87,9 @@ final class InstructorDigestEmail extends EmailNotification {
 				global $wpdb;
 				$display_name = (string) $wpdb->get_var(
 					$wpdb->prepare(
-						"SELECT u.display_name
+						// A login-less seat (a named guest, an added seat's
+						// guest) has no WP user — its client row has the name.
+						"SELECT COALESCE( NULLIF( u.display_name, '' ), c.name, '' )
 						 FROM %i c
 						 LEFT JOIN {$wpdb->users} u ON u.ID = c.user_id
 						 WHERE c.id = %d",

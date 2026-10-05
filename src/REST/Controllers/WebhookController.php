@@ -290,6 +290,17 @@ final class WebhookController {
 			return;
 		}
 
+		// The rest of a course price, paid on the balance page after the
+		// studio credit chosen at checkout was spent elsewhere
+		// (CourseBalanceDue). Charged and granted in the buyer's request; this
+		// finishes the job only if that request died after the charge. A
+		// settled balance (or a redelivery) is a no-op. Literal string: this
+		// line survives in the FREE build, where the class is stripped.
+		if ( 'course_balance' === ( $metadata['gg_object_type'] ?? '' ) ) {
+			
+			return;
+		}
+
 		// Pay ahead: credited from the intent too, so a saved-card payment
 		// whose request died after Stripe charged it is still credited, and a
 		// Checkout payment is credited whichever event lands first (both key
@@ -794,7 +805,8 @@ final class WebhookController {
 			return;
 		}
 
-		$result = InvoiceService::process_payment_completion( $payment_link );
+		// Rule 184: the PaymentIntent is what a later cancel refunds against.
+		$result = InvoiceService::process_payment_completion( $payment_link, sanitize_text_field( (string) ( $data['payment_intent'] ?? '' ) ) );
 
 		if ( is_wp_error( $result ) ) {
 			Logger::error( 'WebhookController: invoice payment completion failed', [

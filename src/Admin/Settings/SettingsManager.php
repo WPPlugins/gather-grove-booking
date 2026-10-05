@@ -57,6 +57,8 @@ final class SettingsManager {
 		'general.magic_login'                  => 'members',
 		'booking.cancellation_window_hours'    => 24,
 		'booking.cancel_refund_to'             => 'credit',
+		// Rule 184: late cancels get nothing back unless a fee (1–99) is set.
+		'booking.late_cancel_fee_percent'      => 0,
 		'booking.registration_close_value'     => 0,
 		'booking.registration_close_unit'      => 'hours',
 		'booking.waitlist_accept_window_hours' => 12,
@@ -87,6 +89,10 @@ final class SettingsManager {
 		// Monthly instructor hours report (1.189.0): on unless the studio
 		// turns it off under Settings → Notifications.
 		'notifications.monthly_instructor_report' => '1',
+		// "Keep me posted" on guest checkouts (CheckoutConsent): the box
+		// starts ticked, and ticking it joins the Pulse list "Newsletter".
+		'notifications.checkout_optin_default' => '1',
+		'notifications.checkout_optin_tag'     => 'Newsletter',
 	);
 
 	/**

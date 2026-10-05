@@ -27,9 +27,10 @@ final class InvoicePostType {
 	/**
 	 * What an invoice can be linked to (gg_invoice_linked_type). Paying the
 	 * invoice fulfils the link (InvoiceService::maybe_fulfill). 'enrollment'
-	 * (1.187.0) settles a whole invoiced course.
+	 * (1.187.0) settles a whole invoiced course; 'seats' settles the seats
+	 * added to a booking (rule 182 — AddSeatsInvoice, linked id = the booking).
 	 */
-	public const LINKED_TYPES = [ 'package', 'membership', 'booking', 'enrollment', '' ];
+	public const LINKED_TYPES = [ 'package', 'membership', 'booking', 'enrollment', 'seats', '' ];
 
 	/**
 	 * Registers hooks. Called by Plugin::init().

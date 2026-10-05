@@ -1436,11 +1436,14 @@ final class BookingService {
 	 *                                 Default true. StalePendingReleaser passes
 	 *                                 false on the booking-time retry path: the
 	 *                                 seat belongs to the retry, not the queue.
+	 * @param array  $opts             Rule 184: `refund_to` — the client's pick
+	 *                                 ('credit' | 'card') when the refund terms
+	 *                                 let the client choose; ignored otherwise.
 	 *
 	 * @return bool  True on success, false on failure.
 	 */
-	public function cancel_booking( int $booking_id, string $reason = '', int $cancelled_by = 0, bool $promote_waitlist = true ): bool {
-		return $this->run_cancellation( $booking_id, $reason, $cancelled_by, 'cancelled', $promote_waitlist );
+	public function cancel_booking( int $booking_id, string $reason = '', int $cancelled_by = 0, bool $promote_waitlist = true, array $opts = [] ): bool {
+		return $this->run_cancellation( $booking_id, $reason, $cancelled_by, 'cancelled', $promote_waitlist, $opts );
 	}
 
 	/**
@@ -1464,11 +1467,16 @@ final class BookingService {
 	 * @param string $reason           Optional human-readable reason.
 	 * @param int    $cancelled_by     WP user ID of the staff member, or 0.
 	 * @param bool   $promote_waitlist Advance the waitlist for the freed seat(s). Default true.
+	 * @param array  $opts             Rule 184: `late_refund` (bool) — a CLIENT's
+	 *                                 own late cancel: under a late-cancel fee
+	 *                                 the rest of the money comes back (staff
+	 *                                 marking Late Cancel on the roster never
+	 *                                 passes it); `refund_to` — the client's pick.
 	 *
 	 * @return bool  True on success, false on failure.
 	 */
-	public function late_cancel_booking( int $booking_id, string $reason = '', int $cancelled_by = 0, bool $promote_waitlist = true ): bool {
-		return $this->run_cancellation( $booking_id, $reason, $cancelled_by, 'late_cancel', $promote_waitlist );
+	public function late_cancel_booking( int $booking_id, string $reason = '', int $cancelled_by = 0, bool $promote_waitlist = true, array $opts = [] ): bool {
+		return $this->run_cancellation( $booking_id, $reason, $cancelled_by, 'late_cancel', $promote_waitlist, $opts );
 	}
 
 	/**
@@ -1479,10 +1487,11 @@ final class BookingService {
 	 * @param int    $cancelled_by     WP user ID of the staff member, or 0.
 	 * @param string $terminal_status  'cancelled' | 'late_cancel'.
 	 * @param bool   $promote_waitlist Advance the waitlist for the freed seat(s).
+	 * @param array  $opts             See cancel_booking() / late_cancel_booking().
 	 *
 	 * @return bool  True on success, false on failure.
 	 */
-	private function run_cancellation( int $booking_id, string $reason, int $cancelled_by, string $terminal_status, bool $promote_waitlist = true ): bool {
+	private function run_cancellation( int $booking_id, string $reason, int $cancelled_by, string $terminal_status, bool $promote_waitlist = true, array $opts = [] ): bool {
 		global $wpdb;
 
 		if ( $booking_id <= 0 ) {
@@ -1653,27 +1662,48 @@ final class BookingService {
 			return false;
 		}
 
+		// The booking's refund terms (rule 184 — RefundTerms is the one
+		// resolver): where money goes, and on a late cancel whether part of it
+		// comes back. On time = all of it; late = nothing, unless the terms
+		// keep a late-cancel fee AND this is the client's own cancel
+		// (late_refund) — then (100 − fee)% of the money comes back.
+		$terms       = RefundTerms::for_booking( $booking );
+		$destination = RefundTerms::destination( $terms, isset( $opts['refund_to'] ) ? (string) $opts['refund_to'] : null );
+		$fraction    = $is_late
+			? ( ! empty( $opts['late_refund'] ) ? RefundTerms::fraction( $terms, true ) : 0.0 )
+			: 1.0;
+
 		// Post-commit: hand back what the booking consumed — promo redemption,
 		// session credit, invoice, pack seats (rule 7: all outside the
 		// transaction). Shared with ApprovalService::reject() so a rejected
 		// booking returns exactly what a cancelled one does.
-		$this->restore_entitlements( $booking, [ 'is_late' => $is_late ] );
+		$this->restore_entitlements( $booking, [ 'is_late' => $is_late, 'late_fraction' => $is_late ? $fraction : 0.0 ] );
 
-		// Card money (1.184.0, rule 162). An on-time cancel sends the card
-		// payment back to the studio's chosen destination — studio credit by
-		// default, or the card. A late cancel keeps it (rule 156). Idempotent:
-		// a booking the admin Refund button already refunded is skipped.
+		// Card / paid-invoice money (rule 162; invoices since rule 184). An
+		// on-time cancel sends it back to the terms' destination — studio
+		// credit by default, or the card (the card that paid the invoice). A
+		// late cancel keeps it (rule 156) unless the terms keep only a fee.
+		// Idempotent: a booking the admin Refund button already refunded is
+		// skipped.
 		$refunds = [];
-		if ( ! $is_late ) {
+		if ( $fraction > 0 ) {
 			$refunds = [
 				CancellationRefund::refund(
 					$booking,
-					CancellationRefund::client_cancel_destination(),
-					sprintf(
-						/* translators: %d: booking ID */
-						__( 'Booking #%d cancelled in time — payment returned', 'gather-grove-booking' ),
-						$booking_id
-					)
+					$destination,
+					$is_late
+						? sprintf(
+							/* translators: 1: booking ID, 2: late-cancel fee percent */
+							__( 'Booking #%1$d late cancel — payment returned less a %2$d%% late-cancel fee', 'gather-grove-booking' ),
+							$booking_id,
+							(int) $terms['late_fee_percent']
+						)
+						: sprintf(
+							/* translators: %d: booking ID */
+							__( 'Booking #%d cancelled in time — payment returned', 'gather-grove-booking' ),
+							$booking_id
+						),
+					$fraction
 				),
 			];
 		}
@@ -1681,21 +1711,22 @@ final class BookingService {
 		// Rule 182: every added seat cascaded above gets back what it paid,
 		// by the same rules as this booking (a late cancel keeps it all).
 		foreach ( $paid_children as $child ) {
-			$this->restore_entitlements( $child, [ 'is_late' => $is_late ] );
-			if ( ! $is_late ) {
+			$this->restore_entitlements( $child, [ 'is_late' => $is_late, 'late_fraction' => $is_late ? $fraction : 0.0 ] );
+			if ( $fraction > 0 ) {
 				$refunds[] = CancellationRefund::refund(
 					$child,
-					CancellationRefund::client_cancel_destination(),
+					$destination,
 					sprintf(
 						/* translators: 1: seat booking ID, 2: booking ID */
-						__( 'Added seat #%1$d on booking #%2$d cancelled in time — payment returned', 'gather-grove-booking' ),
+						__( 'Added seat #%1$d on booking #%2$d cancelled — payment returned', 'gather-grove-booking' ),
 						(int) $child->id,
 						$booking_id
-					)
+					),
+					$fraction
 				);
 			}
 		}
-		if ( ! $is_late && count( $refunds ) > 1 ) {
+		if ( $fraction > 0 && count( $refunds ) > 1 ) {
 			// What the client is told is the whole booking's money, not the
 			// last seat's.
 			CancellationRefund::$last = CancellationRefund::combine( $refunds );
@@ -2009,6 +2040,9 @@ final class BookingService {
 	 *   - refund_balance (bool) — accepted for compatibility; since 1.183.0
 	 *     studio credit is ALWAYS returned on a non-late retirement.
 	 *   - balance_reason (string) — ledger description for that credit.
+	 *   - late_fraction (float, default 0) — rule 184: a client's late cancel
+	 *     under a late-cancel fee gets this share of its studio credit back
+	 *     (packs and session credits are still forfeited — they cannot be split).
 	 *
 	 * @param object               $booking Booking row (as read BEFORE the status flip).
 	 * @param array<string, mixed> $opts    See above.
@@ -2063,6 +2097,12 @@ final class BookingService {
 		// collectable.
 		if ( ! $is_late ) {
 			$result['invoices_voided'] = \GatherGrove\Booking\Services\InvoiceService::void_for_booking( $booking_id );
+			// An added seat paid by invoice (rule 182) is billed on its
+			// add's ONE invoice (linked to the parent) — void it, and re-bill
+			// any seats still held on it.
+			if ( ! empty( $booking->parent_booking_id ) && AddSeatsInvoice::METHOD === $payment_method ) {
+				AddSeatsInvoice::seat_released( $booking );
+			}
 		}
 
 		// Pack seats (audit B14). deduct_session() debited group_size seats at
@@ -2101,6 +2141,18 @@ final class BookingService {
 				$result['balance_refunded'] = 'ok' === (string) ( $credited['status'] ?? '' );
 				$result['balance_amount']   = $result['balance_refunded'] ? round( $amount, 2 ) : 0.0;
 			}
+		} elseif ( $is_late && (float) ( $opts['late_fraction'] ?? 0 ) > 0 ) {
+			$returned = \GatherGrove\Booking\Services\BalanceService::return_booking_credit_share(
+				$booking_id,
+				(float) $opts['late_fraction'],
+				sprintf(
+					/* translators: %d: booking ID */
+					__( 'Booking #%d late cancel — credit returned less the late-cancel fee', 'gather-grove-booking' ),
+					$booking_id
+				)
+			);
+			$result['balance_refunded'] = $returned['amount'] > 0;
+			$result['balance_amount']   = round( (float) $returned['amount'], 2 );
 		} elseif ( ! $is_late ) {
 			$returned = \GatherGrove\Booking\Services\BalanceService::return_booking_credit(
 				$booking_id,
@@ -2120,6 +2172,7 @@ final class BookingService {
 		// A split credit + card booking keeps it here; its card refund path
 		// releases it. Unless the caller decided explicitly (release_promo).
 		if ( $result['balance_refunded']
+			&& ! $is_late
 			&& 'balance' === $payment_method
 			&& ! $release_promo
 			&& ! ( array_key_exists( 'release_promo', $opts ) && false === $opts['release_promo'] )

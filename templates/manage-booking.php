@@ -105,8 +105,20 @@ $gg_can_cancel = ! $view['is_cancelled'] && ! $view['is_past'];
 
 				<?php if ( $gg_can_cancel ) : ?>
 					<div class="gg-booking-manage__section gg-booking-manage__section--cancel" data-gg-manage-cancel>
-						<?php if ( $view['late_cancel'] ) : ?>
+						<?php if ( $view['late_cancel'] && ! empty( $view['late_refunds'] ) ) : ?>
+							<p class="gg-booking-manage__muted">
+							<?php
+							printf(
+								/* translators: %d: late-cancel fee percent */
+								esc_html__( 'This is inside the cancellation window, so cancelling now counts as a late cancel: the studio keeps a %d%% late-cancel fee and the rest of your payment comes back.', 'gather-grove-booking' ),
+								(int) $view['late_fee']
+							);
+							?>
+							</p>
+						<?php elseif ( $view['late_cancel'] ) : ?>
 							<p class="gg-booking-manage__muted"><?php esc_html_e( 'This is inside the cancellation window, so cancelling now counts as a late cancel and isn\'t refunded.', 'gather-grove-booking' ); ?></p>
+						<?php elseif ( '' !== (string) ( $view['refund_terms'] ?? '' ) ) : ?>
+							<p class="gg-booking-manage__muted gg-booking-refund-terms"><?php echo esc_html( (string) $view['refund_terms'] ); ?></p>
 						<?php endif; ?>
 						<?php if ( '' !== $view['policy'] ) : ?>
 							<p class="gg-booking-manage__muted"><?php echo esc_html( $view['policy'] ); ?></p>
@@ -114,6 +126,13 @@ $gg_can_cancel = ! $view['is_cancelled'] && ! $view['is_past'];
 						<button type="button" class="gg-booking-manage__secondary" data-gg-manage-cancel-start><?php esc_html_e( 'Cancel this appointment', 'gather-grove-booking' ); ?></button>
 						<div class="gg-booking-manage__confirm" data-gg-manage-cancel-confirm hidden>
 							<p><?php esc_html_e( 'Cancel this appointment?', 'gather-grove-booking' ); ?></p>
+							<?php if ( ! empty( $view['refund_choice'] ) ) : ?>
+								<fieldset class="gg-booking-manage__refund-choice" data-gg-manage-refund-choice>
+									<legend><?php esc_html_e( 'How would you like your money back?', 'gather-grove-booking' ); ?></legend>
+									<label><input type="radio" name="gg_refund_to" value="credit" checked> <?php esc_html_e( 'Studio credit for my next visit', 'gather-grove-booking' ); ?></label>
+									<label><input type="radio" name="gg_refund_to" value="card"> <?php esc_html_e( 'A refund to my card', 'gather-grove-booking' ); ?></label>
+								</fieldset>
+							<?php endif; ?>
 							<button type="button" class="gg-booking-manage__danger" data-gg-manage-cancel-yes><?php esc_html_e( 'Yes, cancel it', 'gather-grove-booking' ); ?></button>
 							<button type="button" class="gg-booking-manage__link" data-gg-manage-cancel-no><?php esc_html_e( 'Keep it', 'gather-grove-booking' ); ?></button>
 						</div>

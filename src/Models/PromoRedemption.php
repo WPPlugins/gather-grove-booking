@@ -40,7 +40,7 @@ final class PromoRedemption {
 	/** Hold reasons — why the money is not in yet. */
 	public const HOLD_AT_DOOR = 'at_door';  // Pay at the door / Venmo / Zelle / other (PayAtDoor::STATUS).
 	public const HOLD_CREDIT  = 'credit';   // Book now, pay later: studio credit went below zero.
-	public const HOLD_INVOICE = 'invoice';  // Invoiced membership (collection_method = send_invoice).
+	public const HOLD_INVOICE = 'invoice';  // Invoiced membership (collection_method = send_invoice); invoiced added seats (rule 182).
 
 	/**
 	 * Inserts a redemption row.

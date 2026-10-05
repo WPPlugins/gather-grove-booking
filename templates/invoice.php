@@ -12,6 +12,7 @@
  *   string $linked_object_name Linked object display name, or ''.
  *   string $studio_name        Studio name from settings.
  *   string $intro              Editable intro from SettingsManager, or ''.
+ *   string $refund_terms       Plain-language refund terms for what it bills (rule 184), or ''.
  *   array  $styles             Resolved email.* style values.
  */
 
@@ -115,6 +116,13 @@ $display_intro = ! empty( $intro )
 		</td>
 	</tr>
 </table>
+
+<?php if ( ! empty( $refund_terms ) ) : ?>
+<p style="margin:0 0 16px;color:<?php echo esc_attr( $gg_muted ); ?>;font-size:13px;line-height:1.6;">
+	<strong><?php esc_html_e( 'Refund terms:', 'gather-grove-booking' ); ?></strong>
+	<?php echo esc_html( (string) $refund_terms ); ?>
+</p>
+<?php endif; ?>
 
 <?php if ( ! empty( $expires_date ) ) : ?>
 <p style="margin:0 0 16px;color:<?php echo esc_attr( $gg_muted ); ?>;font-size:13px;text-align:center;">

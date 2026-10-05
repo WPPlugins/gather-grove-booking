@@ -494,9 +494,9 @@ final class BookingConfirmedEmail extends EmailNotification {
 		$this->virtual_url = $row->virtual_url ?? '';
 		$this->is_demo     = 1 === (int) ( $row->is_demo ?? 0 );
 
-		// ── Cancellation policy ───────────────────────────────────────────────
-		// Studio's own words when they have written any; otherwise a notice
-		// that promises no refund, because none is issued. See CancellationPolicy.
-		$this->cancellation_policy = CancellationPolicy::notice();
+		// ── Refund terms (rule 184) ──────────────────────────────────────────
+		// The terms the software applies, in plain words, then the studio's
+		// own policy text if any. See CancellationPolicy / RefundTerms.
+		$this->cancellation_policy = CancellationPolicy::notice( (int) $this->class_id );
 	}
 }

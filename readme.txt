@@ -4,7 +4,7 @@ Tags: class booking, yoga, studio, appointments, elementor
 Requires at least: 6.9
 Tested up to: 7.1
 Requires PHP: 8.2
-Stable tag: 1.226.1
+Stable tag: 1.231.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -145,6 +145,27 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 6. Settings — currency, timezone, formats and page URLs, plus the Booking, Notifications, Brand, Email, Payments and Integrations tabs.
 
 == Changelog ==
+
+= 1.231.1 =
+* Tweak: clearer wording in the promo code "Seats per use" help text.
+
+= 1.231.0 =
+* New: an intro video file uploaded to the Media Library now plays on the Instructor Profile widget (it used to show only YouTube or Vimeo).
+
+= 1.230.0 =
+* New: a "Seats per use" setting on every promo code (1 seat by default for new codes, a number, or unlimited); seats past the limit pay full price and checkout says so.
+* New: a "Keep me posted about classes and events" checkbox on guest checkouts adds people to your email list (studio setting for the default and the list).
+
+= 1.229.0 =
+* New: Refund terms setting (cancellation window, how money comes back — credit, original payment or client's choice — and an optional late-cancel fee), with per-class overrides, shown at checkout, on invoices and in confirmation emails.
+* Fix: cancelling a booking or added seat that was paid by invoice now returns the money like any other payment (cancel = money back).
+* New: clients are emailed when their added seats are released because an invoice was voided or not paid in time.
+
+= 1.228.0 =
+
+= 1.227.0 =
+* New: card on file and invoice are payment options when adding seats (booking form, My Account and admin); invoiced seats are held as unpaid until paid, and any promo code is held until then.
+* Changed: instructors get one email per add listing everyone added, instead of one email per seat.
 
 = 1.226.1 =
 * Maintenance release: brings the free plugin up to date with the latest booking improvements, including adding seats to an existing booking.
@@ -313,18 +334,6 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 
 = 1.200.0 =
 * Fixed: searching the schedule or calendar for a category now also finds classes filed under its subcategories. A search for "Yoga" finds a class that is only in Yoga › Vinyasa; a search for "Vinyasa" still does not bring up every Yoga class.
-
-= 1.199.0 =
-* New: a promo code can now apply to several purchase types at once. Under Promo Codes → Applies To, tick any of Drop-in classes, Class packs, Memberships and Appointments, or tick Everything. Existing codes keep working exactly as before.
-* New: the category limit on a promo code is now labelled "Only for these categories (optional)" and combines with the purchase types: "Class packs" + Ceramics means Ceramics class packs only.
-* Changed: a promo code limited to some categories now also checks class packs and memberships. A pack or membership qualifies only when every class it can be used for is in those categories, so a Ceramics code no longer discounts a studio-wide pack. A category includes its subcategories: a Ceramics code covers Wheel Throwing classes. Before, the category limit was not checked on pack and membership purchases at all.
-* Changed: the Promo Codes list shows each code's purchase types and category limit, for example "Drop-in + Class packs · Ceramics".
-
-= 1.198.0 =
-* New: a Studio Director role for your front-desk lead. A Studio Director can do everything a Gather Grove Manager can, and can also add and edit classes, appointments, packages, instructors, locations, rooms and waivers. They still cannot change Settings or manage the WordPress site. Give someone the role under Users (add it alongside their existing roles).
-* Fixed: Gather Grove Managers no longer see Classes, Packages, Instructors, Locations, Rooms, Appointments and Waivers links that only led to "Sorry, you are not allowed to access this page." Those screens are for Studio Directors, Gather Grove Admins and site administrators.
-* Changed: the Gather Grove Booking menu is reordered: daily work first, then your catalog, then Waivers with Waiver Compliance right after it, then sales, Reports and Settings.
-* Changed: editing classes and the rest of the catalog now needs the Gather Grove catalog permission instead of WordPress's general "edit posts" permission. Site administrators keep full access. If an Editor or Author on your site used to edit classes, give them the Studio Director role.
 
 Older releases are listed in changelog.txt, included with the plugin and viewable at https://plugins.svn.wordpress.org/gather-grove-booking/trunk/changelog.txt
 

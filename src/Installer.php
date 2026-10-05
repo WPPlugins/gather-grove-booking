@@ -460,6 +460,7 @@ final class Installer {
 				per_client_limit SMALLINT UNSIGNED NULL,
 				new_clients_only TINYINT(1) NOT NULL DEFAULT 0,
 				min_quantity SMALLINT UNSIGNED NOT NULL DEFAULT 1,
+				seats_per_use SMALLINT UNSIGNED NULL,
 				applies_to_renewals TINYINT(1) NOT NULL DEFAULT 0,
 				per_client_period VARCHAR(10) NOT NULL DEFAULT 'lifetime',
 				birthday_month_only TINYINT(1) NOT NULL DEFAULT 0,

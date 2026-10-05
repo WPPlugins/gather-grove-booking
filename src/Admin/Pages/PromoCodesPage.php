@@ -49,6 +49,8 @@ final class PromoCodesPage {
 		// to every purchase type, or put the notice away.
 		add_action( 'admin_post_' . self::WIDEN_ACTION, [ $this, 'handle_widen' ] );
 		add_action( 'admin_post_' . self::DISMISS_ACTION, [ $this, 'handle_dismiss_narrowed' ] );
+		// The "these codes discount every seat" notice (Seats per use).
+		( new PromoSeatsNotice() )->register_hooks();
 	}
 
 	/**
@@ -113,6 +115,7 @@ final class PromoCodesPage {
 
 		$this->render_widened_banner();
 		$this->render_narrowed_notice( $all_items, $now );
+		PromoSeatsNotice::render( $all_items, $now );
 
 		Ui::card_open( '', '', '', 'gg-booking-card--table' );
 		Ui::table_open( [
@@ -121,6 +124,7 @@ final class PromoCodesPage {
 			__( 'Applies To', 'gather-grove-booking' ),
 			__( 'Restrictions', 'gather-grove-booking' ),
 			__( 'Eligibility', 'gather-grove-booking' ),
+			__( 'Seats per use', 'gather-grove-booking' ),
 			__( 'Uses', 'gather-grove-booking' ),
 			__( 'Expires', 'gather-grove-booking' ),
 			__( 'Status', 'gather-grove-booking' ),
@@ -143,6 +147,7 @@ final class PromoCodesPage {
 			$this->eligibility_cell( $item );
 			echo '</td>';
 
+			echo '<td>' . esc_html( PromoSeatsNotice::cell( $item ) ) . '</td>';
 			echo '<td class="gg-booking-table__num">' . esc_html( self::uses_cell( $item ) ) . '</td>';
 			echo '<td>' . esc_html( $this->date_cell( (string) ( $item->expires_at ?? '' ) ) ) . '</td>';
 
@@ -727,6 +732,11 @@ final class PromoCodesPage {
 		$min_quantity     = $is_edit && isset( $promo->min_quantity ) && (int) $promo->min_quantity > 1
 			? (int) $promo->min_quantity
 			: '';
+		// Seats per use: a new code covers 1 seat; an existing code shows what
+		// it has (a pre-seat-limit row reads Unlimited — PromoCode::seats_cap()).
+		$seats_cap        = $is_edit ? PromoCode::seats_cap( $promo ) : 1;
+		$seats_mode       = null === $seats_cap ? 'unlimited' : ( 1 === $seats_cap ? 'one' : 'number' );
+		$seats_number     = null !== $seats_cap && $seats_cap > 1 ? $seats_cap : 2;
 		$expires_at       = $is_edit && ! empty( $promo->expires_at )
 			? gmdate( 'Y-m-d', strtotime( $promo->expires_at ) )
 			: '';
@@ -988,6 +998,20 @@ final class PromoCodesPage {
 		echo '<p class="description">' . esc_html__( 'Require this many spots in a single order before the code applies — e.g. set 2 for a "discount when booking 2 or more" group offer. Counts seats in a group booking or members in a family order. Leave blank or 1 for no minimum.', 'gather-grove-booking' ) . '</p></td>';
 		echo '</tr>';
 
+		// Seats per use: how many seats ONE use discounts.
+		echo '<tr id="gg-promo-seats-row">';
+		echo '<th scope="row">' . esc_html__( 'Seats per use', 'gather-grove-booking' ) . '</th>';
+		echo '<td><fieldset>';
+		echo '<legend class="screen-reader-text">' . esc_html__( 'Seats per use', 'gather-grove-booking' ) . '</legend>';
+		echo '<label style="display:block;margin:0 0 4px;"><input type="radio" name="seats_mode" value="one"' . checked( $seats_mode, 'one', false ) . '> ' . esc_html__( '1 seat (recommended)', 'gather-grove-booking' ) . '</label>';
+		echo '<label style="display:block;margin:0 0 4px;"><input type="radio" name="seats_mode" value="number"' . checked( $seats_mode, 'number', false ) . '> ' . esc_html__( 'Up to', 'gather-grove-booking' ) . ' ';
+		echo '<input type="number" name="seats_number" id="gg-booking-promo-seats-number" value="' . esc_attr( (string) $seats_number ) . '" min="2" max="' . esc_attr( (string) PromoCode::SEATS_PER_USE_MAX ) . '" step="1" class="small-text" aria-label="' . esc_attr__( 'Seats per use', 'gather-grove-booking' ) . '"> ' . esc_html__( 'seats', 'gather-grove-booking' ) . '</label>';
+		echo '<label style="display:block;margin:0 0 4px;"><input type="radio" name="seats_mode" value="unlimited"' . checked( $seats_mode, 'unlimited', false ) . '> ' . esc_html__( 'Unlimited — every seat in the order', 'gather-grove-booking' ) . '</label>';
+		echo '</fieldset>';
+		echo '<p class="description">' . esc_html__( 'How many seats one use of the code discounts: the seats in a group booking or a booking with guests, the members in a family order, seats added to a booking, or the sessions in a multi-session pack. Seats past this pay full price — the code still works, and checkout shows "Code covers 1 of 3 seats". A full-discount code with 1 seat lets one person in free, not their whole group. A group discount ("2 or more") needs at least that many.', 'gather-grove-booking' ) . '</p>';
+		echo '</td>';
+		echo '</tr>';
+
 		// New clients only.
 		echo '<tr>';
 		echo '<th scope="row">' . esc_html__( 'Eligibility', 'gather-grove-booking' ) . '</th>';
@@ -1058,6 +1082,20 @@ final class PromoCodesPage {
 				if ( tiersRow )  { tiersRow.style.display  = tiered ? '' : 'none'; }
 			}
 			typeSel.addEventListener('change', toggle);
+
+			// Seats per use: a group discount (tiers, or a minimum quantity of
+			// 2+) is for the whole group, so a code switched to one starts on
+			// Unlimited instead of "1 seat" — the save would refuse 1.
+			function seatsForGroup(){
+				var minEl = document.getElementById('gg-booking-promo-min-quantity');
+				var group = typeSel.value === 'tiered' || ( minEl && parseInt( minEl.value, 10 ) > 1 );
+				var one   = document.querySelector('input[name="seats_mode"][value="one"]');
+				var unl   = document.querySelector('input[name="seats_mode"][value="unlimited"]');
+				if ( group && one && one.checked && unl ) { unl.checked = true; }
+			}
+			typeSel.addEventListener('change', seatsForGroup);
+			var minQtyEl = document.getElementById('gg-booking-promo-min-quantity');
+			if ( minQtyEl ) { minQtyEl.addEventListener('change', seatsForGroup); }
 
 			// Applies To checkboxes (rule 170): "All purchase types" greys out the
 			// individual types (disabled boxes are not posted). The renewals
@@ -1220,6 +1258,17 @@ final class PromoCodesPage {
 		$per_client_period   = PromoCode::sanitize_period( sanitize_key( wp_unslash( $_POST['per_client_period'] ?? '' ) ) );
 		$birthday_month_only = isset( $_POST['birthday_month_only'] ) ? 1 : 0;
 		$min_quantity     = max( 1, absint( $_POST['min_quantity'] ?? 1 ) );
+		// Seats per use: 'one' (the default), 'number' (2+), or 'unlimited'.
+		// A form without the choice (a tab opened before it existed) leaves
+		// the code's seats alone — never limits an Unlimited code silently.
+		$seats_posted     = isset( $_POST['seats_mode'] );
+		$seats_mode       = sanitize_key( wp_unslash( $_POST['seats_mode'] ?? 'one' ) );
+		$seats_per_use    = 'unlimited' === $seats_mode
+			? null
+			: ( 'number' === $seats_mode ? PromoCode::sanitize_seats_per_use( absint( $_POST['seats_number'] ?? 0 ) ) : 1 );
+		if ( 'number' === $seats_mode && null === $seats_per_use ) {
+			wp_send_json_error( [ 'message' => __( 'Enter how many seats one use covers, or choose Unlimited.', 'gather-grove-booking' ) ] );
+		}
 		// Renewal flag only makes sense where a membership checkout can occur.
 		$applies_to_renewals = isset( $_POST['applies_to_renewals'] )
 			&& null !== $applies_to && PromoCode::can_discount_renewals( $applies_to ) ? 1 : 0;
@@ -1247,6 +1296,17 @@ final class PromoCodesPage {
 		}
 		if ( null === $applies_to ) {
 			wp_send_json_error( [ 'message' => __( 'Choose at least one purchase type under Applies To.', 'gather-grove-booking' ) ] );
+		}
+		// A group discount must cover the group it needs.
+		$seats_floor = PromoSeatsNotice::floor_for( $type, $is_tiered ? 1 : $min_quantity, $tiers );
+		if ( $seats_posted && null !== $seats_per_use && $seats_per_use < $seats_floor ) {
+			wp_send_json_error( [
+				'message' => sprintf(
+					/* translators: %d: the smallest group the code needs. */
+					__( 'This code needs %1$d or more seats in an order, so Seats per use must be at least %1$d (or Unlimited).', 'gather-grove-booking' ),
+					$seats_floor
+				),
+			] );
 		}
 
 		// Convert expires_at date to UTC datetime.
@@ -1296,12 +1356,17 @@ final class PromoCodesPage {
 			'per_client_period'   => $per_client_period,
 			'birthday_month_only' => $birthday_month_only,
 			'min_quantity'        => $min_quantity,
+			'seats_per_use'       => $seats_per_use,
 			'applies_to_renewals' => $applies_to_renewals,
 			'tiers'               => $is_tiered ? $tiers : null,
 			'expires_at'       => $expires_utc,
 			'active'           => $active,
 			'restrictions'     => ! empty( $restrictions ) ? $restrictions : null,
 		];
+
+		if ( ! $seats_posted ) {
+			unset( $data['seats_per_use'] );
+		}
 
 		if ( $promo_id > 0 ) {
 			PromoCode::update( $promo_id, $data );

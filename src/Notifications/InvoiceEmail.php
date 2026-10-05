@@ -82,6 +82,8 @@ final class InvoiceEmail extends EmailNotification {
 			$linked_name = sprintf( __( 'Booking #%d', 'gather-grove-booking' ), $linked_id );
 			} elseif ( 'enrollment' === $linked_type ) {
 				$linked_name = \GatherGrove\Booking\Models\Invoice::enrollment_link_label( $linked_id, false );
+			} elseif ( 'seats' === $linked_type ) {
+				$linked_name = (string) $this->invoice->post_content;
 			} else {
 				$linked_post = get_post( $linked_id );
 				$linked_name = $linked_post
@@ -112,6 +114,8 @@ final class InvoiceEmail extends EmailNotification {
 				'linked_object_name' => $linked_name,
 				'studio_name'        => $this->studio_name,
 				'intro'              => $intro,
+				// Rule 184: the terms the billed booking / seats / course follow.
+				'refund_terms'       => \GatherGrove\Booking\Services\RefundTerms::notice_for_invoice( $this->invoice ),
 				'heading'            => $this->template_heading_for( 'invoice', '', $tokens ),
 				'extra_info' => $this->template_extra_info_for( 'invoice', '', $tokens ),
 				'cta_label'  => $this->template_cta_label_for( 'invoice', __( 'Pay Now', 'gather-grove-booking' ), $tokens ),

@@ -55,12 +55,26 @@ final class InstructorProfileWidget extends \Elementor\Widget_Base {
 	 * @return string[]
 	 */
 	public function get_script_depends(): array {
-		return [ 'gather-grove-booking-core' ];
+		return [ ...self::player_handles(), 'gather-grove-booking-core' ];
 	}
 
 	/** @return string[] */
 	public function get_style_depends(): array {
-		return [ 'gather-grove-booking' ];
+		return [ ...self::player_handles(), 'gather-grove-booking' ];
+	}
+
+	/**
+	 * The core media player (0.74.0) for a self-hosted intro video: declared
+	 * so Elementor's editor preview has it too, not only the published page.
+	 *
+	 * @return string[]
+	 */
+	private static function player_handles(): array {
+		if ( ! class_exists( \GatherGrove\Core\Player\Assets::class ) ) {
+			return [];
+		}
+		\GatherGrove\Core\Player\Assets::register();
+		return [ \GatherGrove\Core\Player\Assets::HANDLE ];
 	}
 
 	public function get_keywords(): array {
@@ -1110,6 +1124,20 @@ final class InstructorProfileWidget extends \Elementor\Widget_Base {
 
 		if ( 'yes' === ( $settings['show_video'] ?? '' ) ) {
 			$video_url = (string) get_post_meta( $instructor_id, 'gg_instructor_video_url', true );
+			if ( '' !== trim( $video_url ) ) {
+				// A video file the studio hosts plays in the Gather Grove media
+				// player (core's `Player`, 0.74.0), the same player as a course
+				// lesson; a YouTube or Vimeo link goes to the provider as before.
+				// Before this, a self-hosted file showed nothing at all.
+				if ( class_exists( \GatherGrove\Core\Player\Renderer::class ) && \GatherGrove\Core\Player\MediaUrl::is_direct( $video_url ) ) {
+					$player = \GatherGrove\Core\Player\Renderer::render( $video_url, 'video', array( 'wrapper_class' => 'gg-booking-instructor-profile__video gg-player-media gg-player-media--video' ) );
+					if ( '' !== $player ) {
+						\GatherGrove\Core\Player\Assets::enqueue();
+						echo wp_kses( $player, \GatherGrove\Core\Player\Renderer::allowed_html() );
+					}
+					$video_url = '';
+				}
+			}
 			if ( '' !== trim( $video_url ) ) {
 				$embed = wp_oembed_get( $video_url );
 				if ( is_string( $embed ) && '' !== $embed ) {

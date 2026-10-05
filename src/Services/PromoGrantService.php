@@ -65,6 +65,8 @@ final class PromoGrantService {
 	 * @param int    $class_id          Class context (reference / restriction echo).
 	 * @param string $buyer_email       The PAYER's email (redemption is theirs, rule 82).
 	 * @param int    $buyer_client_id   The PAYER's gg_clients.id.
+	 * @param int    $covered           Members the code covers (Seats per use) —
+	 *                                  the grant's slots. Default: every member.
 	 * @return array{order_id:string,token:string,signature:string}
 	 */
 	public static function issue(
@@ -73,9 +75,11 @@ final class PromoGrantService {
 		float $per_member_amount,
 		int $class_id,
 		string $buyer_email,
-		int $buyer_client_id
+		int $buyer_client_id,
+		int $covered = 0
 	): array {
 		$member_count = max( 1, min( self::MAX_MEMBERS, $member_count ) );
+		$covered      = $covered > 0 ? min( $covered, $member_count ) : $member_count;
 		$order_id     = Uuid::generate();
 		$signature    = self::signature( $order_id, $promo_id );
 
@@ -84,7 +88,8 @@ final class PromoGrantService {
 			[
 				'promo_id'          => $promo_id,
 				'member_count'      => $member_count,
-				'remaining'         => $member_count,
+				'covered'           => $covered,
+				'remaining'         => $covered,
 				'applied'           => false,
 				'buyer_email'       => strtolower( trim( $buyer_email ) ),
 				'buyer_client_id'   => $buyer_client_id,

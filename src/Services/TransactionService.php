@@ -103,6 +103,59 @@ final class TransactionService {
 	}
 
 	/**
+	 * Turns a `pending` ledger row into a completed one — money that was
+	 * already taken (and logged as pending) when what it buys is finally
+	 * delivered. Only a row still `pending` moves, so a repeat is a no-op.
+	 *
+	 * @param int    $id        The pending row.
+	 * @param string $type      Type to record ('purchase', 'free').
+	 * @param int    $client_id gg_clients.id.
+	 * @param float  $amount    The row's amount once completed.
+	 * @param array  $args      As log(): client_package_id, package_id,
+	 *                          payment_method, stripe_id, description, meta.
+	 *
+	 * @return bool True when the row was moved.
+	 */
+	public static function complete_pending( int $id, string $type, int $client_id, float $amount, array $args = [] ): bool {
+		global $wpdb;
+
+		$data    = [
+			'type'      => $type,
+			'client_id' => $client_id,
+			'amount'    => $amount,
+			'status'    => 'completed',
+		];
+		$formats = [ '%s', '%d', '%f', '%s' ];
+		foreach ( [ 'client_package_id' => '%d', 'package_id' => '%d', 'payment_method' => '%s', 'stripe_id' => '%s', 'description' => '%s' ] as $key => $format ) {
+			if ( array_key_exists( $key, $args ) && null !== $args[ $key ] ) {
+				$data[ $key ] = $args[ $key ];
+				$formats[]    = $format;
+			}
+		}
+		if ( isset( $args['meta'] ) ) {
+			$data['meta'] = wp_json_encode( $args['meta'] );
+			$formats[]    = '%s';
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$moved = $wpdb->update( DbTables::transactions(), $data, [ 'id' => $id, 'status' => 'pending' ], $formats, [ '%d', '%s' ] );
+
+		return 1 === (int) $moved;
+	}
+
+	/**
+	 * Moves a `pending` ledger row to another status (e.g. `refunded` when
+	 * the held money went back). Only a pending row moves.
+	 */
+	public static function close_pending( int $id, string $status ): bool {
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$moved = $wpdb->update( DbTables::transactions(), [ 'status' => $status ], [ 'id' => $id, 'status' => 'pending' ], [ '%s' ], [ '%d', '%s' ] );
+
+		return 1 === (int) $moved;
+	}
+
+	/**
 	 * Infer the is_demo flag for a transaction that didn't state one.
 	 *
 	 * Asks the most specific thing available, in order: the booking, then the offering,

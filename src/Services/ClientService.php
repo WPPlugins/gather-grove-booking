@@ -1605,6 +1605,48 @@ final class ClientService {
 	}
 
 	/**
+	 * The WP user a client is billed through: their own login, or — for a
+	 * login-less dependent — the household parent's. 0 when neither exists.
+	 * Lives here (not PackageService) so the free build keeps it (1.227.0).
+	 */
+	public static function billing_user_id( int $client_id ): int {
+		global $wpdb;
+
+		$row = $wpdb->get_row(
+			$wpdb->prepare(
+				"SELECT user_id, household_parent_id
+				 FROM %i
+				 WHERE id = %d",
+				DbTables::clients(),
+				$client_id
+			)
+		);
+
+		if ( ! $row ) {
+			return 0;
+		}
+
+		if ( ! empty( $row->user_id ) ) {
+			return (int) $row->user_id;
+		}
+
+		// Login-less dependent: bill the household parent that owns the account.
+		if ( ! empty( $row->household_parent_id ) ) {
+			$parent_user_id = $wpdb->get_var(
+				$wpdb->prepare(
+					"SELECT user_id FROM %i WHERE id = %d",
+					DbTables::clients(),
+					(int) $row->household_parent_id
+				)
+			);
+
+			return (int) $parent_user_id;
+		}
+
+		return 0;
+	}
+
+	/**
 	 * Read-only counterpart to `get_or_create()`.
 	 *
 	 * `get_or_create()` is the only sanctioned way to CREATE a client row

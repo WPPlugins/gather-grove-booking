@@ -2970,6 +2970,32 @@ final class ClientsPage {
 			$refund_id = $result['refund_id'];
 		}
 
+		// A course whose balance was paid by a second card (CourseBalanceDue)
+		// has that charge on its own ledger row: refund it too.
+		$balance_rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT * FROM %i
+				 WHERE client_package_id = %d
+				   AND id <> %d
+				   AND type = 'purchase'
+				   AND status = 'completed'
+				   AND stripe_id <> ''
+				   AND meta LIKE %s",
+				DbTables::transactions(),
+				$client_package_id,
+				(int) $transaction->id,
+				'%' . $wpdb->esc_like( '"balance_due_for"' ) . '%'
+			)
+		);
+		foreach ( (array) $balance_rows as $balance_row ) {
+			$balance_refund = ( new \GatherGrove\Booking\Payments\Gateways\StripeGateway() )->refund( (string) $balance_row->stripe_id, null, 'requested_by_customer' );
+			if ( ! $balance_refund['success'] ) {
+				wp_send_json_error( [ 'message' => $balance_refund['error'] ] );
+			}
+			$wpdb->update( DbTables::transactions(), [ 'status' => 'refunded' ], [ 'id' => (int) $balance_row->id ], [ '%s' ], [ '%d' ] );
+			$refund_amount += (float) $balance_row->amount;
+		}
+
 		$wpdb->update(
 			DbTables::client_packages(),
 			[ 'status' => 'refunded' ],

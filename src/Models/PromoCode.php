@@ -224,6 +224,33 @@ final class PromoCode {
 		return is_array( $results ) ? $results : [];
 	}
 
+	/** Seats per use: the highest number the admin form accepts. */
+	public const SEATS_PER_USE_MAX = 999;
+
+	/**
+	 * A stored / posted "Seats per use" as the column holds it: a whole number
+	 * of seats ≥ 1, or null for Unlimited (null, '', 0, 'unlimited').
+	 */
+	public static function sanitize_seats_per_use( mixed $value ): ?int {
+		if ( null === $value || '' === $value || 'unlimited' === $value ) {
+			return null;
+		}
+		$n = (int) $value;
+		return $n <= 0 ? null : min( self::SEATS_PER_USE_MAX, $n );
+	}
+
+	/**
+	 * How many seats one use of this code discounts, or null for every seat.
+	 * A row read before the column existed (no property) is Unlimited — what
+	 * every code did then.
+	 */
+	public static function seats_cap( object $promo ): ?int {
+		if ( ! property_exists( $promo, 'seats_per_use' ) ) {
+			return null;
+		}
+		return self::sanitize_seats_per_use( $promo->seats_per_use );
+	}
+
 	/**
 	 * Creates a new promo code.
 	 *
@@ -241,6 +268,17 @@ final class PromoCode {
 			? (int) $data['per_client_limit']
 			: null;
 		$expires_at = ! empty( $data['expires_at'] ) ? $data['expires_at'] : null;
+
+		// Seats per use (Unreleased): a new code covers ONE seat unless told
+		// otherwise — null / 0 / 'unlimited' means every seat. A group-discount
+		// code (a minimum quantity or tiers) exists to discount the group, so
+		// it starts Unlimited when nobody said.
+		if ( array_key_exists( 'seats_per_use', $data ) ) {
+			$seats_per_use = self::sanitize_seats_per_use( $data['seats_per_use'] );
+		} else {
+			$is_group      = max( 1, (int) ( $data['min_quantity'] ?? 1 ) ) > 1 || 'tiered' === ( $data['type'] ?? '' );
+			$seats_per_use = $is_group ? null : 1;
+		}
 
 		$row = [
 			'uuid'                => Uuid::generate(),
@@ -260,6 +298,10 @@ final class PromoCode {
 		if ( null !== $uses_limit ) {
 			$row['uses_limit'] = $uses_limit;
 			$formats[]         = '%d';
+		}
+		if ( null !== $seats_per_use ) {
+			$row['seats_per_use'] = $seats_per_use;
+			$formats[]            = '%d';
 		}
 		if ( null !== $per_client_limit ) {
 			$row['per_client_limit'] = $per_client_limit;
@@ -317,6 +359,7 @@ final class PromoCode {
 			'per_client_limit'    => array_key_exists( 'per_client_limit', $data ),
 			'new_clients_only'    => array_key_exists( 'new_clients_only', $data ),
 			'min_quantity'        => array_key_exists( 'min_quantity', $data ),
+			'seats_per_use'       => array_key_exists( 'seats_per_use', $data ),
 			'applies_to_renewals' => array_key_exists( 'applies_to_renewals', $data ),
 			'per_client_period'   => array_key_exists( 'per_client_period', $data ),
 			'birthday_month_only' => array_key_exists( 'birthday_month_only', $data ),
@@ -338,6 +381,7 @@ final class PromoCode {
 		$per_client_limit    = ( $has['per_client_limit'] && $data['per_client_limit'] > 0 ) ? (int) $data['per_client_limit'] : 0;
 		$new_clients_only    = ( $has['new_clients_only'] && ! empty( $data['new_clients_only'] ) ) ? 1 : 0;
 		$min_quantity        = $has['min_quantity'] ? max( 1, (int) $data['min_quantity'] ) : 1;
+		$seats_per_use       = $has['seats_per_use'] ? (int) self::sanitize_seats_per_use( $data['seats_per_use'] ) : 0;
 		$applies_to_renewals = ( $has['applies_to_renewals'] && ! empty( $data['applies_to_renewals'] ) ) ? 1 : 0;
 		$per_client_period   = self::sanitize_period( $has['per_client_period'] ? $data['per_client_period'] : '' );
 		$birthday_month_only = ( $has['birthday_month_only'] && ! empty( $data['birthday_month_only'] ) ) ? 1 : 0;
@@ -361,6 +405,7 @@ final class PromoCode {
 				     per_client_limit    = IF( %d = 1, NULLIF( %d, 0 ), per_client_limit ),
 				     new_clients_only    = IF( %d = 1, %d, new_clients_only ),
 				     min_quantity        = IF( %d = 1, %d, min_quantity ),
+				     seats_per_use       = IF( %d = 1, NULLIF( %d, 0 ), seats_per_use ),
 				     applies_to_renewals = IF( %d = 1, %d, applies_to_renewals ),
 				     per_client_period   = IF( %d = 1, %s, per_client_period ),
 				     birthday_month_only = IF( %d = 1, %d, birthday_month_only ),
@@ -386,6 +431,8 @@ final class PromoCode {
 				$new_clients_only,
 				(int) $has['min_quantity'],
 				$min_quantity,
+				(int) $has['seats_per_use'],
+				$seats_per_use,
 				(int) $has['applies_to_renewals'],
 				$applies_to_renewals,
 				(int) $has['per_client_period'],

@@ -30,6 +30,7 @@ use GatherGrove\Booking\Models\Waitlist;
 use GatherGrove\Booking\Payments\PaymentManager;
 use GatherGrove\Booking\Services\BookingService;
 use GatherGrove\Booking\Services\CapacityService;
+use GatherGrove\Booking\Services\CheckoutConsent;
 use GatherGrove\Booking\Services\ClientService;
 use GatherGrove\Booking\Services\DemoMode;
 use GatherGrove\Booking\Services\PackageService;
@@ -90,6 +91,13 @@ final class BookingsController {
 					// The booking's manage-link token (§4.3): a logged-out
 					// client cancels from the emailed Manage page.
 					'token'  => [
+						'required'          => false,
+						'sanitize_callback' => 'sanitize_key',
+						'default'           => '',
+					],
+					// Rule 184: under "client's choice" refund terms, where the
+					// money goes — 'credit' (default) or 'card'.
+					'refund_to' => [
 						'required'          => false,
 						'sanitize_callback' => 'sanitize_key',
 						'default'           => '',
@@ -961,6 +969,20 @@ final class BookingsController {
 			&& ! DemoMode::should_stamp_demo( $session_id )
 			&& ( '' !== $alt_method || PayAtDoor::applies( (float) $amount, null !== PaymentManager::get_active() ) );
 
+		// "Keep me posted" (CheckoutConsent): only a guest booking for
+		// themselves carries the box. Whether the address had an account is
+		// read BEFORE the booking creates one — an unticked box writes
+		// "no" only on a row this booking made.
+		$optin_answer = null;
+		$optin_had_account = false;
+		if ( ! is_user_logged_in() && ! $for_someone && '' !== $guest_email ) {
+			$optin_answer      = CheckoutConsent::answer(
+				$request->get_param( CheckoutConsent::FIELD ),
+				$request->get_param( CheckoutConsent::FIELD_PRESENT )
+			);
+			$optin_had_account = ClientService::email_has_account( $guest_email );
+		}
+
 		// Create the booking first (seat is held; payment pending).
 		$service = new BookingService();
 		$result  = $service->create_booking( [
@@ -1026,6 +1048,23 @@ final class BookingsController {
 			'notes'             => $notes,
 			'tnc_accepted'      => $tnc_accepted,
 		] );
+
+		if ( null !== $optin_answer && 'error' !== $result['status'] ) {
+			$optin_client = ClientService::find_by_email( $guest_email );
+			$optin_class  = $promo_class_id > 0 ? get_the_title( $promo_class_id ) : '';
+			CheckoutConsent::record(
+				$optin_client,
+				$guest_email,
+				$guest_name,
+				$optin_answer,
+				'' !== $optin_class
+					/* translators: %s: class name */
+					? sprintf( __( 'Guest booking: %s', 'gather-grove-booking' ), $optin_class )
+					: __( 'Guest booking', 'gather-grove-booking' ),
+				! $optin_had_account,
+				'guest_booking'
+			);
+		}
 
 		// Booked-for-someone-else: stamp the BUYER's (payer's) contact so the
 		// payment-confirmed hook can send them a purchase receipt (the booked
@@ -1532,7 +1571,7 @@ final class BookingsController {
 		global $wpdb;
 		$row = $wpdb->get_row(
 			$wpdb->prepare(
-				'SELECT s.start_datetime, b.payment_method, b.payment_status FROM %i b JOIN %i s ON s.id = b.session_id WHERE b.id = %d',
+				'SELECT s.start_datetime, s.class_id, b.payment_method, b.payment_status FROM %i b JOIN %i s ON s.id = b.session_id WHERE b.id = %d',
 				DbTables::bookings(),
 				DbTables::sessions(),
 				$booking_id
@@ -1540,13 +1579,26 @@ final class BookingsController {
 		);
 		$start          = (string) ( $row->start_datetime ?? '' );
 		$unpaid_attempt = $row && 'stripe' === (string) $row->payment_method && 'pending' === (string) $row->payment_status;
-		$is_late        = ! $unpaid_attempt && \GatherGrove\Booking\Services\CancellationRefund::is_inside_window( $start );
+		// The booking's own refund terms (rule 184): a class may carry its own
+		// window, destination and late-cancel fee.
+		$terms   = \GatherGrove\Booking\Services\RefundTerms::for_class( (int) ( $row->class_id ?? 0 ) );
+		$is_late = ! $unpaid_attempt && \GatherGrove\Booking\Services\RefundTerms::is_late( $terms, $start );
+
+		// "Client's choice" terms: the client picked credit or a refund in the
+		// cancel prompt. Any other terms ignore the pick.
+		$choice = sanitize_key( (string) $request->get_param( 'refund_to' ) );
+		$opts   = [
+			'refund_to'   => in_array( $choice, [ 'credit', 'card' ], true ) ? $choice : null,
+			// A client's own late cancel: under a late-cancel fee the rest of
+			// the money comes back (rule 184).
+			'late_refund' => true,
+		];
 
 		$service = new BookingService();
 		\GatherGrove\Booking\Services\CancellationRefund::$last = null;
 		$success = $is_late
-			? $service->late_cancel_booking( $booking_id, $reason, get_current_user_id() )
-			: $service->cancel_booking( $booking_id, $reason, get_current_user_id() );
+			? $service->late_cancel_booking( $booking_id, $reason, get_current_user_id(), true, $opts )
+			: $service->cancel_booking( $booking_id, $reason, get_current_user_id(), true, $opts );
 
 		if ( ! $success ) {
 			return new \WP_Error(
@@ -1556,12 +1608,25 @@ final class BookingsController {
 			);
 		}
 
-		$refund  = \GatherGrove\Booking\Services\CancellationRefund::$last;
-		$message = $is_late
-			? __( 'Booking cancelled. Because it was within the cancellation window, this counts as a late cancel and nothing is refunded.', 'gather-grove-booking' )
-			: __( 'Booking cancelled.', 'gather-grove-booking' );
-		if ( ! $is_late && is_array( $refund ) && '' !== ( $refund['message'] ?? '' ) ) {
+		$refund   = \GatherGrove\Booking\Services\CancellationRefund::$last;
+		$failed   = is_array( $refund ) && 'error' === ( $refund['status'] ?? '' );
+		$returned = ! $failed && is_array( $refund ) && '' !== ( $refund['message'] ?? '' );
+		if ( ! $is_late ) {
+			$message = __( 'Booking cancelled.', 'gather-grove-booking' );
+		} elseif ( \GatherGrove\Booking\Services\RefundTerms::late_refunds( $terms ) ) {
+			$message = sprintf(
+				/* translators: %d: late-cancel fee percent */
+				__( 'Booking cancelled. Because it was within the cancellation window, this counts as a late cancel and a %d%% late-cancel fee was kept.', 'gather-grove-booking' ),
+				(int) $terms['late_fee_percent']
+			);
+		} else {
+			$message = __( 'Booking cancelled. Because it was within the cancellation window, this counts as a late cancel and nothing is refunded.', 'gather-grove-booking' );
+		}
+		if ( $returned ) {
 			$message .= ' ' . $refund['message'];
+		} elseif ( $failed ) {
+			// Never a gateway's raw error text; the details are logged.
+			$message .= ' ' . __( 'We could not return your payment automatically — please contact the studio so they can refund it.', 'gather-grove-booking' );
 		}
 
 		return new \WP_REST_Response(

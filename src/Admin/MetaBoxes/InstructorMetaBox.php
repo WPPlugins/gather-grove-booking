@@ -281,7 +281,7 @@ final class InstructorMetaBox {
 						value="<?php echo esc_attr( $video_url ); ?>"
 						class="regular-text"
 						placeholder="https://youtu.be/…">
-					<p class="description"><?php esc_html_e( 'Optional. Paste a YouTube or Vimeo link to show an intro video on the instructor profile.', 'gather-grove-booking' ); ?></p>
+					<p class="description"><?php esc_html_e( 'Optional. Paste a YouTube or Vimeo link, or a link to a video file you host, to show an intro video on the instructor profile.', 'gather-grove-booking' ); ?></p>
 				</td>
 			</tr>
 			<tr>

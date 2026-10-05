@@ -281,6 +281,50 @@ final class ProductAccess {
 	}
 
 	/**
+	 * Every published `ggrove_package` that grants a course: course-specific
+	 * packages first, then the all-access (`library_full`) ones, each group in
+	 * the order find_package_granting_course() walks them — so the first id
+	 * is always the package that method answers.
+	 *
+	 * @return list<int>
+	 */
+	public static function packages_granting_course( int $course_id ): array {
+		if ( $course_id <= 0 ) {
+			return [];
+		}
+
+		$packages = get_posts( [
+			'post_type'      => 'ggrove_package',
+			'post_status'    => 'publish',
+			'posts_per_page' => -1,
+			'fields'         => 'ids',
+			'meta_query'     => [ // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+				[
+					'key'     => self::META_COURSE_TIER,
+					'value'   => [ 'single', 'library_full' ],
+					'compare' => 'IN',
+				],
+			],
+		] );
+
+		$single  = [];
+		$library = [];
+		foreach ( $packages as $pid ) {
+			$slice = self::course_slice( (int) $pid );
+			if ( null === $slice ) {
+				continue;
+			}
+			if ( 'library_full' === $slice['access_tier'] ) {
+				$library[] = (int) $pid;
+			} elseif ( in_array( $course_id, $slice['include_course_ids'], true ) ) {
+				$single[] = (int) $pid;
+			}
+		}
+
+		return array_merge( $single, $library );
+	}
+
+	/**
 	 * Resolve a Courses course id to the published `ggrove_package` that grants it
 	 * (course-specific id match, or any `library_full` package), or 0 when no
 	 * package sells access to it. Used by the `enroll_url` seam (ADR 0006 #4).

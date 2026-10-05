@@ -148,6 +148,11 @@ final class NotificationService {
 		// added them, for all of them (rule 157). Named guests still get their
 		// own guest-seat notice above.
 		add_action( 'gather_grove_booking_seats_added', [ $this, 'on_seats_added' ], 10, 4 );
+		// …and ONE email per teaching instructor for the whole add, not one
+		// per seat (the per-seat instructor email is silenced for added
+		// seats in SeatEvents). Not gated by the adder's suppression: staff
+		// who untick "email the client" still tell the instructor.
+		add_action( 'gather_grove_booking_seats_added', [ $this, 'on_seats_added_instructor' ], 20, 4 );
 		// Approval-gated memberships (request first, pay on approval). Requested
 		// → studio admins; approved/rejected → the buyer. No money moves at
 		// request or rejection time, so there is no refund email here.
@@ -906,6 +911,37 @@ final class NotificationService {
 			return;
 		}
 		$email->send();
+	}
+
+	/**
+	 * Fires on gather_grove_booking_seats_added (rule 182). ONE email per
+	 * instructor teaching the session, listing every seat the add brought —
+	 * one purchase, one email (rule 157). Cadence is honoured exactly as the
+	 * per-booking handler does: only `immediate` instructors are mailed here;
+	 * daily / weekly instructors get every seat row through
+	 * InstructorDigestDispatcher; `off` gets nothing.
+	 *
+	 * @param int   $booking_id       The booking that grew.
+	 * @param int[] $seat_booking_ids The new seat rows.
+	 */
+	public function on_seats_added_instructor( int $booking_id, array $seat_booking_ids, int $session_id, int $actor_client_id ): void {
+		if ( [] === $seat_booking_ids || $session_id <= 0 ) {
+			return;
+		}
+		foreach ( \GatherGrove\Booking\Services\SessionInstructors::for_session( $session_id ) as $instructor_id ) {
+			$instructor_id = (int) $instructor_id;
+			if ( $instructor_id <= 0 ) {
+				continue;
+			}
+			$cadence = get_post_meta( $instructor_id, 'gg_instructor_notification_cadence', true ) ?: 'immediate';
+			if ( 'immediate' !== $cadence ) {
+				continue;
+			}
+			$email = new \GatherGrove\Booking\Notifications\InstructorSeatsAddedEmail( $booking_id, array_map( 'intval', $seat_booking_ids ), $instructor_id );
+			if ( is_email( $email->get_recipient() ) ) {
+				$email->send();
+			}
+		}
 	}
 
 	/**

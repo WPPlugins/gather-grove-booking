@@ -2266,6 +2266,19 @@ final class BookingsPage {
 		if ( (float) $offer['unit_price'] <= 0 ) {
 			echo '<option value="free">' . esc_html__( 'No charge', 'gather-grove-booking' ) . '</option>';
 		}
+		if ( (float) $offer['unit_price'] > 0 && ! empty( $offer['saved_card'] ) ) {
+			printf(
+				'<option value="saved_card">%s</option>',
+				esc_html( sprintf(
+					/* translators: %s: card label, e.g. "Visa •• 4242" */
+					__( 'Charge the client\'s card on file (%s)', 'gather-grove-booking' ),
+					(string) $offer['saved_card']['label']
+				) )
+			);
+		}
+		if ( (float) $offer['unit_price'] > 0 && ! empty( $offer['invoice'] ) ) {
+			echo '<option value="invoice">' . esc_html__( 'Send the client an invoice (seats held until paid)', 'gather-grove-booking' ) . '</option>';
+		}
 		echo '<option value="comp">' . esc_html__( 'Comp (no charge)', 'gather-grove-booking' ) . '</option>';
 		echo '<option value="cash">' . esc_html__( 'Paid in cash', 'gather-grove-booking' ) . '</option>';
 		echo '<option value="check">' . esc_html__( 'Paid by check', 'gather-grove-booking' ) . '</option>';

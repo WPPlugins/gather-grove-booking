@@ -1542,7 +1542,12 @@ final class BookingFormWidget extends \Elementor\Widget_Base {
 		echo esc_html( (string) ( $settings['submit_button_text'] ?? __( 'Confirm Booking', 'gather-grove-booking' ) ) );
 		echo '</button>';
 
-		// Cancellation policy from settings.
+		// Refund terms (rule 184): what a cancel will actually return, in plain
+		// words, for this class — the same text the confirmation email states.
+		// Covers a pack bought here too (purchase-and-book books this class).
+		echo wp_kses_post( \GatherGrove\Booking\Services\RefundTerms::render_html( (int) ( $session->class_id ?? 0 ) ) );
+
+		// The studio's own cancellation policy text, after the terms.
 		$cancellation_policy = SettingsManager::get( 'general.cancellation_policy', '' );
 		if ( ! empty( $cancellation_policy ) ) {
 			echo '<div class="gg-booking-cancellation-policy">';
@@ -2124,6 +2129,18 @@ final class BookingFormWidget extends \Elementor\Widget_Base {
 			echo '<textarea id="gg-booking-notes" name="notes" class="gg-booking-booking-form__input" rows="3"></textarea>';
 			echo '</div>';
 		}
+
+		// "Keep me posted" (Services\CheckoutConsent) — guests only; a member
+		// manages this in their account. Starts the way the studio set it.
+		if ( ! $is_logged_in ) {
+			echo '<div class="gg-booking-booking-form__field gg-booking-booking-form__field--optin">';
+			echo '<input type="hidden" name="' . esc_attr( \GatherGrove\Booking\Services\CheckoutConsent::FIELD_PRESENT ) . '" value="1" />';
+			echo '<label class="gg-booking-tnc-label">';
+			echo '<input type="checkbox" id="gg-booking-marketing-opt-in" name="' . esc_attr( \GatherGrove\Booking\Services\CheckoutConsent::FIELD ) . '" value="1"' . checked( \GatherGrove\Booking\Services\CheckoutConsent::default_checked(), true, false ) . '>';
+			echo '<span>' . esc_html__( 'Keep me posted about classes and events', 'gather-grove-booking' ) . '</span>';
+			echo '</label>';
+			echo '</div>';
+		}
 	}
 
 	/**
@@ -2201,6 +2218,8 @@ final class BookingFormWidget extends \Elementor\Widget_Base {
 			echo esc_html__( 'Bringing someone? Add seats to your booking.', 'gather-grove-booking' ) . ' ';
 			echo '<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-add-seats__open" data-gg-add-seats-open>' . esc_html__( 'Add seats', 'gather-grove-booking' ) . '</button>';
 			echo '<div class="gg-booking-add-seats__panel" hidden></div>';
+			// Added seats follow the class's refund terms (rule 184).
+			echo wp_kses_post( \GatherGrove\Booking\Services\RefundTerms::render_html( \GatherGrove\Booking\Services\RefundTerms::class_for_session( $session_id ) ) );
 		} elseif ( '' !== (string) ( $offer['message'] ?? '' ) ) {
 			echo esc_html( (string) $offer['message'] ) . ' ';
 		}
@@ -2231,6 +2250,10 @@ final class BookingFormWidget extends \Elementor\Widget_Base {
 			'perSeat'        => __( 'Amount per seat', 'gather-grove-booking' ),
 			/* translators: %s: amount */
 			'payCard'        => __( 'Pay %s by card', 'gather-grove-booking' ),
+			/* translators: 1: amount, 2: card label, e.g. "Visa •• 4242" */
+			'paySaved'       => __( 'Pay %1$s with my card on file (%2$s)', 'gather-grove-booking' ),
+			/* translators: %s: amount */
+			'payInvoice'     => __( 'Send me an invoice for %s (seats held until it\'s paid)', 'gather-grove-booking' ),
 			/* translators: 1: pack name, 2: pack price */
 			'buyPack'        => __( 'Buy the %1$s (%2$s) and use it', 'gather-grove-booking' ),
 			'noWay'          => sprintf(

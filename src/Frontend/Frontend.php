@@ -689,6 +689,10 @@ final class Frontend {
 		$is_expired   = InvoicePostType::STATUS_EXPIRED === $invoice->post_status;
 		$is_void      = InvoicePostType::STATUS_VOID === $invoice->post_status;
 		$currency     = (string) \GatherGrove\Booking\Admin\Settings\SettingsManager::get( 'general.currency', 'USD' );
+		// Rule 184: the refund terms of what it bills, and what has come back.
+		$refund_terms    = \GatherGrove\Booking\Services\RefundTerms::notice_for_invoice( $invoice );
+		$refunded_amount = (float) get_post_meta( (int) $invoice->id, 'gg_invoice_refunded_amount', true );
+		$refunded_to     = (string) get_post_meta( (int) $invoice->id, 'gg_invoice_refunded_to', true );
 
 		include $template_path;
 		exit;

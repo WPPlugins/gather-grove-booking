@@ -824,6 +824,20 @@ final class Upgrader {
 			}
 		}
 
+		// Seats per use (Unreleased, Rob's decision A): how many seats one
+		// redemption discounts — a group drop-in, Me + Guests, a family order,
+		// added seats, a variable-quantity pack. NULL = Unlimited, which is
+		// what every code did before this column (the discount ran over the
+		// whole order), so existing codes keep working exactly as they did.
+		// New codes start at 1 (PromoCode::create()). The ids that were here
+		// are remembered so the Promo Codes list can name them once and offer
+		// "Limit to 1 seat per use" (PromoSeatsNotice) — never changed silently.
+		if ( ! get_option( 'gather_grove_migration_promo_seats_per_use_v1' ) ) {
+			if ( self::add_promo_seats_per_use_column() ) {
+				update_option( 'gather_grove_migration_promo_seats_per_use_v1', '1' );
+			}
+		}
+
 		// Appointments A3 (several providers per service): the
 		// gg_service_providers table and gg_availability.instructor_id
 		// (dbDelta), the session key widened to (service, provider, start) so
@@ -1423,6 +1437,34 @@ final class Upgrader {
 	 * Adds the promo-hold columns (SHOW COLUMNS pattern, rule 26). Both tables
 	 * must succeed; false leaves the flag unset so the next load retries.
 	 */
+	/**
+	 * Adds gg_promo_codes.seats_per_use (NULL = Unlimited, the behaviour every
+	 * existing code had) and records which codes existed, for the one-time
+	 * "these codes discount every seat" notice. Runs on the first load after
+	 * the update — before anyone can save a code — so every NULL row then is
+	 * a code made before seat limits existed (new codes are created at 1).
+	 * The list is written once; dbDelta adding the column first (an older
+	 * install catching up) changes nothing here.
+	 */
+	private static function add_promo_seats_per_use_column(): bool {
+		global $wpdb;
+
+		$ok = self::apply_column_migration( DbTables::promo_codes(), [
+			'seats_per_use' => 'SMALLINT UNSIGNED NULL AFTER `min_quantity`',
+		], 'Promo seats per use' );
+		if ( ! $ok ) {
+			return false;
+		}
+
+		if ( false === get_option( \GatherGrove\Booking\Admin\Pages\PromoSeatsNotice::MIGRATED_OPTION, false ) ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- one-time migration read.
+			$ids = $wpdb->get_col( $wpdb->prepare( 'SELECT id FROM %i WHERE seats_per_use IS NULL', DbTables::promo_codes() ) );
+			update_option( \GatherGrove\Booking\Admin\Pages\PromoSeatsNotice::MIGRATED_OPTION, array_map( 'intval', (array) $ids ), false );
+		}
+
+		return true;
+	}
+
 	private static function add_promo_hold_columns(): bool {
 		$codes = self::apply_column_migration( DbTables::promo_codes(), [
 			'held_count' => 'SMALLINT UNSIGNED NOT NULL DEFAULT 0 AFTER `uses_count`',

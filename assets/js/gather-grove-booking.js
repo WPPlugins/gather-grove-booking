@@ -246,6 +246,13 @@
 		// submit. No group input (e.g. package purchase) means quantity 1.
 		var groupQtyInput = document.querySelector( 'input[name="group_size"]' );
 		var quantity = groupQtyInput ? ( parseInt( groupQtyInput.value, 10 ) || 1 ) : 1;
+		// A caller that knows its own order size says so (the booking form
+		// sends 1 for a pack or membership; the shop modal its pack quantity).
+		// The amount is always the WHOLE order for that many seats — the
+		// server applies the code's Seats per use to it.
+		if ( undefined !== extra.quantity ) {
+			quantity = Math.max( 1, parseInt( extra.quantity, 10 ) || 1 );
+		}
 
 		fetch( getConfig( 'restUrl', '' ) + 'promo/validate', {
 			method: 'POST',
@@ -366,11 +373,21 @@
 		return context + ':' + pkg;
 	}
 
-	/** The option's price after the applied code (form.ggGetPromoDiscount). */
+	/**
+	 * Seats in this booking (the group stepper; 1 without one). A code's
+	 * discount is for the whole order, so prices are compared as totals.
+	 */
+	function ggOrderSeats( form ) {
+		var input = form ? form.querySelector( 'input[name="group_size"]' ) : null;
+		return input ? Math.max( 1, parseInt( input.value, 10 ) || 1 ) : 1;
+	}
+
+	/** The option's price after the applied code (form.ggGetPromoDiscount), for the whole order. */
 	function ggPromoFinal( opt, form ) {
 		var price    = parseFloat( ( opt && opt.dataset.price ) || '0' ) || 0;
+		var seats    = 'dropin' === ggPromoContextFor( opt ? opt.value : 'dropin', opt ) ? ggOrderSeats( form ) : 1;
 		var discount = form && form.ggGetPromoDiscount ? ( parseFloat( form.ggGetPromoDiscount() ) || 0 ) : 0;
-		return Math.max( 0, Math.round( ( price - discount ) * 100 ) / 100 );
+		return Math.max( 0, Math.round( ( price * seats - discount ) * 100 ) / 100 );
 	}
 
 	/** The viewer's credit on a credit option (data-balance), or null when unknown. */
@@ -568,6 +585,11 @@
 		var appliedPromoKey   = '';
 		var appliedPromoOrig  = 0;
 		var appliedPromoFinal = 0;
+		// "Code covers 1 of 3 seats — 2 at full price." (Seats per use).
+		var appliedSeatsNote  = '';
+		// Family Promo: how many members the grant discounts (Seats per use);
+		// the rest of the family books at full price.
+		var appliedGrantCovered = 0;
 
 		// Show/hide promo row based on payment method selection. Every way to
 		// pay that has a price takes a code (1.223.0): a drop-in card, studio
@@ -613,6 +635,12 @@
 			var method = sel ? sel.value : 'dropin';
 
 			promoSummary.innerHTML = '<span class="gg-booking-promo-original">$' + appliedPromoOrig.toFixed( 2 ) + '</span> <span class="gg-booking-promo-final">$' + appliedPromoFinal.toFixed( 2 ) + '</span>';
+			if ( appliedSeatsNote ) {
+				var seatsEl = document.createElement( 'span' );
+				seatsEl.className   = 'gg-booking-promo-seats';
+				seatsEl.textContent = ' ' + appliedSeatsNote;
+				promoSummary.appendChild( seatsEl );
+			}
 			var note = ggPromoCreditNote( method, opt, appliedPromoFinal );
 			if ( note ) {
 				var noteEl = document.createElement( 'span' );
@@ -639,6 +667,8 @@
 					appliedPromoId    = 0;
 					appliedDiscount   = 0;
 					appliedGrantToken = '';
+					appliedGrantCovered = 0;
+					appliedSeatsNote  = '';
 					appliedPromoKey   = '';
 					promoCodeInput.value       = '';
 					promoCodeInput.disabled    = false;
@@ -673,6 +703,11 @@
 				// 'memberships'; otherwise (card, credit, pay later) drop-in.
 				var currentMethod  = currentSelect ? currentSelect.value : 'dropin';
 				var promoContext   = ggPromoContextFor( currentMethod, currentOpt );
+				// The whole order: a drop-in is priced per seat, a pack or a
+				// membership is one purchase (Seats per use — the server says
+				// how many of these seats the code covers).
+				var orderSeats     = 'dropin' === promoContext ? ggOrderSeats( form ) : 1;
+				var unitPrice      = parseFloat( currentOpt ? ( currentOpt.dataset.price || getConfig( 'dropinPrice', 0 ) ) : getConfig( 'dropinPrice', 0 ) );
 
 				applyPromoCode(
 					promoCodeInput,
@@ -680,7 +715,7 @@
 					promoFeedback,
 					promoContext,
 					function () {
-						return parseFloat( currentOpt ? ( currentOpt.dataset.price || getConfig( 'dropinPrice', 0 ) ) : getConfig( 'dropinPrice', 0 ) );
+						return Math.round( unitPrice * orderSeats * 100 ) / 100;
 					},
 					function ( data ) {
 						appliedPromoId  = data.promo_id;
@@ -691,14 +726,18 @@
 						promoCodeInput.disabled   = true;
 						promoApplyBtn.textContent = 'Remove';
 
-						appliedPromoOrig  = parseFloat( currentOpt ? ( currentOpt.dataset.price || getConfig( 'dropinPrice', 0 ) ) : getConfig( 'dropinPrice', 0 ) );
+						appliedPromoOrig  = Math.round( unitPrice * orderSeats * 100 ) / 100;
 						appliedPromoFinal = parseFloat( data.final_amount ) || 0;
+						appliedSeatsNote  = data.seats_note || '';
 
 						// Was / now, how credit pays the discounted total, and
 						// the card hidden when nothing is left for it.
 						renderPromoSummary();
 					},
-					{ packageId: ( 'packages' === promoContext || 'memberships' === promoContext ) && currentOpt ? ( currentOpt.dataset.packageId || 0 ) : 0 }
+					{
+						packageId: ( 'packages' === promoContext || 'memberships' === promoContext ) && currentOpt ? ( currentOpt.dataset.packageId || 0 ) : 0,
+						quantity:  orderSeats
+					}
 				);
 			} );
 		}
@@ -753,6 +792,9 @@
 					}
 					var d = res.body;
 					appliedGrantToken = d.grant;
+					// Members the grant discounts; older servers send no count
+					// (every member was discounted then).
+					appliedGrantCovered = undefined !== d.covered_members ? ( parseInt( d.covered_members, 10 ) || 0 ) : memberCount;
 					promoCodeInput.disabled   = true;
 					promoApplyBtn.textContent = 'Remove';
 					promoFeedback.textContent = ( d.label ? d.label + ' ' : '' ) + ( i18n.promoApplied || 'applied!' );
@@ -760,6 +802,12 @@
 					promoSummary.innerHTML = '−$' + Number( d.discount_per_member ).toFixed( 2 ) + ' '
 						+ ( i18n.promoEach || 'each' ) + ' · −$' + Number( d.total_discount ).toFixed( 2 ) + ' '
 						+ ( i18n.promoTotal || 'total' );
+					if ( d.seats_note ) {
+						var famSeats = document.createElement( 'span' );
+						famSeats.className   = 'gg-booking-promo-seats';
+						famSeats.textContent = ' ' + d.seats_note;
+						promoSummary.appendChild( famSeats );
+					}
 					promoSummary.style.display = '';
 				} )
 				.catch( function () {
@@ -773,6 +821,7 @@
 		form.ggGetPromoId = function () { return appliedPromoId; };
 		form.ggGetPromoDiscount = function () { return appliedDiscount; };
 		form.ggGetPromoGrant = function () { return appliedGrantToken; };
+		form.ggGetPromoGrantCovered = function () { return appliedGrantCovered; };
 
 		/**
 		 * Resets all promo state + UI (single-mode promo_id AND family grant).
@@ -786,12 +835,39 @@
 			appliedPromoId    = 0;
 			appliedDiscount   = 0;
 			appliedGrantToken = '';
+			appliedGrantCovered = 0;
+			appliedSeatsNote  = '';
 			appliedPromoKey   = '';
 			if ( promoCodeInput ) { promoCodeInput.disabled = false; }
 			if ( promoApplyBtn ) { promoApplyBtn.textContent = 'Apply'; }
 			if ( promoFeedback ) { promoFeedback.textContent = ''; }
 			if ( promoSummary ) { promoSummary.style.display = 'none'; promoSummary.innerHTML = ''; }
 		};
+
+		// A code is priced for the seats it was applied to (Seats per use):
+		// changing the number of seats takes it off, with a word why, so the
+		// total shown is never one the server will not charge.
+		var seatsInput = form.querySelector( 'input[name="group_size"]' );
+		if ( seatsInput ) {
+			var seatsAtApply = ggOrderSeats( form );
+			var onSeats = function () {
+				var now = ggOrderSeats( form );
+				if ( now === seatsAtApply ) {
+					return;
+				}
+				seatsAtApply = now;
+				if ( appliedPromoId > 0 && 'dropin' === appliedPromoKey.split( ':' )[ 0 ] ) {
+					form.ggResetPromo();
+					if ( promoCodeInput ) { promoCodeInput.value = ''; }
+					if ( promoFeedback ) {
+						promoFeedback.textContent = getConfig( 'i18n', {} ).promoSeatsChanged || 'The number of seats changed — apply your code again.';
+						promoFeedback.style.color = '';
+					}
+				}
+			};
+			seatsInput.addEventListener( 'input', onSeats );
+			seatsInput.addEventListener( 'change', onSeats );
+		}
 
 		// Toggle recipient section for booking form.
 		var bookingForSomeoneEl = document.getElementById( 'gg-booking-for-someone' );
@@ -1685,6 +1761,14 @@
 			gg_ts: tsEl ? tsEl.value : ''
 		};
 
+		// "Keep me posted" — guests only (the box is not on a member's form).
+		// The presence marker makes an unticked box a "no".
+		var optInEl = form.querySelector( 'input[name="marketing_opt_in"]' );
+		if ( optInEl ) {
+			formData.marketing_opt_in         = optInEl.checked ? 1 : 0;
+			formData.marketing_opt_in_present = 1;
+		}
+
 		// Pre-booking intake — forward the verified-entry handle.
 		if ( intakeStep ) {
 			formData.intake_entry_uuid = intakeStep.getAttribute( 'data-intake-entry-uuid' ) || '';
@@ -1913,9 +1997,11 @@
 			);
 
 			// Subtract applied promo discount — if the promo zeroes out the
-			// price, skip Stripe tokenisation entirely.
+			// price, skip Stripe tokenisation entirely. The discount is for the
+			// whole order, and a code may cover only some of the seats (Seats
+			// per use), so the comparison is on the order total.
 			var promoDiscount = form.ggGetPromoDiscount ? form.ggGetPromoDiscount() : 0;
-			var effectivePrice = dropinPrice2 - promoDiscount;
+			var effectivePrice = dropinPrice2 * ggOrderSeats( form ) - promoDiscount;
 			if ( effectivePrice < 0 ) {
 				effectivePrice = 0;
 			}
@@ -1966,6 +2052,12 @@
 
 		var results = [];
 		var idx = 0;
+		// Seats per use: the grant discounts only its covered members; the
+		// rest book at full price without it (the server refuses a grant
+		// past its slots rather than charge a surprise).
+		var grantLeft = baseFormData.promo_grant
+			? ( form.ggGetPromoGrantCovered ? form.ggGetPromoGrantCovered() : targets.length )
+			: 0;
 
 		function next() {
 			if ( idx >= targets.length ) {
@@ -1979,7 +2071,16 @@
 			}
 			var target = targets[ idx ];
 			idx += 1;
-			bookOneFresh( target, baseFormData, needsCard, stripe, cardElement ).then( function ( res ) {
+			var memberData = baseFormData;
+			if ( baseFormData.promo_grant ) {
+				if ( grantLeft > 0 ) {
+					grantLeft -= 1;
+				} else {
+					memberData = Object.assign( {}, baseFormData );
+					delete memberData.promo_grant;
+				}
+			}
+			bookOneFresh( target, memberData, needsCard, stripe, cardElement ).then( function ( res ) {
 				results.push( res );
 				next();
 			} );
@@ -4640,6 +4741,14 @@
 						modalPromoApply.textContent = 'Remove';
 
 						summaryEl.innerHTML = '<span class="gg-booking-promo-original">$' + pPrice.toFixed( 2 ) + '</span> <span class="gg-booking-promo-final">$' + data.final_amount.toFixed( 2 ) + '</span>';
+						// A variable-quantity pack: the code may cover only
+						// some of the sessions (Seats per use).
+						if ( data.seats_note ) {
+							var modalSeats = document.createElement( 'span' );
+							modalSeats.className   = 'gg-booking-promo-seats';
+							modalSeats.textContent = ' ' + data.seats_note;
+							summaryEl.appendChild( modalSeats );
+						}
 						summaryEl.style.display = '';
 
 						var cardWrapperModal = document.getElementById( 'gg-booking-package-card-wrapper' );
@@ -4650,7 +4759,12 @@
 							syncPackageCardVisibility( modal );
 						}
 					},
-					{ packageId: modal ? ( modal.dataset.packageId || 0 ) : 0 }
+					{
+						packageId: modal ? ( modal.dataset.packageId || 0 ) : 0,
+						// The pack's quantity (variable-quantity packs; 1 otherwise),
+						// never a booking form's seat stepper elsewhere on the page.
+						quantity:  modal && modal.dataset.quantity ? ( parseInt( modal.dataset.quantity, 10 ) || 1 ) : 1
+					}
 				);
 			} );
 		}
@@ -6506,9 +6620,13 @@
  * (N seats) — Add seats". The panel names each new seat (a household member
  * or a guest), picks how to pay — one of the viewer's packs, studio credit,
  * a card at the class price, or buying a pack and spending it on the seats
- * (purchase-and-book with add_to_booking_id) — and posts it. Cards are
+ * (purchase-and-book with add_to_booking_id), the card already on file, or
+ * an invoice (seats held until it is paid) — and posts it. Cards are
  * charged server-side (requires_action → handleCardAction → re-POST with the
- * confirmed payment_intent_id). `package_only` (pack bought, seats refused)
+ * confirmed payment_intent_id). A card on file is charged off-session; when
+ * the bank wants the cardholder the server answers `confirm_saved_card` and
+ * the panel confirms that intent on-session (confirmCardPayment, 3DS) and
+ * re-POSTs it the same way. `package_only` (pack bought, seats refused)
  * is a held yellow warning, never an error: the buyer owns the pack.
  */
 ( function () {
@@ -6724,6 +6842,9 @@
 			if ( Number( offer.balance || 0 ) >= total() ) {
 				options.push( { value: 'balance', label: ( t.useCredit || 'Studio credit (%s available)' ).replace( '%s', money( offer.balance, offer.currency ) ) } );
 			}
+			if ( offer.card && offer.saved_card ) {
+				options.push( { value: 'saved_card', label: ( t.paySaved || 'Pay %1$s with my card on file (%2$s)' ).replace( '%1$s', money( total(), offer.currency ) ).replace( '%2$s', offer.saved_card.label ) } );
+			}
 			if ( offer.card ) {
 				options.push( { value: 'stripe', label: ( t.payCard || 'Pay %s by card' ).replace( '%s', money( total(), offer.currency ) ) } );
 				( offer.buy_packs || [] ).forEach( function ( b ) {
@@ -6731,6 +6852,9 @@
 						options.push( { value: 'buy:' + b.package_id, label: ( t.buyPack || 'Buy the %1$s (%2$s) and use it' ).replace( '%1$s', b.name ).replace( '%2$s', money( b.price, offer.currency ) ) } );
 					}
 				} );
+			}
+			if ( offer.invoice && total() >= 0.5 ) {
+				options.push( { value: 'invoice', label: ( t.payInvoice || 'Send me an invoice for %s (seats held until it\'s paid)' ).replace( '%s', money( total(), offer.currency ) ) } );
 			}
 			options.forEach( function ( o, i ) {
 				var label = el( 'label', { className: 'gg-booking-add-seats__option' } );
@@ -6758,7 +6882,7 @@
 			var v       = payChoice();
 			var needsCard = 'stripe' === v || 0 === v.indexOf( 'buy:' );
 			cardWrap.style.display   = needsCard ? '' : 'none';
-			promoInput.style.display = ( 'stripe' === v || 'balance' === v ) ? '' : 'none';
+			promoInput.style.display = ( 'stripe' === v || 'balance' === v || 'saved_card' === v || 'invoice' === v ) ? '' : 'none';
 			if ( needsCard && ! state.card && typeof window.Stripe === 'function' && cfg( 'stripePublishableKey', '' ) ) {
 				state.stripe = window.Stripe( cfg( 'stripePublishableKey', '' ) );
 				state.card   = state.stripe.elements().create( 'card' );
@@ -6793,8 +6917,28 @@
 			submit.disabled = on;
 		}
 
+		function stripeClient() {
+			if ( ! state.stripe && typeof window.Stripe === 'function' && cfg( 'stripePublishableKey', '' ) ) {
+				state.stripe = window.Stripe( cfg( 'stripePublishableKey', '' ) );
+			}
+			return state.stripe;
+		}
+
 		function route( res, path, payload ) {
 			var body = res.body || {};
+			if ( res.ok && 'requires_action' === body.status && body.client_secret && body.confirm_saved_card && stripeClient() ) {
+				// The off-session charge on the card on file needs the
+				// cardholder: confirm the same intent here (3DS), then re-POST.
+				return state.stripe.confirmCardPayment( body.client_secret, { payment_method: body.confirm_saved_card } ).then( function ( r ) {
+					if ( r.error ) {
+						busy( false );
+						show( r.error.message || t.authFailed || 'Card authentication failed.', 'error' );
+						return;
+					}
+					var again = Object.assign( {}, payload, { payment_intent_id: r.paymentIntent.id } );
+					return post( path, again ).then( function ( r2 ) { return route( r2, path, payload ); } );
+				} );
+			}
 			if ( res.ok && 'requires_action' === body.status && body.client_secret && state.stripe ) {
 				return state.stripe.handleCardAction( body.client_secret ).then( function ( r ) {
 					if ( r.error ) {
@@ -6864,6 +7008,11 @@
 				payload.payment_method = choice;
 				if ( promoInput.value.trim() ) {
 					payload.promo_code = promoInput.value.trim();
+				}
+				if ( 'saved_card' === choice ) {
+					payload.saved_payment_method_id = offer.saved_card ? offer.saved_card.id : '';
+					// One id per submit: a double click never charges twice.
+					payload.request_id = 'r' + Date.now().toString( 36 ) + Math.random().toString( 36 ).slice( 2, 8 );
 				}
 			}
 			if ( pwywInput && 0 !== choice.indexOf( 'buy:' ) ) {

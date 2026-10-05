@@ -61,7 +61,7 @@ final class AddSeats {
 	public const INCLUDED_METHOD = 'group';
 
 	/** Ways an added seat can be paid. */
-	public const METHODS = [ 'package', 'balance', 'stripe', 'free', 'comp', 'session_credit', 'cash', 'check', 'admin_override' ];
+	public const METHODS = [ 'package', 'balance', 'stripe', 'free', 'comp', 'session_credit', 'cash', 'check', 'admin_override', 'invoice' ];
 
 	/**
 	 * Staff-only ways to pay: the front desk took the money in person (the
@@ -432,6 +432,9 @@ final class AddSeats {
 	 *     type for every seat (SessionCreditService — the same lots a booking
 	 *     draws; a cancel puts each seat's credit back).
 	 *   - free: only when the class price is $0.
+	 *   - invoice: something is owed, invoicing is on (Stripe connected —
+	 *     AddSeatsInvoice::available()) and the payer has an account to bill.
+	 *     The seats are held unpaid until the invoice is paid.
 	 *   - comp, cash, check, admin_override: staff only.
 	 *
 	 * @return array{ok:bool, code:string, message:string, client_package_id:int, package_client_id:int, data:array<string,mixed>}
@@ -467,6 +470,17 @@ final class AddSeats {
 		if ( 'free' === $method ) {
 			if ( $total > 0 ) {
 				return self::refuse( $out, 'payment_required', __( 'Please choose how to pay for the extra seats.', 'gather-grove-booking' ) );
+			}
+			$out['ok'] = true;
+			return $out;
+		}
+
+		if ( 'invoice' === $method ) {
+			if ( $total < 0.50 ) {
+				return self::refuse( $out, 'payment_method_invalid', __( 'There is nothing to invoice for these seats.', 'gather-grove-booking' ) );
+			}
+			if ( ! AddSeatsInvoice::available( (int) ( $elig['booking']->id ?? 0 ), $staff ) || AddSeatsInvoice::payer_user_id( $actor_client_id ) <= 0 ) {
+				return self::refuse( $out, 'invoice_unavailable', __( 'These seats can\'t be invoiced. Please choose another way to pay.', 'gather-grove-booking' ) );
 			}
 			$out['ok'] = true;
 			return $out;
@@ -563,7 +577,7 @@ final class AddSeats {
 			$method = 'free';
 		}
 
-		$total = in_array( $method, array_merge( [ 'stripe', 'balance' ], self::OFFLINE_METHODS ), true ) && isset( $args['amount_paid'] )
+		$total = in_array( $method, array_merge( [ 'stripe', 'balance', 'invoice' ], self::OFFLINE_METHODS ), true ) && isset( $args['amount_paid'] )
 			? round( (float) $args['amount_paid'], 2 )
 			: $due;
 
@@ -747,6 +761,15 @@ final class AddSeats {
 							$row['amount_paid']    = number_format( $share, 2, '.', '' );
 							$row['total_amount']   = number_format( $share, 2, '.', '' );
 							break;
+						case 'invoice':
+							// Held, unpaid, until the add's ONE invoice is paid
+							// (AddSeatsInvoice) — the Book + Send Invoice shape:
+							// the roster reads "Unpaid".
+							$row['payment_method'] = AddSeatsInvoice::METHOD;
+							$row['payment_status'] = 'pending';
+							$row['amount_paid']    = '0.00';
+							$row['total_amount']   = number_format( $share, 2, '.', '' );
+							break;
 						case 'comp':
 							$row['payment_method'] = 'comp';
 							$row['payment_status'] = 'comp';
@@ -814,6 +837,7 @@ final class AddSeats {
 					'pack_owner'     => $owner_for_pack,
 					'payment_method' => (string) $row['payment_method'],
 					'amount'         => (float) $row['amount_paid'],
+					'owed'           => (float) ( $row['total_amount'] ?? 0 ),
 				];
 			}
 
@@ -851,6 +875,33 @@ final class AddSeats {
 		// it. A refused draw (the pack emptied in a race) undoes the whole add:
 		// a seat no pack paid for must not stand.
 		
+
+		// Invoice: ONE invoice for every invoiced seat of this add, emailed —
+		// the add's one email (rule 157). No invoice means no way to collect,
+		// so the seats are undone rather than left held for nothing.
+		$invoice  = null;
+		$invoiced = array_values( array_filter( $children, static fn( array $c ): bool => AddSeatsInvoice::METHOD === $c['payment_method'] ) );
+		if ( [] !== $invoiced ) {
+			$invoice_total = 0.0;
+			foreach ( $invoiced as $child ) {
+				$invoice_total += (float) $child['owed'];
+			}
+			$invoice = AddSeatsInvoice::issue(
+				$booking_id,
+				array_column( $invoiced, 'booking_id' ),
+				$actor_client_id,
+				round( $invoice_total, 2 ),
+				! ( array_key_exists( 'notify', $args ) && ! $args['notify'] )
+			);
+			if ( is_wp_error( $invoice ) ) {
+				$this->undo( $children, [] );
+				Logger::error( 'AddSeats: invoice could not be created — seats released', [ 'booking_id' => $booking_id, 'error' => $invoice->get_error_message() ] );
+				return $this->error(
+					__( 'The invoice for these seats could not be created, so they were not added. Please try again or choose another way to pay.', 'gather-grove-booking' ),
+					'invoice_failed'
+				);
+			}
+		}
 
 		foreach ( $children as $child ) {
 			if ( isset( $debits[ $child['booking_id'] ] ) ) {
@@ -900,9 +951,17 @@ final class AddSeats {
 		// Communities lobby roster and instant instructor emails see the
 		// person in it. Its own client confirmation is silenced — the adder
 		// gets ONE email below (rule 157) and a guest their seat notice.
+		//
+		// The instructor is told ONCE for the whole add (rule 157 —
+		// NotificationService::on_seats_added_instructor(), cadence-aware), so
+		// each seat's own instructor email is silenced here. An invoiced seat
+		// is held now and settles when its invoice is paid
+		// (AddSeatsInvoice::settle()), like a Book + Send Invoice booking.
 		foreach ( $children as $child ) {
 			SeatEvents::held( $child['booking_id'], (int) $session->id, $child['client_id'] );
-			SeatEvents::settled( $child['booking_id'], (int) $session->id, $child['client_id'], $child['payment_status'], true );
+			if ( AddSeatsInvoice::METHOD !== $child['payment_method'] ) {
+				SeatEvents::settled( $child['booking_id'], (int) $session->id, $child['client_id'], $child['payment_status'], false );
+			}
 		}
 
 		// Named guests hear about their seat the way an original guest does.
@@ -922,7 +981,9 @@ final class AddSeats {
 		 * @param int   $session_id
 		 * @param int   $actor_client_id Who added (and paid).
 		 */
-		if ( array_key_exists( 'notify', $args ) && ! $args['notify'] ) {
+		// The invoice email IS the add's one email when the seats were
+		// invoiced (rule 157): no "seats added" confirmation on top.
+		if ( ( array_key_exists( 'notify', $args ) && ! $args['notify'] ) || null !== $invoice ) {
 			set_transient( self::SUPPRESS_EMAIL_PREFIX . $booking_id, 1, 30 );
 		}
 		do_action( 'gather_grove_booking_seats_added', $booking_id, $child_ids, (int) $session->id, $actor_client_id );
@@ -937,6 +998,16 @@ final class AddSeats {
 
 		$seats_now = max( 1, (int) $wpdb->get_var( $wpdb->prepare( 'SELECT group_size FROM %i WHERE id = %d', DbTables::bookings(), $booking_id ) ) );
 
+		$invoice_line = '';
+		if ( is_array( $invoice ) ) {
+			$amount_text  = \GatherGrove\Booking\Utilities\CurrencyHelper::format( $total, (string) \GatherGrove\Booking\Admin\Settings\SettingsManager::get( 'general.currency', 'USD' ) );
+			$invoice_line = ' ' . ( ! empty( $invoice['sent'] )
+				/* translators: %s: amount invoiced */
+				? sprintf( __( 'An invoice for %s has been emailed — the seats are held until it is paid.', 'gather-grove-booking' ), $amount_text )
+				/* translators: %s: amount invoiced */
+				: sprintf( __( 'An invoice for %s was created but not emailed — send it from the Invoices page. The seats are held until it is paid.', 'gather-grove-booking' ), $amount_text ) );
+		}
+
 		return [
 			'status'     => 'confirmed',
 			'booking_id' => $booking_id,
@@ -945,15 +1016,17 @@ final class AddSeats {
 				_n( 'Done — %1$d seat added. Your booking now has %2$d seats.', 'Done — %1$d seats added. Your booking now has %2$d seats.', $added, 'gather-grove-booking' ),
 				$added,
 				$seats_now
-			),
+			) . $invoice_line,
 			'error_code' => '',
 			'data'       => [
 				'added'            => $added,
 				'seats'            => $seats_now,
 				'seat_booking_ids' => $child_ids,
 				'payment_method'   => $method,
-				'amount'           => in_array( $method, array_merge( [ 'stripe', 'balance' ], self::OFFLINE_METHODS ), true ) ? $total : 0.0,
+				'amount'           => in_array( $method, array_merge( [ 'stripe', 'balance', 'invoice' ], self::OFFLINE_METHODS ), true ) ? $total : 0.0,
 				'covered_by_membership' => count( $covered ),
+				'invoice_id'       => is_array( $invoice ) ? (int) $invoice['invoice_id'] : 0,
+				'invoice_sent'     => is_array( $invoice ) && ! empty( $invoice['sent'] ),
 			],
 		];
 	}

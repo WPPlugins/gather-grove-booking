@@ -277,7 +277,96 @@ final class PromoCodeService {
 				// duration: every renewal invoice (forever) vs first only (once).
 				'applies_to_renewals' => ! empty( $promo->applies_to_renewals ),
 			],
-			self::compute_discount( $promo, $original_amount, max( 1, $quantity ) )
+			self::discount_for_order( $promo, $original_amount, max( 1, $quantity ), $context )
+		);
+	}
+
+	/**
+	 * How many of an order's seats one use of this code covers (Seats per
+	 * use, Unreleased). A seat is a person or a unit: the group's spots, a
+	 * family order's members, added seats, a variable pack's sessions.
+	 *
+	 * @return array{seats_total:int, seats_covered:int, seats_full_price:int, seats_per_use:?int}
+	 */
+	public static function seat_coverage( object $promo, int $quantity ): array {
+		$quantity = max( 1, $quantity );
+		$cap      = PromoCode::seats_cap( $promo );
+		$covered  = null === $cap ? $quantity : min( $quantity, $cap );
+
+		return [
+			'seats_total'      => $quantity,
+			'seats_covered'    => $covered,
+			'seats_full_price' => $quantity - $covered,
+			'seats_per_use'    => $cap,
+		];
+	}
+
+	/**
+	 * The discount on a whole order of $quantity equal seats priced
+	 * $order_amount together, honouring the code's Seats per use: the code
+	 * discounts the covered seats' share and the rest pay full price (never
+	 * refused). With every seat covered this is exactly compute_discount()
+	 * on the whole amount — what every code did before seat limits. A tiered
+	 * code still picks its band from the whole order's size.
+	 *
+	 * Every rail goes through validate(), which calls this, so the cap is
+	 * applied server-side wherever a code is used (rule 68).
+	 *
+	 * @return array<string, mixed> compute_discount()'s keys (discount and
+	 *                              final_amount for the WHOLE order) plus
+	 *                              seat_coverage()'s, `discountable_amount`
+	 *                              and `seats_note` ('' when every seat is
+	 *                              covered).
+	 */
+	public static function discount_for_order( object $promo, float $order_amount, int $quantity, string $context = '' ): array {
+		$coverage = self::seat_coverage( $promo, $quantity );
+		$all      = $coverage['seats_covered'] >= $coverage['seats_total'];
+		$base     = $all
+			? $order_amount
+			: round( $order_amount * $coverage['seats_covered'] / $coverage['seats_total'], 2 );
+
+		$math     = self::compute_discount( $promo, $base, $coverage['seats_total'] );
+		$discount = min( (float) $math['discount'], $order_amount );
+
+		return array_merge(
+			$math,
+			$coverage,
+			[
+				'discount'            => $discount,
+				'final_amount'        => max( 0.0, $order_amount - $discount ),
+				'discountable_amount' => $base,
+				'seats_note'          => self::seats_note( $coverage['seats_covered'], $coverage['seats_total'], $context ),
+			]
+		);
+	}
+
+	/**
+	 * "Code covers 1 of 3 seats — 2 at full price.", or '' when the code
+	 * covers the whole order. A pack's units are sessions.
+	 */
+	public static function seats_note( int $covered, int $total, string $context = '' ): string {
+		if ( $covered >= $total ) {
+			return '';
+		}
+		$full = $total - $covered;
+
+		if ( 'packages' === $context ) {
+			return sprintf(
+				/* translators: 1: sessions the code covers, 2: sessions in the pack, 3: sessions at full price. */
+				__( 'Code covers %1$d of %2$d sessions — %3$d at full price.', 'gather-grove-booking' ),
+				$covered,
+				$total,
+				$full
+			);
+		}
+
+		return sprintf(
+			// The order always has 2+ seats here (some are not covered).
+			/* translators: 1: seats the code covers, 2: seats in the order, 3: seats paying full price. */
+			__( 'Code covers %1$d of %2$d seats — %3$d at full price.', 'gather-grove-booking' ),
+			$covered,
+			$total,
+			$full
 		);
 	}
 
@@ -705,6 +794,12 @@ final class PromoCodeService {
 		}
 		if ( 'balance' === (string) $row->payment_method && BalanceService::booking_overdrawn( $booking_id ) ) {
 			return PromoRedemption::HOLD_CREDIT;
+		}
+		// Invoiced and not yet paid (added seats paid by invoice, rule 182):
+		// redeemed when the invoice is paid (AddSeatsInvoice::settle()),
+		// released when the seats are cancelled or the invoice voided.
+		if ( 'invoice' === (string) $row->payment_method && 'pending' === (string) $row->payment_status ) {
+			return PromoRedemption::HOLD_INVOICE;
 		}
 		return '';
 	}

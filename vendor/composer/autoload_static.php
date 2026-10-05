@@ -4,7 +4,7 @@
 
 namespace Composer\Autoload;
 
-class ComposerStaticInit19980ceca6f6569e6212436b7aeb0cde
+class ComposerStaticInit1ed4c25ec8b341768d01baa85ab6a054
 {
     public static $files = array (
         'd92f49fe138fde4e7a3ec6f988960524' => __DIR__ . '/..' . '/stripe/stripe-php/lib/version_check.php',
@@ -68,6 +68,7 @@ class ComposerStaticInit19980ceca6f6569e6212436b7aeb0cde
         'GatherGrove\\Booking\\Admin\\Pages\\FactoryResetPage' => __DIR__ . '/../..' . '/src/Admin/Pages/FactoryResetPage.php',
         'GatherGrove\\Booking\\Admin\\Pages\\InvoicesPage' => __DIR__ . '/../..' . '/src/Admin/Pages/InvoicesPage.php',
         'GatherGrove\\Booking\\Admin\\Pages\\PromoCodesPage' => __DIR__ . '/../..' . '/src/Admin/Pages/PromoCodesPage.php',
+        'GatherGrove\\Booking\\Admin\\Pages\\PromoSeatsNotice' => __DIR__ . '/../..' . '/src/Admin/Pages/PromoSeatsNotice.php',
         'GatherGrove\\Booking\\Admin\\Pages\\ReportsPage' => __DIR__ . '/../..' . '/src/Admin/Pages/ReportsPage.php',
         'GatherGrove\\Booking\\Admin\\Pages\\SessionsPage' => __DIR__ . '/../..' . '/src/Admin/Pages/SessionsPage.php',
         'GatherGrove\\Booking\\Admin\\Pages\\SettingsPage' => __DIR__ . '/../..' . '/src/Admin/Pages/SettingsPage.php',
@@ -335,6 +336,7 @@ class ComposerStaticInit19980ceca6f6569e6212436b7aeb0cde
         'GatherGrove\\Booking\\Notifications\\InstructorBookingEmail' => __DIR__ . '/../..' . '/src/Notifications/InstructorBookingEmail.php',
         'GatherGrove\\Booking\\Notifications\\InstructorDigestEmail' => __DIR__ . '/../..' . '/src/Notifications/InstructorDigestEmail.php',
         'GatherGrove\\Booking\\Notifications\\InstructorEnrollmentEmail' => __DIR__ . '/../..' . '/src/Notifications/InstructorEnrollmentEmail.php',
+        'GatherGrove\\Booking\\Notifications\\InstructorSeatsAddedEmail' => __DIR__ . '/../..' . '/src/Notifications/InstructorSeatsAddedEmail.php',
         'GatherGrove\\Booking\\Notifications\\InstructorSessionCancelledEmail' => __DIR__ . '/../..' . '/src/Notifications/InstructorSessionCancelledEmail.php',
         'GatherGrove\\Booking\\Notifications\\InvoiceEmail' => __DIR__ . '/../..' . '/src/Notifications/InvoiceEmail.php',
         'GatherGrove\\Booking\\Notifications\\InvoiceReceiptEmail' => __DIR__ . '/../..' . '/src/Notifications/InvoiceReceiptEmail.php',
@@ -345,6 +347,7 @@ class ComposerStaticInit19980ceca6f6569e6212436b7aeb0cde
         'GatherGrove\\Booking\\Notifications\\PurchaseReceiptEmail' => __DIR__ . '/../..' . '/src/Notifications/PurchaseReceiptEmail.php',
         'GatherGrove\\Booking\\Notifications\\SeatsAddedEmail' => __DIR__ . '/../..' . '/src/Notifications/SeatsAddedEmail.php',
         'GatherGrove\\Booking\\Notifications\\SeatsChargeResolvedEmail' => __DIR__ . '/../..' . '/src/Notifications/SeatsChargeResolvedEmail.php',
+        'GatherGrove\\Booking\\Notifications\\SeatsReleasedEmail' => __DIR__ . '/../..' . '/src/Notifications/SeatsReleasedEmail.php',
         'GatherGrove\\Booking\\Notifications\\SessionCancelledEmail' => __DIR__ . '/../..' . '/src/Notifications/SessionCancelledEmail.php',
         'GatherGrove\\Booking\\Notifications\\SubRequestEmail' => __DIR__ . '/../..' . '/src/Notifications/SubRequestEmail.php',
         'GatherGrove\\Booking\\Notifications\\SubstituteAssignedEmail' => __DIR__ . '/../..' . '/src/Notifications/SubstituteAssignedEmail.php',
@@ -402,6 +405,7 @@ class ComposerStaticInit19980ceca6f6569e6212436b7aeb0cde
         'GatherGrove\\Booking\\Seo\\SeoManager' => __DIR__ . '/../..' . '/src/Seo/SeoManager.php',
         'GatherGrove\\Booking\\Services\\ActivityEmitter' => __DIR__ . '/../..' . '/src/Services/ActivityEmitter.php',
         'GatherGrove\\Booking\\Services\\AddSeats' => __DIR__ . '/../..' . '/src/Services/AddSeats.php',
+        'GatherGrove\\Booking\\Services\\AddSeatsInvoice' => __DIR__ . '/../..' . '/src/Services/AddSeatsInvoice.php',
         'GatherGrove\\Booking\\Services\\AltPayments' => __DIR__ . '/../..' . '/src/Services/AltPayments.php',
         'GatherGrove\\Booking\\Services\\AppointmentBookingService' => __DIR__ . '/../..' . '/src/Services/AppointmentBookingService.php',
         'GatherGrove\\Booking\\Services\\AppointmentClosures' => __DIR__ . '/../..' . '/src/Services/AppointmentClosures.php',
@@ -422,6 +426,7 @@ class ComposerStaticInit19980ceca6f6569e6212436b7aeb0cde
         'GatherGrove\\Booking\\Services\\Calendar\\InstructorCalendarFeed' => __DIR__ . '/../..' . '/src/Services/Calendar/InstructorCalendarFeed.php',
         'GatherGrove\\Booking\\Services\\CancellationRefund' => __DIR__ . '/../..' . '/src/Services/CancellationRefund.php',
         'GatherGrove\\Booking\\Services\\CapacityService' => __DIR__ . '/../..' . '/src/Services/CapacityService.php',
+        'GatherGrove\\Booking\\Services\\CheckoutConsent' => __DIR__ . '/../..' . '/src/Services/CheckoutConsent.php',
         'GatherGrove\\Booking\\Services\\ChildFormLinkBridge' => __DIR__ . '/../..' . '/src/Services/ChildFormLinkBridge.php',
         'GatherGrove\\Booking\\Services\\ClassService' => __DIR__ . '/../..' . '/src/Services/ClassService.php',
         'GatherGrove\\Booking\\Services\\ClassTargeting' => __DIR__ . '/../..' . '/src/Services/ClassTargeting.php',
@@ -473,6 +478,7 @@ class ComposerStaticInit19980ceca6f6569e6212436b7aeb0cde
         'GatherGrove\\Booking\\Services\\PromoCodeService' => __DIR__ . '/../..' . '/src/Services/PromoCodeService.php',
         'GatherGrove\\Booking\\Services\\PromoGrantService' => __DIR__ . '/../..' . '/src/Services/PromoGrantService.php',
         'GatherGrove\\Booking\\Services\\RecordingEligibility' => __DIR__ . '/../..' . '/src/Services/RecordingEligibility.php',
+        'GatherGrove\\Booking\\Services\\RefundTerms' => __DIR__ . '/../..' . '/src/Services/RefundTerms.php',
         'GatherGrove\\Booking\\Services\\RegistrationWindow' => __DIR__ . '/../..' . '/src/Services/RegistrationWindow.php',
         'GatherGrove\\Booking\\Services\\Reports\\DemoFilter' => __DIR__ . '/../..' . '/src/Services/Reports/DemoFilter.php',
         'GatherGrove\\Booking\\Services\\RoleSwitcher' => __DIR__ . '/../..' . '/src/Services/RoleSwitcher.php',
@@ -1025,9 +1031,9 @@ class ComposerStaticInit19980ceca6f6569e6212436b7aeb0cde
     public static function getInitializer(ClassLoader $loader)
     {
         return \Closure::bind(function () use ($loader) {
-            $loader->prefixLengthsPsr4 = ComposerStaticInit19980ceca6f6569e6212436b7aeb0cde::$prefixLengthsPsr4;
-            $loader->prefixDirsPsr4 = ComposerStaticInit19980ceca6f6569e6212436b7aeb0cde::$prefixDirsPsr4;
-            $loader->classMap = ComposerStaticInit19980ceca6f6569e6212436b7aeb0cde::$classMap;
+            $loader->prefixLengthsPsr4 = ComposerStaticInit1ed4c25ec8b341768d01baa85ab6a054::$prefixLengthsPsr4;
+            $loader->prefixDirsPsr4 = ComposerStaticInit1ed4c25ec8b341768d01baa85ab6a054::$prefixDirsPsr4;
+            $loader->classMap = ComposerStaticInit1ed4c25ec8b341768d01baa85ab6a054::$classMap;
 
         }, null, ClassLoader::class);
     }

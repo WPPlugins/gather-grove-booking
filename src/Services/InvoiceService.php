@@ -22,6 +22,80 @@ use GatherGrove\Booking\Services\ClientService;
 
 final class InvoiceService {
 
+	/** @var callable|null Test seam: fn( int $invoice_id ): array{id:string, url:string} — stands in for the Payment Link create. */
+	private static $link_creator = null;
+
+	/** @var callable|null Test seam: fn( string $link_id ): bool — stands in for the Payment Link deactivate. */
+	private static $link_deactivator = null;
+
+	/** Invoice meta: the PaymentIntent that paid it (rule 184 — what a cancel refunds). */
+	public const META_PAYMENT_INTENT = 'gg_invoice_stripe_payment_intent';
+
+	/** @var callable|null Test seam: fn( int $invoice_id, string $link_id ): string — stands in for the PaymentIntent lookup. */
+	private static $intent_finder = null;
+
+	/** Test seam for payment_intent_for()'s Stripe lookup. */
+	public static function set_intent_finder_for_testing( ?callable $finder ): void {
+		self::$intent_finder = $finder;
+	}
+
+	/**
+	 * The PaymentIntent that paid an invoice — what a cancel refunds against
+	 * (rule 184). Recorded when the Payment Link's Checkout Session completes;
+	 * an invoice paid before that was recorded is looked up once (the link's
+	 * completed Checkout Sessions, matched on the invoice id in their
+	 * metadata) and remembered. '' when it cannot be found — the refund is then
+	 * reported for a manual refund, never guessed.
+	 */
+	public static function payment_intent_for( int $invoice_id ): string {
+		if ( $invoice_id <= 0 ) {
+			return '';
+		}
+		$known = (string) get_post_meta( $invoice_id, self::META_PAYMENT_INTENT, true );
+		if ( str_starts_with( $known, 'pi_' ) ) {
+			return $known;
+		}
+
+		$link_id = (string) get_post_meta( $invoice_id, 'gg_invoice_stripe_link_id', true );
+		$found   = '';
+		if ( null !== self::$intent_finder ) {
+			$found = (string) ( self::$intent_finder )( $invoice_id, $link_id );
+		} elseif ( '' !== $link_id ) {
+			$secret_key = (string) SettingsManager::get( 'payments.stripe_secret_key', '' );
+			if ( '' !== $secret_key ) {
+				try {
+					$stripe   = new \Stripe\StripeClient( $secret_key );
+					$sessions = $stripe->checkout->sessions->all( [ 'payment_link' => $link_id, 'limit' => 20 ] );
+					foreach ( $sessions->data as $session ) {
+						$meta_invoice = (int) ( $session->metadata['invoice_id'] ?? 0 );
+						if ( 'complete' === (string) $session->status && ( 0 === $meta_invoice || $invoice_id === $meta_invoice ) && is_string( $session->payment_intent ) ) {
+							$found = $session->payment_intent;
+							break;
+						}
+					}
+				} catch ( \Throwable $e ) {
+					Logger::error( 'Invoice: PaymentIntent lookup failed', [
+						'invoice_id' => $invoice_id,
+						'link_id'    => $link_id,
+						'error'      => $e->getMessage(),
+					] );
+				}
+			}
+		}
+
+		if ( str_starts_with( $found, 'pi_' ) ) {
+			update_post_meta( $invoice_id, self::META_PAYMENT_INTENT, $found );
+			return $found;
+		}
+		return '';
+	}
+
+	/** Test seams for the Stripe Payment Link calls (rule 145: nothing leaves the box). */
+	public static function set_payment_links_for_testing( ?callable $creator, ?callable $deactivator ): void {
+		self::$link_creator     = $creator;
+		self::$link_deactivator = $deactivator;
+	}
+
 	// ---------------------------------------------------------------------------
 	// One-time repair
 	// ---------------------------------------------------------------------------
@@ -221,6 +295,13 @@ final class InvoiceService {
 			return $existing_url;
 		}
 
+		if ( null !== self::$link_creator ) {
+			$fake = (array) ( self::$link_creator )( $invoice_id );
+			update_post_meta( $invoice_id, 'gg_invoice_stripe_link_id', (string) ( $fake['id'] ?? '' ) );
+			update_post_meta( $invoice_id, 'gg_invoice_stripe_link_url', (string) ( $fake['url'] ?? '' ) );
+			return (string) ( $fake['url'] ?? '' );
+		}
+
 		$secret_key = (string) SettingsManager::get( 'payments.stripe_secret_key', '' );
 		if ( '' === $secret_key ) {
 			return new \WP_Error( 'gg_stripe_not_configured', __( 'Stripe is not configured.', 'gather-grove-booking' ) );
@@ -349,10 +430,14 @@ final class InvoiceService {
 	 *
 	 * Idempotent: returns early if invoice is already paid.
 	 *
-	 * @param string $stripe_link_id  Stripe Payment Link ID.
+	 * @param string $stripe_link_id    Stripe Payment Link ID.
+	 * @param string $payment_intent_id The Checkout Session's PaymentIntent
+	 *                                  (rule 184: what a cancel refunds
+	 *                                  against). '' when unknown — it is then
+	 *                                  looked up the first time a refund needs it.
 	 * @return true|\WP_Error
 	 */
-	public static function process_payment_completion( string $stripe_link_id ): true|\WP_Error {
+	public static function process_payment_completion( string $stripe_link_id, string $payment_intent_id = '' ): true|\WP_Error {
 		$invoice = Invoice::find_by_stripe_link_id( $stripe_link_id );
 		if ( ! $invoice ) {
 			return new \WP_Error( 'gg_invoice_not_found', __( 'Invoice not found for this Payment Link.', 'gather-grove-booking' ) );
@@ -364,6 +449,9 @@ final class InvoiceService {
 
 		$now = gmdate( 'Y-m-d H:i:s' );
 		update_post_meta( $invoice->id, 'gg_invoice_paid_at', $now );
+		if ( str_starts_with( $payment_intent_id, 'pi_' ) ) {
+			update_post_meta( $invoice->id, self::META_PAYMENT_INTENT, $payment_intent_id );
+		}
 		wp_update_post( [
 			'ID'          => $invoice->id,
 			'post_status' => InvoicePostType::STATUS_PAID,
@@ -379,6 +467,12 @@ final class InvoiceService {
 				'description'    => sprintf( 'Invoice %s paid', $invoice->gg_invoice_number ),
 				'payment_method' => 'stripe',
 				'stripe_id'      => $stripe_link_id,
+				// Rule 184: a cancel refunds part of this row (one seat, or a
+				// late cancel's refund after its fee) — it is found by invoice.
+				'meta'           => [
+					'invoice_id'        => (int) $invoice->id,
+					'payment_intent_id' => str_starts_with( $payment_intent_id, 'pi_' ) ? $payment_intent_id : '',
+				],
 			]
 		);
 
@@ -424,6 +518,10 @@ final class InvoiceService {
 		$link_id = (string) get_post_meta( $invoice_id, 'gg_invoice_stripe_link_id', true );
 		if ( '' === $link_id ) {
 			return true; // Nothing to deactivate.
+		}
+
+		if ( null !== self::$link_deactivator ) {
+			return (bool) ( self::$link_deactivator )( $link_id );
 		}
 
 		$secret_key = (string) SettingsManager::get( 'payments.stripe_secret_key', '' );
@@ -484,6 +582,14 @@ final class InvoiceService {
 			'number'     => $invoice->gg_invoice_number,
 		] );
 
+		/**
+		 * An invoice expired unpaid (what it billed for may need releasing —
+		 * AddSeatsInvoice listens for invoiced added seats).
+		 *
+		 * @param int $invoice_id
+		 */
+		do_action( 'gather_grove_invoice_expired', $invoice_id );
+
 		return true;
 	}
 
@@ -515,6 +621,14 @@ final class InvoiceService {
 			'invoice_id' => $invoice_id,
 			'number'     => $invoice->gg_invoice_number,
 		] );
+
+		/**
+		 * An invoice was voided (what it billed for may need releasing —
+		 * AddSeatsInvoice listens for invoiced added seats).
+		 *
+		 * @param int $invoice_id
+		 */
+		do_action( 'gather_grove_invoice_voided', $invoice_id );
 
 		return true;
 	}
@@ -648,6 +762,11 @@ final class InvoiceService {
 
 			case 'enrollment':
 				self::fulfill_enrollment( $invoice, $linked_id );
+				break;
+
+			case AddSeatsInvoice::LINKED_TYPE:
+				// Seats added to a booking and paid by invoice (rule 182).
+				AddSeatsInvoice::settle( $invoice, $linked_id );
 				break;
 
 			default:

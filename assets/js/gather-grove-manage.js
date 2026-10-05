@@ -144,7 +144,13 @@
 		} );
 		cancel.querySelector( '[data-gg-manage-cancel-yes]' ).addEventListener( 'click', function ( e ) {
 			e.target.disabled = true;
-			post( 'bookings/' + booking + '/cancel', { reason: 'Cancelled from the Manage booking page.' } ).then( function ( r ) {
+			var body = { reason: 'Cancelled from the Manage booking page.' };
+			// Client's-choice refund terms (rule 184).
+			var picked = cancel.querySelector( '[data-gg-manage-refund-choice] input:checked' );
+			if ( picked ) {
+				body.refund_to = picked.value;
+			}
+			post( 'bookings/' + booking + '/cancel', body ).then( function ( r ) {
 				if ( r.ok ) {
 					say( r.data.message || '', true );
 					cancel.hidden = true;

@@ -40,56 +40,131 @@
 					return;
 				}
 
+				// Client's-choice refund terms (rule 184): the client picks
+				// studio credit or a refund before anything is cancelled.
+				if ( btn.getAttribute( 'data-refund-choice' ) === '1' ) {
+					openRefundChoice( btn, bookingId );
+					return;
+				}
+
 				// Per-booking prompt (1.184.0): late cancel, or where the money goes.
 				if ( ! window.confirm( btn.getAttribute( 'data-confirm' ) || config.i18n.cancelConfirm ) ) {
 					return;
 				}
 
-				btn.disabled = true;
-				btn.innerHTML = '<span class="gg-booking-spinner"></span>';
-
-				fetch( config.restUrl + 'bookings/' + bookingId + '/cancel', {
-					method: 'POST',
-					credentials: 'same-origin',
-					headers: {
-						'Content-Type': 'application/json',
-						'X-WP-Nonce': config.nonce
-					},
-					body: JSON.stringify( { reason: 'Cancelled from dashboard' } )
-				} )
-					.then( function ( response ) {
-						if ( ! response.ok ) {
-							throw new Error( 'Cancel failed' );
-						}
-						return response.json();
-					} )
-					.then( function ( data ) {
-						var card = btn.closest( '.gg-booking-dashboard__booking-card' );
-						if ( card ) {
-							// Say what happened (refund / credit / late cancel)
-							// before the card fades — 1.184.0.
-							var note = document.createElement( 'p' );
-							note.className = 'gg-booking-dashboard__cancel-result';
-							note.setAttribute( 'role', 'status' );
-							note.textContent = ( data && data.message ) || '';
-							if ( note.textContent && card.parentNode ) {
-								card.parentNode.insertBefore( note, card );
-							}
-							card.style.transition = 'opacity 0.3s ease';
-							card.style.opacity = '0';
-							setTimeout( function () {
-								if ( card.parentNode ) {
-									card.parentNode.removeChild( card );
-								}
-							}, 300 );
-						}
-					} )
-					.catch( function () {
-						btn.disabled = false;
-						btn.textContent = config.i18n.cancelError;
-					} );
+				sendCancel( btn, bookingId, '' );
 			} );
 		} );
+	}
+
+	/**
+	 * Inline "where should your money go?" step (rule 184). Built with
+	 * textContent only — the prompt is server text, never markup.
+	 */
+	function openRefundChoice( btn, bookingId ) {
+		var host = btn.parentNode;
+		if ( ! host || host.querySelector( '.gg-booking-dashboard__refund-choice' ) ) {
+			return;
+		}
+		var i18n = config.i18n || {};
+		var box = document.createElement( 'div' );
+		box.className = 'gg-booking-dashboard__refund-choice';
+		box.setAttribute( 'role', 'group' );
+
+		var prompt = document.createElement( 'p' );
+		prompt.textContent = btn.getAttribute( 'data-confirm' ) || i18n.cancelConfirm || '';
+		box.appendChild( prompt );
+
+		var name = 'gg-refund-to-' + bookingId;
+		[ [ 'credit', i18n.refundChoiceCredit || 'Studio credit' ], [ 'card', i18n.refundChoiceCard || 'Refund to my card' ] ].forEach( function ( opt, i ) {
+			var label = document.createElement( 'label' );
+			label.style.display = 'block';
+			var input = document.createElement( 'input' );
+			input.type = 'radio';
+			input.name = name;
+			input.value = opt[ 0 ];
+			input.checked = i === 0;
+			label.appendChild( input );
+			label.appendChild( document.createTextNode( ' ' + opt[ 1 ] ) );
+			box.appendChild( label );
+		} );
+
+		var yes = document.createElement( 'button' );
+		yes.type = 'button';
+		yes.className = 'gg-booking-btn gg-booking-btn--secondary gg-booking-dashboard__refund-choice-yes';
+		yes.textContent = i18n.refundChoiceConfirm || 'Cancel booking';
+		var no = document.createElement( 'button' );
+		no.type = 'button';
+		no.className = 'gg-booking-btn gg-booking-btn--link gg-booking-dashboard__refund-choice-no';
+		no.textContent = i18n.refundChoiceKeep || 'Keep it';
+		box.appendChild( yes );
+		box.appendChild( document.createTextNode( ' ' ) );
+		box.appendChild( no );
+
+		no.addEventListener( 'click', function () {
+			box.parentNode.removeChild( box );
+			btn.hidden = false;
+		} );
+		yes.addEventListener( 'click', function () {
+			var picked = box.querySelector( 'input[name="' + name + '"]:checked' );
+			box.parentNode.removeChild( box );
+			btn.hidden = false;
+			sendCancel( btn, bookingId, picked ? picked.value : 'credit' );
+		} );
+
+		btn.hidden = true;
+		host.insertBefore( box, btn.nextSibling );
+	}
+
+	function sendCancel( btn, bookingId, refundTo ) {
+		btn.disabled = true;
+		btn.innerHTML = '<span class="gg-booking-spinner"></span>';
+
+		var payload = { reason: 'Cancelled from dashboard' };
+		if ( refundTo ) {
+			payload.refund_to = refundTo;
+		}
+
+		fetch( config.restUrl + 'bookings/' + bookingId + '/cancel', {
+			method: 'POST',
+			credentials: 'same-origin',
+			headers: {
+				'Content-Type': 'application/json',
+				'X-WP-Nonce': config.nonce
+			},
+			body: JSON.stringify( payload )
+		} )
+			.then( function ( response ) {
+				if ( ! response.ok ) {
+					throw new Error( 'Cancel failed' );
+				}
+				return response.json();
+			} )
+			.then( function ( data ) {
+				var card = btn.closest( '.gg-booking-dashboard__booking-card' );
+				if ( card ) {
+					// Say what happened (refund / credit / late cancel)
+					// before the card fades — 1.184.0.
+					var note = document.createElement( 'p' );
+					note.className = 'gg-booking-dashboard__cancel-result';
+					note.setAttribute( 'role', 'status' );
+					note.textContent = ( data && data.message ) || '';
+					if ( note.textContent && card.parentNode ) {
+						card.parentNode.insertBefore( note, card );
+					}
+					card.style.transition = 'opacity 0.3s ease';
+					card.style.opacity = '0';
+					setTimeout( function () {
+						if ( card.parentNode ) {
+							card.parentNode.removeChild( card );
+						}
+					}, 300 );
+				}
+			} )
+			.catch( function () {
+				btn.disabled = false;
+				btn.textContent = config.i18n.cancelError;
+			} );
 	}
 
 	// -----------------------------------------------------------------------

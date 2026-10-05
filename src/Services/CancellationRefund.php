@@ -10,12 +10,23 @@
  *   - STUDIO cancels the session  → the card payment goes back to the card,
  *     always. The client did nothing and got nothing.
  *   - CLIENT (or staff for them) cancels before the cancellation window →
- *     the card payment comes back as the studio's chosen destination:
- *     `booking.cancel_refund_to` = 'credit' (default) or 'card'.
- *   - Inside the window it is a LATE cancel (rule 156): nothing comes back.
+ *     the card payment comes back as the booking's refund terms say
+ *     (RefundTerms, rule 184): studio credit (default), the card, or the
+ *     client's pick.
+ *   - Inside the window it is a LATE cancel (rule 156): nothing comes back —
+ *     unless the terms keep only a late-cancel fee, when a client's own late
+ *     cancel gets (100 − fee)% back (`refund( …, $fraction )`).
  *
- * Only the CARD part is handled here. Studio-credit parts, pack sessions and
- * session credits are returned by BookingService::restore_entitlements().
+ * A booking (or added seat) paid by a PAID invoice is money too (rule 184):
+ * the same destinations, the same window. To the card = a refund of its
+ * share on the PaymentIntent that paid the invoice
+ * (InvoiceService::payment_intent_for()); the invoice_payment row gives up
+ * exactly that share (carve()). An UNPAID invoice is voided / re-billed by
+ * restore_entitlements() instead — nothing was paid, nothing comes back.
+ *
+ * Only the CARD / INVOICE part is handled here. Studio-credit parts, pack
+ * sessions and session credits are returned by
+ * BookingService::restore_entitlements().
  *
  * Bookkeeping mirrors the admin Refund button:
  *   - to the card: Stripe refund, the original booking_payment row flips to
@@ -35,7 +46,6 @@ namespace GatherGrove\Booking\Services;
 
 defined( 'ABSPATH' ) || exit;
 
-use GatherGrove\Booking\Admin\Settings\SettingsManager;
 use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\Payments\PaymentManager;
 use GatherGrove\Booking\Utilities\CurrencyHelper;
@@ -54,15 +64,24 @@ final class CancellationRefund {
 	 */
 	public static ?array $last = null;
 
-	/** Where a client's on-time cancel sends a card payment. */
-	public static function client_cancel_destination(): string {
-		$to = (string) SettingsManager::get( 'booking.cancel_refund_to', self::TO_CREDIT );
-		return self::TO_CARD === $to ? self::TO_CARD : self::TO_CREDIT;
+	/**
+	 * Where a client's on-time cancel sends a card payment — the booking's
+	 * refund terms (RefundTerms, rule 184). Under "client's choice" the
+	 * client's pick wins; no pick = studio credit. No booking = the studio's
+	 * terms.
+	 *
+	 * @param object|null $booking       Booking row (its session's class decides).
+	 * @param string|null $client_choice 'credit' | 'card' | null.
+	 */
+	public static function client_cancel_destination( ?object $booking = null, ?string $client_choice = null ): string {
+		$terms = null !== $booking ? RefundTerms::for_booking( $booking ) : RefundTerms::studio();
+		return RefundTerms::destination( $terms, $client_choice );
 	}
 
-	/** The studio's cancellation window in hours (0 = cancel any time). */
-	public static function window_hours(): int {
-		return absint( SettingsManager::get( 'booking.cancellation_window_hours', 24 ) );
+	/** The cancellation window in hours (0 = cancel any time) — the booking's terms, else the studio's. */
+	public static function window_hours( ?object $booking = null ): int {
+		$terms = null !== $booking ? RefundTerms::for_booking( $booking ) : RefundTerms::studio();
+		return (int) $terms['window_hours'];
 	}
 
 	/**
@@ -70,18 +89,10 @@ final class CancellationRefund {
 	 * within the cancellation window. A window of 0 never makes one late.
 	 *
 	 * @param string $start_datetime_utc Session start, 'Y-m-d H:i:s' UTC.
+	 * @param int    $class_id           The class (its own terms, rule 184); 0 = the studio's.
 	 */
-	public static function is_inside_window( string $start_datetime_utc, ?int $now = null ): bool {
-		$hours = self::window_hours();
-		if ( $hours <= 0 || '' === $start_datetime_utc ) {
-			return false;
-		}
-		$start = strtotime( $start_datetime_utc . ' UTC' );
-		if ( false === $start ) {
-			return false;
-		}
-		$now = $now ?? time();
-		return ( $start - $now ) < $hours * HOUR_IN_SECONDS;
+	public static function is_inside_window( string $start_datetime_utc, ?int $now = null, int $class_id = 0 ): bool {
+		return RefundTerms::is_late( RefundTerms::for_class( $class_id ), $start_datetime_utc, $now );
 	}
 
 	/**
@@ -125,31 +136,127 @@ final class CancellationRefund {
 	}
 
 	/**
-	 * Sends a cancelled booking's card payment back — to the card or to
-	 * studio credit. Call AFTER the booking is retired (post-commit, rule 7).
+	 * The paid INVOICE behind a booking (rule 184): an admin "Book + Send
+	 * Invoice" booking, or a seat added and paid by invoice (rule 182). The
+	 * booking's share is its `amount_paid` — a whole booking's invoice, or one
+	 * seat's share of its add's invoice — capped by what is left of the
+	 * invoice after earlier refunds, so seats on one invoice can never return
+	 * more than it collected. Null when the booking was not paid by a paid
+	 * invoice (unpaid invoices are voided / re-billed instead), or nothing is
+	 * left.
+	 *
+	 * @return object|null {kind:'invoice', amount, invoice_id, client_id (payer), id (invoice_payment row, 0 = none), payment_method}
+	 */
+	public static function invoice_payment( object $booking ): ?object {
+		$method = (string) ( $booking->payment_method ?? '' );
+		$status = (string) ( $booking->payment_status ?? '' );
+		$ref    = (string) ( $booking->transaction_id ?? '' );
+		if ( 'invoice' !== $method || ! in_array( $status, [ 'completed', 'paid' ], true ) || ! str_starts_with( $ref, 'invoice_' ) ) {
+			return null;
+		}
+
+		$invoice_id = absint( substr( $ref, 8 ) );
+		$invoice    = $invoice_id > 0 ? \GatherGrove\Booking\Models\Invoice::find( $invoice_id ) : null;
+		if ( null === $invoice || \GatherGrove\Booking\PostTypes\InvoicePostType::STATUS_PAID !== (string) $invoice->post_status ) {
+			return null;
+		}
+
+		$amount = round( (float) ( $booking->amount_paid ?? 0 ), 2 );
+		$left   = round( (float) $invoice->gg_invoice_amount - self::invoice_returned( $invoice_id ), 2 );
+		$amount = min( $amount, $left );
+		if ( $amount <= 0 ) {
+			return null;
+		}
+
+		$payer = (int) $invoice->gg_invoice_client_id > 0 ? ClientService::get_or_create( (int) $invoice->gg_invoice_client_id ) : 0;
+
+		return (object) [
+			'kind'           => 'invoice',
+			'amount'         => $amount,
+			'invoice_id'     => $invoice_id,
+			'client_id'      => $payer > 0 ? $payer : (int) ( $booking->client_id ?? 0 ),
+			'id'             => self::invoice_payment_row( $invoice_id, (string) $invoice->gg_invoice_stripe_link_id ),
+			'payment_method' => 'invoice',
+		];
+	}
+
+	/**
+	 * What has already gone back from one invoice — card refunds and
+	 * credit returns made by this class, from the ledger (meta.invoice_id).
+	 */
+	public static function invoice_returned( int $invoice_id ): float {
+		global $wpdb;
+
+		if ( $invoice_id <= 0 ) {
+			return 0.0;
+		}
+
+		return round( (float) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COALESCE( SUM( ABS( amount ) ), 0 ) FROM %i
+				 WHERE status = 'completed'
+				   AND type IN ( 'refund', 'balance_credit' )
+				   AND JSON_UNQUOTE( JSON_EXTRACT( meta, '$.invoice_id' ) ) = %s
+				   AND JSON_UNQUOTE( JSON_EXTRACT( meta, '$.source' ) ) = 'cancel_refund'",
+				DbTables::transactions(),
+				(string) $invoice_id
+			)
+		), 2 );
+	}
+
+	/** The invoice's completed `invoice_payment` ledger row (0 when none). */
+	private static function invoice_payment_row( int $invoice_id, string $link_id ): int {
+		global $wpdb;
+
+		return (int) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT id FROM %i
+				 WHERE type = 'invoice_payment'
+				   AND status = 'completed'
+				   AND amount > 0
+				   AND ( JSON_UNQUOTE( JSON_EXTRACT( meta, '$.invoice_id' ) ) = %s OR ( %s <> '' AND stripe_id = %s ) )
+				 ORDER BY id ASC LIMIT 1",
+				DbTables::transactions(),
+				(string) $invoice_id,
+				$link_id,
+				$link_id
+			)
+		);
+	}
+
+	/**
+	 * Sends a cancelled booking's money back — to the card (the card that
+	 * paid, or the card that paid its invoice) or to studio credit. Call
+	 * AFTER the booking is retired (post-commit, rule 7).
 	 *
 	 * @param object $booking     Booking row (as read before the status flip is fine).
 	 * @param string $destination self::TO_CARD | self::TO_CREDIT.
 	 * @param string $reason      Ledger / audit text.
+	 * @param float  $fraction    Share of the payment to return (rule 184): 1.0
+	 *                            = all of it; a late cancel under a late-cancel
+	 *                            fee returns (100 − fee) / 100 and the booking
+	 *                            is marked `partially_refunded`.
 	 *
 	 * @return array{status:string, amount:float, destination:string, message:string}
 	 *         status: 'refunded' | 'credited' | 'none' | 'error'.
 	 */
-	public static function refund( object $booking, string $destination, string $reason ): array {
+	public static function refund( object $booking, string $destination, string $reason, float $fraction = 1.0 ): array {
 		global $wpdb;
 
 		$booking_id = (int) ( $booking->id ?? 0 );
 		$none       = [ 'status' => 'none', 'amount' => 0.0, 'destination' => $destination, 'message' => '' ];
 		self::$last = $none;
-		if ( $booking_id <= 0 ) {
+		$fraction   = max( 0.0, min( 1.0, $fraction ) );
+		if ( $booking_id <= 0 || $fraction <= 0.0 ) {
 			return $none;
 		}
+		$partial = $fraction < 1.0;
 
 		// Re-read the live payment status: another path (the admin Refund
 		// button, a second cancel) may have refunded since the row was read.
 		$live = $wpdb->get_row(
 			$wpdb->prepare(
-				'SELECT id, payment_method, payment_status, transaction_id, client_id FROM %i WHERE id = %d',
+				'SELECT id, payment_method, payment_status, transaction_id, client_id, amount_paid FROM %i WHERE id = %d',
 				DbTables::bookings(),
 				$booking_id
 			)
@@ -158,21 +265,26 @@ final class CancellationRefund {
 			return $none;
 		}
 
-		$txn = self::card_payment( $live );
+		$txn = self::card_payment( $live ) ?? self::invoice_payment( $live );
 		if ( null === $txn ) {
 			return $none;
 		}
+		$is_invoice = 'invoice' === ( $txn->kind ?? '' );
 
-		$amount   = round( (float) $txn->amount, 2 );
+		$amount   = round( (float) $txn->amount * $fraction, 2 );
 		$payer_id = (int) ( $txn->client_id ?: $live->client_id );
+		if ( $amount <= 0 ) {
+			return $none;
+		}
 
 		// Claim the refund first (conditional flip) so two paths racing to
 		// refund the same booking cannot both move money.
 		$claimed = $wpdb->query(
 			$wpdb->prepare(
-				"UPDATE %i SET payment_status = 'refunded', updated_at = UTC_TIMESTAMP()
+				"UPDATE %i SET payment_status = %s, updated_at = UTC_TIMESTAMP()
 				 WHERE id = %d AND payment_status IN ( 'completed', 'paid' )",
 				DbTables::bookings(),
+				$partial ? 'partially_refunded' : 'refunded',
 				$booking_id
 			)
 		);
@@ -180,19 +292,26 @@ final class CancellationRefund {
 			return $none;
 		}
 
+		$ledger_meta = $is_invoice ? [ 'invoice_id' => (int) $txn->invoice_id, 'source' => 'cancel_refund' ] : [];
+
 		if ( self::TO_CREDIT === $destination && $payer_id > 0 ) {
 			$credited = BalanceService::credit(
 				$payer_id,
 				$amount,
 				$reason,
-				[ 'booking_id' => $booking_id, 'source' => 'cancel_refund' ]
+				array_merge( [ 'booking_id' => $booking_id, 'source' => 'cancel_refund' ], $ledger_meta )
 			);
 			if ( 'ok' !== ( $credited['status'] ?? '' ) ) {
 				self::unclaim( $booking_id, (string) $live->payment_status );
 				Logger::error( 'CancellationRefund: credit failed — payment left in place', [ 'booking_id' => $booking_id, 'message' => $credited['message'] ?? '' ] );
-				return [ 'status' => 'error', 'amount' => 0.0, 'destination' => $destination, 'message' => (string) ( $credited['message'] ?? '' ) ];
+				return self::$last = [ 'status' => 'error', 'amount' => 0.0, 'destination' => $destination, 'message' => (string) ( $credited['message'] ?? '' ) ];
 			}
-			PromoCodeService::release_for_booking( $booking_id );
+			if ( ! $partial ) {
+				PromoCodeService::release_for_booking( $booking_id );
+			}
+			if ( $is_invoice ) {
+				self::note_invoice_refund( (int) $txn->invoice_id, $amount, self::TO_CREDIT );
+			}
 			return self::$last = [
 				'status'      => 'credited',
 				'amount'      => $amount,
@@ -205,15 +324,17 @@ final class CancellationRefund {
 			];
 		}
 
-		// To the card.
-		$gateway = PaymentManager::get_active();
-		if ( '' === $txn->refund_stripe_id || null === $gateway ) {
+		// To the card. An invoice was paid through a Stripe Payment Link: its
+		// PaymentIntent is recorded when it is paid (or looked up once).
+		$stripe_id = $is_invoice ? InvoiceService::payment_intent_for( (int) $txn->invoice_id ) : (string) $txn->refund_stripe_id;
+		$gateway   = PaymentManager::get_active();
+		if ( '' === $stripe_id || null === $gateway ) {
 			self::unclaim( $booking_id, (string) $live->payment_status );
-			Logger::error( 'CancellationRefund: no card payment to refund — needs a manual refund', [ 'booking_id' => $booking_id ] );
-			return [ 'status' => 'error', 'amount' => 0.0, 'destination' => self::TO_CARD, 'message' => '' ];
+			Logger::error( 'CancellationRefund: no card payment to refund — needs a manual refund', [ 'booking_id' => $booking_id, 'invoice_id' => $is_invoice ? (int) $txn->invoice_id : 0 ] );
+			return self::$last = [ 'status' => 'error', 'amount' => 0.0, 'destination' => self::TO_CARD, 'message' => '' ];
 		}
 
-		$result = $gateway->refund_payment( $txn->refund_stripe_id, $amount );
+		$result = $gateway->refund_payment( $stripe_id, $amount );
 		if ( empty( $result['success'] ) ) {
 			self::unclaim( $booking_id, (string) $live->payment_status );
 			Logger::error( 'CancellationRefund: card refund FAILED — manual refund required', [
@@ -221,12 +342,16 @@ final class CancellationRefund {
 				'amount'     => $amount,
 				'error'      => $result['error'] ?? '',
 			] );
-			return [ 'status' => 'error', 'amount' => 0.0, 'destination' => self::TO_CARD, 'message' => (string) ( $result['error'] ?? '' ) ];
+			return self::$last = [ 'status' => 'error', 'amount' => 0.0, 'destination' => self::TO_CARD, 'message' => (string) ( $result['error'] ?? '' ) ];
 		}
 
-		// Mirror the admin Refund button: the sale leaves revenue, and the
-		// refund is on the ledger with the ORIGINAL payment method.
-		$wpdb->update( DbTables::transactions(), [ 'status' => 'refunded' ], [ 'id' => (int) $txn->id ], [ '%s' ], [ '%d' ] );
+		// Mirror the admin Refund button: the refunded money leaves revenue,
+		// and the refund is on the ledger with the ORIGINAL payment method. A
+		// whole payment's row flips; a part (one seat of an invoice, a late
+		// cancel's refund after its fee) is carved off the row.
+		if ( (int) $txn->id > 0 ) {
+			self::carve( (int) $txn->id, $amount );
+		}
 		TransactionService::log(
 			'refund',
 			$payer_id,
@@ -237,9 +362,15 @@ final class CancellationRefund {
 				'payment_method' => (string) $live->payment_method,
 				'status'         => 'completed',
 				'description'    => $reason,
+				'meta'           => [] !== $ledger_meta ? $ledger_meta : null,
 			]
 		);
-		PromoCodeService::release_for_booking( $booking_id );
+		if ( ! $partial ) {
+			PromoCodeService::release_for_booking( $booking_id );
+		}
+		if ( $is_invoice ) {
+			self::note_invoice_refund( (int) $txn->invoice_id, $amount, self::TO_CARD );
+		}
 
 		return self::$last = [
 			'status'      => 'refunded',
@@ -251,6 +382,78 @@ final class CancellationRefund {
 				CurrencyHelper::format( $amount )
 			),
 		];
+	}
+
+	/**
+	 * Takes $amount out of an invoice's invoice_payment row (rule 184) — used
+	 * by the invoiced-course cancel (EnrollmentService::cancel_enrollment()),
+	 * which refunds against the invoice's PaymentIntent itself.
+	 */
+	public static function carve_invoice_payment( int $invoice_id, float $amount ): void {
+		$row = self::invoice_payment_row( $invoice_id, (string) get_post_meta( $invoice_id, 'gg_invoice_stripe_link_id', true ) );
+		if ( $row > 0 && $amount > 0 ) {
+			self::carve( $row, round( $amount, 2 ) );
+			self::note_invoice_refund( $invoice_id, round( $amount, 2 ), self::TO_CARD );
+		}
+	}
+
+	/**
+	 * Takes $amount out of a revenue row: the whole row flips to `refunded`
+	 * (as the card path always did); a part is carved off — the row keeps
+	 * the rest and a sibling `refunded` row of the same type, date and
+	 * payment holds the part, so revenue drops by exactly what went back and
+	 * the two rows still add up to what was collected.
+	 */
+	private static function carve( int $txn_id, float $amount ): void {
+		global $wpdb;
+
+		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM %i WHERE id = %d', DbTables::transactions(), $txn_id ) );
+		if ( ! $row || 'completed' !== (string) $row->status ) {
+			return;
+		}
+
+		$reduced = $wpdb->query(
+			$wpdb->prepare(
+				"UPDATE %i SET amount = ROUND( amount - %f, 2 ) WHERE id = %d AND status = 'completed' AND amount > %f + 0.004",
+				DbTables::transactions(),
+				$amount,
+				$txn_id,
+				$amount
+			)
+		);
+		if ( 1 !== (int) $reduced ) {
+			// The part is (all of) what is left — flip the row itself.
+			$wpdb->update( DbTables::transactions(), [ 'status' => 'refunded' ], [ 'id' => $txn_id ], [ '%s' ], [ '%d' ] );
+			return;
+		}
+
+		TransactionService::log(
+			(string) $row->type,
+			(int) $row->client_id,
+			$amount,
+			[
+				'status'         => 'refunded',
+				'currency'       => (string) $row->currency,
+				'is_demo'        => (int) $row->is_demo,
+				'booking_id'     => null !== $row->booking_id ? (int) $row->booking_id : null,
+				'payment_method' => null !== $row->payment_method ? (string) $row->payment_method : null,
+				'stripe_id'      => null !== $row->stripe_id ? (string) $row->stripe_id : null,
+				'description'    => sprintf(
+					/* translators: %s: the original ledger description */
+					__( '%s — part refunded', 'gather-grove-booking' ),
+					(string) $row->description
+				),
+				'meta'           => [ 'carved_from' => $txn_id ],
+				'created_at'     => (string) $row->created_at,
+			]
+		);
+	}
+
+	/** Records on the invoice what has gone back (the admin Invoices screen shows it). */
+	private static function note_invoice_refund( int $invoice_id, float $amount, string $destination ): void {
+		$total = round( (float) get_post_meta( $invoice_id, 'gg_invoice_refunded_amount', true ) + $amount, 2 );
+		update_post_meta( $invoice_id, 'gg_invoice_refunded_amount', number_format( $total, 2, '.', '' ) );
+		update_post_meta( $invoice_id, 'gg_invoice_refunded_to', $destination );
 	}
 
 	/**
@@ -316,26 +519,68 @@ final class CancellationRefund {
 	}
 
 	/**
+	 * The money a client cancel could return on this booking: its card or
+	 * paid-invoice payment plus the card / invoice money on seats added to it
+	 * (rule 182). 0 when there is none (packs, credit, comps, unpaid).
+	 */
+	public static function refundable_amount( object $booking ): float {
+		$txn = self::card_payment( $booking ) ?? self::invoice_payment( $booking );
+		return round( ( null !== $txn ? (float) $txn->amount : 0.0 ) + self::added_seats_card_total( (int) ( $booking->id ?? 0 ) ), 2 );
+	}
+
+	/**
+	 * Does cancelling this booking now ask the client where their money goes
+	 * (rule 184, "client's choice" terms)? Only when money would come back.
+	 */
+	public static function offers_choice( object $booking ): bool {
+		$terms = RefundTerms::for_booking( $booking );
+		if ( RefundTerms::CHOICE !== $terms['refund_to'] ) {
+			return false;
+		}
+		if ( RefundTerms::is_late( $terms, (string) ( $booking->start_datetime ?? '' ) ) && ! RefundTerms::late_refunds( $terms ) ) {
+			return false;
+		}
+		return self::refundable_amount( $booking ) > 0;
+	}
+
+	/**
 	 * What a client sees before they cancel — the confirm prompt on My
 	 * Account. Says honestly whether this is a late cancel and where their
-	 * money or session goes.
+	 * money or session goes, under the booking's own refund terms (rule 184).
 	 *
 	 * @param object $booking Row with payment_method, payment_status, id, and
-	 *                        start_datetime (UTC) of its session.
+	 *                        start_datetime (UTC) and session_id of its session.
 	 */
 	public static function confirm_message( object $booking ): string {
-		if ( self::is_inside_window( (string) ( $booking->start_datetime ?? '' ) ) ) {
+		$terms  = RefundTerms::for_booking( $booking );
+		$amount = self::refundable_amount( $booking );
+
+		if ( RefundTerms::is_late( $terms, (string) ( $booking->start_datetime ?? '' ) ) ) {
+			if ( RefundTerms::late_refunds( $terms ) && $amount > 0 ) {
+				return sprintf(
+					/* translators: 1: cancellation window in hours, 2: late-cancel fee percent, 3: amount that comes back */
+					__( 'This class starts within %1$d hours, so cancelling now is a late cancel: the studio keeps a %2$d%% late-cancel fee and %3$s comes back. A class-pack session is still used. Cancel anyway?', 'gather-grove-booking' ),
+					(int) $terms['window_hours'],
+					(int) $terms['late_fee_percent'],
+					CurrencyHelper::format( round( $amount * RefundTerms::fraction( $terms, true ), 2 ) )
+				);
+			}
 			return sprintf(
 				/* translators: %d: cancellation window in hours */
 				__( 'This class starts within %d hours, so cancelling now is a late cancel: nothing is refunded and a class-pack session is still used. Cancel anyway?', 'gather-grove-booking' ),
-				self::window_hours()
+				(int) $terms['window_hours']
 			);
 		}
 
-		$txn    = self::card_payment( $booking );
-		$amount = ( null !== $txn ? (float) $txn->amount : 0.0 ) + self::added_seats_card_total( (int) ( $booking->id ?? 0 ) );
 		if ( $amount > 0 ) {
-			return self::TO_CARD === self::client_cancel_destination()
+			if ( RefundTerms::CHOICE === $terms['refund_to'] ) {
+				return sprintf(
+					/* translators: %s: amount */
+					__( 'Cancel this booking? Your %s comes back — choose studio credit or a refund to your card.', 'gather-grove-booking' ),
+					CurrencyHelper::format( $amount )
+				);
+			}
+			return self::TO_CARD === RefundTerms::destination( $terms )
 				? sprintf(
 					/* translators: %s: amount */
 					__( 'Cancel this booking? Your %s will be refunded to your card.', 'gather-grove-booking' ),
@@ -406,7 +651,8 @@ final class CancellationRefund {
 
 	/**
 	 * Card money still sitting on the seats added to a booking (rule 182) —
-	 * each carries its own share of the card charge. 0 when none.
+	 * each carries its own share of the card charge, or of a paid invoice
+	 * (rule 184). 0 when none.
 	 */
 	public static function added_seats_card_total( int $booking_id ): float {
 		global $wpdb;
@@ -415,7 +661,7 @@ final class CancellationRefund {
 			return 0.0;
 		}
 
-		return round( (float) $wpdb->get_var(
+		$card = (float) $wpdb->get_var(
 			$wpdb->prepare(
 				"SELECT COALESCE( SUM( t.amount ), 0 )
 				 FROM %i t
@@ -430,7 +676,22 @@ final class CancellationRefund {
 				DbTables::bookings(),
 				$booking_id
 			)
-		), 2 );
+		);
+
+		// Seats paid by a PAID invoice (rule 184) — each its share.
+		$invoiced = (float) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COALESCE( SUM( amount_paid ), 0 ) FROM %i
+				 WHERE parent_booking_id = %d
+				   AND status IN ( 'confirmed', 'pending_approval' )
+				   AND payment_method = 'invoice'
+				   AND payment_status IN ( 'completed', 'paid' )",
+				DbTables::bookings(),
+				$booking_id
+			)
+		);
+
+		return round( $card + $invoiced, 2 );
 	}
 
 	/** Puts payment_status back when a claimed refund could not complete. */

@@ -345,6 +345,64 @@ final class BalanceService {
 		return $returned;
 	}
 
+	/**
+	 * Returns a SHARE of a booking's studio credit — a late cancel under a
+	 * late-cancel fee (rule 184): the studio keeps the fee, the rest goes back
+	 * to whoever paid. Idempotent: per payer it returns at most
+	 * share × debited − already returned.
+	 *
+	 * @param float $fraction 0–1, the share that comes back.
+	 *
+	 * @return array{amount: float, transaction_ids: int[]}
+	 */
+	public static function return_booking_credit_share( int $booking_id, float $fraction, string $reason ): array {
+		global $wpdb;
+
+		$returned = [ 'amount' => 0.0, 'transaction_ids' => [] ];
+		$fraction = max( 0.0, min( 1.0, $fraction ) );
+		if ( $booking_id <= 0 || $fraction <= 0.0 ) {
+			return $returned;
+		}
+
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT client_id,
+				        SUM( CASE WHEN type = 'balance_debit' THEN amount ELSE 0 END ) AS debited,
+				        SUM( CASE WHEN type = 'balance_credit' THEN amount ELSE 0 END ) AS credited
+				 FROM %i
+				 WHERE booking_id = %d
+				   AND type IN ( 'balance_debit', 'balance_credit' )
+				   AND status = 'completed'
+				 GROUP BY client_id",
+				DbTables::transactions(),
+				$booking_id
+			)
+		);
+
+		foreach ( (array) $rows as $row ) {
+			$client_id = (int) $row->client_id;
+			$amount    = round( round( (float) $row->debited * $fraction, 2 ) - (float) $row->credited, 2 );
+			if ( $client_id <= 0 || $amount <= 0 ) {
+				continue;
+			}
+			$result = self::credit( $client_id, $amount, $reason, [ 'booking_id' => $booking_id, 'source' => 'late_cancel_share' ] );
+			if ( 'ok' === ( $result['status'] ?? '' ) ) {
+				$returned['amount']           += $amount;
+				$returned['transaction_ids'][] = (int) ( $result['transaction_id'] ?? 0 );
+			} else {
+				Logger::error( 'return_booking_credit_share: credit failed', [
+					'booking_id' => $booking_id,
+					'client_id'  => $client_id,
+					'amount'     => $amount,
+					'message'    => $result['message'] ?? '',
+				] );
+			}
+		}
+
+		$returned['amount'] = round( $returned['amount'], 2 );
+		return $returned;
+	}
+
 	// -------------------------------------------------------------------------
 	// Internals
 	// -------------------------------------------------------------------------

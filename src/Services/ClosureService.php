@@ -1659,9 +1659,9 @@ final class ClosureService {
 		);
 	}
 
-	/** The live card payment on a booking, 0 when none. */
+	/** The live card (or paid-invoice, rule 184) payment on a booking, 0 when none. */
 	private static function card_amount( object $booking ): float {
-		$txn = CancellationRefund::card_payment( $booking );
+		$txn = CancellationRefund::card_payment( $booking ) ?? CancellationRefund::invoice_payment( $booking );
 		return null !== $txn ? round( (float) $txn->amount, 2 ) : 0.0;
 	}
 }

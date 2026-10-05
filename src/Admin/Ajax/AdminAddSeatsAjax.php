@@ -9,7 +9,11 @@
  * household members or named guests; they are paid the way the Book Client
  * modal pays a booking — one of the holder's class packs, the holder's
  * studio credit or session credits, comp, or marked paid at the desk (cash /
- * check / other, each seat its share). Like the Book Client modal it never
+ * check / other, each seat its share), charged to the holder's card on file
+ * (off-session; a card whose bank wants the cardholder to confirm is
+ * refused with "send an invoice instead"), or invoiced to the holder (seats
+ * held unpaid until the invoice is paid — AddSeatsInvoice). Like the Book
+ * Client modal it never
  * books past capacity (that modal has no over-capacity override either).
  *
  * One AJAX action: `gather_grove_admin_add_seats` — nonce
@@ -25,7 +29,9 @@ namespace GatherGrove\Booking\Admin\Ajax;
 defined( 'ABSPATH' ) || exit;
 
 use GatherGrove\Booking\Models\DbTables;
+use GatherGrove\Booking\REST\Controllers\SeatsController;
 use GatherGrove\Booking\Services\AddSeats;
+use GatherGrove\Booking\Services\AddSeatsInvoice;
 use GatherGrove\Booking\Services\BalanceService;
 use GatherGrove\Booking\Services\BookingService;
 use GatherGrove\Booking\Services\ClientService;
@@ -38,7 +44,7 @@ final class AdminAddSeatsAjax {
 	public const NONCE  = 'gather_grove_admin_add_seats';
 
 	/** Ways staff can pay for added seats from this screen. */
-	public const METHODS = array( 'package', 'balance', 'session_credit', 'comp', 'cash', 'check', 'admin_override', 'free' );
+	public const METHODS = array( 'package', 'balance', 'session_credit', 'comp', 'cash', 'check', 'admin_override', 'free', 'saved_card', 'invoice' );
 
 	public function register_ajax_hooks(): void {
 		add_action( 'wp_ajax_' . self::ACTION, array( $this, 'ajax_add_seats' ) );
@@ -107,6 +113,9 @@ final class AdminAddSeatsAjax {
 			'packs'           => $packs,
 			'balance'         => round( BalanceService::get_balance( $owner ), 2 ),
 			'session_credits' => $class_type > 0 ? SessionCreditService::balance_for( $owner, $class_type ) : 0,
+			// The holder's card on file ({id, label}) or null; invoicing on/off.
+			'saved_card'      => self::public_card( SeatsController::saved_card_for( $owner, true ) ),
+			'invoice'         => AddSeatsInvoice::available( $booking_id, true ) && AddSeatsInvoice::payer_user_id( $owner ) > 0,
 		);
 	}
 
@@ -181,6 +190,11 @@ final class AdminAddSeatsAjax {
 			$args['amount_paid'] = max( 0.0, $amount );
 		}
 
+		if ( 'saved_card' === $method ) {
+			$this->add_by_saved_card( $args, $elig );
+			return;
+		}
+
 		$result = ( new AddSeats() )->add( $args );
 		if ( 'confirmed' !== $result['status'] ) {
 			wp_send_json_error(
@@ -197,7 +211,88 @@ final class AdminAddSeatsAjax {
 				'message'          => (string) $result['message'],
 				'seats'            => (int) ( $result['data']['seats'] ?? 0 ),
 				'seat_booking_ids' => (array) ( $result['data']['seat_booking_ids'] ?? array() ),
+				'invoice_id'       => (int) ( $result['data']['invoice_id'] ?? 0 ),
 			)
+		);
+	}
+
+	/**
+	 * Charges the holder's card on file for the seats, off-session (the
+	 * client is not at the desk), then adds them — refunding if the add is
+	 * refused after the charge (SeatsController::complete_card_add()). A card
+	 * whose bank wants the cardholder to confirm cannot be finished here: the
+	 * attempt is left unpaid (Stripe never charges it) and staff are told to
+	 * send an invoice instead (`card_needs_confirmation`, offer_invoice).
+	 *
+	 * @param array<string, mixed> $args AddSeats::add() args (staff mode).
+	 * @param array<string, mixed> $elig AddSeats::eligibility() (ok).
+	 */
+	private function add_by_saved_card( array $args, array $elig ): void {
+		$owner   = (int) $args['actor_client_id'];
+		$checked = AddSeats::check_seats( (array) $args['seats'], $elig, $owner, true );
+		if ( ! $checked['ok'] ) {
+			wp_send_json_error( array( 'message' => $checked['message'], 'code' => $checked['code'] ), 400 );
+		}
+		$quote = AddSeats::quote( $elig, $checked['seats'], $owner );
+		$due   = (float) $quote['due'];
+		if ( $due < 0.50 ) {
+			// Nothing (worth) charging: the seats are free.
+			$args['payment_method'] = 'free';
+			$result                 = ( new AddSeats() )->add( $args );
+			if ( 'confirmed' !== $result['status'] ) {
+				wp_send_json_error( array( 'message' => (string) $result['message'], 'code' => (string) $result['error_code'] ), 400 );
+			}
+			wp_send_json_success( array( 'message' => (string) $result['message'], 'seats' => (int) ( $result['data']['seats'] ?? 0 ) ) );
+		}
+
+		$request_id = sanitize_key( wp_unslash( $_POST['request_id'] ?? '' ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- verified in ajax_add_seats().
+		$charge     = SeatsController::charge_saved_card( $owner, (int) $args['booking_id'], count( $checked['seats'] ), $due, '', $request_id );
+
+		if ( 'needs_auth' === $charge['status'] ) {
+			wp_send_json_error(
+				array(
+					'message'       => __( 'The card needs the client to confirm this payment with their bank, which can\'t be done from here. Send them an invoice instead, or ask them to add the seats themselves.', 'gather-grove-booking' ),
+					'code'          => 'card_needs_confirmation',
+					'offer_invoice' => AddSeatsInvoice::available( (int) $args['booking_id'], true ),
+				),
+				402
+			);
+		}
+		if ( 'succeeded' !== $charge['status'] || null === $charge['intent'] ) {
+			wp_send_json_error(
+				array(
+					'message'       => (string) $charge['message'],
+					'code'          => 'none' === $charge['status'] ? 'no_saved_card' : 'card_declined',
+					'offer_invoice' => AddSeatsInvoice::available( (int) $args['booking_id'], true ),
+				),
+				402
+			);
+		}
+
+		$done = SeatsController::complete_card_add( (string) $charge['intent']->id, $due, $args );
+		if ( is_wp_error( $done ) ) {
+			wp_send_json_error( array( 'message' => $done->get_error_message(), 'code' => $done->get_error_code() ), 409 );
+		}
+
+		wp_send_json_success(
+			array(
+				'message'          => (string) $done['message'],
+				'seats'            => (int) ( $done['data']['seats'] ?? 0 ),
+				'seat_booking_ids' => (array) ( $done['data']['seat_booking_ids'] ?? array() ),
+			)
+		);
+	}
+
+	/**
+	 * The saved card without its Stripe customer id (the page only needs a label).
+	 *
+	 * @param array<string, string>|null $card
+	 * @return array{id: string, label: string}|null
+	 */
+	private static function public_card( ?array $card ): ?array {
+		return null === $card ? null : array(
+			'id'    => (string) $card['id'],
+			'label' => (string) $card['label'],
 		);
 	}
 }

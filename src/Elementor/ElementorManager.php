@@ -942,6 +942,11 @@ final class ElementorManager {
 					'rateChangeInvalid'    => __( 'Please enter an amount.', 'gather-grove-booking' ),
 					'genericError'         => __( 'Something went wrong. Please try again.', 'gather-grove-booking' ),
 					'cancelError'          => esc_html__( 'Cancellation failed. Please try again.', 'gather-grove-booking' ),
+					// Client's-choice refund terms (rule 184) — textContent, plain __().
+					'refundChoiceCredit'   => __( 'Studio credit for my next class', 'gather-grove-booking' ),
+					'refundChoiceCard'     => __( 'A refund to my card', 'gather-grove-booking' ),
+					'refundChoiceConfirm'  => __( 'Cancel booking', 'gather-grove-booking' ),
+					'refundChoiceKeep'     => __( 'Keep it', 'gather-grove-booking' ),
 					'saving'               => esc_html__( 'Saving…', 'gather-grove-booking' ),
 					'saveProfile'          => esc_html__( 'Save Profile', 'gather-grove-booking' ),
 					'profileSaved'         => esc_html__( 'Profile saved!', 'gather-grove-booking' ),
@@ -1169,6 +1174,8 @@ final class ElementorManager {
 				'creditFirstPayment' => __( 'Your credit covers %s of your first payment. Renewals are charged to your card.', 'gather-grove-booking' ),
 				/* translators: %s: the total */
 				'creditCoversAll'    => __( 'Your credit covers the whole %s — no card needed.', 'gather-grove-booking' ),
+				// Seats per use: the seat count changed after a code was applied.
+				'promoSeatsChanged'  => __( 'The number of seats changed — apply your code again.', 'gather-grove-booking' ),
 				/* translators: 1: credit applied, 2: amount charged to the card */
 				'creditSplit'        => __( 'Credit −%1$s · Card %2$s', 'gather-grove-booking' ),
 				// Promo code on the credit options (1.223.0) — book now, pay later.

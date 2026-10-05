@@ -77,12 +77,18 @@ final class ManageLink {
 			'is_cancelled'  => $cancelled,
 			'is_past'       => $started,
 			'move_blocked'  => $cancelled || $started ? '' : AppointmentReschedule::can_move( $booking, $as_staff ),
-			'late_cancel'   => ! $cancelled && ! $started && CancellationRefund::is_inside_window( (string) $booking->start_datetime ),
+			'late_cancel'   => ! $cancelled && ! $started && RefundTerms::is_late( RefundTerms::for_booking( $booking ), (string) $booking->start_datetime ),
 			// A member of staff opening the link (the admin "Move" action):
 			// writes go as them, so the cancellation window doesn't apply.
 			'staff'         => $as_staff,
 			'nonce'         => $as_staff ? wp_create_nonce( 'wp_rest' ) : '',
 			'policy'        => (string) get_post_meta( $service_id, 'gg_service_cancellation_policy', true ),
+			// Rule 184: the refund terms in plain words, the late-cancel line
+			// they imply, and whether the client picks where money goes.
+			'refund_terms'  => RefundTerms::describe( RefundTerms::for_booking( $booking ) ),
+			'late_refunds'  => RefundTerms::late_refunds( RefundTerms::for_booking( $booking ) ),
+			'late_fee'      => (int) RefundTerms::for_booking( $booking )['late_fee_percent'],
+			'refund_choice' => ! $cancelled && ! $started && CancellationRefund::offers_choice( $booking ),
 			'date_min'      => null !== $bounds['first'] && $bounds['first'] > $today ? $bounds['first'] : $today,
 			'date_max'      => (string) ( $bounds['last'] ?? '' ),
 			'rest_root'     => esc_url_raw( rest_url( 'gather-grove/v1/' ) ),

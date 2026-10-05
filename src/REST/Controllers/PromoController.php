@@ -290,7 +290,8 @@ final class PromoController {
 		// bookings then skip the gates and just re-derive the discount. member_count
 		// is the order quantity, so a group-discount "N+" code is gated here for the
 		// whole family (the per-member bookings book single-seat and skip the gate).
-		$result = PromoCodeService::validate( $code, 'dropin', $amount, $class_id, $email, $client_id, $member_count );
+		// $amount is ONE member's price; validate() takes the whole order.
+		$result = PromoCodeService::validate( $code, 'dropin', round( $amount * $member_count, 2 ), $class_id, $email, $client_id, $member_count );
 		if ( empty( $result['valid'] ) ) {
 			return new \WP_Error(
 				'invalid_promo',
@@ -299,22 +300,36 @@ final class PromoController {
 			);
 		}
 
-		$grant               = PromoGrantService::issue(
+		// Seats per use: the grant holds a slot for each member the code
+		// covers, no more. A member past those books at full price; the
+		// booking refuses a grant with no slot left (never a silent price).
+		$covered = (int) ( $result['seats_covered'] ?? $member_count );
+		$grant   = PromoGrantService::issue(
 			(int) $result['promo_id'],
 			$member_count,
 			$amount,
 			$class_id,
 			$email,
-			$client_id
+			$client_id,
+			$covered
 		);
-		$per_member_discount = (float) $result['discount'];
+
+		// Each covered member's discount — the same math the booking runs
+		// (BookingsController: compute_discount on one member's price, the
+		// order's member count picking a tier).
+		$promo               = PromoCode::find_by_id( (int) $result['promo_id'] );
+		$per_member_discount = null !== $promo
+			? (float) PromoCodeService::compute_discount( $promo, $amount, $member_count )['discount']
+			: 0.0;
 
 		return new \WP_REST_Response( [
 			'valid'               => true,
 			'grant'               => $grant['token'],
 			'discount_per_member' => $per_member_discount,
-			'total_discount'      => round( $per_member_discount * $member_count, 2 ),
+			'total_discount'      => round( $per_member_discount * $covered, 2 ),
 			'member_count'        => $member_count,
+			'covered_members'     => $covered,
+			'seats_note'          => (string) ( $result['seats_note'] ?? '' ),
 			'label'               => $result['label'] ?? '',
 		], 200 );
 	}

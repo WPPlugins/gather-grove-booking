@@ -22,6 +22,8 @@ final class NotificationSettings {
 
 	private const MONTHLY_SECTION_ID = 'gg_notifications_monthly_report';
 
+	private const OPTIN_SECTION_ID = 'gg_notifications_checkout_optin';
+
 	/**
 	 * Registers the admin_init hook. Called by Admin::boot_settings().
 	 */
@@ -107,7 +109,60 @@ final class NotificationSettings {
 			self::SECTION_ID
 		);
 
+		// "Keep me posted" on guest checkouts (Services\CheckoutConsent).
+		add_settings_section(
+			self::OPTIN_SECTION_ID,
+			esc_html__( 'Email list sign-up at checkout', 'gather-grove-booking' ),
+			[ $this, 'render_optin_section' ],
+			self::PAGE_SLUG
+		);
+
+		add_settings_field(
+			'checkout_optin_default',
+			esc_html__( '"Keep me posted" box', 'gather-grove-booking' ),
+			[ $this, 'render_optin_default_field' ],
+			self::PAGE_SLUG,
+			self::OPTIN_SECTION_ID
+		);
+
+		add_settings_field(
+			'checkout_optin_tag',
+			esc_html__( 'Add people who tick it to', 'gather-grove-booking' ),
+			[ $this, 'render_optin_tag_field' ],
+			self::PAGE_SLUG,
+			self::OPTIN_SECTION_ID
+		);
+
 		
+	}
+
+	public function render_optin_section(): void {
+		echo '<p>' . esc_html__( 'Guests who book a class or claim a course without an account see a "Keep me posted about classes and events" box beside their email. Ticked, they get your news; unticked, they only get emails about what they booked.', 'gather-grove-booking' ) . '</p>';
+	}
+
+	public function render_optin_default_field(): void {
+		$options = $this->get_options();
+		$checked = ! isset( $options['checkout_optin_default'] ) || '0' !== (string) $options['checkout_optin_default'];
+
+		printf(
+			'<input type="hidden" name="%1$s" value="1" /><label><input type="checkbox" id="gg_checkout_optin_default" name="%2$s" value="1"%3$s /> %4$s</label>',
+			esc_attr( self::OPTION_NAME . '[checkout_optin_default_present]' ),
+			esc_attr( self::OPTION_NAME . '[checkout_optin_default]' ),
+			checked( $checked, true, false ),
+			esc_html__( 'Start the box ticked', 'gather-grove-booking' )
+		);
+	}
+
+	public function render_optin_tag_field(): void {
+		$options = $this->get_options();
+		$value   = (string) ( $options['checkout_optin_tag'] ?? \GatherGrove\Booking\Services\CheckoutConsent::DEFAULT_TAG );
+
+		printf(
+			'<input type="text" id="gg_checkout_optin_tag" name="%s" value="%s" class="regular-text" maxlength="80" />',
+			esc_attr( self::OPTION_NAME . '[checkout_optin_tag]' ),
+			esc_attr( $value )
+		);
+		echo '<p class="description">' . esc_html__( 'The Gather Grove Pulse list (tag) people join when they tick the box — Pulse creates it if it does not exist yet. Everyone is also tagged with where they signed up, e.g. "Free course code: Pottery 101". Without Pulse, the answer is still saved on the client.', 'gather-grove-booking' ) . '</p>';
 	}
 
 	// ---------------------------------------------------------------------------
@@ -264,6 +319,18 @@ final class NotificationSettings {
 			'admin_alert_recipients'    => $this->sanitize_email_list( (string) ( $input['admin_alert_recipients'] ?? '' ) ),
 			'staff_notification_emails' => $this->sanitize_email_list( (string) ( $input['staff_notification_emails'] ?? '' ) ),
 		];
+
+		// "Keep me posted" (CheckoutConsent). The box default is ON: only the
+		// form that rendered it (the `_present` marker) can turn it off; any
+		// other save keeps what was stored.
+		$stored_optin = $this->get_options();
+		$optin        = [
+			'checkout_optin_default' => ! empty( $input['checkout_optin_default_present'] )
+				? ( ! empty( $input['checkout_optin_default'] ) ? '1' : '0' )
+				: ( '0' === (string) ( $stored_optin['checkout_optin_default'] ?? '1' ) ? '0' : '1' ),
+			'checkout_optin_tag'     => substr( sanitize_text_field( (string) ( $input['checkout_optin_tag'] ?? ( $stored_optin['checkout_optin_tag'] ?? \GatherGrove\Booking\Services\CheckoutConsent::DEFAULT_TAG ) ) ), 0, 80 ),
+		];
+		$clean = array_merge( $clean, $optin );
 
 		// Monthly instructor report (1.189.0). Default ON: only a form that
 		// rendered the checkbox (the `_present` marker) can turn it off;

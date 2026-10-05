@@ -11,6 +11,13 @@
  *
  *   - package / balance / free: AddSeats::add() directly — nothing is charged
  *     before the seats exist, so a refusal costs nothing.
+ *   - invoice: AddSeats::add() holds the seats unpaid and sends ONE invoice
+ *     for them (AddSeatsInvoice) — the add's one email.
+ *   - card on file (`saved_card`): the payer's saved card is charged
+ *     off-session (PaymentMethods — the cards a member keeps on file). When
+ *     the bank wants the cardholder (`authentication_required`), the browser
+ *     confirms that same intent on-session (3DS) and re-POSTs it like any
+ *     card 3DS resubmit; OrphanSeatCharges finishes it if it never comes back.
  *   - card: every refusal AddSeats can give is asked BEFORE the charge
  *     (eligibility, the people, the amount). The PaymentIntent is created and
  *     confirmed synchronously (purchase-and-book's pattern); `requires_action`
@@ -38,11 +45,13 @@ use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\Models\PromoCode;
 use GatherGrove\Booking\Payments\PaymentIntentVerifier;
 use GatherGrove\Booking\Services\AddSeats;
+use GatherGrove\Booking\Services\AddSeatsInvoice;
 use GatherGrove\Booking\Services\BalanceService;
 use GatherGrove\Booking\Services\BookingService;
 use GatherGrove\Booking\Services\ClientService;
 use GatherGrove\Booking\Services\OrphanSeatCharges;
 use GatherGrove\Booking\Services\PackageService;
+use GatherGrove\Booking\Services\PaymentMethods;
 use GatherGrove\Booking\Services\SessionCreditService;
 use GatherGrove\Booking\Utilities\ClassPrice;
 use GatherGrove\Booking\Services\PromoCodeService;
@@ -61,6 +70,12 @@ final class SeatsController {
 
 	/** @var callable|null Test seam standing in for StripeGateway::refund(). */
 	private static $refunder = null;
+
+	/** @var callable|null Test seam: fn( int $client_id ): array{customer:string, cards:list<array>} (PaymentMethods). */
+	private static $saved_cards_reader = null;
+
+	/** Short cache for the saved-card offer on the booking form (the charge always re-reads). */
+	private const SAVED_CARD_CACHE = 'gather_grove_add_seats_saved_card_';
 
 	public function register_routes(): void {
 		$id_arg = [
@@ -179,6 +194,10 @@ final class SeatsController {
 			'buy_packs'   => $buy,
 			'balance'     => round( BalanceService::get_balance( $actor_client_id ), 2 ),
 			'card'        => '' !== (string) SettingsManager::get( 'payments.stripe_publishable_key', '' ),
+			// Card on file: the payer's saved card ({id, label}) or null.
+			'saved_card'  => self::offer_card( $actor_client_id ),
+			// Send me an invoice: the seats are held until it is paid.
+			'invoice'     => AddSeatsInvoice::available( $booking_id ) && AddSeatsInvoice::payer_user_id( $actor_client_id ) > 0,
 		] );
 	}
 
@@ -186,8 +205,9 @@ final class SeatsController {
 	 * POST /bookings/{id}/seats
 	 *
 	 * Body: seats[] ({name, email?} | {client_id}), payment_method
-	 * (package|balance|stripe), client_package_id, payment_method_id /
-	 * payment_intent_id (card), promo_code / promo_id.
+	 * (package|balance|session_credit|stripe|saved_card|invoice),
+	 * client_package_id, payment_method_id / payment_intent_id (card),
+	 * saved_payment_method_id + request_id (card on file), promo_code / promo_id.
 	 */
 	public function add_seats( \WP_REST_Request $request ): \WP_REST_Response|\WP_Error {
 		$booking_id = Booking::resolve_handle( (string) $request->get_param( 'id' ) );
@@ -213,8 +233,11 @@ final class SeatsController {
 		$paying = (int) $quote['paying'];
 		$due    = (float) $quote['due'];
 
-		if ( $paying > 0 && $due > 0 && 'stripe' === $method ) {
-			return $this->add_by_card( $request, $booking_id, $actor, $checked['seats'], $elig, $paying, $due );
+		if ( $paying > 0 && $due > 0 && in_array( $method, [ 'stripe', 'saved_card' ], true ) ) {
+			return $this->add_by_card( $request, $booking_id, $actor, $checked['seats'], $elig, $paying, $due, 'saved_card' === $method );
+		}
+		if ( 'saved_card' === $method ) {
+			$method = 'free'; // Nothing to charge — AddSeats decides.
 		}
 
 		$args = [
@@ -226,7 +249,7 @@ final class SeatsController {
 			'chosen_amount'     => $chosen,
 		];
 
-		if ( 'balance' === $method && $due > 0 ) {
+		if ( in_array( $method, [ 'balance', 'invoice' ], true ) && $due > 0 ) {
 			$promo = $this->resolve_promo( $request, $due, (int) $elig['class_id'], $actor, $paying );
 			if ( is_wp_error( $promo ) ) {
 				return $promo;
@@ -236,7 +259,9 @@ final class SeatsController {
 				$args['promo_id']       = (int) $promo['promo_id'];
 				$args['promo_discount'] = (float) $promo['discount'];
 				$args['buyer_email']    = (string) wp_get_current_user()->user_email;
-				if ( $args['amount_paid'] <= 0 ) {
+				// Nothing left to pay — or, for an invoice, less than the
+				// smallest amount an invoice can carry: free.
+				if ( $args['amount_paid'] <= 0 || ( 'invoice' === $method && $args['amount_paid'] < 0.50 ) ) {
 					$args['payment_method'] = 'free';
 				}
 			}
@@ -257,12 +282,10 @@ final class SeatsController {
 	 * @param list<array<string, mixed>> $seats check_seats() seats.
 	 * @param array<string, mixed>       $elig
 	 */
-	private function add_by_card( \WP_REST_Request $request, int $booking_id, int $actor, array $seats, array $elig, int $paying, float $due ): \WP_REST_Response|\WP_Error {
-		global $wpdb;
-
+	private function add_by_card( \WP_REST_Request $request, int $booking_id, int $actor, array $seats, array $elig, int $paying, float $due, bool $saved = false ): \WP_REST_Response|\WP_Error {
 		$payment_method_id = sanitize_text_field( (string) ( $request->get_param( 'payment_method_id' ) ?? '' ) );
 		$payment_intent_id = sanitize_text_field( (string) ( $request->get_param( 'payment_intent_id' ) ?? '' ) );
-		if ( '' === $payment_method_id && '' === $payment_intent_id ) {
+		if ( ! $saved && '' === $payment_method_id && '' === $payment_intent_id ) {
 			return new \WP_Error( 'gg_payment_method_required', __( 'Please enter your card details.', 'gather-grove-booking' ), [ 'status' => 400 ] );
 		}
 
@@ -323,8 +346,43 @@ final class SeatsController {
 					return new \WP_Error( 'gg_payment_intent_consumed', __( 'That payment has already been settled — please check your email.', 'gather-grove-booking' ), [ 'status' => 409 ] );
 				}
 				$intent = (object) [ 'id' => $payment_intent_id, 'status' => 'succeeded' ];
+			} elseif ( $saved ) {
+				// Card on file, charged off-session. A bank that wants the
+				// cardholder answers `authentication_required`: the browser
+				// confirms this same intent on-session and re-POSTs it.
+				$charge = self::charge_saved_card( $actor, $booking_id, count( $seats ), $total, sanitize_text_field( (string) ( $request->get_param( 'saved_payment_method_id' ) ?? '' ) ), sanitize_key( (string) ( $request->get_param( 'request_id' ) ?? '' ) ) );
+				if ( 'succeeded' === $charge['status'] ) {
+					$intent = $charge['intent'];
+				} elseif ( 'needs_auth' === $charge['status'] ) {
+					$intent = $charge['intent'];
+					OrphanSeatCharges::remember( [
+						'payment_intent_id' => (string) $intent->id,
+						'booking_id'        => $booking_id,
+						'actor_client_id'   => $actor,
+						'user_id'           => get_current_user_id(),
+						'seats'             => (array) $request->get_param( 'seats' ),
+						'amount'            => $total,
+						'chosen_amount'     => self::chosen_amount( $request ),
+						'promo_id'          => null !== $promo ? (int) $promo['promo_id'] : 0,
+						'promo_discount'    => null !== $promo ? (float) $promo['discount'] : 0.0,
+						'buyer_email'       => (string) wp_get_current_user()->user_email,
+					] );
+					return rest_ensure_response( [
+						'status'            => 'requires_action',
+						'client_secret'     => (string) ( $intent->client_secret ?? '' ),
+						'payment_intent_id' => (string) $intent->id,
+						'resubmit'          => true,
+						// Confirm with the saved card (stripe.confirmCardPayment),
+						// not handleCardAction: the off-session attempt left the
+						// intent waiting for its payment method.
+						'confirm_saved_card' => (string) $charge['payment_method'],
+						'message'           => __( 'Your bank needs you to confirm this payment.', 'gather-grove-booking' ),
+					] );
+				} else {
+					return new \WP_Error( 'none' === $charge['status'] ? 'gg_no_saved_card' : 'gg_card_error', (string) $charge['message'], [ 'status' => 'none' === $charge['status'] ? 400 : 402 ] );
+				}
 			} else {
-				$intent = $this->create_intent( [
+				$intent = self::create_intent( [
 					'amount'              => (int) round( $total * 100 ),
 					'currency'            => $currency,
 					'payment_method'      => $payment_method_id,
@@ -367,26 +425,43 @@ final class SeatsController {
 			return new \WP_Error( 'gg_server_error', __( 'Something went wrong.', 'gather-grove-booking' ), [ 'status' => 500 ] );
 		}
 
+		$done = self::complete_card_add( (string) $intent->id, $total, [
+			'booking_id'      => $booking_id,
+			'actor_client_id' => $actor,
+			'seats'           => (array) $request->get_param( 'seats' ),
+			'chosen_amount'   => self::chosen_amount( $request ),
+			'promo_id'        => null !== $promo ? (int) $promo['promo_id'] : 0,
+			'promo_discount'  => null !== $promo ? (float) $promo['discount'] : 0.0,
+			'buyer_email'     => (string) wp_get_current_user()->user_email,
+		] );
+
+		return is_wp_error( $done ) ? $done : rest_ensure_response( self::success( $done ) );
+	}
+
+	/**
+	 * After a card charge succeeded: add the seats with it. A refusal now
+	 * has bought nothing, so the charge is refunded (rule 85 semantics) —
+	 * shared by the client card rails and the admin card-on-file charge.
+	 *
+	 * @param array<string, mixed> $args AddSeats::add() args (payment fields are set here).
+	 *
+	 * @return array<string, mixed>|\WP_Error AddSeats::add() success, or the refusal.
+	 */
+	public static function complete_card_add( string $payment_intent_id, float $total, array $args ) {
+		$args['payment_method'] = 'stripe';
+		$args['transaction_id'] = $payment_intent_id;
+		$args['amount_paid']    = $total;
+		$booking_id             = (int) ( $args['booking_id'] ?? 0 );
+
 		try {
-			$result = ( new AddSeats() )->add( [
-				'booking_id'      => $booking_id,
-				'actor_client_id' => $actor,
-				'seats'           => (array) $request->get_param( 'seats' ),
-				'payment_method'  => 'stripe',
-				'transaction_id'  => (string) $intent->id,
-				'amount_paid'     => $total,
-				'chosen_amount'   => self::chosen_amount( $request ),
-				'promo_id'        => null !== $promo ? (int) $promo['promo_id'] : 0,
-				'promo_discount'  => null !== $promo ? (float) $promo['discount'] : 0.0,
-				'buyer_email'     => (string) wp_get_current_user()->user_email,
-			] );
+			$result = ( new AddSeats() )->add( $args );
 		} catch ( \Throwable $e ) {
 			$result = [ 'status' => 'error', 'message' => $e->getMessage(), 'error_code' => 'insert_failed', 'data' => [] ];
 		}
 
 		if ( 'confirmed' === $result['status'] ) {
-			OrphanSeatCharges::forget( (string) $intent->id );
-			return rest_ensure_response( self::success( $result ) );
+			OrphanSeatCharges::forget( $payment_intent_id );
+			return $result;
 		}
 
 		// The card was charged but no seat was added (the last seat went in a
@@ -395,12 +470,12 @@ final class SeatsController {
 		$reason = (string) ( $result['message'] ?? '' );
 		Logger::error( 'Add seats: refused after the card was charged — refunding.', [
 			'booking_id'        => $booking_id,
-			'payment_intent_id' => (string) $intent->id,
+			'payment_intent_id' => $payment_intent_id,
 			'error'             => $reason,
 		] );
-		$refund = $this->refund_intent( (string) $intent->id );
+		$refund = self::refund_intent( $payment_intent_id );
 		if ( ! empty( $refund['success'] ) ) {
-			OrphanSeatCharges::mark_resolved( (string) $intent->id, OrphanSeatCharges::STATE_REFUNDED );
+			OrphanSeatCharges::mark_resolved( $payment_intent_id, OrphanSeatCharges::STATE_REFUNDED );
 			// No booking_payment row was written for this charge (no seat
 			// exists), so there is no revenue to reverse on the ledger.
 			return new \WP_Error(
@@ -415,7 +490,7 @@ final class SeatsController {
 		}
 
 		Logger::error( 'Add seats: AUTO-REFUND FAILED — manual intervention required.', [
-			'payment_intent_id' => (string) $intent->id,
+			'payment_intent_id' => $payment_intent_id,
 			'amount'            => $total,
 			'refund_error'      => (string) ( $refund['error'] ?? '' ),
 		] );
@@ -428,6 +503,173 @@ final class SeatsController {
 			),
 			[ 'status' => 500 ]
 		);
+	}
+
+	/**
+	 * The card a payer can be charged without typing it again: their
+	 * default saved card when it is a card, else their newest — never an
+	 * expired one, never a bank account (an ACH debit is not instant).
+	 * `$cached` = a 5-minute cache for the booking form's offer; a charge
+	 * always reads Stripe fresh.
+	 *
+	 * @return array{id:string, label:string, customer:string}|null
+	 */
+	public static function saved_card_for( int $client_id, bool $cached = false ): ?array {
+		if ( $client_id <= 0 ) {
+			return null;
+		}
+		if ( $cached ) {
+			$hit = get_transient( self::SAVED_CARD_CACHE . $client_id );
+			if ( is_array( $hit ) ) {
+				return [] === $hit ? null : $hit;
+			}
+		}
+
+		$on_file = self::read_saved_cards( $client_id );
+		$pick    = null;
+		foreach ( (array) $on_file['cards'] as $card ) {
+			if ( 'card' !== (string) ( $card['type'] ?? 'card' ) || ! empty( $card['is_expired'] ) ) {
+				continue;
+			}
+			if ( null === $pick || ! empty( $card['is_default'] ) ) {
+				$pick = $card;
+			}
+			if ( ! empty( $card['is_default'] ) ) {
+				break;
+			}
+		}
+		$out = null === $pick || '' === (string) $on_file['customer'] ? null : [
+			'id'       => (string) $pick['id'],
+			'label'    => sprintf(
+				/* translators: 1: card brand, e.g. "Visa"; 2: last four digits */
+				__( '%1$s •• %2$s', 'gather-grove-booking' ),
+				(string) ( $pick['brand'] ?? 'Card' ),
+				(string) ( $pick['last4'] ?? '' )
+			),
+			'customer' => (string) $on_file['customer'],
+		];
+		set_transient( self::SAVED_CARD_CACHE . $client_id, $out ?? [], 5 * MINUTE_IN_SECONDS );
+
+		return $out;
+	}
+
+	/**
+	 * Charges a payer's saved card OFF-SESSION for added seats.
+	 *
+	 * `$payment_method_id` names one of their cards (refused if it is not
+	 * theirs); '' = their default card. `$request_id` (one per submit, from
+	 * the panel) makes a double-click return the same charge, never a second.
+	 *
+	 * @return array{status:string, intent:?object, payment_method:string, message:string}
+	 *         status: 'succeeded' | 'needs_auth' (the cardholder must confirm
+	 *         — `intent` carries the client_secret) | 'declined' | 'none' (no
+	 *         usable card on file) | 'error'.
+	 */
+	public static function charge_saved_card( int $payer_client_id, int $booking_id, int $seat_count, float $total, string $payment_method_id = '', string $request_id = '' ): array {
+		$out  = [ 'status' => 'none', 'intent' => null, 'payment_method' => '', 'message' => __( 'There is no saved card to charge. Please enter a card.', 'gather-grove-booking' ) ];
+		$card = self::saved_card_for( $payer_client_id );
+		if ( null === $card ) {
+			return $out;
+		}
+		if ( '' !== $payment_method_id && $payment_method_id !== $card['id'] ) {
+			// Only a card on THIS payer's customer may be named.
+			$ok = false;
+			foreach ( (array) self::read_saved_cards( $payer_client_id )['cards'] as $c ) {
+				if ( (string) ( $c['id'] ?? '' ) === $payment_method_id && 'card' === (string) ( $c['type'] ?? 'card' ) && empty( $c['is_expired'] ) ) {
+					$ok = true;
+				}
+			}
+			if ( ! $ok ) {
+				return $out;
+			}
+			$card['id'] = $payment_method_id;
+		}
+		$out['payment_method'] = $card['id'];
+
+		$args = [
+			'amount'         => (int) round( $total * 100 ),
+			'currency'       => strtolower( (string) SettingsManager::get( 'general.currency', 'usd' ) ),
+			'customer'       => $card['customer'],
+			'payment_method' => $card['id'],
+			'payment_method_types' => [ 'card' ],
+			'off_session'    => true,
+			'confirm'        => true,
+			'metadata'       => [
+				'plugin'         => 'gather-grove-booking',
+				'gg_object_type' => self::OBJECT_TYPE,
+				'gg_booking_id'  => (string) $booking_id,
+				'gg_seats'       => (string) $seat_count,
+				'gg_client_id'   => (string) $payer_client_id,
+				'gg_via'         => 'saved_card',
+			],
+		];
+		$opts = '' !== $request_id ? [ 'idempotency_key' => 'gg_add_seats_saved:' . $booking_id . ':' . $request_id ] : [];
+
+		try {
+			$intent = self::create_intent( $args, $opts );
+		} catch ( \Stripe\Exception\CardException $e ) {
+			$pi = $e->getError()->payment_intent ?? null;
+			if ( 'authentication_required' === (string) $e->getStripeCode() && null !== $pi && ! empty( $pi->id ) ) {
+				$out['status']  = 'needs_auth';
+				$out['intent']  = is_object( $pi ) ? $pi : (object) $pi;
+				$out['message'] = __( 'The bank needs the cardholder to confirm this payment.', 'gather-grove-booking' );
+				return $out;
+			}
+			$out['status']  = 'declined';
+			$out['message'] = sprintf(
+				/* translators: %s: the bank's reason, e.g. "Your card was declined." */
+				__( 'The saved card was not accepted: %s', 'gather-grove-booking' ),
+				$e->getMessage()
+			);
+			return $out;
+		} catch ( \Throwable $e ) {
+			Logger::error( 'Add seats: saved-card charge failed', [ 'booking_id' => $booking_id, 'error' => $e->getMessage() ] );
+			$out['status']  = 'error';
+			$out['message'] = __( 'The saved card could not be charged. Please try again.', 'gather-grove-booking' );
+			return $out;
+		}
+
+		$status = (string) ( $intent->status ?? '' );
+		if ( 'succeeded' === $status ) {
+			$out['status']  = 'succeeded';
+			$out['intent']  = $intent;
+			$out['message'] = '';
+			return $out;
+		}
+		if ( in_array( $status, [ 'requires_action', 'requires_payment_method', 'requires_confirmation' ], true ) ) {
+			$out['status']  = 'needs_auth';
+			$out['intent']  = $intent;
+			$out['message'] = __( 'The bank needs the cardholder to confirm this payment.', 'gather-grove-booking' );
+			return $out;
+		}
+		$out['status']  = 'error';
+		$out['message'] = __( 'The saved card could not be charged. Please try again.', 'gather-grove-booking' );
+		return $out;
+	}
+
+	/**
+	 * The card-on-file offer the panel shows: {id, label} (never the Stripe
+	 * customer id), or null when cards are off or none is on file.
+	 *
+	 * @return array{id:string, label:string}|null
+	 */
+	private static function offer_card( int $client_id ): ?array {
+		if ( '' === (string) SettingsManager::get( 'payments.stripe_publishable_key', '' ) ) {
+			return null;
+		}
+		$card = self::saved_card_for( $client_id, true );
+		return null === $card ? null : [ 'id' => $card['id'], 'label' => $card['label'] ];
+	}
+
+	/** @return array{customer:string, cards:list<array<string,mixed>>} */
+	private static function read_saved_cards( int $client_id ): array {
+		if ( null !== self::$saved_cards_reader ) {
+			$r = (array) ( self::$saved_cards_reader )( $client_id );
+			return [ 'customer' => (string) ( $r['customer'] ?? '' ), 'cards' => (array) ( $r['cards'] ?? [] ) ];
+		}
+		$saved = [ 'customer' => '', 'cards' => [] ];
+		
+		return $saved;
 	}
 
 	/**
@@ -514,6 +756,7 @@ final class SeatsController {
 			'added'            => (int) ( $result['data']['added'] ?? 0 ),
 			'seats'            => (int) ( $result['data']['seats'] ?? 0 ),
 			'seat_booking_ids' => (array) ( $result['data']['seat_booking_ids'] ?? [] ),
+			'invoice_id'       => (int) ( $result['data']['invoice_id'] ?? 0 ),
 		];
 	}
 
@@ -547,16 +790,21 @@ final class SeatsController {
 		self::$refunder = $refunder;
 	}
 
-	private function create_intent( array $args ): object {
+	public static function set_saved_cards_reader_for_testing( ?callable $reader ): void {
+		self::$saved_cards_reader = $reader;
+	}
+
+	/** @param array<string, mixed> $opts Request options (idempotency_key). */
+	private static function create_intent( array $args, array $opts = [] ): object {
 		if ( null !== self::$intent_creator ) {
-			return ( self::$intent_creator )( $args );
+			return ( self::$intent_creator )( $args, $opts );
 		}
 		$stripe = new \Stripe\StripeClient( (string) SettingsManager::get( 'payments.stripe_secret_key' ) );
-		return $stripe->paymentIntents->create( $args );
+		return [] === $opts ? $stripe->paymentIntents->create( $args ) : $stripe->paymentIntents->create( $args, $opts );
 	}
 
 	/** @return array{success: bool, refund_id: string, amount: float, error: string} */
-	private function refund_intent( string $payment_intent_id ): array {
+	private static function refund_intent( string $payment_intent_id ): array {
 		if ( null !== self::$refunder ) {
 			return ( self::$refunder )( $payment_intent_id );
 		}
