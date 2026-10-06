@@ -406,6 +406,32 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 	/**
 	 * Handles attendance status buttons (Mark Attended, Mark No-Show, etc.).
 	 */
+	/**
+	 * Late cancel (rule 187): staff who may move money are asked what happens
+	 * to it before the mark is sent. Resolves {} (nothing to ask), the
+	 * answer {late_money, refund_to}, or null when staff backed out.
+	 */
+	function askLateMoney( bookingId, status ) {
+		var cfg     = gatherGroveAdmin.lateMoney;
+		var chooser = window.gatherGroveBooking && window.gatherGroveBooking.lateCancelMoney;
+		if ( 'late_cancel' !== status || ! cfg || ! cfg.canChoose || ! chooser ) {
+			return Promise.resolve( {} );
+		}
+		return ajaxPost( 'gather_grove_late_cancel_preview', {
+			nonce:      gatherGroveAdmin.attendanceNonce,
+			booking_id: bookingId,
+		} ).then( function ( r ) {
+			return r && r.success ? r.data : {};
+		}, function () {
+			return {};
+		} ).then( function ( preview ) {
+			return chooser.choose( preview, cfg.i18n );
+		} );
+	}
+
+	/**
+	 * Handles attendance status buttons (Mark Attended, Mark No-Show, etc.).
+	 */
 	function onMarkAttendance( event ) {
 		var btn = event.target.closest( '[data-action="mark-attendance"]' );
 		if ( ! btn ) {
@@ -418,35 +444,43 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 		var status       = btn.dataset.status;
 		var originalText = btn.textContent;
 
-		setButtonState( btn, true, originalText );
-
-		ajaxPost( 'gather_grove_mark_attendance', {
-			nonce:      gatherGroveAdmin.attendanceNonce,
-			booking_id: bookingId,
-			status:     status,
-		} ).then( function ( response ) {
-			setButtonState( btn, false, originalText );
-
-			if ( response.success ) {
-				var row = btn.closest( 'tr' );
-				if ( row ) {
-					// Update attendance status badge.
-					var badge = row.querySelector( '.gg-booking-attendance-status' );
-					if ( badge ) {
-						var newStatus = response.data.status;
-						badge.className = 'gg-badge gg-booking-attendance-status gg-badge--' + newStatus.replace( '_', '-' );
-						badge.textContent = newStatus.charAt( 0 ).toUpperCase() + newStatus.slice( 1 ).replace( '_', ' ' );
-					}
-
-					// Update check-in time cell.
-					var checkinCell = row.querySelector( '.gg-booking-checkin-time' );
-					if ( checkinCell && response.data.checked_in_at ) {
-						checkinCell.textContent = response.data.checked_in_at;
-					}
-				}
-			} else {
-				showNotice( response.data && response.data.message ? response.data.message : gatherGroveAdmin.i18n.error, true );
+		askLateMoney( bookingId, status ).then( function ( extra ) {
+			if ( null === extra ) {
+				return;
 			}
+			setButtonState( btn, true, originalText );
+
+			return ajaxPost( 'gather_grove_mark_attendance', Object.assign( {
+				nonce:      gatherGroveAdmin.attendanceNonce,
+				booking_id: bookingId,
+				status:     status,
+			}, extra ) ).then( function ( response ) {
+				setButtonState( btn, false, originalText );
+
+				if ( response.success ) {
+					var row = btn.closest( 'tr' );
+					if ( row ) {
+						// Update attendance status badge.
+						var badge = row.querySelector( '.gg-booking-attendance-status' );
+						if ( badge ) {
+							var newStatus = response.data.status;
+							badge.className = 'gg-badge gg-booking-attendance-status gg-badge--' + newStatus.replace( '_', '-' );
+							badge.textContent = newStatus.charAt( 0 ).toUpperCase() + newStatus.slice( 1 ).replace( '_', ' ' );
+						}
+
+						// Update check-in time cell.
+						var checkinCell = row.querySelector( '.gg-booking-checkin-time' );
+						if ( checkinCell && response.data.checked_in_at ) {
+							checkinCell.textContent = response.data.checked_in_at;
+						}
+					}
+					if ( response.data && response.data.message ) {
+						showNotice( response.data.message, false );
+					}
+				} else {
+					showNotice( response.data && response.data.message ? response.data.message : gatherGroveAdmin.i18n.error, true );
+				}
+			} );
 		} ).catch( function () {
 			setButtonState( btn, false, originalText );
 			showNotice( gatherGroveAdmin.i18n.error, true );
@@ -851,38 +885,43 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 		var status       = select.value;
 		var originalText = btn.textContent;
 
-		setButtonState( btn, true, originalText );
-
-		ajaxPost( 'gather_grove_mark_attendance', {
-			nonce:      nonce,
-			booking_id: bookingId,
-			status:     status,
-		} ).then( function ( response ) {
-			setButtonState( btn, false, originalText );
-
-			if ( response.success ) {
-				// Update the attendance badge in the same .gg-booking-detail-section.
-				var section = btn.closest( '.gg-booking-detail-section' );
-				if ( section ) {
-					var badge = section.querySelector( '.gg-booking-attendance-status' );
-					if ( badge ) {
-						var newStatus = response.data.status;
-						badge.className   = 'gg-badge gg-booking-attendance-status gg-badge--' + newStatus;
-						badge.textContent = newStatus.charAt( 0 ).toUpperCase()
-							+ newStatus.slice( 1 ).replace( '_', ' ' );
-					}
-					var checkinCell = section.querySelector( '.gg-booking-checkin-time' );
-					if ( checkinCell && response.data.checked_in_at ) {
-						checkinCell.textContent = response.data.checked_in_at;
-					}
-				}
-				showNotice( 'Attendance updated.', false );
-			} else {
-				var msg = response.data && response.data.message
-					? response.data.message
-					: gatherGroveAdmin.i18n.error;
-				showNotice( msg, true );
+		askLateMoney( bookingId, status ).then( function ( extra ) {
+			if ( null === extra ) {
+				return;
 			}
+			setButtonState( btn, true, originalText );
+
+			return ajaxPost( 'gather_grove_mark_attendance', Object.assign( {
+				nonce:      nonce,
+				booking_id: bookingId,
+				status:     status,
+			}, extra ) ).then( function ( response ) {
+				setButtonState( btn, false, originalText );
+
+				if ( response.success ) {
+					// Update the attendance badge in the same .gg-booking-detail-section.
+					var section = btn.closest( '.gg-booking-detail-section' );
+					if ( section ) {
+						var badge = section.querySelector( '.gg-booking-attendance-status' );
+						if ( badge ) {
+							var newStatus = response.data.status;
+							badge.className   = 'gg-badge gg-booking-attendance-status gg-badge--' + newStatus;
+							badge.textContent = newStatus.charAt( 0 ).toUpperCase()
+								+ newStatus.slice( 1 ).replace( '_', ' ' );
+						}
+						var checkinCell = section.querySelector( '.gg-booking-checkin-time' );
+						if ( checkinCell && response.data.checked_in_at ) {
+							checkinCell.textContent = response.data.checked_in_at;
+						}
+					}
+					showNotice( ( response.data && response.data.message ) || 'Attendance updated.', false );
+				} else {
+					var msg = response.data && response.data.message
+						? response.data.message
+						: gatherGroveAdmin.i18n.error;
+					showNotice( msg, true );
+				}
+			} );
 		} ).catch( function () {
 			setButtonState( btn, false, originalText );
 			showNotice( gatherGroveAdmin.i18n.error, true );

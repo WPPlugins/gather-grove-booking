@@ -17,12 +17,10 @@ defined( 'ABSPATH' ) || exit;
 use GatherGrove\Booking\Admin\Settings\SettingsManager;
 use GatherGrove\Booking\Admin\Ui;
 use GatherGrove\Booking\Models\DbTables;
-use GatherGrove\Booking\Payments\Gateways\StripeGateway;
 use GatherGrove\Booking\REST\Controllers\InstructorController;
 use GatherGrove\Booking\Services\BookingService;
 use GatherGrove\Booking\Services\PayAtDoor;
 use GatherGrove\Booking\Services\SessionInstructors;
-use GatherGrove\Booking\Services\TransactionService;
 use GatherGrove\Booking\Services\WaitlistService;
 use GatherGrove\Booking\Utilities\BookingAmountDisplay;
 use GatherGrove\Booking\Utilities\CurrencyHelper;
@@ -46,6 +44,7 @@ final class AttendancePage {
 	 */
 	public function register_ajax_hooks(): void {
 		add_action( 'wp_ajax_gather_grove_mark_attendance', [ $this, 'ajax_mark_attendance' ] );
+		add_action( 'wp_ajax_gather_grove_late_cancel_preview', [ $this, 'ajax_late_cancel_preview' ] );
 		add_action( 'wp_ajax_gather_grove_remove_attendee', [ $this, 'ajax_remove_attendee' ] );
 		add_action( 'wp_ajax_gather_grove_remove_waitlist_entry', [ $this, 'ajax_remove_waitlist_entry' ] );
 	}
@@ -684,11 +683,18 @@ final class AttendancePage {
 		}
 
 		// Rule 156 — keep the booking underneath in agreement with the roster.
+		// A late cancel carries the staff prompt's money answer (rule 187);
+		// LateCancelMoney ignores it for anyone without gg_manage_bookings.
 		\GatherGrove\Booking\Services\AttendanceService::sync_booking_lifecycle(
 			$booking_id,
 			$status,
-			get_current_user_id()
+			get_current_user_id(),
+			[
+				'money'     => sanitize_key( wp_unslash( $_POST['late_money'] ?? '' ) ),
+				'refund_to' => sanitize_key( wp_unslash( $_POST['refund_to'] ?? '' ) ),
+			]
 		);
+		$late_message = 'late_cancel' === $status ? \GatherGrove\Booking\Services\LateCancelMoney::result_message( $booking_id ) : '';
 
 		// Fire the attendance-status action so the automations subsystem
 		// (and any future listener) can react. Action only fires for
@@ -777,8 +783,37 @@ final class AttendancePage {
 		wp_send_json_success( [
 			'status'        => $status,
 			'checked_in_at' => $checkin_display,
+			'message'       => $late_message,
 		] );
 	}
+
+	/**
+	 * AJAX: what each "What happens to the money?" answer would do for this
+	 * booking (rule 187) — the labels the late-cancel prompt shows. Nothing
+	 * moves. `gg_manage_bookings` only: nobody else is offered the choice.
+	 *
+	 * Expected POST params: nonce (gather_grove_admin_attendance_action), booking_id.
+	 */
+	public function ajax_late_cancel_preview(): void {
+		if ( ! wp_verify_nonce(
+			sanitize_text_field( wp_unslash( $_POST['nonce'] ?? '' ) ),
+			'gather_grove_admin_attendance_action'
+		) ) {
+			wp_send_json_error( [ 'message' => __( 'Security check failed.', 'gather-grove-booking' ) ], 403 );
+		}
+
+		if ( ! \GatherGrove\Booking\Services\LateCancelMoney::can_choose() ) {
+			wp_send_json_error( [ 'message' => __( 'Permission denied.', 'gather-grove-booking' ) ], 403 );
+		}
+
+		$preview = \GatherGrove\Booking\Services\LateCancelMoney::preview( absint( $_POST['booking_id'] ?? 0 ) );
+		if ( [] === $preview ) {
+			wp_send_json_error( [ 'message' => __( 'Booking not found.', 'gather-grove-booking' ) ], 404 );
+		}
+
+		wp_send_json_success( $preview );
+	}
+
 
 	// ── Private helpers ──────────────────────────────────────────────────────
 
@@ -854,7 +889,7 @@ final class AttendancePage {
 						<div class="gg-booking-modal__options">
 							<label id="gg-booking-remove-refund-row" style="display:none;">
 								<input type="checkbox" id="gg-booking-remove-refund">
-								<?php esc_html_e( 'Refund card payment via Stripe', 'gather-grove-booking' ); ?>
+								<?php esc_html_e( 'Refund to the card (unticked, the refund terms decide — studio credit by default)', 'gather-grove-booking' ); ?>
 							</label>
 
 							<label id="gg-booking-remove-package-row" style="display:none;">
@@ -971,7 +1006,14 @@ final class AttendancePage {
 		if ( $is_pack_booking && ! $do_package ) {
 			set_transient( 'gather_grove_keep_pack_debit_' . $booking_id, 1, 30 );
 		}
-		$cancelled = $service->cancel_booking( $booking_id, $reason, get_current_user_id() );
+		// "Refund to the card" ticked: the cancel itself sends the money to
+		// the card (CancellationRefund, rule 162). Unticked, the refund terms
+		// decide (studio credit by default) as for every cancel since 1.184.0.
+		// Before 1.232 a second, hand-rolled Stripe refund ran AFTER the cancel
+		// had already returned the money as credit — paying the client twice.
+		\GatherGrove\Booking\Services\CancellationRefund::$last = null;
+		$cancel_opts = $do_refund ? [ 'by_staff' => true, 'staff_refund_to' => \GatherGrove\Booking\Services\CancellationRefund::TO_CARD ] : [];
+		$cancelled   = $service->cancel_booking( $booking_id, $reason, get_current_user_id(), true, $cancel_opts );
 		delete_transient( 'gather_grove_keep_pack_debit_' . $booking_id );
 
 		if ( ! $cancelled ) {
@@ -986,70 +1028,9 @@ final class AttendancePage {
 
 		$warnings = [];
 
-		// Optional: refund the card charge via Stripe.
-		if ( $do_refund
-			&& 'stripe' === (string) $booking->payment_method
-			&& in_array( (string) $booking->payment_status, [ 'paid', 'completed' ], true )
-			&& ! empty( $booking->transaction_id )
-		) {
-			$transaction = $wpdb->get_row(
-				$wpdb->prepare(
-					"SELECT * FROM %i
-					 WHERE booking_id = %d AND status = 'completed'
-					 ORDER BY created_at DESC LIMIT 1",
-					DbTables::transactions(),
-					$booking_id
-				)
-			);
-
-			$refund_amount = $transaction ? (float) $transaction->amount : 0.0;
-
-			if ( $refund_amount > 0 ) {
-				$gateway = new StripeGateway();
-				$result  = $gateway->refund( (string) $booking->transaction_id, null, 'requested_by_customer' );
-
-				if ( ! empty( $result['success'] ) ) {
-					$wpdb->update(
-						$bookings_t,
-						[ 'payment_status' => 'refunded' ],
-						[ 'id' => $booking_id ],
-						[ '%s' ],
-						[ '%d' ]
-					);
-					if ( $transaction ) {
-						$wpdb->update(
-							DbTables::transactions(),
-							[ 'status' => 'refunded' ],
-							[ 'id' => (int) $transaction->id ],
-							[ '%s' ],
-							[ '%d' ]
-						);
-					}
-					TransactionService::log(
-						'refund',
-						(int) $booking->client_id,
-						-$refund_amount,
-						[
-							'booking_id'     => $booking_id,
-							'stripe_id'      => (string) ( $result['refund_id'] ?? '' ),
-							'payment_method' => (string) $booking->payment_method,
-							'status'         => 'completed',
-							'description'    => sprintf(
-								/* translators: %s: class name */
-								__( 'Refund: %s', 'gather-grove-booking' ),
-								(string) $booking->class_name
-							),
-						]
-					);
-				} else {
-					$warnings[] = __( 'Refund failed. Process manually from the Bookings page.', 'gather-grove-booking' )
-						. ( ! empty( $result['error'] ) ? ' (' . (string) $result['error'] . ')' : '' );
-					Logger::error( 'remove_attendee: Stripe refund failed', [
-						'booking_id' => $booking_id,
-						'error'      => $result['error'] ?? '',
-					] );
-				}
-			}
+		$refund = \GatherGrove\Booking\Services\CancellationRefund::$last;
+		if ( is_array( $refund ) && 'error' === ( $refund['status'] ?? '' ) ) {
+			$warnings[] = __( 'The refund failed. Process it manually from the Bookings page.', 'gather-grove-booking' );
 		}
 
 		// Optional: restore the seats this booking consumed to the client's

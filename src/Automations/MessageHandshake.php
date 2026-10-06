@@ -206,7 +206,7 @@ final class MessageHandshake {
 	}
 
 	/**
-	 * Whether Booking sends a transactional email at all: the three with a
+	 * Whether Booking sends a transactional email at all: the ones with a
 	 * studio setting answer it; the rest always send when triggered.
 	 */
 	public static function transactional_enabled( string $id ): bool {
@@ -215,6 +215,14 @@ final class MessageHandshake {
 				return '1' === (string) SettingsManager::get( 'general.waiver_auto_reminders', '1' );
 			case 'email_verification':
 				return '1' === (string) SettingsManager::get( 'general.email_verification_enabled', '0' );
+			case 'booking_late_cancelled':
+			case 'refund_issued':
+			case 'credit_adjusted':
+			case 'sessions_adjusted':
+			case 'invoice_voided':
+				// Account updates (rule 187): on unless the studio turns one
+				// off under Settings → Notifications (or in Pulse → Messages).
+				return \GatherGrove\Booking\Services\AccountNotice::enabled( $id );
 			case 'monthly_instructor_report':
 				
 				$job = 'GatherGrove\\Booking\\Cron\\MonthlyInstructorReportJob';
@@ -240,6 +248,8 @@ final class MessageHandshake {
 			'appointment_confirmed'        => __( 'Appointment confirmation', 'gather-grove-booking' ),
 			'appointment_rescheduled'      => __( 'Appointment moved', 'gather-grove-booking' ),
 			'booking_cancelled'            => __( 'Booking cancellation', 'gather-grove-booking' ),
+			// A late cancel — the client's own, or staff marking it (rule 187).
+			'booking_late_cancelled'       => __( 'Late cancel', 'gather-grove-booking' ),
 			'booking_approval_request'     => __( 'Booking approval request (staff)', 'gather-grove-booking' ),
 			'booking_rejected'             => __( 'Booking request declined', 'gather-grove-booking' ),
 			'reminder'                     => __( 'Class reminder', 'gather-grove-booking' ),
@@ -276,14 +286,22 @@ final class MessageHandshake {
 			'invoice'                      => __( 'Invoice', 'gather-grove-booking' ),
 			'invoice_receipt'              => __( 'Invoice receipt', 'gather-grove-booking' ),
 			'gift_card'                    => __( 'Gift card', 'gather-grove-booking' ),
+			// Account updates staff make for a client (rule 187).
+			'refund_issued'                => __( 'Refund issued', 'gather-grove-booking' ),
+			'credit_adjusted'              => __( 'Studio credit changed by the studio', 'gather-grove-booking' ),
+			'invoice_voided'               => __( 'Invoice voided', 'gather-grove-booking' ),
 			// A course bought partly with studio credit that was spent
 			// elsewhere before the card cleared (CourseBalanceDue).
 			'course_balance_due'           => __( 'Course purchase — balance still due', 'gather-grove-booking' ),
 			'course_balance_refunded'      => __( 'Course purchase — card payment refunded', 'gather-grove-booking' ),
+			// A guest's free course claim waits for this (rule 186).
+			'course_free_claim'            => __( 'Free course — confirm your email', 'gather-grove-booking' ),
 			// Memberships.
 			'membership_requested'         => __( 'Membership request (staff)', 'gather-grove-booking' ),
 			'membership_approved'          => __( 'Membership approved', 'gather-grove-booking' ),
 			'membership_rejected'          => __( 'Membership request declined', 'gather-grove-booking' ),
+			'membership_cancelled'         => __( 'Membership cancelled', 'gather-grove-booking' ),
+			'sessions_adjusted'            => __( 'Sessions changed by the studio', 'gather-grove-booking' ),
 			// Instructors + staff.
 			'instructor_booking'           => __( 'New booking (instructor)', 'gather-grove-booking' ),
 			'instructor_enrollment'        => __( 'New enrollment (instructor)', 'gather-grove-booking' ),

@@ -4,12 +4,17 @@
  *
  * Seats per use (Unreleased, Rob's decision A) caps how many seats one
  * redemption discounts — a group drop-in, Me + Guests, a family order, added
- * seats, a variable-quantity pack. New codes start at 1 seat. Codes that
+ * seats. (Packs have their own "On packs" choice since — rule 185.) New
+ * codes start at 1 seat. Codes that
  * existed before were migrated to Unlimited so nothing changed under them
  * (Upgrader::add_promo_seats_per_use_column() remembers their ids), and this
  * notice names them once, 100%-off codes first, each with "Limit to 1 seat
  * per use". Nothing changes until the studio clicks; the list is the same
  * shape as the narrowed-codes notice (rule 170).
+ *
+ * 100%-off codes are no longer offered here: they were switched to 1 seat
+ * (Rob's decision 1) and are named by PromoFreeSeatsNotice instead — a code
+ * the studio put back on Unlimited from there is never offered again.
  *
  * @package GatherGrove\Booking\Admin\Pages
  */
@@ -52,10 +57,12 @@ final class PromoSeatsNotice {
 	/**
 	 * The codes the notice lists: migrated, still Unlimited, still usable
 	 * (active, unexpired, not used up), usable where an order can have more
-	 * than one seat (drop-ins or packs), and not a group-discount code (a
-	 * minimum quantity or tiers — those exist to discount the group). A
-	 * Promote This code is managed by its promotion and left out, as in the
-	 * narrowed-codes notice. 100%-off codes come first.
+	 * than one seat (drop-ins — packs follow "On packs" now), and not a
+	 * group-discount code (a minimum quantity or tiers — those exist to
+	 * discount the group). A Promote This code is managed by its promotion
+	 * and left out, as in the narrowed-codes notice. A code the free-code
+	 * migration changed is PromoFreeSeatsNotice's, never listed here.
+	 * 100%-off codes come first.
 	 *
 	 * @param object[] $rows    PromoCode::get_all() rows.
 	 * @param string   $now_utc 'Y-m-d H:i:s' UTC.
@@ -68,9 +75,12 @@ final class PromoSeatsNotice {
 			return array();
 		}
 
+		$free_ids = PromoFreeSeatsNotice::migrated_ids();
+
 		$out = array();
 		foreach ( $rows as $row ) {
 			if ( ! in_array( (int) $row->id, $migrated, true )
+				|| in_array( (int) $row->id, $free_ids, true )
 				|| null !== PromoCode::seats_cap( $row )
 				|| ! property_exists( $row, 'seats_per_use' )
 				|| 1 !== (int) ( $row->active ?? 0 )
@@ -83,7 +93,7 @@ final class PromoSeatsNotice {
 				continue;
 			}
 			$applies = (string) ( $row->applies_to ?? '' );
-			if ( ! PromoCode::applies_to_context( $applies, 'dropin' ) && ! PromoCode::applies_to_context( $applies, 'packages' ) ) {
+			if ( ! PromoCode::applies_to_context( $applies, 'dropin' ) ) {
 				continue;
 			}
 			if ( PromotionCodes::is_promotion_code( $row ) ) {
@@ -134,7 +144,7 @@ final class PromoSeatsNotice {
 				count( $codes )
 			)
 		) . '</span>';
-		echo '<p>' . esc_html__( 'Each code now has a "Seats per use" setting: how many seats one use discounts in a group booking, a booking with guests, a family order, added seats or a multi-session pack. Seats past it pay full price. New codes cover 1 seat. The codes below were made before this setting and still discount every seat — so one use of a code that takes the whole price off lets a whole group in free. Limit a code with one click, or leave it as it is.', 'gather-grove-booking' ) . '</p>';
+		echo '<p>' . esc_html__( 'Each code now has a "Seats per use" setting: how many seats one use discounts in a group booking, a booking with guests, a family order or added seats. Seats past it pay full price. New codes cover 1 seat. The codes below were made before this setting and still discount every seat — so one use of a code that takes the whole price off lets a whole group in free. Limit a code with one click, or leave it as it is.', 'gather-grove-booking' ) . '</p>';
 		echo '<ul class="gg-promo-seats-list" style="margin:8px 0 0;">';
 		foreach ( $codes as $row ) {
 			$id = (int) $row->id;

@@ -42,6 +42,12 @@ final class AutomationSwitch {
 		'waiver_reminder'           => [ 'general', 'waiver_auto_reminders', '1', '0' ],
 		'email_verification'        => [ 'general', 'email_verification_enabled', '1', '0' ],
 		'monthly_instructor_report' => [ 'notifications', 'monthly_instructor_report', '1', '0' ],
+		// Account updates (rule 187): `notifications.{id}`.
+		'booking_late_cancelled'    => [ 'notifications', 'booking_late_cancelled', '1', '0' ],
+		'refund_issued'             => [ 'notifications', 'refund_issued', '1', '0' ],
+		'credit_adjusted'           => [ 'notifications', 'credit_adjusted', '1', '0' ],
+		'sessions_adjusted'         => [ 'notifications', 'sessions_adjusted', '1', '0' ],
+		'invoice_voided'            => [ 'notifications', 'invoice_voided', '1', '0' ],
 	];
 
 	private function __construct() {

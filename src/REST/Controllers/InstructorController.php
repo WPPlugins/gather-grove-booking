@@ -97,6 +97,29 @@ final class InstructorController {
 			]
 		);
 
+		// Rule 187: what each "What happens to the money?" answer would do,
+		// for the roster's late-cancel prompt. Only someone who may choose
+		// (gg_manage_bookings) is ever shown it.
+		register_rest_route(
+			$namespace,
+			'/instructor/sessions/(?P<id>\d+)/late-cancel-preview',
+			[
+				'methods'             => \WP_REST_Server::READABLE,
+				'callback'            => [ $this, 'late_cancel_preview' ],
+				'permission_callback' => static function (): bool {
+					return self::resolve_instructor_post_id() > 0
+						&& \GatherGrove\Booking\Services\LateCancelMoney::can_choose();
+				},
+				'args'                => [
+					'id' => [
+						'validate_callback' => function ( $value ): bool {
+							return is_numeric( $value ) && (int) $value > 0;
+						},
+					],
+				],
+			]
+		);
+
 		register_rest_route(
 			$namespace,
 			'/instructor/sessions/(?P<id>\d+)/walk-in',
@@ -530,10 +553,17 @@ final class InstructorController {
 		// Rule 156 — keep the booking underneath in agreement with the roster:
 		// "Late Cancel" actually retires the booking and frees the seat, and
 		// re-marking someone present undoes it.
+		// A late cancel carries the prompt's money answer (rule 187) — only
+		// honoured for a user with gg_manage_bookings; an instructor without
+		// it always gets "per refund terms".
 		\GatherGrove\Booking\Services\AttendanceService::sync_booking_lifecycle(
 			$booking_id,
 			$status,
-			get_current_user_id()
+			get_current_user_id(),
+			[
+				'money'     => sanitize_key( (string) ( $request['late_money'] ?? '' ) ),
+				'refund_to' => sanitize_key( (string) ( $request['refund_to'] ?? '' ) ),
+			]
 		);
 
 		// Notify the automations subsystem of the attendance transition.
@@ -619,7 +649,33 @@ final class InstructorController {
 		return rest_ensure_response( [
 			'success' => true,
 			'status'  => $status,
+			// What a late cancel did with the money (rule 187), for the roster.
+			'message' => 'late_cancel' === $status ? \GatherGrove\Booking\Services\LateCancelMoney::result_message( $booking_id ) : '',
 		] );
+	}
+
+	/**
+	 * GET /instructor/sessions/{id}/late-cancel-preview?booking_id= — the
+	 * labels of the late-cancel money prompt (rule 187,
+	 * LateCancelMoney::preview()). Same ownership rule as check_in; nothing
+	 * moves.
+	 */
+	public function late_cancel_preview( \WP_REST_Request $request ) {
+		global $wpdb;
+
+		$session_id = (int) $request['id'];
+		$booking_id = absint( $request['booking_id'] ?? 0 );
+		if ( ! \GatherGrove\Booking\Services\SessionInstructors::teaches( self::resolve_instructor_post_id(), $session_id ) ) {
+			return new \WP_Error( 'gg_forbidden', __( 'You are not assigned to this session.', 'gather-grove-booking' ), [ 'status' => 403 ] );
+		}
+		$on_session = (int) $wpdb->get_var(
+			$wpdb->prepare( 'SELECT session_id FROM %i WHERE id = %d', DbTables::bookings(), $booking_id )
+		);
+		if ( $booking_id <= 0 || $on_session !== $session_id ) {
+			return new \WP_Error( 'gg_booking_not_found', __( 'Booking not found for this session.', 'gather-grove-booking' ), [ 'status' => 404 ] );
+		}
+
+		return rest_ensure_response( \GatherGrove\Booking\Services\LateCancelMoney::preview( $booking_id ) );
 	}
 
 	/**

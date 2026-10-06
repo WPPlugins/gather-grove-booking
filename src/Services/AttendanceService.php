@@ -54,13 +54,20 @@ final class AttendanceService {
 	 * Those are reporting states owned by other paths; widening this fix into
 	 * them would change behaviour well beyond the seam it closes.
 	 *
-	 * @param int    $booking_id  Booking whose attendance was just marked.
-	 * @param string $status      The attendance status now recorded.
-	 * @param int    $actor_id    WP user ID of the staff member, or 0.
+	 * A late cancel marked by staff can move money (rule 187): `$money` is
+	 * the staff prompt's answer — `money` ('terms' default | 'none' | 'full')
+	 * and `refund_to` ('credit' | 'card' | absent = the terms' method).
+	 * LateCancelMoney::staff_opts() turns anything a user without
+	 * `gg_manage_bookings` sends into "per refund terms".
+	 *
+	 * @param int                  $booking_id  Booking whose attendance was just marked.
+	 * @param string               $status      The attendance status now recorded.
+	 * @param int                  $actor_id    WP user ID of the staff member, or 0.
+	 * @param array<string, mixed> $money       {money?:string, refund_to?:string} — late cancels only.
 	 *
 	 * @return bool  True when the booking is in agreement with the roster.
 	 */
-	public static function sync_booking_lifecycle( int $booking_id, string $status, int $actor_id = 0 ): bool {
+	public static function sync_booking_lifecycle( int $booking_id, string $status, int $actor_id = 0, array $money = [] ): bool {
 		if ( $booking_id <= 0 ) {
 			return false;
 		}
@@ -79,7 +86,12 @@ final class AttendanceService {
 			$ok = $service->late_cancel_booking(
 				$booking_id,
 				__( 'Marked as a late cancel from the attendance roster.', 'gather-grove-booking' ),
-				$actor_id
+				$actor_id,
+				true,
+				LateCancelMoney::staff_opts(
+					(string) ( $money['money'] ?? LateCancelMoney::TERMS ),
+					isset( $money['refund_to'] ) ? (string) $money['refund_to'] : null
+				)
 			);
 
 			if ( ! $ok ) {

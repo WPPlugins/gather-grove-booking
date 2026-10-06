@@ -461,6 +461,7 @@ final class Installer {
 				new_clients_only TINYINT(1) NOT NULL DEFAULT 0,
 				min_quantity SMALLINT UNSIGNED NOT NULL DEFAULT 1,
 				seats_per_use SMALLINT UNSIGNED NULL,
+				pack_scope VARCHAR(8) NULL,
 				applies_to_renewals TINYINT(1) NOT NULL DEFAULT 0,
 				per_client_period VARCHAR(10) NOT NULL DEFAULT 'lifetime',
 				birthday_month_only TINYINT(1) NOT NULL DEFAULT 0,
@@ -1054,6 +1055,43 @@ final class Installer {
 				PRIMARY KEY  (id),
 				UNIQUE KEY service_instructor (service_id,instructor_id),
 				KEY instructor_id (instructor_id)
+			) ENGINE=InnoDB {$charset_collate};"
+		);
+
+		// -----------------------------------------------------------------------
+		// {prefix}gg_course_claims — a guest's free course claim waiting for
+		// the email confirmation (rule 186, Payments\CourseFreeClaim). The code
+		// is HELD while it waits (redemption_id, hold reason 'claim'); the
+		// account and the access are made only when the emailed link is
+		// confirmed. token_hash is an HMAC of the link's secret — the secret
+		// itself is never stored. status ∈ pending | confirming | confirmed |
+		// expired | refused. Rows are kept (audit trail).
+		// -----------------------------------------------------------------------
+		dbDelta(
+			"CREATE TABLE " . DbTables::course_claims() . " (
+				id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+				token_hash CHAR(64) NOT NULL,
+				email VARCHAR(200) NOT NULL DEFAULT '',
+				name VARCHAR(200) NOT NULL DEFAULT '',
+				consent TINYINT(1) NULL,
+				package_id BIGINT UNSIGNED NOT NULL,
+				course_id BIGINT UNSIGNED NOT NULL DEFAULT 0,
+				promo_id BIGINT UNSIGNED NOT NULL,
+				code VARCHAR(64) NOT NULL DEFAULT '',
+				redemption_id BIGINT UNSIGNED NULL,
+				status VARCHAR(12) NOT NULL DEFAULT 'pending',
+				client_id BIGINT UNSIGNED NULL,
+				client_package_id BIGINT UNSIGNED NULL,
+				sends SMALLINT UNSIGNED NOT NULL DEFAULT 1,
+				created_at DATETIME NOT NULL,
+				expires_at DATETIME NOT NULL,
+				locked_at DATETIME NULL,
+				confirmed_at DATETIME NULL,
+				closed_at DATETIME NULL,
+				PRIMARY KEY  (id),
+				UNIQUE KEY token_hash (token_hash),
+				KEY email (email),
+				KEY status_expires (status,expires_at)
 			) ENGINE=InnoDB {$charset_collate};"
 		);
 	}

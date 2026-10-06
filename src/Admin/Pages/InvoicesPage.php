@@ -882,6 +882,10 @@ final class InvoicesPage {
 			wp_send_json_error( [ 'message' => $result->get_error_message() ] );
 		}
 
+		// Rule 187: the client is told the bill is void (one email — unless
+		// voiding released added seats, whose own email already said so).
+		\GatherGrove\Booking\Services\AccountNotice::invoice_voided( $invoice_id );
+
 		wp_send_json_success( [ 'message' => __( 'Invoice status updated.', 'gather-grove-booking' ) ] );
 	}
 

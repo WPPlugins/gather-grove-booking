@@ -231,6 +231,11 @@ final class BookingMessages implements ManageableMessages {
 				];
 			case 'monthly_instructor_report':
 			case 'reminder':
+			case 'booking_late_cancelled':
+			case 'refund_issued':
+			case 'credit_adjusted':
+			case 'sessions_adjusted':
+			case 'invoice_voided':
 				return [
 					'label' => __( 'Its other settings are in Booking → Settings → Notifications.', 'gather-grove-booking' ),
 					'url'   => admin_url( 'admin.php?page=gg-booking-settings&tab=notifications' ),

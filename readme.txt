@@ -4,7 +4,7 @@ Tags: class booking, yoga, studio, appointments, elementor
 Requires at least: 6.9
 Tested up to: 7.1
 Requires PHP: 8.2
-Stable tag: 1.231.1
+Stable tag: 1.233.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -145,6 +145,15 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 6. Settings — currency, timezone, formats and page URLs, plus the Booking, Notifications, Brand, Email, Payments and Integrations tabs.
 
 == Changelog ==
+
+= 1.233.0 =
+* New: when staff mark a late cancel, they choose what happens to the money (per refund terms, no refund, or full refund), shown with the real amounts; the choice is logged.
+* New: clients get an email for every money or booking change staff make on their account (refunds, credit and session adjustments, late cancels, voided invoices), each switchable under Settings, Notifications.
+* Fix: Remove from Session with refund the card ticked could pay the client back twice.
+
+= 1.232.0 =
+* Changed: existing 100-percent-off promo codes now cover 1 seat per use (a notice lists them with a Make Unlimited again button); partial discounts are unchanged.
+* New: an On packs setting on each promo code — discount one pack (default for new codes) or every pack in the order.
 
 = 1.231.1 =
 * Tweak: clearer wording in the promo code "Seats per use" help text.

@@ -51,6 +51,8 @@ final class PromoCodesPage {
 		add_action( 'admin_post_' . self::DISMISS_ACTION, [ $this, 'handle_dismiss_narrowed' ] );
 		// The "these codes discount every seat" notice (Seats per use).
 		( new PromoSeatsNotice() )->register_hooks();
+		// "These free codes now cover 1 seat per use" (Rob's decision 1).
+		( new PromoFreeSeatsNotice() )->register_hooks();
 	}
 
 	/**
@@ -115,6 +117,7 @@ final class PromoCodesPage {
 
 		$this->render_widened_banner();
 		$this->render_narrowed_notice( $all_items, $now );
+		PromoFreeSeatsNotice::render( $all_items );
 		PromoSeatsNotice::render( $all_items, $now );
 
 		Ui::card_open( '', '', '', 'gg-booking-card--table' );
@@ -125,6 +128,7 @@ final class PromoCodesPage {
 			__( 'Restrictions', 'gather-grove-booking' ),
 			__( 'Eligibility', 'gather-grove-booking' ),
 			__( 'Seats per use', 'gather-grove-booking' ),
+			__( 'On packs', 'gather-grove-booking' ),
 			__( 'Uses', 'gather-grove-booking' ),
 			__( 'Expires', 'gather-grove-booking' ),
 			__( 'Status', 'gather-grove-booking' ),
@@ -148,6 +152,7 @@ final class PromoCodesPage {
 			echo '</td>';
 
 			echo '<td>' . esc_html( PromoSeatsNotice::cell( $item ) ) . '</td>';
+			echo '<td>' . esc_html( self::pack_scope_cell( $item ) ) . '</td>';
 			echo '<td class="gg-booking-table__num">' . esc_html( self::uses_cell( $item ) ) . '</td>';
 			echo '<td>' . esc_html( $this->date_cell( (string) ( $item->expires_at ?? '' ) ) ) . '</td>';
 
@@ -408,6 +413,15 @@ final class PromoCodesPage {
 			Ui::badge( __( 'Birthday month only', 'gather-grove-booking' ), 'accent' );
 		}
 		echo '</div>';
+	}
+
+	/**
+	 * The "On packs" column: "One pack" or "Every pack" (rule 185).
+	 */
+	public static function pack_scope_cell( object $item ): string {
+		return PromoCode::PACK_SCOPE_ALL === PromoCode::pack_scope( $item )
+			? __( 'Every pack', 'gather-grove-booking' )
+			: __( 'One pack', 'gather-grove-booking' );
 	}
 
 	/**
@@ -737,6 +751,8 @@ final class PromoCodesPage {
 		$seats_cap        = $is_edit ? PromoCode::seats_cap( $promo ) : 1;
 		$seats_mode       = null === $seats_cap ? 'unlimited' : ( 1 === $seats_cap ? 'one' : 'number' );
 		$seats_number     = null !== $seats_cap && $seats_cap > 1 ? $seats_cap : 2;
+		// On packs: a new code discounts one pack of a multi-pack order.
+		$pack_scope       = $is_edit ? PromoCode::pack_scope( $promo ) : PromoCode::PACK_SCOPE_ONE;
 		$expires_at       = $is_edit && ! empty( $promo->expires_at )
 			? gmdate( 'Y-m-d', strtotime( $promo->expires_at ) )
 			: '';
@@ -1008,7 +1024,19 @@ final class PromoCodesPage {
 		echo '<input type="number" name="seats_number" id="gg-booking-promo-seats-number" value="' . esc_attr( (string) $seats_number ) . '" min="2" max="' . esc_attr( (string) PromoCode::SEATS_PER_USE_MAX ) . '" step="1" class="small-text" aria-label="' . esc_attr__( 'Seats per use', 'gather-grove-booking' ) . '"> ' . esc_html__( 'seats', 'gather-grove-booking' ) . '</label>';
 		echo '<label style="display:block;margin:0 0 4px;"><input type="radio" name="seats_mode" value="unlimited"' . checked( $seats_mode, 'unlimited', false ) . '> ' . esc_html__( 'Unlimited — every seat in the order', 'gather-grove-booking' ) . '</label>';
 		echo '</fieldset>';
-		echo '<p class="description">' . esc_html__( 'How many seats one use of the code discounts: the seats in a group booking or a booking with guests, the members in a family order, seats added to a booking, or the sessions in a multi-session pack. Seats past this pay full price — the code still works, and checkout shows "Code covers 1 of 3 seats". A full-discount code with 1 seat lets one person in free, not their whole group. A group discount ("2 or more") needs at least that many.', 'gather-grove-booking' ) . '</p>';
+		echo '<p class="description">' . esc_html__( 'How many seats one use of the code discounts: the seats in a group booking or a booking with guests, the members in a family order, or seats added to a booking. Seats past this pay full price — the code still works, and checkout shows "Code covers 1 of 3 seats". A full-discount code with 1 seat lets one person in free, not their whole group. A group discount ("2 or more") needs at least that many.', 'gather-grove-booking' ) . '</p>';
+		echo '</td>';
+		echo '</tr>';
+
+		// On packs: how many packs of a multi-pack order ONE use discounts.
+		echo '<tr id="gg-promo-packs-row">';
+		echo '<th scope="row">' . esc_html__( 'On packs', 'gather-grove-booking' ) . '</th>';
+		echo '<td><fieldset>';
+		echo '<legend class="screen-reader-text">' . esc_html__( 'On packs', 'gather-grove-booking' ) . '</legend>';
+		echo '<label style="display:block;margin:0 0 4px;"><input type="radio" name="pack_scope" value="' . esc_attr( PromoCode::PACK_SCOPE_ONE ) . '"' . checked( $pack_scope, PromoCode::PACK_SCOPE_ONE, false ) . '> ' . esc_html__( 'One pack (recommended)', 'gather-grove-booking' ) . '</label>';
+		echo '<label style="display:block;margin:0 0 4px;"><input type="radio" name="pack_scope" value="' . esc_attr( PromoCode::PACK_SCOPE_ALL ) . '"' . checked( $pack_scope, PromoCode::PACK_SCOPE_ALL, false ) . '> ' . esc_html__( 'Every pack in the order', 'gather-grove-booking' ) . '</label>';
+		echo '</fieldset>';
+		echo '<p class="description">' . esc_html__( 'When someone buys more than one of a pack in a single order — a pack where they choose how many, or several bought for someone else — how many of them one use of this code discounts. The rest pay full price, and checkout shows "Code covers 1 of 3 packs". A group discount covers every pack.', 'gather-grove-booking' ) . '</p>';
 		echo '</td>';
 		echo '</tr>';
 
@@ -1092,6 +1120,9 @@ final class PromoCodesPage {
 				var one   = document.querySelector('input[name="seats_mode"][value="one"]');
 				var unl   = document.querySelector('input[name="seats_mode"][value="unlimited"]');
 				if ( group && one && one.checked && unl ) { unl.checked = true; }
+				var onePack = document.querySelector('input[name="pack_scope"][value="one"]');
+				var allPack = document.querySelector('input[name="pack_scope"][value="all"]');
+				if ( group && onePack && onePack.checked && allPack ) { allPack.checked = true; }
 			}
 			typeSel.addEventListener('change', seatsForGroup);
 			var minQtyEl = document.getElementById('gg-booking-promo-min-quantity');
@@ -1269,6 +1300,13 @@ final class PromoCodesPage {
 		if ( 'number' === $seats_mode && null === $seats_per_use ) {
 			wp_send_json_error( [ 'message' => __( 'Enter how many seats one use covers, or choose Unlimited.', 'gather-grove-booking' ) ] );
 		}
+		// On packs: 'one' or 'all'. Like seats, a form without the choice
+		// leaves the code's packs alone.
+		$pack_posted = isset( $_POST['pack_scope'] );
+		$pack_scope  = PromoCode::sanitize_pack_scope( sanitize_key( wp_unslash( $_POST['pack_scope'] ?? '' ) ) );
+		if ( $pack_posted && null === $pack_scope ) {
+			wp_send_json_error( [ 'message' => __( 'Choose how many packs one use of the code discounts.', 'gather-grove-booking' ) ] );
+		}
 		// Renewal flag only makes sense where a membership checkout can occur.
 		$applies_to_renewals = isset( $_POST['applies_to_renewals'] )
 			&& null !== $applies_to && PromoCode::can_discount_renewals( $applies_to ) ? 1 : 0;
@@ -1307,6 +1345,14 @@ final class PromoCodesPage {
 					$seats_floor
 				),
 			] );
+		}
+
+		// A group discount covers the whole order of packs too.
+		if ( $pack_posted && PromoCode::PACK_SCOPE_ONE === $pack_scope
+			&& PromoCode::is_group_discount( [ 'type' => $type, 'min_quantity' => $min_quantity ] )
+			&& PromoCode::applies_to_context( $applies_to, 'packages' )
+		) {
+			wp_send_json_error( [ 'message' => __( 'This is a group discount, so it must cover every pack in the order. Choose "Every pack in the order" under On packs.', 'gather-grove-booking' ) ] );
 		}
 
 		// Convert expires_at date to UTC datetime.
@@ -1357,6 +1403,7 @@ final class PromoCodesPage {
 			'birthday_month_only' => $birthday_month_only,
 			'min_quantity'        => $min_quantity,
 			'seats_per_use'       => $seats_per_use,
+			'pack_scope'          => $pack_scope,
 			'applies_to_renewals' => $applies_to_renewals,
 			'tiers'               => $is_tiered ? $tiers : null,
 			'expires_at'       => $expires_utc,
@@ -1366,6 +1413,9 @@ final class PromoCodesPage {
 
 		if ( ! $seats_posted ) {
 			unset( $data['seats_per_use'] );
+		}
+		if ( ! $pack_posted ) {
+			unset( $data['pack_scope'] );
 		}
 
 		if ( $promo_id > 0 ) {

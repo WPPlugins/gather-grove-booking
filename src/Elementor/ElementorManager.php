@@ -571,6 +571,16 @@ final class ElementorManager {
 			true
 		);
 
+		// Late-cancel "what happens to the money?" prompt (rule 187) — the
+		// instructor dashboard roster declares it; the admin registers its own.
+		wp_register_script(
+			'gather-grove-late-cancel-money',
+			GATHER_GROVE_PLUGIN_URL . 'assets/js/gg-booking-late-cancel-money.js',
+			[],
+			GATHER_GROVE_VERSION,
+			true
+		);
+
 		wp_register_script(
 			'gather-grove-booking-core',
 			GATHER_GROVE_PLUGIN_URL . 'assets/js/gather-grove-booking-core.js',
@@ -947,6 +957,8 @@ final class ElementorManager {
 					'refundChoiceCard'     => __( 'A refund to my card', 'gather-grove-booking' ),
 					'refundChoiceConfirm'  => __( 'Cancel booking', 'gather-grove-booking' ),
 					'refundChoiceKeep'     => __( 'Keep it', 'gather-grove-booking' ),
+					// Staff late-cancel money prompt (rule 187) — textContent, plain __().
+					'lateMoney'            => \GatherGrove\Booking\Services\LateCancelMoney::i18n(),
 					'saving'               => esc_html__( 'Saving…', 'gather-grove-booking' ),
 					'saveProfile'          => esc_html__( 'Save Profile', 'gather-grove-booking' ),
 					'profileSaved'         => esc_html__( 'Profile saved!', 'gather-grove-booking' ),

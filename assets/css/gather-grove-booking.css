@@ -4751,6 +4751,13 @@ body.gg-modal-lock {
 	color: var( --gg-color-accent );
 }
 
+/* What a staff late cancel did with the money (rule 187). */
+.gg-booking-roster-row__note {
+	grid-column: 1 / -1;
+	font-size: 0.85em;
+	color: var( --gg-color-text-muted, var( --gg-color-text ) );
+}
+
 .gg-booking-roster-row__actions {
 	/* Mobile: buttons stack vertically in the right column, spanning both
 	   rows (alongside the name + status stack). align-items:stretch gives a

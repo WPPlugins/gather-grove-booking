@@ -236,11 +236,13 @@ final class CancellationRefund {
 	 *                            = all of it; a late cancel under a late-cancel
 	 *                            fee returns (100 − fee) / 100 and the booking
 	 *                            is marked `partially_refunded`.
+	 * @param array  $meta        Extra ledger meta (rule 187: a staff late
+	 *                            cancel's `late_cancel_money` + `chosen_by`).
 	 *
 	 * @return array{status:string, amount:float, destination:string, message:string}
 	 *         status: 'refunded' | 'credited' | 'none' | 'error'.
 	 */
-	public static function refund( object $booking, string $destination, string $reason, float $fraction = 1.0 ): array {
+	public static function refund( object $booking, string $destination, string $reason, float $fraction = 1.0, array $meta = [] ): array {
 		global $wpdb;
 
 		$booking_id = (int) ( $booking->id ?? 0 );
@@ -292,7 +294,7 @@ final class CancellationRefund {
 			return $none;
 		}
 
-		$ledger_meta = $is_invoice ? [ 'invoice_id' => (int) $txn->invoice_id, 'source' => 'cancel_refund' ] : [];
+		$ledger_meta = array_merge( $meta, $is_invoice ? [ 'invoice_id' => (int) $txn->invoice_id, 'source' => 'cancel_refund' ] : [] );
 
 		if ( self::TO_CREDIT === $destination && $payer_id > 0 ) {
 			$credited = BalanceService::credit(

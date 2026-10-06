@@ -24,6 +24,8 @@ final class NotificationSettings {
 
 	private const OPTIN_SECTION_ID = 'gg_notifications_checkout_optin';
 
+	private const ACCOUNT_SECTION_ID = 'gg_notifications_account_updates';
+
 	/**
 	 * Registers the admin_init hook. Called by Admin::boot_settings().
 	 */
@@ -133,7 +135,46 @@ final class NotificationSettings {
 			self::OPTIN_SECTION_ID
 		);
 
+		// Account updates (rule 187): one switch per email, all on.
+		add_settings_section(
+			self::ACCOUNT_SECTION_ID,
+			esc_html__( 'Account update emails', 'gather-grove-booking' ),
+			[ $this, 'render_account_section' ],
+			self::PAGE_SLUG
+		);
+
+		add_settings_field(
+			'account_updates',
+			esc_html__( 'Email clients when', 'gather-grove-booking' ),
+			[ $this, 'render_account_updates_field' ],
+			self::PAGE_SLUG,
+			self::ACCOUNT_SECTION_ID
+		);
+
 		
+	}
+
+	public function render_account_section(): void {
+		echo '<p>' . esc_html__( 'Clients get one short email whenever something changes on their account: money comes back, credit or sessions are added or taken away, or a bill is voided. These are account notices, not newsletters, so they are sent even to people who opted out of news.', 'gather-grove-booking' ) . '</p>';
+	}
+
+	public function render_account_updates_field(): void {
+		$options = $this->get_options();
+
+		// The hidden marker tells sanitize_options() this form carried the
+		// checkboxes, so an unticked box saves as off — and a save from
+		// anywhere else leaves them alone.
+		printf( '<input type="hidden" name="%s" value="1" />', esc_attr( self::OPTION_NAME . '[account_updates_present]' ) );
+		foreach ( \GatherGrove\Booking\Services\AccountNotice::switch_labels() as $id => $label ) {
+			$on = ! isset( $options[ $id ] ) || '0' !== (string) $options[ $id ];
+			printf(
+				'<label style="display:block;margin:0 0 6px;"><input type="checkbox" id="%1$s" name="%2$s" value="1"%3$s /> %4$s</label>',
+				esc_attr( 'gg_' . $id ),
+				esc_attr( self::OPTION_NAME . '[' . $id . ']' ),
+				checked( $on, true, false ),
+				esc_html( $label )
+			);
+		}
 	}
 
 	public function render_optin_section(): void {
@@ -343,6 +384,19 @@ final class NotificationSettings {
 		} elseif ( isset( $stored['monthly_instructor_report'] ) ) {
 			$clean['monthly_instructor_report'] = '0' === (string) $stored['monthly_instructor_report'] ? '0' : '1';
 		}
+		// Account updates (rule 187). Default ON, same `_present` contract;
+		// an explicit '1' / '0' (AutomationSwitch, Pulse → Messages) wins
+		// when the form marker is absent.
+		foreach ( array_keys( \GatherGrove\Booking\Services\AccountNotice::switch_labels() ) as $id ) {
+			if ( ! empty( $input['account_updates_present'] ) ) {
+				$clean[ $id ] = ! empty( $input[ $id ] ) ? '1' : '0';
+			} elseif ( isset( $input[ $id ] ) ) {
+				$clean[ $id ] = ! empty( $input[ $id ] ) && '0' !== (string) $input[ $id ] ? '1' : '0';
+			} elseif ( isset( $stored[ $id ] ) ) {
+				$clean[ $id ] = '0' === (string) $stored[ $id ] ? '0' : '1';
+			}
+		}
+
 		if ( array_key_exists( 'monthly_instructor_report_recipients', $input ) ) {
 			$clean['monthly_instructor_report_recipients'] = $this->sanitize_email_list( (string) $input['monthly_instructor_report_recipients'] );
 		} elseif ( isset( $stored['monthly_instructor_report_recipients'] ) ) {

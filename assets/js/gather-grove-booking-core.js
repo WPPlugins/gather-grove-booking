@@ -2391,6 +2391,45 @@
 		statusEl.textContent = ATTENDANCE_LABELS[ status ] || ATTENDANCE_LABELS[''];
 	}
 
+	/**
+	 * Late cancel on the roster (rule 187): staff who may move money (the
+	 * roster carries data-late-money) are asked what happens to it first.
+	 * Resolves {} (nothing to ask), {late_money, refund_to}, or null when
+	 * they backed out.
+	 */
+	function askRosterLateMoney( btn ) {
+		var chooser = window.gatherGroveBooking && window.gatherGroveBooking.lateCancelMoney;
+		var roster  = btn.closest( '[data-late-money]' );
+		if ( 'late_cancel' !== btn.dataset.status || ! roster || ! chooser ) {
+			return Promise.resolve( {} );
+		}
+		var url = config.restUrl + 'instructor/sessions/' + encodeURIComponent( btn.dataset.sessionId )
+			+ '/late-cancel-preview?booking_id=' + encodeURIComponent( btn.dataset.bookingId );
+		return fetch( url, {
+			credentials: 'same-origin',
+			headers: { 'X-WP-Nonce': config.nonce }
+		} )
+			.then( function ( r ) { return r.ok ? r.json() : {}; } )
+			.catch( function () { return {}; } )
+			.then( function ( preview ) {
+				return chooser.choose( preview || {}, config.i18n && config.i18n.lateMoney );
+			} );
+	}
+
+	/** Shows what a late cancel did with the money under the roster row. */
+	function showRosterNote( row, message ) {
+		if ( ! row || ! message ) {
+			return;
+		}
+		var note = row.querySelector( '.gg-booking-roster-row__note' );
+		if ( ! note ) {
+			note = document.createElement( 'span' );
+			note.className = 'gg-booking-roster-row__note';
+			row.appendChild( note );
+		}
+		note.textContent = message;
+	}
+
 	function bindInstructorRosterCheckIn() {
 		document.querySelectorAll( '[data-check-in]' ).forEach( function ( btn ) {
 			btn.addEventListener( 'click', function () {
@@ -2405,36 +2444,42 @@
 				var siblingBtns   = row ? row.querySelectorAll( '[data-check-in]' ) : [];
 				var originalLabel = btn.textContent;
 
-				siblingBtns.forEach( function ( b ) { b.disabled = true; } );
-				btn.textContent = ( config.i18n && config.i18n.saving ) || 'Saving…';
+				askRosterLateMoney( btn ).then( function ( extra ) {
+					if ( null === extra ) {
+						return;
+					}
+					siblingBtns.forEach( function ( b ) { b.disabled = true; } );
+					btn.textContent = ( config.i18n && config.i18n.saving ) || 'Saving…';
 
-				fetch( config.restUrl + 'instructor/sessions/' + encodeURIComponent( sessionId ) + '/check-in', {
-					method: 'POST',
-					credentials: 'same-origin',
-					headers: {
-						'Content-Type': 'application/json',
-						'X-WP-Nonce': config.nonce
-					},
-					body: JSON.stringify( { booking_id: parseInt( bookingId, 10 ), status: status } )
-				} )
-					.then( function ( r ) { return r.json().then( function ( data ) { return { ok: r.ok, data: data }; } ); } )
-					.then( function ( res ) {
-						if ( res.ok && res.data && res.data.success ) {
-							applyAttendanceStatus( row, res.data.status || status );
-						} else {
-							var msg = ( res.data && ( res.data.message || ( res.data.data && res.data.data.message ) ) )
-								|| ( config.i18n && config.i18n.profileError )
-								|| 'Check-in failed.';
-							window.alert( msg );
-						}
+					return fetch( config.restUrl + 'instructor/sessions/' + encodeURIComponent( sessionId ) + '/check-in', {
+						method: 'POST',
+						credentials: 'same-origin',
+						headers: {
+							'Content-Type': 'application/json',
+							'X-WP-Nonce': config.nonce
+						},
+						body: JSON.stringify( Object.assign( { booking_id: parseInt( bookingId, 10 ), status: status }, extra ) )
 					} )
-					.catch( function () {
-						window.alert( ( config.i18n && config.i18n.profileError ) || 'Check-in failed.' );
-					} )
-					.then( function () {
-						siblingBtns.forEach( function ( b ) { b.disabled = false; } );
-						btn.textContent = originalLabel;
-					} );
+						.then( function ( r ) { return r.json().then( function ( data ) { return { ok: r.ok, data: data }; } ); } )
+						.then( function ( res ) {
+							if ( res.ok && res.data && res.data.success ) {
+								applyAttendanceStatus( row, res.data.status || status );
+								showRosterNote( row, res.data.message );
+							} else {
+								var msg = ( res.data && ( res.data.message || ( res.data.data && res.data.data.message ) ) )
+									|| ( config.i18n && config.i18n.profileError )
+									|| 'Check-in failed.';
+								window.alert( msg );
+							}
+						} )
+						.catch( function () {
+							window.alert( ( config.i18n && config.i18n.profileError ) || 'Check-in failed.' );
+						} )
+						.then( function () {
+							siblingBtns.forEach( function ( b ) { b.disabled = false; } );
+							btn.textContent = originalLabel;
+						} );
+				} );
 			} );
 		} );
 	}
@@ -2926,29 +2971,35 @@
 		var siblingBtns = row ? row.querySelectorAll( '[data-check-in]' ) : [];
 		var original    = btn.textContent;
 
-		siblingBtns.forEach( function ( b ) { b.disabled = true; } );
-		btn.textContent = ( config.i18n && config.i18n.saving ) || 'Saving…';
+		askRosterLateMoney( btn ).then( function ( extra ) {
+			if ( null === extra ) {
+				return;
+			}
+			siblingBtns.forEach( function ( b ) { b.disabled = true; } );
+			btn.textContent = ( config.i18n && config.i18n.saving ) || 'Saving…';
 
-		fetch( config.restUrl + 'instructor/sessions/' + encodeURIComponent( sessionId ) + '/check-in', {
-			method: 'POST',
-			credentials: 'same-origin',
-			headers: {
-				'Content-Type': 'application/json',
-				'X-WP-Nonce': config.nonce
-			},
-			body: JSON.stringify( { booking_id: parseInt( bookingId, 10 ), status: status } )
-		} )
-			.then( function ( r ) { return r.json().then( function ( d ) { return { ok: r.ok, data: d }; } ); } )
-			.then( function ( res ) {
-				if ( res.ok && res.data && res.data.success ) {
-					applyAttendanceStatus( row, res.data.status || status );
-				}
+			return fetch( config.restUrl + 'instructor/sessions/' + encodeURIComponent( sessionId ) + '/check-in', {
+				method: 'POST',
+				credentials: 'same-origin',
+				headers: {
+					'Content-Type': 'application/json',
+					'X-WP-Nonce': config.nonce
+				},
+				body: JSON.stringify( Object.assign( { booking_id: parseInt( bookingId, 10 ), status: status }, extra ) )
 			} )
-			.catch( function () {} )
-			.then( function () {
-				siblingBtns.forEach( function ( b ) { b.disabled = false; } );
-				btn.textContent = original;
-			} );
+				.then( function ( r ) { return r.json().then( function ( d ) { return { ok: r.ok, data: d }; } ); } )
+				.then( function ( res ) {
+					if ( res.ok && res.data && res.data.success ) {
+						applyAttendanceStatus( row, res.data.status || status );
+						showRosterNote( row, res.data.message );
+					}
+				} )
+				.catch( function () {} )
+				.then( function () {
+					siblingBtns.forEach( function ( b ) { b.disabled = false; } );
+					btn.textContent = original;
+				} );
+		} );
 	}
 
 	// -----------------------------------------------------------------------

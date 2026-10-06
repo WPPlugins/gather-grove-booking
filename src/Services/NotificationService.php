@@ -68,6 +68,10 @@ final class NotificationService {
 		add_action( 'gather_grove_booking_payment_confirmed', [ $this, 'on_booking_payment_confirmed' ], 10, 4 );
 		add_action( AppointmentReschedule::ACTION, [ $this, 'on_appointment_rescheduled' ], 10, 1 );
 		add_action( 'gather_grove_booking_cancelled',  [ $this, 'on_booking_cancelled'  ], 10, 2 );
+		// Rule 187: a late cancel gets its own one email (what happened to
+		// the money); a Stripe-dashboard refund tells the client too.
+		add_action( 'gather_grove_booking_late_cancelled', [ $this, 'on_booking_late_cancelled' ], 10, 2 );
+		add_action( 'gather_grove_booking_refunded_via_webhook', [ $this, 'on_booking_refunded_via_webhook' ], 10, 2 );
 		// Every other way of paying already receipts the payer; paying an
 		// invoice sent nothing at all until 1.90.0. The hook was fired from
 		// InvoiceService all along — it simply had no listener.
@@ -636,6 +640,14 @@ final class NotificationService {
 			return;
 		}
 
+		// A flow that sends its own account email says so here — a guest's
+		// confirmed free course claim (rule 186): the confirmation email WAS
+		// the welcome, and the landing page offers the set-password link, so
+		// the buyer gets one email in all.
+		if ( ! apply_filters( 'gather_grove_booking_send_guest_welcome', true, $user_id, $context ) ) {
+			return;
+		}
+
 		// Only send to genuinely new users — the action only fires from
 		// get_or_create_client_by_email's create branch, but a 60-second
 		// safety guard against any future caller that might re-fire the
@@ -767,6 +779,51 @@ final class NotificationService {
 			return;
 		}
 		( new BookingCancelledEmail( $booking_id, $reason ) )->send();
+	}
+
+	/**
+	 * Fires on gather_grove_booking_late_cancelled (rule 156 + 187).
+	 *
+	 * One email per late cancel saying what happened to the money (the
+	 * terms' fee, a staff full refund, nothing). Seats cascaded with a
+	 * parent fire the same action under the suppress transient — the
+	 * parent's email covers them — and so does an admin removal with
+	 * "email the client" unticked.
+	 */
+	public function on_booking_late_cancelled( int $booking_id, string $reason = '' ): void {
+		$suppress_key = 'gather_grove_suppress_cancel_' . $booking_id;
+		if ( get_transient( $suppress_key ) ) {
+			delete_transient( $suppress_key );
+			return;
+		}
+		AccountNotice::late_cancelled( $booking_id, BookingService::late_outcome( $booking_id ) );
+	}
+
+	/**
+	 * Fires on gather_grove_booking_refunded_via_webhook — a refund made in
+	 * the Stripe dashboard (rule 187). Refunds Booking makes itself are
+	 * already on the ledger, so the webhook writes nothing new ($written 0)
+	 * and no second email goes out.
+	 */
+	public function on_booking_refunded_via_webhook( int $booking_id, float $written = 0.0 ): void {
+		if ( $written <= 0 ) {
+			return;
+		}
+		$ctx = AccountNotice::booking_context( $booking_id );
+		if ( null === $ctx ) {
+			return;
+		}
+		AccountNotice::refund_issued(
+			$ctx['client_id'],
+			[
+				'for'          => trim( $ctx['class_name'] . ' — ' . $ctx['date'], ' —' ),
+				'card'         => $written,
+				'related_type' => 'booking',
+				'related_id'   => $booking_id,
+				'class_id'     => $ctx['class_id'],
+				'to_email'     => $ctx['guest_email'],
+			]
+		);
 	}
 
 	/**
@@ -1274,63 +1331,14 @@ final class NotificationService {
 	 * @param int $user_id           WP user ID.
 	 */
 	public function send_membership_cancelled( int $client_package_id, int $user_id ): void {
-		$user = get_user_by( 'id', $user_id );
-		if ( ! $user ) {
-			return;
+		// Rule 187: the branded account notice (listed in Pulse → Messages as
+		// `membership_cancelled`), no longer a bare plain-text wp_mail.
+		if ( AccountNotice::membership_cancelled( $client_package_id, $user_id ) ) {
+			Logger::info( 'Membership cancellation email sent', [
+				'user_id'           => $user_id,
+				'client_package_id' => $client_package_id,
+			] );
 		}
-
-		global $wpdb;
-		$cp = $wpdb->get_row(
-			$wpdb->prepare(
-				"SELECT cp.*, p.post_title AS package_name
-				 FROM %i cp
-				 INNER JOIN {$wpdb->posts} p ON cp.package_id = p.ID
-				 WHERE cp.id = %d",
-				DbTables::client_packages(),
-				$client_package_id
-			)
-		);
-
-		if ( ! $cp ) {
-			return;
-		}
-
-		$subject = sprintf(
-			/* translators: %s: membership name */
-			__( 'Your %s membership has been cancelled', 'gather-grove-booking' ),
-			$cp->package_name
-		);
-
-		$body = sprintf(
-			/* translators: 1: user name, 2: membership name */
-			__( "Hi %1\$s,\n\nYour %2\$s membership has been cancelled.\n\nIf you have any questions, please contact us.\n\nThank you.", 'gather-grove-booking' ),
-			$user->display_name,
-			$cp->package_name
-		);
-
-		if ( DemoMode::should_block_gg_mail( [ 'to' => $user->user_email, 'subject' => $subject ] ) ) {
-			return;
-		}
-
-		MailThrottle::dispatch(
-			[
-				'to'      => $user->user_email,
-				'subject' => $subject,
-				'message' => nl2br( esc_html( $body ) ),
-				'headers' => [ 'Content-Type: text/html; charset=UTF-8' ],
-			],
-			[
-				'notification_type' => 'membership_cancelled',
-				'related_id'        => $client_package_id,
-				'related_type'      => 'client_package',
-				'recipient_user_id' => $user_id,
-			]
-		);
-
-		Logger::info( 'Membership cancellation email sent', [
-			'user_id'            => $user_id,
-			'client_package_id'  => $client_package_id,
-		] );
 	}
 
 	/**

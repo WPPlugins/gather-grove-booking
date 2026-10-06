@@ -441,6 +441,9 @@ final class AddSeatsInvoice {
 				$expired ? \GatherGrove\Booking\Notifications\SeatsReleasedEmail::REASON_EXPIRED : \GatherGrove\Booking\Notifications\SeatsReleasedEmail::REASON_VOIDED,
 				$released_ids
 			) )->send();
+			// That email is the void's one email (rule 187): the Invoices
+			// screen's "invoice voided" notice stands down for it.
+			AccountNotice::mark_covered( 'invoice', $invoice_id );
 
 			self::note(
 				$parent_id,

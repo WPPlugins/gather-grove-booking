@@ -76,6 +76,12 @@ final class MessageCatalog {
 		'waiver_reminder',
 		'email_verification',
 		'monthly_instructor_report',
+		// Account updates (rule 187) — on by default.
+		'booking_late_cancelled',
+		'refund_issued',
+		'credit_adjusted',
+		'sessions_adjusted',
+		'invoice_voided',
 	];
 
 	/**
@@ -99,6 +105,7 @@ final class MessageCatalog {
 		'appointment_confirmed'        => 'bookings',
 		'appointment_rescheduled'      => 'bookings',
 		'booking_cancelled'            => 'bookings',
+		'booking_late_cancelled'       => 'bookings',
 		'booking_approval_request'     => 'bookings',
 		'booking_rejected'             => 'bookings',
 		'reminder'                     => 'bookings',
@@ -127,6 +134,7 @@ final class MessageCatalog {
 		'enrollment_approval_request'  => 'courses',
 		'enrollment_rejected'          => 'courses',
 		'instructor_enrollment'        => 'courses',
+		'course_free_claim'            => 'courses',
 		// Waitlist.
 		'waitlist_joined'              => 'waitlist',
 		'waitlist_notified'            => 'waitlist',
@@ -139,11 +147,16 @@ final class MessageCatalog {
 		'gift_card'                    => 'payments',
 		'course_balance_due'           => 'payments',
 		'course_balance_refunded'      => 'payments',
+		'refund_issued'                => 'payments',
+		'credit_adjusted'              => 'payments',
+		'invoice_voided'               => 'payments',
 		'monthly_instructor_report'    => 'payments',
 		// Memberships & passes.
 		'membership_requested'         => 'memberships',
 		'membership_approved'          => 'memberships',
 		'membership_rejected'          => 'memberships',
+		'membership_cancelled'         => 'memberships',
+		'sessions_adjusted'            => 'memberships',
 		'package_expiring_soon'        => 'memberships',
 		'membership_renewal_reminder'  => 'memberships',
 		'membership_grace_ending'      => 'memberships',

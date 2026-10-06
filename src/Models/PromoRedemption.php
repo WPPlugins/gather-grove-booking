@@ -41,6 +41,7 @@ final class PromoRedemption {
 	public const HOLD_AT_DOOR = 'at_door';  // Pay at the door / Venmo / Zelle / other (PayAtDoor::STATUS).
 	public const HOLD_CREDIT  = 'credit';   // Book now, pay later: studio credit went below zero.
 	public const HOLD_INVOICE = 'invoice';  // Invoiced membership (collection_method = send_invoice); invoiced added seats (rule 182).
+	public const HOLD_CLAIM   = 'claim';    // A guest's free course claim waiting for its email confirmation (rule 186).
 
 	/**
 	 * Inserts a redemption row.
@@ -93,6 +94,30 @@ final class PromoRedemption {
 		return (int) $wpdb->insert_id;
 	}
 
+
+	/**
+	 * Names the buyer and what they got on a row made before either existed —
+	 * a guest's free course claim is held by email alone, and the account
+	 * and the course access are made when the email is confirmed.
+	 */
+	public static function attach( int $id, int $client_id, int $client_package_id ): bool {
+		global $wpdb;
+
+		if ( $id <= 0 ) {
+			return false;
+		}
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- one row by id.
+		$affected = $wpdb->query(
+			$wpdb->prepare(
+				'UPDATE %i SET client_id = NULLIF( %d, 0 ), client_package_id = NULLIF( %d, 0 ) WHERE id = %d',
+				DbTables::promo_redemptions(),
+				max( 0, $client_id ),
+				max( 0, $client_package_id ),
+				$id
+			)
+		);
+		return false !== $affected;
+	}
 
 	/**
 	 * Counts a buyer's uses of a code — redeemed AND held (a code on an

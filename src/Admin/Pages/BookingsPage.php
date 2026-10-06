@@ -20,14 +20,12 @@ defined( 'ABSPATH' ) || exit;
 use GatherGrove\Booking\Admin\Settings\SettingsManager;
 use GatherGrove\Booking\Admin\Ui;
 use GatherGrove\Booking\Models\DbTables;
-use GatherGrove\Booking\Services\DemoMode;
 use GatherGrove\Booking\Services\PayAtDoor;
 use GatherGrove\Booking\Services\TransactionService;
 use GatherGrove\Booking\Utilities\BookingAmountDisplay;
 use GatherGrove\Booking\Utilities\CurrencyHelper;
 use GatherGrove\Booking\Utilities\DateTimeHelper;
 use GatherGrove\Booking\Utilities\Logger;
-use GatherGrove\Booking\Utilities\MailAddress;
 
 final class BookingsPage {
 
@@ -1715,61 +1713,31 @@ final class BookingsPage {
 			);
 		}
 
-		$user               = ! empty( $booking->wp_user_id ) ? get_userdata( (int) $booking->wp_user_id ) : null;
+		// One email for the whole action (rule 157 / 187): the refund notice
+		// says where the money went and whether the seat was released — the
+		// cancellation email above was suppressed for exactly this reason.
 		$card_refund_issued = ! empty( $refund_id );
-		if ( $user ) {
-			$subject = sprintf(
-				/* translators: %s: class name */
-				__( 'Your refund for %s has been processed', 'gather-grove-booking' ),
-				$booking->class_name
-			);
-
-			$greeting = sprintf(
-				/* translators: %s: client display name */
-				__( 'Hi %s,', 'gather-grove-booking' ),
-				$user->display_name
-			);
-
-			if ( $card_refund_issued ) {
-				$body_line = sprintf(
-					/* translators: 1: refund amount, 2: class name */
-					__( 'Your refund of $%1$s for %2$s has been processed and should appear on your original payment method within 5-10 business days.', 'gather-grove-booking' ),
-					number_format( $refund_amount, 2 ),
-					$booking->class_name
-				);
-			} else {
-				// Package / membership credit restore — no money movement.
-				$body_line = sprintf(
-					/* translators: %s: class name */
-					__( 'Your booking for %s has been refunded. The session has been returned to your class pack or membership.', 'gather-grove-booking' ),
-					$booking->class_name
-				);
-			}
-
-			$email_body = $greeting . "\n\n" . $body_line;
-
-			// Split payment: the card portion went back to the card (above); tell
-			// the client the balance portion was returned to their studio credit.
-			if ( $is_split_booking && $balance_credit_amount > 0 ) {
-				$email_body .= "\n\n" . sprintf(
-					/* translators: %s: amount credited back to studio balance */
-					__( 'In addition, $%s has been returned to your account balance.', 'gather-grove-booking' ),
-					number_format( $balance_credit_amount, 2 )
-				);
-			}
-
-			if ( $also_cancelled ) {
-				$email_body .= "\n\n" . __( 'Your seat has also been released, so you will no longer appear on the class roster.', 'gather-grove-booking' );
-			}
-
-			$email_body .= "\n\n" . __( 'If you have any questions please contact us.', 'gather-grove-booking' );
-			$email_body .= "\n\n" . __( 'Thank you.', 'gather-grove-booking' );
-
-			if ( ! DemoMode::should_block_gg_mail( [ 'to' => $user->user_email, 'subject' => $subject ] )
-				&& ! MailAddress::is_undeliverable( (string) $user->user_email ) ) {
-				wp_mail( $user->user_email, $subject, $email_body );
-			}
+		$sessions_returned  = 0;
+		if ( ! empty( $booking->client_package_id ) && 'package' === (string) $booking->payment_method ) {
+			$sessions_returned = max( 1, (int) ( $booking->group_size ?? 1 ) );
 		}
+		$refund_ctx = \GatherGrove\Booking\Services\AccountNotice::booking_context( $booking_id );
+		\GatherGrove\Booking\Services\AccountNotice::refund_issued(
+			(int) $booking->client_id,
+			[
+				'for'           => null !== $refund_ctx
+					? trim( $refund_ctx['class_name'] . ' — ' . $refund_ctx['date'], ' —' )
+					: (string) $booking->class_name,
+				'card'          => $card_refund_issued ? $refund_amount : 0.0,
+				'credit'        => $balance_credit_amount,
+				'sessions'      => $sessions_returned,
+				'seat_released' => $also_cancelled,
+				'related_type'  => 'booking',
+				'related_id'    => $booking_id,
+				'class_id'      => null !== $refund_ctx ? $refund_ctx['class_id'] : 0,
+				'to_email'      => null !== $refund_ctx ? $refund_ctx['guest_email'] : '',
+			]
+		);
 
 		Logger::info( 'Booking refunded', [
 			'booking_id'     => $booking_id,

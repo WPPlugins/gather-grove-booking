@@ -431,6 +431,9 @@ final class ClientsPage {
 			wp_send_json_error( [ 'message' => $result['message'] ?? '' ], 400 );
 		}
 
+		// Rule 187: the client is told their credit changed (one email).
+		\GatherGrove\Booking\Services\AccountNotice::credit_adjusted( $client_id, $direction, $amount, (float) $result['balance'], $reason );
+
 		$currency = (string) SettingsManager::get( 'general.currency', 'USD' );
 
 		wp_send_json_success( [
@@ -496,6 +499,19 @@ final class ClientsPage {
 		if ( $lot_id <= 0 ) {
 			wp_send_json_error( [ 'message' => __( 'Could not grant session credits.', 'gather-grove-booking' ) ], 400 );
 		}
+
+		// Rule 187: the client is told credits were added (one email).
+		$type_term = get_term( $class_type_id );
+		\GatherGrove\Booking\Services\AccountNotice::sessions_adjusted(
+			$client_id,
+			'granted',
+			[
+				'name'       => $type_term instanceof \WP_Term ? html_entity_decode( (string) $type_term->name, ENT_QUOTES ) : '',
+				'count'      => $count,
+				'expires'    => '' !== $expires_raw ? $expires_raw : '',
+				'related_id' => $lot_id,
+			]
+		);
 
 		wp_send_json_success( [
 			'message' => __( 'Session credits granted.', 'gather-grove-booking' ),
@@ -3065,6 +3081,18 @@ final class ClientsPage {
 			'amount'            => $refund_amount,
 		] );
 
+		// Rule 187: one refund email — card and credit parts together.
+		\GatherGrove\Booking\Services\AccountNotice::refund_issued(
+			(int) $cp->client_id,
+			[
+				'for'          => html_entity_decode( (string) get_the_title( (int) $cp->package_id ), ENT_QUOTES ),
+				'card'         => '' !== $refund_id || [] !== (array) $balance_rows ? $refund_amount : 0.0,
+				'credit'       => $credit_refund,
+				'related_type' => 'client_package',
+				'related_id'   => $client_package_id,
+			]
+		);
+
 		wp_send_json_success( [
 			'message' => $credit_refund > 0
 				? sprintf(
@@ -3098,6 +3126,14 @@ final class ClientsPage {
 			wp_send_json_error( [ 'message' => __( 'Invalid package.', 'gather-grove-booking' ) ] );
 		}
 
+		$before = $wpdb->get_row(
+			$wpdb->prepare(
+				'SELECT client_id, package_id, status, sessions_remaining FROM %i WHERE id = %d',
+				DbTables::client_packages(),
+				$client_package_id
+			)
+		);
+
 		$updated = $wpdb->update(
 			DbTables::client_packages(),
 			[
@@ -3117,6 +3153,20 @@ final class ClientsPage {
 			'client_package_id' => $client_package_id,
 			'expired_by'        => get_current_user_id(),
 		] );
+
+		// Rule 187: the client is told the pack was closed (one email). Not
+		// for one that had already ended.
+		if ( $before && in_array( (string) $before->status, [ 'active', 'pending', 'exhausted', 'paused' ], true ) ) {
+			\GatherGrove\Booking\Services\AccountNotice::sessions_adjusted(
+				(int) $before->client_id,
+				'expired',
+				[
+					'name'       => html_entity_decode( (string) get_the_title( (int) $before->package_id ), ENT_QUOTES ),
+					'left'       => null !== $before->sessions_remaining ? (int) $before->sessions_remaining : null,
+					'related_id' => $client_package_id,
+				]
+			);
+		}
 
 		wp_send_json_success( [ 'message' => __( 'Package expired.', 'gather-grove-booking' ) ] );
 	}
@@ -3231,6 +3281,26 @@ final class ClientsPage {
 			'client_package_id' => $client_package_id,
 			'amount'            => $refund_amount,
 		] );
+
+		// Rule 187: the client is told (one email).
+		$membership_pkg = (int) $wpdb->get_var(
+			$wpdb->prepare( 'SELECT package_id FROM %i WHERE id = %d', DbTables::client_packages(), $client_package_id )
+		);
+		\GatherGrove\Booking\Services\AccountNotice::refund_issued(
+			(int) $transaction->client_id,
+			[
+				'for'          => $membership_pkg > 0
+					? sprintf(
+						/* translators: %s: membership name */
+						__( 'your %s membership payment', 'gather-grove-booking' ),
+						html_entity_decode( (string) get_the_title( $membership_pkg ), ENT_QUOTES )
+					)
+					: __( 'your membership payment', 'gather-grove-booking' ),
+				'card'         => $refund_amount,
+				'related_type' => 'client_package',
+				'related_id'   => $client_package_id,
+			]
+		);
 
 		wp_send_json_success( [
 			'message' => sprintf(

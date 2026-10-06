@@ -251,6 +251,63 @@ final class PromoCode {
 		return self::sanitize_seats_per_use( $promo->seats_per_use );
 	}
 
+	/** "On packs": one use discounts ONE pack of a multi-pack order (the default). */
+	public const PACK_SCOPE_ONE = 'one';
+
+	/** "On packs": one use discounts every pack in the order. */
+	public const PACK_SCOPE_ALL = 'all';
+
+	/**
+	 * A stored / posted "On packs" value: 'one' or 'all'. Anything else is
+	 * null (not a value — the reader falls back, the save refuses).
+	 */
+	public static function sanitize_pack_scope( mixed $value ): ?string {
+		$value = is_scalar( $value ) ? strtolower( trim( (string) $value ) ) : '';
+		return in_array( $value, array( self::PACK_SCOPE_ONE, self::PACK_SCOPE_ALL ), true ) ? $value : null;
+	}
+
+	/**
+	 * How many packs of a multi-pack order one use of this code discounts —
+	 * 'one' or 'all' — the ONE reader of `pack_scope` (rule 185). It governs
+	 * the `packages` context only (a variable-quantity pack, a pack bought for
+	 * someone in a quantity); Seats per use governs people in bookings.
+	 *
+	 * A row with no stored value (read before the column existed, or before
+	 * its migration ran) answers what 1.230.0–1.231.1 did with that row: the
+	 * pack quantity was capped by Seats per use, so Unlimited is 'all' and
+	 * any number is 'one' — the closest of the two choices, and never more
+	 * discount than the code gave before. Upgrader::add_promo_pack_scope_column()
+	 * stores exactly this for every existing code.
+	 */
+	public static function pack_scope( object $promo ): string {
+		$stored = property_exists( $promo, 'pack_scope' ) ? self::sanitize_pack_scope( $promo->pack_scope ) : null;
+		if ( null !== $stored ) {
+			return $stored;
+		}
+		return self::legacy_pack_scope( $promo );
+	}
+
+	/**
+	 * The "On packs" equivalent of a code's Seats per use under 1.230.0–1.231.1
+	 * (the migration and the reader's fallback): Unlimited → every pack, a
+	 * number → one pack.
+	 */
+	public static function legacy_pack_scope( object $promo ): string {
+		return null === self::seats_cap( $promo ) ? self::PACK_SCOPE_ALL : self::PACK_SCOPE_ONE;
+	}
+
+	/**
+	 * Whether a code is a group discount (a minimum quantity of 2+, or tiers):
+	 * it exists to discount the whole group, so it starts Unlimited on seats
+	 * and on packs.
+	 *
+	 * @param array<string, mixed>|object $data Row or create() data.
+	 */
+	public static function is_group_discount( array|object $data ): bool {
+		$data = (array) $data;
+		return max( 1, (int) ( $data['min_quantity'] ?? 1 ) ) > 1 || 'tiered' === ( $data['type'] ?? '' );
+	}
+
 	/**
 	 * Creates a new promo code.
 	 *
@@ -273,12 +330,17 @@ final class PromoCode {
 		// otherwise — null / 0 / 'unlimited' means every seat. A group-discount
 		// code (a minimum quantity or tiers) exists to discount the group, so
 		// it starts Unlimited when nobody said.
+		$is_group = self::is_group_discount( $data );
 		if ( array_key_exists( 'seats_per_use', $data ) ) {
 			$seats_per_use = self::sanitize_seats_per_use( $data['seats_per_use'] );
 		} else {
-			$is_group      = max( 1, (int) ( $data['min_quantity'] ?? 1 ) ) > 1 || 'tiered' === ( $data['type'] ?? '' );
 			$seats_per_use = $is_group ? null : 1;
 		}
+
+		// On packs (rule 185): a new code discounts ONE pack of a multi-pack
+		// order unless told otherwise; a group discount covers every pack.
+		$pack_scope = self::sanitize_pack_scope( $data['pack_scope'] ?? null )
+			?? ( $is_group ? self::PACK_SCOPE_ALL : self::PACK_SCOPE_ONE );
 
 		$row = [
 			'uuid'                => Uuid::generate(),
@@ -291,9 +353,10 @@ final class PromoCode {
 			'applies_to_renewals' => ! empty( $data['applies_to_renewals'] ) ? 1 : 0,
 			'per_client_period'   => self::sanitize_period( $data['per_client_period'] ?? '' ),
 			'birthday_month_only' => ! empty( $data['birthday_month_only'] ) ? 1 : 0,
+			'pack_scope'          => $pack_scope,
 			'active'              => (int) ( $data['active'] ?? 1 ),
 		];
-		$formats = [ '%s', '%s', '%s', '%f', '%s', '%d', '%d', '%d', '%s', '%d', '%d' ];
+		$formats = [ '%s', '%s', '%s', '%f', '%s', '%d', '%d', '%d', '%s', '%d', '%s', '%d' ];
 
 		if ( null !== $uses_limit ) {
 			$row['uses_limit'] = $uses_limit;
@@ -360,6 +423,7 @@ final class PromoCode {
 			'new_clients_only'    => array_key_exists( 'new_clients_only', $data ),
 			'min_quantity'        => array_key_exists( 'min_quantity', $data ),
 			'seats_per_use'       => array_key_exists( 'seats_per_use', $data ),
+			'pack_scope'          => null !== self::sanitize_pack_scope( $data['pack_scope'] ?? null ),
 			'applies_to_renewals' => array_key_exists( 'applies_to_renewals', $data ),
 			'per_client_period'   => array_key_exists( 'per_client_period', $data ),
 			'birthday_month_only' => array_key_exists( 'birthday_month_only', $data ),
@@ -382,6 +446,7 @@ final class PromoCode {
 		$new_clients_only    = ( $has['new_clients_only'] && ! empty( $data['new_clients_only'] ) ) ? 1 : 0;
 		$min_quantity        = $has['min_quantity'] ? max( 1, (int) $data['min_quantity'] ) : 1;
 		$seats_per_use       = $has['seats_per_use'] ? (int) self::sanitize_seats_per_use( $data['seats_per_use'] ) : 0;
+		$pack_scope          = $has['pack_scope'] ? (string) self::sanitize_pack_scope( $data['pack_scope'] ) : '';
 		$applies_to_renewals = ( $has['applies_to_renewals'] && ! empty( $data['applies_to_renewals'] ) ) ? 1 : 0;
 		$per_client_period   = self::sanitize_period( $has['per_client_period'] ? $data['per_client_period'] : '' );
 		$birthday_month_only = ( $has['birthday_month_only'] && ! empty( $data['birthday_month_only'] ) ) ? 1 : 0;
@@ -406,6 +471,7 @@ final class PromoCode {
 				     new_clients_only    = IF( %d = 1, %d, new_clients_only ),
 				     min_quantity        = IF( %d = 1, %d, min_quantity ),
 				     seats_per_use       = IF( %d = 1, NULLIF( %d, 0 ), seats_per_use ),
+				     pack_scope          = IF( %d = 1, %s, pack_scope ),
 				     applies_to_renewals = IF( %d = 1, %d, applies_to_renewals ),
 				     per_client_period   = IF( %d = 1, %s, per_client_period ),
 				     birthday_month_only = IF( %d = 1, %d, birthday_month_only ),
@@ -433,6 +499,8 @@ final class PromoCode {
 				$min_quantity,
 				(int) $has['seats_per_use'],
 				$seats_per_use,
+				(int) $has['pack_scope'],
+				$pack_scope,
 				(int) $has['applies_to_renewals'],
 				$applies_to_renewals,
 				(int) $has['per_client_period'],

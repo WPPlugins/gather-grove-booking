@@ -208,6 +208,14 @@ final class DbTables {
 		return self::resolve( 'household_invites' );
 	}
 
+	/**
+	 * Guests' free course claims waiting for their email confirmation
+	 * (rule 186, Payments\CourseFreeClaim).
+	 */
+	public static function course_claims(): string {
+		return self::resolve( 'course_claims' );
+	}
+
 	public static function is_renamed(): bool {
 		return '1' === (string) get_option( self::RENAME_MIGRATION_FLAG, '' );
 	}
@@ -250,6 +258,7 @@ final class DbTables {
 			'closures'           => self::closures(),
 			'closure_items'      => self::closure_items(),
 			'service_providers'  => self::service_providers(),
+			'course_claims'      => self::course_claims(),
 		);
 	}
 

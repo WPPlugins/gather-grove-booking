@@ -89,6 +89,12 @@ final class SettingsManager {
 		// Monthly instructor hours report (1.189.0): on unless the studio
 		// turns it off under Settings → Notifications.
 		'notifications.monthly_instructor_report' => '1',
+		// Account updates (rule 187): each on unless the studio turns it off.
+		'notifications.booking_late_cancelled' => '1',
+		'notifications.refund_issued'          => '1',
+		'notifications.credit_adjusted'        => '1',
+		'notifications.sessions_adjusted'      => '1',
+		'notifications.invoice_voided'         => '1',
 		// "Keep me posted" on guest checkouts (CheckoutConsent): the box
 		// starts ticked, and ticking it joins the Pulse list "Newsletter".
 		'notifications.checkout_optin_default' => '1',

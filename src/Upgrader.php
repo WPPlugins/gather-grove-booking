@@ -564,6 +564,15 @@ final class Upgrader {
 			update_option( 'gather_grove_migration_package_draws_v1', '1' );
 		}
 
+		// Free course claims wait for an email confirmation (Unreleased, Rob's
+		// decision 3, rule 186): creates gg_course_claims on existing
+		// installs. dbDelta is idempotent; nothing to backfill — a claim
+		// granted before this release was granted at once.
+		if ( ! get_option( 'gather_grove_migration_course_claims_v1' ) ) {
+			Installer::install_tables();
+			update_option( 'gather_grove_migration_course_claims_v1', '1' );
+		}
+
 		// Closed for Business (1.202.0, rule 173). Creates gg_closures and
 		// gg_closure_items on existing installs; dbDelta is idempotent. No
 		// backfill — no closure has ever run before this release.
@@ -835,6 +844,31 @@ final class Upgrader {
 		if ( ! get_option( 'gather_grove_migration_promo_seats_per_use_v1' ) ) {
 			if ( self::add_promo_seats_per_use_column() ) {
 				update_option( 'gather_grove_migration_promo_seats_per_use_v1', '1' );
+			}
+		}
+
+		// "On packs" (Unreleased, Rob's decision 2): a code's own choice of how
+		// many packs of a multi-pack order one use discounts ('one' | 'all'),
+		// separate from Seats per use, which now governs people in bookings
+		// only. Each existing code keeps exactly what 1.231.1 did with it:
+		// Unlimited seats → every pack, a number → one pack (see
+		// PromoCode::legacy_pack_scope()). Runs after the seats column exists.
+		if ( get_option( 'gather_grove_migration_promo_seats_per_use_v1' ) && ! get_option( 'gather_grove_migration_promo_pack_scope_v1' ) ) {
+			if ( self::add_promo_pack_scope_column() ) {
+				update_option( 'gather_grove_migration_promo_pack_scope_v1', '1' );
+			}
+		}
+
+		// Free codes cover 1 seat (Unreleased, Rob's decision 1): every
+		// existing 100%-off code still on Unlimited seats switches to 1 seat
+		// (and one pack) per use — once. Group-discount and Promote This codes
+		// are left alone, as are partial discounts. The ids are remembered so
+		// the Promo Codes list can say so and offer "Make Unlimited again"
+		// (PromoFreeSeatsNotice). Runs after the pack column exists so the
+		// pack choice it writes is not overwritten.
+		if ( get_option( 'gather_grove_migration_promo_pack_scope_v1' ) && ! get_option( 'gather_grove_migration_promo_free_one_seat_v1' ) ) {
+			if ( null !== \GatherGrove\Booking\Admin\Pages\PromoFreeSeatsNotice::migrate() ) {
+				update_option( 'gather_grove_migration_promo_free_one_seat_v1', '1' );
 			}
 		}
 
@@ -1463,6 +1497,31 @@ final class Upgrader {
 		}
 
 		return true;
+	}
+
+	/**
+	 * Adds gg_promo_codes.pack_scope ('one' | 'all') and fills it for every
+	 * existing code with what 1.231.1 did on a multi-pack order: Unlimited
+	 * seats discounted every pack ('all'); a seat number capped the packs at
+	 * that number, whose closest choice is one pack ('one' — never more
+	 * discount than before). Idempotent: only NULL rows are filled.
+	 */
+	private static function add_promo_pack_scope_column(): bool {
+		global $wpdb;
+
+		$ok = self::apply_column_migration( DbTables::promo_codes(), [
+			'pack_scope' => 'VARCHAR(8) NULL AFTER `seats_per_use`',
+		], 'Promo pack scope' );
+		if ( ! $ok ) {
+			return false;
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- one-time migration write.
+		$all = $wpdb->query( $wpdb->prepare( "UPDATE %i SET pack_scope = 'all' WHERE pack_scope IS NULL AND seats_per_use IS NULL", DbTables::promo_codes() ) );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- one-time migration write.
+		$one = $wpdb->query( $wpdb->prepare( "UPDATE %i SET pack_scope = 'one' WHERE pack_scope IS NULL AND seats_per_use IS NOT NULL", DbTables::promo_codes() ) );
+
+		return false !== $all && false !== $one;
 	}
 
 	private static function add_promo_hold_columns(): bool {

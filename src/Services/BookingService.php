@@ -1469,9 +1469,13 @@ final class BookingService {
 	 * @param bool   $promote_waitlist Advance the waitlist for the freed seat(s). Default true.
 	 * @param array  $opts             Rule 184: `late_refund` (bool) — a CLIENT's
 	 *                                 own late cancel: under a late-cancel fee
-	 *                                 the rest of the money comes back (staff
-	 *                                 marking Late Cancel on the roster never
-	 *                                 passes it); `refund_to` — the client's pick.
+	 *                                 the rest of the money comes back;
+	 *                                 `refund_to` — the client's pick.
+	 *                                 Rule 187 (staff marking Late Cancel —
+	 *                                 LateCancelMoney::staff_opts()):
+	 *                                 `staff_money` 'terms' | 'none' | 'full',
+	 *                                 `staff_refund_to` 'credit' | 'card' | null
+	 *                                 (null = the terms' method), `by_staff`.
 	 *
 	 * @return bool  True on success, false on failure.
 	 */
@@ -1667,51 +1671,84 @@ final class BookingService {
 		// comes back. On time = all of it; late = nothing, unless the terms
 		// keep a late-cancel fee AND this is the client's own cancel
 		// (late_refund) — then (100 − fee)% of the money comes back.
+		//
+		// Staff marking a late cancel (rule 187, LateCancelMoney) choose:
+		// per refund terms (the client's own late-cancel answer), no refund,
+		// or a full refund — a goodwill override that returns everything an
+		// on-time cancel would, the pack session and class credit included.
 		$terms       = RefundTerms::for_booking( $booking );
+		$staff_money = $is_late && isset( $opts['staff_money'] ) ? LateCancelMoney::sanitize( (string) $opts['staff_money'] ) : null;
 		$destination = RefundTerms::destination( $terms, isset( $opts['refund_to'] ) ? (string) $opts['refund_to'] : null );
-		$fraction    = $is_late
-			? ( ! empty( $opts['late_refund'] ) ? RefundTerms::fraction( $terms, true ) : 0.0 )
-			: 1.0;
+		// Staff may name the method (rule 187): a late-cancel prompt, or the
+		// admin "Remove from Session" box's "refund to the card".
+		if ( ( null !== $staff_money || ! empty( $opts['by_staff'] ) ) && ! empty( $opts['staff_refund_to'] ) ) {
+			$destination = CancellationRefund::TO_CARD === $opts['staff_refund_to'] ? CancellationRefund::TO_CARD : CancellationRefund::TO_CREDIT;
+		}
+		$full_refund = LateCancelMoney::FULL === $staff_money;
+		if ( ! $is_late || $full_refund ) {
+			$fraction = 1.0;
+		} elseif ( LateCancelMoney::NONE === $staff_money ) {
+			$fraction = 0.0;
+		} elseif ( LateCancelMoney::TERMS === $staff_money || ! empty( $opts['late_refund'] ) ) {
+			$fraction = RefundTerms::fraction( $terms, true );
+		} else {
+			$fraction = 0.0;
+		}
+		// A late cancel forfeits what cannot be split — the pack session, the
+		// class credit — and keeps an unpaid invoice collectable (rule 156);
+		// a staff full refund forfeits nothing.
+		$forfeit = $is_late && ! $full_refund;
+		$money   = $is_late ? ( $staff_money ?? ( ! empty( $opts['late_refund'] ) ? LateCancelMoney::TERMS : LateCancelMoney::NONE ) ) : '';
+
+		// Who chose what rides on the refund's ledger rows (rule 187).
+		$ledger_meta = null !== $staff_money
+			? [
+				'late_cancel_money' => $staff_money,
+				'chosen_by'         => $cancelled_by > 0 ? $cancelled_by : get_current_user_id(),
+			]
+			: [];
 
 		// Post-commit: hand back what the booking consumed — promo redemption,
 		// session credit, invoice, pack seats (rule 7: all outside the
 		// transaction). Shared with ApprovalService::reject() so a rejected
 		// booking returns exactly what a cancelled one does.
-		$this->restore_entitlements( $booking, [ 'is_late' => $is_late, 'late_fraction' => $is_late ? $fraction : 0.0 ] );
+		$entitlements = [ $this->restore_entitlements( $booking, [ 'is_late' => $forfeit, 'late_fraction' => $forfeit ? $fraction : 0.0 ] ) ];
 
 		// Card / paid-invoice money (rule 162; invoices since rule 184). An
 		// on-time cancel sends it back to the terms' destination — studio
 		// credit by default, or the card (the card that paid the invoice). A
-		// late cancel keeps it (rule 156) unless the terms keep only a fee.
-		// Idempotent: a booking the admin Refund button already refunded is
-		// skipped.
+		// late cancel keeps it (rule 156) unless the terms keep only a fee, or
+		// staff chose otherwise (rule 187). Idempotent: a booking the admin
+		// Refund button already refunded is skipped.
 		$refunds = [];
 		if ( $fraction > 0 ) {
-			$refunds = [
-				CancellationRefund::refund(
-					$booking,
-					$destination,
-					$is_late
-						? sprintf(
-							/* translators: 1: booking ID, 2: late-cancel fee percent */
-							__( 'Booking #%1$d late cancel — payment returned less a %2$d%% late-cancel fee', 'gather-grove-booking' ),
-							$booking_id,
-							(int) $terms['late_fee_percent']
-						)
-						: sprintf(
-							/* translators: %d: booking ID */
-							__( 'Booking #%d cancelled in time — payment returned', 'gather-grove-booking' ),
-							$booking_id
-						),
-					$fraction
-				),
-			];
+			if ( $full_refund ) {
+				$reason_text = sprintf(
+					/* translators: %d: booking ID */
+					__( 'Booking #%d late cancel — full refund chosen by staff', 'gather-grove-booking' ),
+					$booking_id
+				);
+			} elseif ( $is_late ) {
+				$reason_text = sprintf(
+					/* translators: 1: booking ID, 2: late-cancel fee percent */
+					__( 'Booking #%1$d late cancel — payment returned less a %2$d%% late-cancel fee', 'gather-grove-booking' ),
+					$booking_id,
+					(int) $terms['late_fee_percent']
+				);
+			} else {
+				$reason_text = sprintf(
+					/* translators: %d: booking ID */
+					__( 'Booking #%d cancelled in time — payment returned', 'gather-grove-booking' ),
+					$booking_id
+				);
+			}
+			$refunds = [ CancellationRefund::refund( $booking, $destination, $reason_text, $fraction, $ledger_meta ) ];
 		}
 
 		// Rule 182: every added seat cascaded above gets back what it paid,
 		// by the same rules as this booking (a late cancel keeps it all).
 		foreach ( $paid_children as $child ) {
-			$this->restore_entitlements( $child, [ 'is_late' => $is_late, 'late_fraction' => $is_late ? $fraction : 0.0 ] );
+			$entitlements[] = $this->restore_entitlements( $child, [ 'is_late' => $forfeit, 'late_fraction' => $forfeit ? $fraction : 0.0 ] );
 			if ( $fraction > 0 ) {
 				$refunds[] = CancellationRefund::refund(
 					$child,
@@ -1722,7 +1759,8 @@ final class BookingService {
 						(int) $child->id,
 						$booking_id
 					),
-					$fraction
+					$fraction,
+					$ledger_meta
 				);
 			}
 		}
@@ -1730,6 +1768,16 @@ final class BookingService {
 			// What the client is told is the whole booking's money, not the
 			// last seat's.
 			CancellationRefund::$last = CancellationRefund::combine( $refunds );
+		}
+
+		// What a late cancel did, for its one email (rule 187) and the
+		// booking's notes — read by AccountNotice::late_cancelled() from the
+		// action fired below.
+		if ( $is_late ) {
+			self::$late_outcomes[ $booking_id ] = self::summarise_late( $booking, $entitlements, $refunds, $money, (int) $terms['late_fee_percent'], ! empty( $opts['by_staff'] ), $forfeit );
+			if ( null !== $staff_money ) {
+				self::append_note( $booking_id, LateCancelMoney::note( $staff_money, $cancelled_by > 0 ? $cancelled_by : get_current_user_id(), self::$late_outcomes[ $booking_id ] ) );
+			}
 		}
 
 		// Post-commit: fire the cancellation action (NotificationService hooks
@@ -1767,6 +1815,89 @@ final class BookingService {
 		}
 
 		return true;
+	}
+
+	/**
+	 * What each late cancel in this request did (rule 187), by booking id —
+	 * see summarise_late(). Read by the late-cancel email.
+	 *
+	 * @var array<int, array<string, mixed>>
+	 */
+	public static array $late_outcomes = [];
+
+	/**
+	 * What a late cancel did to booking `$booking_id`, or [] when this request
+	 * did not late-cancel it.
+	 *
+	 * @return array<string, mixed>
+	 */
+	public static function late_outcome( int $booking_id ): array {
+		return self::$late_outcomes[ $booking_id ] ?? [];
+	}
+
+	/**
+	 * The plain facts of a late cancel: who, which money choice, what came
+	 * back where, and what was used.
+	 *
+	 * @param object                          $booking      Row as read before the flip.
+	 * @param list<array<string, mixed>>      $entitlements restore_entitlements() results (booking + added seats).
+	 * @param list<array<string, mixed>>      $refunds      CancellationRefund::refund() results.
+	 *
+	 * @return array<string, mixed>
+	 */
+	private static function summarise_late( object $booking, array $entitlements, array $refunds, string $money, int $fee_percent, bool $by_staff, bool $forfeit ): array {
+		$card   = 0.0;
+		$credit = 0.0;
+		$failed = false;
+		foreach ( $refunds as $r ) {
+			$status = (string) ( $r['status'] ?? 'none' );
+			if ( 'refunded' === $status ) {
+				$card += (float) ( $r['amount'] ?? 0 );
+			} elseif ( 'credited' === $status ) {
+				$credit += (float) ( $r['amount'] ?? 0 );
+			} elseif ( 'error' === $status ) {
+				$failed = true;
+			}
+		}
+		$pack_back   = false;
+		$credit_back = false;
+		foreach ( $entitlements as $e ) {
+			$credit     += (float) ( $e['balance_amount'] ?? 0 );
+			$pack_back   = $pack_back || ! empty( $e['pack_restored'] );
+			$credit_back = $credit_back || ! empty( $e['credit_refunded'] );
+		}
+
+		$method = (string) ( $booking->payment_method ?? '' );
+		return [
+			'by_staff'                => $by_staff,
+			'money'                   => $money,
+			'fee_percent'             => $fee_percent,
+			'card_amount'             => round( $card, 2 ),
+			'credit_amount'           => round( $credit, 2 ),
+			'pack_returned'           => $pack_back,
+			'pack_used'               => ! $pack_back && 'package' === $method && (int) ( $booking->client_package_id ?? 0 ) > 0,
+			'session_credit_returned' => $credit_back,
+			'session_credit_used'     => ! $credit_back && (int) ( $booking->session_credit_id ?? 0 ) > 0,
+			'refund_failed'           => $failed,
+			'invoice_due'             => $forfeit && 'invoice' === $method && ! in_array( (string) ( $booking->payment_status ?? '' ), [ 'completed', 'paid', 'refunded' ], true ),
+			'paid_amount'             => round( (float) ( $booking->amount_paid ?? 0 ), 2 ),
+		];
+	}
+
+	/** Adds one line to a booking's notes (shown on the admin booking screen). */
+	private static function append_note( int $booking_id, string $line ): void {
+		global $wpdb;
+
+		$wpdb->query(
+			$wpdb->prepare(
+				"UPDATE %i SET notes = CASE WHEN notes IS NULL OR notes = '' THEN %s ELSE CONCAT( notes, %s, %s ) END WHERE id = %d",
+				DbTables::bookings(),
+				$line,
+				"\n",
+				$line,
+				$booking_id
+			)
+		);
 	}
 
 	/**

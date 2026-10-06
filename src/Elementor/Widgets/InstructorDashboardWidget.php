@@ -62,7 +62,7 @@ final class InstructorDashboardWidget extends \Elementor\Widget_Base {
 	 * @return string[]
 	 */
 	public function get_script_depends(): array {
-		return [ 'gather-grove-booking-core' ];
+		return [ 'gather-grove-booking-core', 'gather-grove-late-cancel-money' ];
 	}
 
 	/** @return string[] */
@@ -2659,7 +2659,9 @@ final class InstructorDashboardWidget extends \Elementor\Widget_Base {
 		$is_full = $capacity > 0 && $seats_taken >= $capacity;
 
 		echo '<details class="gg-booking-instructor-dashboard__roster" data-session-id="' . esc_attr( (string) $session_id ) . '"'
-			. ( $show_contact ? ' data-show-contact="1"' : '' ) . '>';
+			. ( $show_contact ? ' data-show-contact="1"' : '' )
+			// Rule 187: staff who may move money are asked about it on a late cancel.
+			. ( \GatherGrove\Booking\Services\LateCancelMoney::can_choose() ? ' data-late-money="1"' : '' ) . '>';
 		printf(
 			'<summary class="gg-booking-instructor-dashboard__roster-heading">%s <span class="gg-booking-instructor-dashboard__roster-count">(%d)</span></summary>',
 			esc_html__( 'Roster', 'gather-grove-booking' ),

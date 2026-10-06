@@ -282,32 +282,42 @@ final class PromoCodeService {
 	}
 
 	/**
-	 * How many of an order's seats one use of this code covers (Seats per
-	 * use, Unreleased). A seat is a person or a unit: the group's spots, a
-	 * family order's members, added seats, a variable pack's sessions.
+	 * How many of an order's seats one use of this code covers. A seat is a
+	 * person: the group's spots, a family order's members, added seats —
+	 * governed by Seats per use. On the `packages` context a unit is a PACK
+	 * (a variable-quantity pack, packs bought for someone in a quantity), and
+	 * the code's own "On packs" choice governs instead (rule 185): one pack,
+	 * or every pack in the order. Seats per use never caps packs.
 	 *
-	 * @return array{seats_total:int, seats_covered:int, seats_full_price:int, seats_per_use:?int}
+	 * @return array{seats_total:int, seats_covered:int, seats_full_price:int, seats_per_use:?int, pack_scope:string}
 	 */
-	public static function seat_coverage( object $promo, int $quantity ): array {
-		$quantity = max( 1, $quantity );
-		$cap      = PromoCode::seats_cap( $promo );
-		$covered  = null === $cap ? $quantity : min( $quantity, $cap );
+	public static function seat_coverage( object $promo, int $quantity, string $context = '' ): array {
+		$quantity   = max( 1, $quantity );
+		$cap        = PromoCode::seats_cap( $promo );
+		$pack_scope = PromoCode::pack_scope( $promo );
+		if ( 'packages' === $context ) {
+			$covered = PromoCode::PACK_SCOPE_ALL === $pack_scope ? $quantity : 1;
+		} else {
+			$covered = null === $cap ? $quantity : min( $quantity, $cap );
+		}
 
 		return [
 			'seats_total'      => $quantity,
 			'seats_covered'    => $covered,
 			'seats_full_price' => $quantity - $covered,
 			'seats_per_use'    => $cap,
+			'pack_scope'       => $pack_scope,
 		];
 	}
 
 	/**
-	 * The discount on a whole order of $quantity equal seats priced
-	 * $order_amount together, honouring the code's Seats per use: the code
-	 * discounts the covered seats' share and the rest pay full price (never
-	 * refused). With every seat covered this is exactly compute_discount()
-	 * on the whole amount — what every code did before seat limits. A tiered
-	 * code still picks its band from the whole order's size.
+	 * The discount on a whole order of $quantity equal units priced
+	 * $order_amount together, honouring the code's Seats per use (people) or,
+	 * on the `packages` context, its "On packs" choice: the code discounts
+	 * the covered units' share and the rest pay full price (never refused).
+	 * With every unit covered this is exactly compute_discount() on the whole
+	 * amount — what every code did before these limits. A tiered code still
+	 * picks its band from the whole order's size.
 	 *
 	 * Every rail goes through validate(), which calls this, so the cap is
 	 * applied server-side wherever a code is used (rule 68).
@@ -315,11 +325,11 @@ final class PromoCodeService {
 	 * @return array<string, mixed> compute_discount()'s keys (discount and
 	 *                              final_amount for the WHOLE order) plus
 	 *                              seat_coverage()'s, `discountable_amount`
-	 *                              and `seats_note` ('' when every seat is
+	 *                              and `seats_note` ('' when every unit is
 	 *                              covered).
 	 */
 	public static function discount_for_order( object $promo, float $order_amount, int $quantity, string $context = '' ): array {
-		$coverage = self::seat_coverage( $promo, $quantity );
+		$coverage = self::seat_coverage( $promo, $quantity, $context );
 		$all      = $coverage['seats_covered'] >= $coverage['seats_total'];
 		$base     = $all
 			? $order_amount
@@ -342,7 +352,8 @@ final class PromoCodeService {
 
 	/**
 	 * "Code covers 1 of 3 seats — 2 at full price.", or '' when the code
-	 * covers the whole order. A pack's units are sessions.
+	 * covers the whole order. On a pack order the units are packs: "Code
+	 * covers 1 of 3 packs — 2 at full price."
 	 */
 	public static function seats_note( int $covered, int $total, string $context = '' ): string {
 		if ( $covered >= $total ) {
@@ -352,8 +363,8 @@ final class PromoCodeService {
 
 		if ( 'packages' === $context ) {
 			return sprintf(
-				/* translators: 1: sessions the code covers, 2: sessions in the pack, 3: sessions at full price. */
-				__( 'Code covers %1$d of %2$d sessions — %3$d at full price.', 'gather-grove-booking' ),
+				/* translators: 1: packs the code covers, 2: packs in the order, 3: packs at full price. */
+				__( 'Code covers %1$d of %2$d packs — %3$d at full price.', 'gather-grove-booking' ),
 				$covered,
 				$total,
 				$full

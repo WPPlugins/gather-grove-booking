@@ -1285,13 +1285,23 @@ final class Admin {
 			);
 		}
 
+		// The late-cancel "what happens to the money?" prompt (rule 187),
+		// shared with the instructor dashboard roster.
+		wp_register_script(
+			'gather-grove-late-cancel-money',
+			GATHER_GROVE_PLUGIN_URL . 'assets/js/gg-booking-late-cancel-money.js',
+			[],
+			GATHER_GROVE_VERSION,
+			true
+		);
+
 		wp_enqueue_script(
 			'gather-grove-admin',
 			GATHER_GROVE_PLUGIN_URL . 'assets/admin/js/gather-grove-admin.js',
 			// jQuery is required by the meta-box handlers (wp.media + form
 			// toggles); the existing session/attendance code still uses fetch.
 			// jquery-ui-sortable powers the Class Media gallery reorder UI.
-			[ 'jquery', 'jquery-ui-sortable' ],
+			[ 'jquery', 'jquery-ui-sortable', 'gather-grove-late-cancel-money' ],
 			GATHER_GROVE_VERSION,
 			true // load in footer
 		);
@@ -1329,6 +1339,11 @@ final class Admin {
 				'attendanceNonce' => wp_create_nonce( 'gather_grove_admin_attendance_action' ),
 				'colorPalette'    => \GatherGrove\Booking\Utilities\ClassColorHelper::palette(),
 				'siteTimezone'    => \GatherGrove\Booking\Utilities\DateTimeHelper::get_site_timezone(),
+				// Rule 187: who is asked what happens to the money on a late cancel.
+				'lateMoney'       => [
+					'canChoose' => \GatherGrove\Booking\Services\LateCancelMoney::can_choose(),
+					'i18n'      => \GatherGrove\Booking\Services\LateCancelMoney::i18n(),
+				],
 				'i18n'            => [
 					'confirmCancel'        => esc_html__( 'Are you sure you want to cancel this session? All confirmed clients will be notified.', 'gather-grove-booking' ),
 					'confirmComplete'      => esc_html__( 'Mark this session as complete? All confirmed bookings will be marked as attended.', 'gather-grove-booking' ),
