@@ -75,6 +75,9 @@ final class AutomationConfig {
 		// Days BEFORE the due date the "payment due soon" email goes
 		// (tuition billing §6; Taylor's "a week before").
 		AutomationType::MEMBERSHIP_TUITION_READY    => [ 'delay' => 7,  'unit' => 'days'  ],
+		// Days BEFORE the due date the "still unpaid" reminder goes (§6:
+		// 2 days, only if unpaid).
+		AutomationType::MEMBERSHIP_INVOICE_DUE_SOON => [ 'delay' => 2,  'unit' => 'days'  ],
 	];
 
 	/**

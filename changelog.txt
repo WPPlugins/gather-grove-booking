@@ -2,6 +2,14 @@
 
 Gather Grove Booking: releases older than those listed in readme.txt.
 
+= 1.202.0 =
+* New: close the studio from Sessions → Closures. Pick the day (or the hours), whether it is the whole studio or only some locations, rooms, classes or instructors, and see every class it would cancel — with the bookings, people and money involved — before anything happens. Untick anything that should still run.
+* New: "Snow day: close today" and "Close tomorrow" buttons on the Sessions screen set up an all-day closure for the whole studio and take you straight to that preview.
+* New: when you confirm, every class in the closure is cancelled and everyone gets their money back the way they paid: cards are refunded (or, if you choose, turned into studio credit), class-pack sessions, session credits and studio credit come back, and unpaid invoices are cancelled. Course dates are simply dropped; the course carries on. Memberships are not changed.
+* New: each client gets one email listing every booking the closure cancelled and what happened to it. A parent who booked for their children gets one email listing each child's seat. Waitlisted clients and instructors get their own single email, and managers get a summary. Clients and instructors are reminded the day before, unless the closure was announced at short notice.
+* New: a "Studio closed" notice on the client account page and the instructor dashboard during the week before and during a closure.
+* New: only Studio Directors, Gather Grove Admins and site administrators can close the studio. Managers can see the list of closures.
+
 = 1.201.0 =
 * Fixed: a class you cancelled could come back. The nightly schedule builder re-created a cancelled date as a normal class when it was the last one it had made, and could re-create a one-off workshop date that had already passed. Cancelled dates now stay cancelled and past dates are never created.
 * Fixed: the reason you type when cancelling a class now reaches your clients' email.

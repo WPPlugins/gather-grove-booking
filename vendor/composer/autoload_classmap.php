@@ -460,6 +460,7 @@ return array(
     'GatherGrove\\Booking\\Services\\RefundTerms' => $baseDir . '/src/Services/RefundTerms.php',
     'GatherGrove\\Booking\\Services\\RegistrationWindow' => $baseDir . '/src/Services/RegistrationWindow.php',
     'GatherGrove\\Booking\\Services\\Reports\\DemoFilter' => $baseDir . '/src/Services/Reports/DemoFilter.php',
+    'GatherGrove\\Booking\\Services\\Reports\\MembershipsReport' => $baseDir . '/src/Services/Reports/MembershipsReport.php',
     'GatherGrove\\Booking\\Services\\RoleSwitcher' => $baseDir . '/src/Services/RoleSwitcher.php',
     'GatherGrove\\Booking\\Services\\RoomConflictChecker' => $baseDir . '/src/Services/RoomConflictChecker.php',
     'GatherGrove\\Booking\\Services\\SeatEvents' => $baseDir . '/src/Services/SeatEvents.php',

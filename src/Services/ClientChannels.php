@@ -140,6 +140,12 @@ final class ClientChannels {
 		'enrollment_confirmed'       => 'confirmation',
 		'seats_added'                => 'confirmation',
 		'guest_seat'                 => 'confirmation',
+		// Tuition bills and their reminders (Rob, 2026-10-06): money a family
+		// owes on a date is not something to opt out of by email.
+		'membership_tuition_ready'    => 'billing',
+		'membership_invoice_due_soon' => 'billing',
+		'membership_late_fee_warning' => 'billing',
+		'membership_late_fee_applied' => 'billing',
 		// Legally required.
 		'waiver_reminder'            => 'legal',
 		// Must-know changes (AutomationType force_send, and a moved appointment).
@@ -165,7 +171,8 @@ final class ClientChannels {
 
 	/**
 	 * URGENT messages — time-critical news about something the client is
-	 * booked on: cancellations, closures, and moved sessions/appointments.
+	 * booked on or owes: cancellations, closures, moved sessions/appointments,
+	 * and the late-fee warning (pay today or be charged).
 	 * Every one is also essential (always emailed).
 	 *
 	 * 🔑 For the future SMS channel (not built): when an `sms` channel is
@@ -187,6 +194,8 @@ final class ClientChannels {
 		'closure_reopened',
 		'session_changed',
 		'appointment_rescheduled',
+		// Pay today or a late fee is added tomorrow (Rob, 2026-10-06).
+		'membership_late_fee_warning',
 	);
 
 	/**
@@ -276,6 +285,7 @@ final class ClientChannels {
 			'security'     => __( 'Sign-in and account-security links always go by email.', 'gather-grove-booking' ),
 			'receipt'      => __( 'Receipts, refunds and payment notices always go by email.', 'gather-grove-booking' ),
 			'confirmation' => __( 'Booking and purchase confirmations always go by email.', 'gather-grove-booking' ),
+			'billing'      => __( 'Bills, payment reminders and late fees always go by email.', 'gather-grove-booking' ),
 			'legal'        => __( 'Waiver and policy notices always go by email.', 'gather-grove-booking' ),
 			'changes'      => __( 'Changes to something you booked or pay for always go by email.', 'gather-grove-booking' ),
 			'cancellation' => __( 'Cancellations and closures always go by email, so you never miss one.', 'gather-grove-booking' ),

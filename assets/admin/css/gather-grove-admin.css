@@ -2337,6 +2337,22 @@ h3.gg-booking-meta-section-title:first-child {
 	font-weight: 400;
 }
 
+/* Reports → Memberships (1.237.0): every count is a link to the member list
+   behind it. Same weight and colour as a plain value; the underline on hover
+   and focus is the cue. */
+.gg-booking-panel-stat__value--link {
+	text-decoration: none;
+	align-self: flex-start;
+}
+.gg-booking-panel-stat__value--link:hover,
+.gg-booking-panel-stat__value--link:focus {
+	text-decoration: underline;
+	color: var(--gg-color-primary, #254032);
+}
+.gg-booking-reports-collapsible--memberships {
+	margin-bottom: 16px;
+}
+
 /* Hero-grid variant — used by the v1.2 Revenue tab to give the Top
    performers card the full width before the supporting 3-up row of
    smaller stat cards below it. Cards still respect the regular
@@ -4958,4 +4974,16 @@ select.large-text {
 .gg-booking-promote-box__facts dd {
 	margin: 0;
 	font-weight: var( --gg-type-weight-semibold, 600 );
+}
+
+/* Package meta box → Late fees: the terms members read, and what the cap
+   allows (tuition billing step 5, 1.236.0). */
+.gg-booking-late-fee-preview,
+.gg-booking-late-fee-cap-note {
+	margin: 8px 0 0;
+}
+
+.gg-booking-late-fee-cap-note--warning {
+	color: var( --gg-color-error, #b32d2e );
+	font-weight: 600;
 }

@@ -2,20 +2,13 @@
 /**
  * REST controller for the Reports admin page.
  *
- * Scaffolded in v0.7.113 as part of the pre-v1.1 prep so v1.1 and v1.2
- * can land endpoint bodies one PR at a time without also having to
- * register the namespace. All seven routes are stubbed and return
- * `gg_not_implemented` (HTTP 501) until their respective release fills
- * them in. See `docs/v1-1-reports-plan.md` for the response shapes.
- *
  * Routes (all under `gather-grove/v1/reports/`):
- *   GET /revenue-series   — v1.1 (Hero chart data; auto-bucketed)
- *   GET /tab/revenue      — v1.2 (Revenue tab)
- *   GET /tab/classes      — v1.2 (Classes tab)
- *   GET /tab/clients      — v1.2 (Clients tab)
- *   GET /tab/instructors  — v1.2 (Instructors tab)
- *   GET /tab/operations   — v1.2 (Operations tab)
- *   GET /tab/promotions   — v1.2 (Promotions tab)
+ *   GET /revenue-series   — Revenue Trend Hero data (auto-bucketed)
+ *   GET /metric-series    — the filter-driven "metric over time" chart
+ *
+ * The six `/tab/*` drilldown routes scaffolded in v0.7.113 were removed in
+ * 1.237.0: they only ever returned 501 `gg_not_implemented`, nothing called
+ * them, and the drilldown tabs render server-side in ReportsPage.
  *
  * All routes require `gg_view_reports`. The REST nonce is automatic
  * per rule 13 — never manually verify here. RestNamespaceBridge
@@ -179,22 +172,12 @@ final class ReportsController {
 				] ),
 			],
 		] );
-
-		// v1.2 — Drilldown tab feeds. These are the REST surface of the
-		
-		// route registration is removed from the free WordPress.org build
-		
-		// revenue-series + metric-series routes above (Snapshot/Hero/KPI
-		// chart feeds), which stay free. All share the date-range shape;
-		// per-tab filters land at v1.2 kickoff alongside the response bodies.
-		
 	}
 
 	/**
 	 * YYYY-MM-DD validator. Accepts the three valid month/day digit
 	 * widths and refuses anything else. Range sanity (start <= end) is
-	 * deferred to each callback — at scaffold time everything 501s
-	 * anyway.
+	 * left to each callback.
 	 */
 	public function validate_date( $value ): bool {
 		if ( ! is_string( $value ) ) {
@@ -819,58 +802,5 @@ final class ReportsController {
 			'date'   => (string) $pick['date'],
 			'amount' => round( (float) $pick['amount'], 2 ),
 		];
-	}
-
-	// -------------------------------------------------------------------
-	// v1.2
-	// -------------------------------------------------------------------
-
-	public function tab_revenue( \WP_REST_Request $request ) {
-		// v0.7.123 — server-side render path lives in
-		// ReportsPage::render_panel_revenue() consuming
-		// get_v12_revenue_tab_data(). The REST body stays at 501 until
-		// a JS-driven re-fetch consumer ships (no caller today). When
-		// that lands, extract the data helpers from ReportsPage into a
-		// shared service so the controller doesn't need to instantiate
-		// the admin page class.
-		return $this->not_implemented( 'tab_revenue', 'v1.2 (server-side render only for now)' );
-	}
-
-	public function tab_classes( \WP_REST_Request $request ) {
-		return $this->not_implemented( 'tab_classes', 'v1.2' );
-	}
-
-	public function tab_clients( \WP_REST_Request $request ) {
-		return $this->not_implemented( 'tab_clients', 'v1.2' );
-	}
-
-	public function tab_instructors( \WP_REST_Request $request ) {
-		return $this->not_implemented( 'tab_instructors', 'v1.2' );
-	}
-
-	public function tab_operations( \WP_REST_Request $request ) {
-		return $this->not_implemented( 'tab_operations', 'v1.2' );
-	}
-
-	public function tab_promotions( \WP_REST_Request $request ) {
-		return $this->not_implemented( 'tab_promotions', 'v1.2' );
-	}
-
-	/**
-	 * Shared 501 stub. Loud-by-default so accidental callers during the
-	 * v1.1 / v1.2 build see a clear "not yet" instead of a silent empty
-	 * payload.
-	 */
-	private function not_implemented( string $route, string $milestone ): \WP_Error {
-		return new \WP_Error(
-			'gg_not_implemented',
-			sprintf(
-				/* translators: 1: route name, 2: target release */
-				__( 'Reports endpoint "%1$s" is scaffolded but not yet implemented. Target release: %2$s.', 'gather-grove-booking' ),
-				$route,
-				$milestone
-			),
-			[ 'status' => 501 ]
-		);
 	}
 }

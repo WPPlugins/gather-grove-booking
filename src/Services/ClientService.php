@@ -1102,6 +1102,139 @@ final class ClientService {
 	}
 
 	/**
+	 * Who BILLING messages about a client's membership go to (Rob,
+	 * 2026-10-06, tuition billing; the explicit flag 1.238.0): the client
+	 * themselves when they are in no household, otherwise by the member's
+	 * "Billed separately" flag (`billed_separately_flag()`):
+	 *
+	 * 1. true (1)  → the member themselves;
+	 * 2. false (0) → the household payer;
+	 * 3. null (never set) → the 1.236.0 birthday rule: 18+ by
+	 *    `date_of_birth` keeps their own; under 18 or no birthday goes to
+	 *    the payer — a child WITH a login included.
+	 *
+	 * Used for the `payment.*` activity events
+	 * (`ActivityEmitter::membership_member_id()`) and every billing email
+	 * (`AutomationSender::resolve_billing_recipient()`).
+	 *
+	 * The flag is written only when staff (Clients → Household) or the payer
+	 * (portal Household panel) save it; existing links and links made by any
+	 * other path stay NULL, which is why step 3 reproduces 1.236.0 exactly.
+	 *
+	 * ⚠ **Messages, not money.** Distinct from `billing_user_id()` (whose
+	 * Stripe customer is charged: their own login, else the payer's —
+	 * unchanged), `household_payer_client_id()` and `pays_for()` (who may
+	 * see and press the portal's money buttons — unchanged).
+	 */
+	public static function billing_contact_client_id( int $client_id ): int {
+		$row = self::household_billing_row( $client_id );
+		if ( null === $row ) {
+			return max( 0, $client_id );
+		}
+
+		$flag = self::flag_from_row( $row );
+
+		return self::bills_separately( $flag, (string) ( $row->date_of_birth ?? '' ) )
+			? $client_id
+			: (int) $row->household_parent_id;
+	}
+
+	/**
+	 * 🔑 **THE one accessor for "Billed separately" (1.238.0).** The stored
+	 * three-state flag for a household member: true = billed separately,
+	 * false = the payer pays, null = never set (follow the default) — and null
+	 * for anyone in no household, where the flag means nothing.
+	 *
+	 * Rule 190's mail resolver reads it here, and so must any later "whose
+	 * account pays" resolver (docs/household-payer-billing-spec.md §3.3,
+	 * `membership_payer_client_id()`), applying its own default to null —
+	 * one column, one reader, never a second flag.
+	 */
+	public static function billed_separately_flag( int $client_id ): ?bool {
+		$row = self::household_billing_row( $client_id );
+
+		return null === $row ? null : self::flag_from_row( $row );
+	}
+
+	/**
+	 * The one read of a client's household-billing columns, shared by
+	 * `billing_contact_client_id()` and `billed_separately_flag()`. Null when
+	 * the client is unknown or in no household.
+	 */
+	private static function household_billing_row( int $client_id ): ?object {
+		if ( $client_id <= 0 ) {
+			return null;
+		}
+
+		global $wpdb;
+
+		$row = $wpdb->get_row( $wpdb->prepare(
+			'SELECT household_parent_id, date_of_birth, household_billed_separately FROM %i WHERE id = %d LIMIT 1',
+			DbTables::clients(),
+			$client_id
+		) );
+
+		return ( $row && ! empty( $row->household_parent_id ) ) ? $row : null;
+	}
+
+	/** NULL / '' → null (never set); otherwise 1 → true, 0 → false. */
+	private static function flag_from_row( object $row ): ?bool {
+		$raw = $row->household_billed_separately ?? null;
+
+		return ( null === $raw || '' === $raw ) ? null : 1 === (int) $raw;
+	}
+
+	/**
+	 * The mail decision behind `billing_contact_client_id()`, for a household
+	 * member: does their billing mail stay with them? A stored flag wins;
+	 * null (never set) falls back to `is_adult_by_birthday()`. Pure but for
+	 * the clock; `$today` overrides it for tests.
+	 *
+	 * @param bool|int|string|null $flag The stored flag (null = never set).
+	 */
+	public static function bills_separately( $flag, string $date_of_birth, ?string $today = null ): bool {
+		if ( null !== $flag && '' !== $flag ) {
+			return (bool) (int) $flag;
+		}
+
+		return self::is_adult_by_birthday( $date_of_birth, $today );
+	}
+
+	/**
+	 * The two "Billed separately" keys a roster row carries (1.238.0):
+	 * `billed_separately` — the effective answer, with the birthday fallback
+	 * applied when the flag was never set (what `billing_contact_client_id()`
+	 * decides) — and `billed_separately_set`, whether the flag is stored.
+	 *
+	 * @param object $row A gg_clients row with `date_of_birth` and `household_billed_separately`.
+	 * @return array{billed_separately: bool, billed_separately_set: bool}
+	 */
+	private static function billing_flags( object $row ): array {
+		$flag = self::flag_from_row( $row );
+
+		return [
+			'billed_separately'     => self::bills_separately( $flag, null === $row->date_of_birth ? '' : (string) $row->date_of_birth ),
+			'billed_separately_set' => null !== $flag,
+		];
+	}
+
+	/**
+	 * Whether a stored birthday (Y-m-d) makes someone 18 or over today, in
+	 * site time. False for an empty or unreadable value. Pure but for the
+	 * clock; `$today` overrides it for tests.
+	 */
+	public static function is_adult_by_birthday( string $date_of_birth, ?string $today = null ): bool {
+		if ( ! preg_match( '/^\d{4}-\d{2}-\d{2}$/', $date_of_birth ) || '0000-00-00' === $date_of_birth ) {
+			return false;
+		}
+
+		$today = $today ?? ( function_exists( 'wp_date' ) ? wp_date( 'Y-m-d' ) : gmdate( 'Y-m-d' ) );
+		$adult = ( new \DateTimeImmutable( $date_of_birth ) )->modify( '+18 years' )->format( 'Y-m-d' );
+
+		return $today >= $adult;
+	}
+
+	/**
 	 * Does the actor pay for this subject? The gate for every money-bearing
 	 * detail in the portal — the agreed sliding-scale amount, "Change your
 	 * rate", the billing-cadence control, cancelling a membership.
@@ -1334,7 +1467,11 @@ final class ClientService {
 	 * management of the household's dependents (Co-Parent Flow, §11). It is
 	 * always false for a dependent — a login-less row cannot manage anybody.
 	 *
-	 * @return array<int, array{client_id:int, user_id:?int, name:string, email:string, date_of_birth:string, is_dependent:bool, is_manager:bool}>
+	 * `billed_separately` is the effective "Billed separately" answer (1.238.0)
+	 * — the stored flag, or the birthday rule when it was never set
+	 * (`billed_separately_set` false).
+	 *
+	 * @return array<int, array{client_id:int, user_id:?int, name:string, email:string, date_of_birth:string, is_dependent:bool, is_manager:bool, is_supported:bool, billed_separately:bool, billed_separately_set:bool}>
 	 */
 	public static function household_members( int $parent_client_id ): array {
 		if ( $parent_client_id <= 0 ) {
@@ -1347,7 +1484,7 @@ final class ClientService {
 		// household_parent_id linkage for can_manage()/email fallback but are
 		// NOT household members — keep them out of the family picker.
 		$rows = $wpdb->get_results( $wpdb->prepare(
-			"SELECT id, user_id, name, email, date_of_birth, household_manager, household_supported FROM %i WHERE household_parent_id = %d
+			"SELECT id, user_id, name, email, date_of_birth, household_manager, household_supported, household_billed_separately FROM %i WHERE household_parent_id = %d
 			   AND ( source IS NULL OR source != 'guest_attendee' )
 			 ORDER BY name ASC, id ASC",
 			DbTables::clients(),
@@ -1371,7 +1508,7 @@ final class ClientService {
 					'is_dependent'  => $is_dependent,
 					'is_manager'    => ! $is_dependent && 1 === (int) $row->household_manager,
 					'is_supported'  => ! $is_dependent && 1 === (int) $row->household_supported,
-				];
+				] + self::billing_flags( $row );
 			},
 			$rows
 		);
@@ -1782,7 +1919,10 @@ final class ClientService {
 	 *
 	 * @param int    $parent_client_id The payer's gg_clients.id.
 	 * @param string $name             The dependent's display name.
-	 * @param array  $profile          Optional: {date_of_birth:'Y-m-d', phone:string}.
+	 * @param array  $profile          Optional: {date_of_birth:'Y-m-d', phone:string,
+	 *                                 billed_separately:?bool}. "Billed
+	 *                                 separately" (1.238.0) is stored only when
+	 *                                 given; absent/null leaves it never set.
 	 *
 	 * @return int|\WP_Error New (or existing) dependent client_id, or WP_Error
 	 *                       (`gg_feature_gated` 403 when gated; validation codes
@@ -1844,6 +1984,14 @@ final class ClientService {
 			'created_at'          => current_time( 'mysql', true ),
 		];
 		$formats = [ '%s', '%s', '%d', '%d', '%s', '%s' ];
+
+		// "Billed separately" (1.238.0) is written only when the caller saved
+		// a choice (the staff form always does); otherwise it stays NULL —
+		// never set, follow the default.
+		if ( array_key_exists( 'billed_separately', $profile ) && null !== $profile['billed_separately'] ) {
+			$data['household_billed_separately'] = empty( $profile['billed_separately'] ) ? 0 : 1;
+			$formats[]                           = '%d';
+		}
 
 		$dob = isset( $profile['date_of_birth'] ) ? self::sanitize_dob( (string) $profile['date_of_birth'] ) : '';
 		if ( '' !== $dob ) {
@@ -1987,9 +2135,14 @@ final class ClientService {
 	 * household (idempotent if already in THIS one), a target who themselves
 	 * owns a household, and a parent that is itself a member (one level deep).
 	 *
+	 * `$billed_separately` ("Billed separately", 1.238.0): a staff choice,
+	 * written only on a NEW link; null (the default, and every non-staff
+	 * path) leaves it never set. An already-linked member keeps theirs
+	 * (change it with `set_member_billed_separately()`).
+	 *
 	 * @return int|\WP_Error The linked member's client_id, or WP_Error.
 	 */
-	public static function link_existing_adult( int $parent_client_id, string $email ) {
+	public static function link_existing_adult( int $parent_client_id, string $email, ?bool $billed_separately = null ) {
 		$gated = self::household_gate_error();
 		if ( $gated instanceof \WP_Error ) {
 			return $gated;
@@ -2043,7 +2196,7 @@ final class ClientService {
 
 		// Shared guard + UPDATE (self-link / other-household / owns-household /
 		// idempotent). Also used by the Phase-4 invite-accept path.
-		return self::attach_member( $parent_client_id, $target_id );
+		return self::attach_member( $parent_client_id, $target_id, $billed_separately );
 	}
 
 	/**
@@ -2058,7 +2211,7 @@ final class ClientService {
 	 *                       (`gg_link_self` / `gg_member_other_household` /
 	 *                       `gg_member_is_payer` / `gg_link_failed`).
 	 */
-	private static function attach_member( int $parent_client_id, int $target_id ) {
+	private static function attach_member( int $parent_client_id, int $target_id, ?bool $billed_separately = null ) {
 		global $wpdb;
 
 		if ( $target_id === $parent_client_id ) {
@@ -2104,16 +2257,19 @@ final class ClientService {
 		// grants that separately and explicitly (`set_member_manager()`). Nor
 		// does it carry consent to be booked for (`set_member_supported()`).
 		// The `0`s are written rather than left alone so a re-link after an
-		// unlink cannot inherit a flag from a previous arrangement.
+		// unlink cannot inherit a flag from a previous arrangement. "Billed
+		// separately" (1.238.0) is written too, for the same reason: the
+		// staff choice when one was saved, else NULL (never set).
 		$updated = $wpdb->update(
 			DbTables::clients(),
 			[
-				'household_parent_id' => $parent_client_id,
-				'household_manager'   => 0,
-				'household_supported' => 0,
+				'household_parent_id'         => $parent_client_id,
+				'household_manager'           => 0,
+				'household_supported'         => 0,
+				'household_billed_separately' => null === $billed_separately ? null : (int) $billed_separately,
 			],
 			[ 'id' => $target_id ],
-			[ '%d', '%d', '%d' ],
+			[ '%d', '%d', '%d', '%d' ],
 			[ '%d' ]
 		);
 		if ( false === $updated ) {
@@ -2181,15 +2337,18 @@ final class ClientService {
 		// child in the household, or restores a stranger's authority over this
 		// person, with nothing in any UI saying so. Removal must actually
 		// remove.
+		// "Billed separately" goes back to NULL (never set): it means nothing
+		// outside a household, and a later link writes its own value.
 		$updated = $wpdb->update(
 			DbTables::clients(),
 			[
-				'household_parent_id' => null,
-				'household_manager'   => 0,
-				'household_supported' => 0,
+				'household_parent_id'         => null,
+				'household_manager'           => 0,
+				'household_supported'         => 0,
+				'household_billed_separately' => null,
 			],
 			[ 'id' => $member_client_id ],
-			[ '%d', '%d', '%d' ],
+			[ '%d', '%d', '%d', '%d' ],
 			[ '%d' ]
 		);
 		if ( false === $updated ) {
@@ -2468,6 +2627,92 @@ final class ClientService {
 			$enabled,
 			$staff_override
 		);
+
+		return true;
+	}
+
+	/**
+	 * Sets or clears "Billed separately" for a household member (1.238.0).
+	 * On: their billing emails, reminders and `payment.*` events go to them.
+	 * Off: to the household payer. See `billing_contact_client_id()`.
+	 *
+	 * ⚠ **Messages, not money.** This does NOT change whose Stripe customer
+	 * is charged (`billing_user_id()`: their own login, else the payer's) or
+	 * who may press the portal's money buttons (`pays_for()`). A later "who
+	 * is charged" rule reads the same flag via `billed_separately_flag()`.
+	 *
+	 * Callers: the PAYER from their portal Household panel, and studio staff
+	 * from the Clients → Household tab (which passes the payer id after its
+	 * own nonce + capability check). Ownership is checked against the COLUMN,
+	 * as `unlink_member()` does — this is household administration, and the
+	 * payer owns the household. NOT the member themselves: a teenager could
+	 * otherwise move their own bill onto a parent (household-payer-billing
+	 * spec §3.2). Allowed for dependents and linked adults alike.
+	 *
+	 * @return true|\WP_Error
+	 */
+	public static function set_member_billed_separately( int $parent_client_id, int $member_client_id, bool $enabled ) {
+		$gated = self::household_gate_error();
+		if ( $gated instanceof \WP_Error ) {
+			return $gated;
+		}
+
+		global $wpdb;
+
+		$member_parent = $member_client_id > 0
+			? $wpdb->get_var( $wpdb->prepare(
+				'SELECT household_parent_id FROM %i WHERE id = %d LIMIT 1',
+				DbTables::clients(),
+				$member_client_id
+			) )
+			: null;
+
+		if (
+			$parent_client_id <= 0
+			|| $member_client_id <= 0
+			|| $parent_client_id === $member_client_id
+			|| null === $member_parent
+			|| (int) $member_parent !== $parent_client_id
+		) {
+			return new \WP_Error(
+				'gg_not_household_member',
+				__( 'That person is not a member of this household.', 'gather-grove-booking' ),
+				[ 'status' => 403 ]
+			);
+		}
+
+		$updated = $wpdb->update(
+			DbTables::clients(),
+			[ 'household_billed_separately' => $enabled ? 1 : 0 ],
+			[ 'id' => $member_client_id ],
+			[ '%d' ],
+			[ '%d' ]
+		);
+		if ( false === $updated ) {
+			return new \WP_Error(
+				'gg_billing_update_failed',
+				__( 'That change could not be saved. Please try again.', 'gather-grove-booking' ),
+				[ 'status' => 500 ]
+			);
+		}
+
+		Logger::info( 'ClientService: household billing contact changed', [
+			'actor_wp_user'     => get_current_user_id(),
+			'parent_client_id'  => $parent_client_id,
+			'member_client_id'  => $member_client_id,
+			'billed_separately' => $enabled,
+		] );
+
+		/**
+		 * Fires after a household member's "Billed separately" flag is set or
+		 * cleared (1.238.0). Who RECEIVES billing messages changed; who is
+		 * charged did not.
+		 *
+		 * @param int  $member_client_id The household member.
+		 * @param int  $parent_client_id The payer who owns the household.
+		 * @param bool $enabled          True when billing now goes to the member.
+		 */
+		do_action( 'gather_grove_booking_household_billing_changed', $member_client_id, $parent_client_id, $enabled );
 
 		return true;
 	}

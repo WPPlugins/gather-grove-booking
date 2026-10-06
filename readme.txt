@@ -4,7 +4,7 @@ Tags: class booking, yoga, studio, appointments, elementor
 Requires at least: 6.9
 Tested up to: 7.1
 Requires PHP: 8.2
-Stable tag: 1.235.0
+Stable tag: 1.238.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -145,6 +145,25 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 6. Settings — currency, timezone, formats and page URLs, plus the Booking, Notifications, Brand, Email, Payments and Integrations tabs.
 
 == Changelog ==
+
+= 1.238.0 =
+* New: a "Billed separately" checkbox for each household member, on the client's Household tab and in the member's own Household panel. Ticked, that person gets their own billing emails and reminders; unticked, they go to the household payer. It changes who is emailed, not whose card is charged.
+* Changed: nothing moves on update. Until someone ticks or unticks the box, a member's billing emails follow their date of birth as before: 18 or over gets their own, anyone younger or with no birthday on file goes to the payer.
+
+= 1.237.0 =
+* New: Reports, Memberships — members today (active, waiting on a first payment, past due and in grace) and cancellations this period, each a link to the member list behind it, with CSV export.
+* Fix: the Active memberships KPI now counts past-due members; revenue per active member divides by memberships, not by everyone holding a class pack.
+* Fix: the Reports transaction-type filter lists every revenue type (invoices, course enrollments, gift cards, payment plan installments, payments at the desk).
+* Changed: the transactions table on Reports is now free, alongside the transactions CSV.
+* Fix: monthly recurring revenue and renewal amounts take renewal promo codes and Stripe coupons off, until the coupon ends.
+* Fix: the email export's Active members segment includes past-due members and reaches a child's paying parent, matching Reports.
+
+= 1.236.0 =
+* New: for memberships paid by invoice on a set day, a reminder 2 days before the due date if it is still unpaid, an email the day before a late fee ("pay today to avoid it") and one each time a fee is added. One email per family, all editable under Settings, Emails.
+* New: late fees can be sent as their own invoice instead of riding the next one. The membership settings show the terms as members read them and what the cap allows.
+* New: Reports, Revenue counts late fees in their own bucket, with a Late fees card (collected, still owed, waived).
+* Changed: tuition bills and late-fee emails are always emailed, and billing emails about a child (even one with their own login) go to the parent who pays.
+* New: Gather Grove Pulse hears when a membership invoice is issued, falls overdue, gets a late fee, and is paid — including a cheque marked paid in Stripe. Click Connect Webhook Automatically once to add the new Stripe event.
 
 = 1.235.0 =
 * New: every client message is reported to Pulse for each channel — email, in-account notice, and any channel skipped with the reason — so Pulse's Message log shows the full picture. Requires Pulse 0.78.0 to see it.
@@ -331,14 +350,6 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 * New: if a waiver's form cannot be shown (Forms switched off or too old, the form archived, or the form takes a payment), bookings that need it are refused with a clear message, and a notice in your dashboard names the waiver and the form. The waiver's settings warn about forms that take a payment or redirect.
 * Security: a guest checkout is no longer given a permanent signing link for the account behind the email they typed.
 * Security: a waiver that uses a form can only be signed by completing that form — never by an "I agree" tick, including on appointments, the sign-ahead page and emailed signing pages.
-
-= 1.202.0 =
-* New: close the studio from Sessions → Closures. Pick the day (or the hours), whether it is the whole studio or only some locations, rooms, classes or instructors, and see every class it would cancel — with the bookings, people and money involved — before anything happens. Untick anything that should still run.
-* New: "Snow day: close today" and "Close tomorrow" buttons on the Sessions screen set up an all-day closure for the whole studio and take you straight to that preview.
-* New: when you confirm, every class in the closure is cancelled and everyone gets their money back the way they paid: cards are refunded (or, if you choose, turned into studio credit), class-pack sessions, session credits and studio credit come back, and unpaid invoices are cancelled. Course dates are simply dropped; the course carries on. Memberships are not changed.
-* New: each client gets one email listing every booking the closure cancelled and what happened to it. A parent who booked for their children gets one email listing each child's seat. Waitlisted clients and instructors get their own single email, and managers get a summary. Clients and instructors are reminded the day before, unless the closure was announced at short notice.
-* New: a "Studio closed" notice on the client account page and the instructor dashboard during the week before and during a closure.
-* New: only Studio Directors, Gather Grove Admins and site administrators can close the studio. Managers can see the list of closures.
 
 Older releases are listed in changelog.txt, included with the plugin and viewable at https://plugins.svn.wordpress.org/gather-grove-booking/trunk/changelog.txt
 

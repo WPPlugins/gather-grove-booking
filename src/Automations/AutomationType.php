@@ -74,6 +74,9 @@ final class AutomationType {
 	public const MEMBERSHIP_GRACE_EXPIRED    = 'membership_grace_expired';
 	public const MEMBERSHIP_RATE_CHECK_IN    = 'membership_rate_check_in';
 	public const MEMBERSHIP_TUITION_READY    = 'membership_tuition_ready';
+	public const MEMBERSHIP_INVOICE_DUE_SOON = 'membership_invoice_due_soon';
+	public const MEMBERSHIP_LATE_FEE_WARNING = 'membership_late_fee_warning';
+	public const MEMBERSHIP_LATE_FEE_APPLIED = 'membership_late_fee_applied';
 
 	/**
 	 * @return array<string, array{
@@ -372,6 +375,48 @@ final class AutomationType {
 			self::MEMBERSHIP_TUITION_READY => [
 				'label'             => __( 'Membership Payment Due Soon', 'gather-grove-booking' ),
 				'description'       => __( 'For memberships paid by invoice on a set day of the month: a few days before each due date, tells the family what is owed and links to pay it now. Not sent if they have already paid ahead.', 'gather-grove-booking' ),
+				'class'             => 'operational',
+				'audience'          => 'client',
+				'per_class'         => false,
+				'default_enabled'   => true,
+				'force_send'        => false,
+				'group'             => 'core',
+				'client_pref_group' => null,
+			],
+			// Tuition billing §6 step 4 (1.236.0). The last word before the
+			// due date for anyone who has not paid: 2 days before (the
+			// Automations delay), re-checked at send time and skipped when
+			// pay-ahead credit already covers it. Same audience and grouping
+			// as the notice above — one email per payer.
+			self::MEMBERSHIP_INVOICE_DUE_SOON => [
+				'label'             => __( 'Membership Payment Reminder', 'gather-grove-booking' ),
+				'description'       => __( 'For memberships paid by invoice on a set day of the month: a reminder a couple of days before the due date, only if it is still unpaid.', 'gather-grove-booking' ),
+				'class'             => 'operational',
+				'audience'          => 'client',
+				'per_class'         => false,
+				'default_enabled'   => true,
+				'force_send'        => false,
+				'group'             => 'core',
+				'client_pref_group' => null,
+			],
+			// The day before the first late fee: "pay today to avoid the
+			// fee". Queued by the late-fee sweep; re-checked at send time.
+			self::MEMBERSHIP_LATE_FEE_WARNING => [
+				'label'             => __( 'Late Fee Warning', 'gather-grove-booking' ),
+				'description'       => __( 'On a package that charges late fees: the day before the first fee, tells the family it can still be avoided by paying today.', 'gather-grove-booking' ),
+				'class'             => 'operational',
+				'audience'          => 'client',
+				'per_class'         => false,
+				'default_enabled'   => true,
+				'force_send'        => false,
+				'group'             => 'core',
+				'client_pref_group' => null,
+			],
+			// Each late fee, as it is added: what, how much, and when the
+			// next one falls.
+			self::MEMBERSHIP_LATE_FEE_APPLIED => [
+				'label'             => __( 'Late Fee Added', 'gather-grove-booking' ),
+				'description'       => __( 'Tells the family each time a late fee is added to an overdue membership, with the total so far and when the next one would be added.', 'gather-grove-booking' ),
 				'class'             => 'operational',
 				'audience'          => 'client',
 				'per_class'         => false,

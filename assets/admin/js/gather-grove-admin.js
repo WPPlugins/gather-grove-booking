@@ -5852,9 +5852,11 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 		addBtn.addEventListener( 'click', function () {
 			var name = ( document.getElementById( 'gg-household-dep-name' ).value || '' ).trim();
 			if ( ! name ) { notify( 'Please enter a name.', true ); return; }
+			var depBilled = document.getElementById( 'gg-household-dep-billed' );
 			post( 'gather_grove_household_add_dependent', {
 				name: name,
-				date_of_birth: document.getElementById( 'gg-household-dep-dob' ).value || ''
+				date_of_birth: document.getElementById( 'gg-household-dep-dob' ).value || '',
+				billed_separately: depBilled && depBilled.checked ? '1' : '0'
 			}, addBtn );
 		} );
 	}
@@ -5864,7 +5866,11 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 		linkBtn.addEventListener( 'click', function () {
 			var email = ( document.getElementById( 'gg-household-link-email' ).value || '' ).trim();
 			if ( ! email ) { notify( 'Please enter an email address.', true ); return; }
-			post( 'gather_grove_household_link_member', { email: email }, linkBtn );
+			var linkBilled = document.getElementById( 'gg-household-link-billed' );
+			post( 'gather_grove_household_link_member', {
+				email: email,
+				billed_separately: linkBilled && linkBilled.checked ? '1' : '0'
+			}, linkBtn );
 		} );
 	}
 
@@ -5885,6 +5891,21 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 	// refusal it is put back by hand — a checkbox that stays ticked after a
 	// 409 is a UI claiming access the gate does not grant.
 	panel.addEventListener( 'change', function ( e ) {
+		// "Billed separately" (1.238.0) — who billing emails and reminders go
+		// to. No confirm: either direction is easy to undo, and it never moves
+		// money. Put back by hand on refusal, like the toggle below.
+		var billBox = e.target.closest ? e.target.closest( '.gg-household-billing-toggle' ) : null;
+		if ( billBox ) {
+			var billAsked = billBox.checked;
+			post( 'gather_grove_household_set_billed_separately', {
+				member_client_id: billBox.dataset.memberId,
+				billed_separately: billAsked ? '1' : '0'
+			}, billBox, function () {
+				billBox.checked = ! billAsked;
+			} );
+			return;
+		}
+
 		var box = e.target.closest ? e.target.closest( '.gg-household-supported-toggle' ) : null;
 		if ( ! box ) { return; }
 

@@ -487,6 +487,7 @@ class ComposerStaticInit19980ceca6f6569e6212436b7aeb0cde
         'GatherGrove\\Booking\\Services\\RefundTerms' => __DIR__ . '/../..' . '/src/Services/RefundTerms.php',
         'GatherGrove\\Booking\\Services\\RegistrationWindow' => __DIR__ . '/../..' . '/src/Services/RegistrationWindow.php',
         'GatherGrove\\Booking\\Services\\Reports\\DemoFilter' => __DIR__ . '/../..' . '/src/Services/Reports/DemoFilter.php',
+        'GatherGrove\\Booking\\Services\\Reports\\MembershipsReport' => __DIR__ . '/../..' . '/src/Services/Reports/MembershipsReport.php',
         'GatherGrove\\Booking\\Services\\RoleSwitcher' => __DIR__ . '/../..' . '/src/Services/RoleSwitcher.php',
         'GatherGrove\\Booking\\Services\\RoomConflictChecker' => __DIR__ . '/../..' . '/src/Services/RoomConflictChecker.php',
         'GatherGrove\\Booking\\Services\\SeatEvents' => __DIR__ . '/../..' . '/src/Services/SeatEvents.php',

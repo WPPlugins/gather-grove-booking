@@ -439,6 +439,9 @@ final class EmailPreview {
 			'membership_grace_expired'    => [ 'Membership' ],
 			'membership_rate_check_in'    => [ 'Membership', 'Your current rate', 'The range' ],
 			'membership_tuition_ready'    => [ 'For', 'Amount', 'Due' ],
+			'membership_invoice_due_soon' => [ 'For', 'Amount', 'Due' ],
+			'membership_late_fee_warning' => [ 'Arthur' ],
+			'membership_late_fee_applied' => [ 'Arthur' ],
 		];
 
 		if ( ! isset( $type_lookup[ $type ] ) ) {
@@ -474,6 +477,13 @@ final class EmailPreview {
 			'Access continues until' => $sample['grace_date'],
 			'Your current rate'  => $sample['current_rate'],
 			'The range'          => $sample['band'],
+			// Tuition billing (1.214.0 / 1.236.0).
+			'For'                => 'Arthur',
+			'Amount'             => '$800.00',
+			'Due'                => 'June 1, 2026',
+			'Arthur'             => 'membership_late_fee_applied' === $type
+				? 'Fee 1: $50.00 · $50.00 in late fees so far · next on June 13, 2026'
+				: '$800.00 owed · $50.00 fee on June 6, 2026',
 		];
 
 		$rows = [];

@@ -367,6 +367,31 @@ abstract class AutomationSender extends EmailNotification {
 	}
 
 	/**
+	 * Who should receive a BILLING message about a client's membership (Rob,
+	 * 2026-10-06): the household payer for a child — with or without a login
+	 * of their own — via ClientService::billing_contact_client_id(); the
+	 * member otherwise. Falls back to resolve_package_recipient() when the
+	 * payer has no usable address.
+	 *
+	 * For renewal, grace, rate and tuition messages — what is owed and when.
+	 * Package-use notices (expiring, completed) stay on
+	 * resolve_package_recipient(): they are about the child's classes.
+	 *
+	 * @return array{email:string, name:string, user_id:?int, member_name:string}|null
+	 */
+	protected function resolve_billing_recipient( int $client_id ): ?array {
+		$contact = ClientService::billing_contact_client_id( $client_id );
+		if ( $contact > 0 && $contact !== $client_id ) {
+			$payer = $this->resolve_client( $contact );
+			if ( null !== $payer ) {
+				return $payer + [ 'member_name' => ClientService::display_name( $client_id ) ];
+			}
+		}
+
+		return $this->resolve_package_recipient( $client_id );
+	}
+
+	/**
 	 * Leads a details table with who the message is about when that is not
 	 * the reader — a parent with two children on memberships needs to know
 	 * which one "your membership renews" means. A no-op when the member is

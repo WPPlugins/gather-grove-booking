@@ -25,7 +25,7 @@ use GatherGrove\Booking\Models\DbTables;
  * Member's feed fires through this class so the payload shape, kind
  * vocabulary, and missing-member fallback stay consistent.
  *
- * **Kind vocabulary.** Booking emits nine canonical kinds today, all from
+ * **Kind vocabulary.** Booking emits these canonical kinds today, all from
  * the shared-entity domain per
  * `gather-grove-core/docs/activity-events.md` §2 + §3 naming convention
  * ("No plugin prefix when emitting against a shared entity. Booking emits
@@ -58,6 +58,12 @@ use GatherGrove\Booking\Models\DbTables;
  *                            installment); `context.product_type` splits them
  *                            and `context.previous_status` marks the first
  *                            failure apart from Stripe's retries
+ *   - `payment.invoiced`, `payment.fell_overdue`, `payment.late_fee_charged`
+ *                          — tuition billing (1.236.0): a membership invoice
+ *                            finalized, went unpaid past its due date (once),
+ *                            and each late fee. `member_id` for every
+ *                            `payment.*` kind is membership_member_id(): the
+ *                            holder, or the payer of a login-less dependent.
  *   - `waitlist.joined`    — fired from WaitlistService's insert, for member
  *                            rows only (a guest join has no Member to be about)
  *   - `waitlist.promoted`  — fired when a freed seat is OFFERED and held; the
@@ -295,18 +301,22 @@ final class ActivityEmitter {
 	 * @param string $previous_status    The row's status BEFORE this failure.
 	 * @param string $grace_until        UTC 'Y-m-d H:i:s' the grace window ends,
 	 *                                   or '' when the failure opened none.
+	 * @param array  $extra              More context — payer_context() (1.236.0).
 	 */
-	public static function payment_failed( int $member_id, int $product_id, string $product_type, int $client_package_id, string $previous_status, string $grace_until = '' ): void {
+	public static function payment_failed( int $member_id, int $product_id, string $product_type, int $client_package_id, string $previous_status, string $grace_until = '', array $extra = [] ): void {
 		self::emit(
 			'payment.failed',
 			$member_id,
 			[ 'type' => 'product', 'id' => $product_id ],
-			[
-				'product_type'      => $product_type,
-				'client_package_id' => $client_package_id,
-				'previous_status'   => $previous_status,
-				'grace_until'       => $grace_until,
-			]
+			array_merge(
+				[
+					'product_type'      => $product_type,
+					'client_package_id' => $client_package_id,
+					'previous_status'   => $previous_status,
+					'grace_until'       => $grace_until,
+				],
+				$extra
+			)
 		);
 	}
 
@@ -335,18 +345,121 @@ final class ActivityEmitter {
 	 * @param string $product_type      'membership' | 'payment_plan'.
 	 * @param int    $client_package_id gg_client_packages.id — the recovered row.
 	 * @param string $previous_status   The row's status BEFORE the cure; always 'past_due'.
+	 * @param array  $extra             More context — payer_context() (1.236.0).
 	 */
-	public static function payment_cured( int $member_id, int $product_id, string $product_type, int $client_package_id, string $previous_status = 'past_due' ): void {
+	public static function payment_cured( int $member_id, int $product_id, string $product_type, int $client_package_id, string $previous_status = 'past_due', array $extra = [] ): void {
 		self::emit(
 			'payment.cured',
 			$member_id,
 			[ 'type' => 'product', 'id' => $product_id ],
-			[
-				'product_type'      => $product_type,
-				'client_package_id' => $client_package_id,
-				'previous_status'   => $previous_status,
-			]
+			array_merge(
+				[
+					'product_type'      => $product_type,
+					'client_package_id' => $client_package_id,
+					'previous_status'   => $previous_status,
+				],
+				$extra
+			)
 		);
+	}
+
+	/**
+	 * Emits `payment.invoiced` when a membership invoice is finalized
+	 * (tuition billing §6; webhook `invoice.finalized`).
+	 *
+	 * ⚠ Only for an invoice that asks for money: one the family's pay-ahead
+	 * credit already covered finalizes at $0 and is paid on the spot, and an
+	 * "invoiced" event for it would start a reminder about nothing. The
+	 * caller skips those.
+	 *
+	 * @param int                  $member_id  See membership_member_id().
+	 * @param int                  $product_id The package post id.
+	 * @param array<string, mixed> $context    { client_package_id, invoice_id,
+	 *        amount_cents, currency, due_at, hosted_invoice_url,
+	 *        collection_method } plus payer_context().
+	 */
+	public static function payment_invoiced( int $member_id, int $product_id, array $context ): void {
+		self::emit(
+			'payment.invoiced',
+			$member_id,
+			[ 'type' => 'product', 'id' => $product_id ],
+			array_merge( [ 'product_type' => 'membership' ], $context )
+		);
+	}
+
+	/**
+	 * Emits `payment.fell_overdue` — ONCE per invoice, from the first morning
+	 * sweep after its due date (tuition billing §6). The once-ness is the
+	 * caller's: LateFees stamps the Stripe invoice before emitting.
+	 *
+	 * 🔑 There is deliberately no "still overdue" event. A reminder every few
+	 * days while it stays unpaid is a timer keyed off this one, and it exits
+	 * on `payment.cured`.
+	 *
+	 * @param array<string, mixed> $context { client_package_id, invoice_id,
+	 *        amount_cents, currency, due_at, first_fee_at, fee_amount_cents,
+	 *        hosted_invoice_url, collection_method } plus payer_context().
+	 */
+	public static function payment_fell_overdue( int $member_id, int $product_id, array $context ): void {
+		self::emit(
+			'payment.fell_overdue',
+			$member_id,
+			[ 'type' => 'product', 'id' => $product_id ],
+			array_merge( [ 'product_type' => 'membership' ], $context )
+		);
+	}
+
+	/**
+	 * Emits `payment.late_fee_charged` for each late fee added (tuition
+	 * billing §4/§6).
+	 *
+	 * @param array<string, mixed> $context { client_package_id, invoice_id,
+	 *        fee_number, fee_amount_cents, fees_total_cents, next_fee_at,
+	 *        currency, delivery } plus payer_context().
+	 */
+	public static function payment_late_fee_charged( int $member_id, int $product_id, array $context ): void {
+		self::emit(
+			'payment.late_fee_charged',
+			$member_id,
+			[ 'type' => 'product', 'id' => $product_id ],
+			array_merge( [ 'product_type' => 'membership' ], $context )
+		);
+	}
+
+	/**
+	 * Who a `payment.*` event is about — its `member_id` (tuition billing,
+	 * Booking 1.236.0): the client BILLING messages go to,
+	 * `ClientService::billing_contact_client_id()` — the household payer for
+	 * any child (with or without a login of their own), the holder otherwise.
+	 *
+	 * 🔑 Why. A login-less dependent has no WordPress user, so these events
+	 * used to vanish — at a school, nearly every membership. And a teenager
+	 * with a login is not who a bill is for (Rob, 2026-10-06): Pulse emails
+	 * the event's member, so the event names the parent. `context.
+	 * member_client_id` still names the child. Falls back to the holder's own
+	 * user when the payer has none.
+	 */
+	public static function membership_member_id( int $client_id ): int {
+		$contact = ClientService::billing_contact_client_id( $client_id );
+		$user    = $contact > 0 ? self::resolve_user_id_from_client_id( $contact ) : 0;
+
+		return $user > 0 ? $user : self::resolve_user_id_from_client_id( $client_id );
+	}
+
+	/**
+	 * The two identity keys every `payment.*` context carries: the holder's
+	 * gg_clients.id, and the WP user billing messages go to (the same user as
+	 * the event's `member_id`; 0 when unresolvable).
+	 *
+	 * @return array{member_client_id: int, payer_user_id: int}
+	 */
+	public static function payer_context( int $client_id ): array {
+		$contact = ClientService::billing_contact_client_id( $client_id );
+
+		return [
+			'member_client_id' => $client_id,
+			'payer_user_id'    => $contact > 0 ? self::resolve_user_id_from_client_id( $contact ) : 0,
+		];
 	}
 
 	/**

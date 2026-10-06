@@ -5,7 +5,9 @@
  * All financial events (purchases, memberships, renewals, cancellations, refunds)
  * are recorded in gg_transactions for accurate revenue reporting.
  *
- * Never query gg_client_packages directly for reporting — always use this service.
+ * Revenue and every other money figure in a report reads this ledger through
+ * this service (rule 32). Membership STATE for reporting is read through
+ * Services\Reports\MembershipsReport, never from gg_client_packages in a page.
  */
 
 declare( strict_types=1 );
@@ -334,6 +336,11 @@ final class TransactionService {
 		// invoice it covers is then logged as a $0 renewal, so the money is
 		// counted once, here — the same shape as an offline payment.
 		'pay_ahead',
+		// A late fee sent as its own invoice and paid (LateFees, own_invoice,
+		// 1.236.0). Unlike a next_invoice fee — collected INSIDE a renewal row,
+		// so the `late_fee` ledger row is never revenue — no other row holds
+		// this money.
+		'late_fee_payment',
 	];
 
 	/**
@@ -483,5 +490,47 @@ final class TransactionService {
 				$type_filter
 			)
 		);
+	}
+
+	/**
+	 * Every transaction type a studio can filter the Reports transaction log
+	 * by, with its label — the ONE list behind that filter. Every entry of
+	 * REVENUE_TYPES is here (RevenueTypeLabelsTest pins it), followed by the
+	 * non-revenue rows worth looking up on their own.
+	 *
+	 * @return array<string, string> type => label (sentence case, catalog §9.6).
+	 */
+	public static function type_labels(): array {
+		$revenue = [
+			'purchase'            => __( 'Class pack purchases', 'gather-grove-booking' ),
+			'membership'          => __( 'Memberships', 'gather-grove-booking' ),
+			'membership_renewal'  => __( 'Membership renewals', 'gather-grove-booking' ),
+			'pay_ahead'           => __( 'Memberships paid ahead', 'gather-grove-booking' ),
+			'plan_installment'    => __( 'Payment plan installments', 'gather-grove-booking' ),
+			'booking_payment'     => __( 'Drop-in payments', 'gather-grove-booking' ),
+			'invoice_payment'     => __( 'Invoice payments', 'gather-grove-booking' ),
+			'enrollment_purchase' => __( 'Course enrollments', 'gather-grove-booking' ),
+			'gift_card_purchase'  => __( 'Gift card purchases', 'gather-grove-booking' ),
+			'offline_payment'     => __( 'Paid at the desk', 'gather-grove-booking' ),
+			// Late fees sent as their own invoice (tuition billing step 5,
+			// booking#379) — revenue once that lands; labelled here first so
+			// the merge needs no second list.
+			'late_fee_payment'    => __( 'Late fee invoices paid', 'gather-grove-booking' ),
+		];
+
+		// A revenue type added to REVENUE_TYPES without a label still shows,
+		// under its own name, rather than silently missing from the filter.
+		foreach ( self::REVENUE_TYPES as $type ) {
+			if ( ! isset( $revenue[ $type ] ) ) {
+				$revenue[ $type ] = ucfirst( str_replace( '_', ' ', $type ) );
+			}
+		}
+
+		return $revenue + [
+			'late_fee'     => __( 'Late fees', 'gather-grove-booking' ),
+			'cancellation' => __( 'Cancellations', 'gather-grove-booking' ),
+			'refund'       => __( 'Refunds', 'gather-grove-booking' ),
+			'free'         => __( 'Free / comp', 'gather-grove-booking' ),
+		];
 	}
 }

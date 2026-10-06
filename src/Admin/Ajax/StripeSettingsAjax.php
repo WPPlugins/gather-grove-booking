@@ -117,6 +117,8 @@ final class StripeSettingsAjax {
 			'checkout.session.async_payment_failed',
 			'invoice.payment_succeeded',
 			'invoice.payment_failed',
+			// Tuition billing (1.236.0): `payment.invoiced` on the bus.
+			'invoice.finalized',
 			// Promo holds: an invoiced membership's first invoice voided or
 			// written off hands back the promo code held on it.
 			'invoice.voided',

@@ -13,12 +13,14 @@ namespace GatherGrove\Booking\Admin\Pages;
 
 defined( 'ABSPATH' ) || exit;
 
+use GatherGrove\Booking\Admin\Pages\Reports\MembershipsSection;
 use GatherGrove\Booking\Admin\Settings\SettingsManager;
 use GatherGrove\Booking\Admin\Ui;
 use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\Services\DemoMode;
 use GatherGrove\Booking\Services\PayAtDoor;
 use GatherGrove\Booking\Services\Reports\DemoFilter;
+use GatherGrove\Booking\Services\Reports\MembershipsReport;
 use GatherGrove\Booking\Services\Reports\MonthlyInstructorReport;
 use GatherGrove\Booking\Services\TransactionService;
 use GatherGrove\Booking\Utilities\Csv;
@@ -59,6 +61,10 @@ final class ReportsPage {
 		[ $start, $end ]               = $this->resolve_date_range( $range, $date_from, $date_to );
 		[ $prior_start, $prior_end ]   = $this->resolve_prior_range( $start, $end );
 
+		// Reports → Memberships: the member list behind every number in the
+		// Memberships section (1.237.0). Drawn by MembershipsSection.
+		
+
 		// The Revenue Trend Hero is self-contained — it owns a rolling
 		// 30/90/365-day window and fetches its own data via the `window`
 		// param, independent of this page filter. So no hero date plumbing
@@ -80,24 +86,26 @@ final class ReportsPage {
 		];
 		$kpis                = $this->get_kpis( $start, $end, $prior_start, $prior_end );
 
-		// The six v1.2 drilldown tabs (catalog §3–§8) and the transaction
+		// The six v1.2 drilldown tabs (catalog §3–§8) are the
 		
 		
 		
 		
-		
-		
-		// references the stripped methods. (The Clients tab needs the prior
-		// range for its retention calc; $revenue_breakdown keeps its name
-		// for the render path — it holds the v1.2 Revenue-tab data.)
+		// — the free build never references the stripped methods. (The
+		// Clients tab needs the prior range for its retention calc;
+		// $revenue_breakdown keeps its name for the render path — it holds
+		// the v1.2 Revenue-tab data.)
+		//
+		// The transaction log is free (1.237.0, Rob's call): every build
+		// fetches its page of rows, like the transactions CSV.
 		$revenue_breakdown = [];
 		$classes_data      = [];
 		$clients_v12_data  = [];
 		$instructors_data  = [];
 		$promotions_data   = [];
 		$operations_data   = [];
-		$transactions      = [];
-		$total_rows        = 0;
+		$transactions      = TransactionService::get_transactions( $start, $end, $paged, $type, self::TX_PER_PAGE );
+		$total_rows        = (int) TransactionService::get_count( $start, $end, $type );
 		
 
 		$this->render_page(
@@ -383,8 +391,10 @@ final class ReportsPage {
 		$new_clients_now   = $this->count_new_clients( $start, $end );
 		$new_clients_prior = $this->count_new_clients( $prior_start, $prior_end );
 
-		$active_now   = $this->count_active_memberships_at( $end );
-		$active_prior = $this->count_active_memberships_at( $prior_end );
+		// One definition of a member, shared with the Memberships section,
+		// ARPM and churn (catalog §13.1): past-due members in grace count.
+		$active_now   = MembershipsReport::count_active_at( $end );
+		$active_prior = MembershipsReport::count_active_at( $prior_end );
 
 		$fill_now   = $this->avg_fill_rate( $start, $end );
 		$fill_prior = $this->avg_fill_rate( $prior_start, $prior_end );
@@ -463,31 +473,6 @@ final class ReportsPage {
 				DemoFilter::flag(),
 				$start,
 				$end
-			)
-		);
-	}
-
-	/**
-	 * Memberships that were active as of the given UTC datetime.
-	 * Active = status='active' AND (cancelled_at IS NULL OR cancelled_at > $at).
-	 */
-	private function count_active_memberships_at( string $at ): int {
-		global $wpdb;
-
-		return (int) $wpdb->get_var(
-			$wpdb->prepare(
-				"SELECT COUNT(*)
-				 FROM %i cp
-				 INNER JOIN {$wpdb->prefix}postmeta pm
-				   ON cp.package_id = pm.post_id
-				   AND pm.meta_key = 'gg_package_type'
-				   AND pm.meta_value = 'membership'
-				 WHERE cp.status IN ( 'active', 'pending' )
-				 AND cp.purchased_at <= %s
-				 AND ( cp.cancelled_at IS NULL OR cp.cancelled_at > %s )",
-				DbTables::client_packages(),
-				$at,
-				$at
 			)
 		);
 	}
@@ -777,7 +762,13 @@ final class ReportsPage {
 	 * surfaces the refund signal separately. This card is about revenue
 	 * mix, not net.
 	 *
-	 * @return array{recurring: float, one_time: float, recurring_share: float}
+	 * Late fees (tuition billing step 5, 1.236.0) are their OWN bucket, never
+	 * recurring: a `next_invoice` fee is collected inside a membership renewal
+	 * row, so it is taken back out of recurring here, in the period it was
+	 * collected (`settled_at`); an `own_invoice` fee is its own
+	 * `late_fee_payment` row and goes straight to the bucket.
+	 *
+	 * @return array{recurring: float, one_time: float, late_fees: float, recurring_share: float}
 	 */
 	private function recurring_vs_one_time( string $start, string $end ): array {
 		global $wpdb;
@@ -808,24 +799,121 @@ final class ReportsPage {
 			DemoFilter::flag()
 		) );
 
-		$total = $recurring + $one_time;
+		$fees      = $this->late_fees_in_window( $start, $end );
+		$recurring = max( 0.0, $recurring - $fees['inside_renewals'] );
+		$late_fees = $fees['inside_renewals'] + $fees['own_invoices'];
+
+		$total = $recurring + $one_time + $late_fees;
 		$share = $total > 0 ? ( $recurring / $total ) * 100.0 : 0.0;
 
 		return [
 			'recurring'       => $recurring,
 			'one_time'        => $one_time,
+			'late_fees'       => $late_fees,
 			'recurring_share' => $share,
 		];
+	}
+
+	/**
+	 * Late fees COLLECTED in a window (tuition billing step 5): those that
+	 * rode a renewal (completed `late_fee` rows, by `settled_at` — or
+	 * created_at for fees settled before 1.236.0 recorded it), and paid fee
+	 * invoices (`late_fee_payment`).
+	 *
+	 * @return array{inside_renewals: float, own_invoices: float}
+	 */
+	private function late_fees_in_window( string $start, string $end ): array {
+		global $wpdb;
+
+		$inside = (float) $wpdb->get_var( $wpdb->prepare(
+			"SELECT COALESCE( SUM( amount ), 0 )
+			 FROM %i
+			 WHERE type = 'late_fee'
+			 AND status = 'completed'
+			 AND meta NOT LIKE %s
+			 AND COALESCE( JSON_UNQUOTE( JSON_EXTRACT( meta, '$.settled_at' ) ), created_at ) BETWEEN %s AND %s
+			 AND ( %d = 1 OR is_demo = 0 )",
+			DbTables::transactions(),
+			'%' . $wpdb->esc_like( 'fee_invoice_id' ) . '%',
+			$start,
+			$end,
+			DemoFilter::flag()
+		) );
+
+		$own = (float) $wpdb->get_var( $wpdb->prepare(
+			"SELECT COALESCE( SUM( amount ), 0 )
+			 FROM %i
+			 WHERE type = 'late_fee_payment'
+			 AND status = 'completed'
+			 AND amount > 0
+			 AND created_at BETWEEN %s AND %s AND ( %d = 1 OR is_demo = 0 )",
+			DbTables::transactions(),
+			$start,
+			$end,
+			DemoFilter::flag()
+		) );
+
+		return [
+			'inside_renewals' => $inside,
+			'own_invoices'    => $own,
+		];
+	}
+
+	/**
+	 * The Late fees card: fees ADDED in the window by where they stand now —
+	 * collected, still owed, waived (tuition billing §4 "its own bucket").
+	 *
+	 * @return array{added: float, collected: float, owed: float, waived: float}
+	 */
+	private function late_fee_summary( string $start, string $end ): array {
+		global $wpdb;
+
+		$rows = (array) $wpdb->get_results( $wpdb->prepare(
+			"SELECT status, COALESCE( SUM( amount ), 0 ) AS total
+			 FROM %i
+			 WHERE type = 'late_fee'
+			 AND created_at BETWEEN %s AND %s AND ( %d = 1 OR is_demo = 0 )
+			 GROUP BY status",
+			DbTables::transactions(),
+			$start,
+			$end,
+			DemoFilter::flag()
+		) );
+
+		$out = [
+			'added'     => 0.0,
+			'collected' => 0.0,
+			'owed'      => 0.0,
+			'waived'    => 0.0,
+		];
+		foreach ( $rows as $row ) {
+			$total = (float) $row->total;
+			$key   = match ( (string) $row->status ) {
+				'completed' => 'collected',
+				'pending'   => 'owed',
+				'waived'    => 'waived',
+				default     => '',
+			};
+			if ( '' !== $key ) {
+				$out[ $key ] += $total;
+			}
+			if ( 'waived' !== (string) $row->status ) {
+				$out['added'] += $total;
+			}
+		}
+
+		return $out;
 	}
 
 	/**
 	 * Average Revenue Per Active Member (ARPM) per catalog §3 Card 4.
 	 * Boutique benchmark per catalog: $150–$250/month.
 	 *
-	 * "Active member" = a `gg_clients` row that owns at least one
-	 * `gg_client_packages` row with `status IN ('active','pending')`
-	 * during the window. Rule 25 — pending memberships are treated as
-	 * owned everywhere else in the codebase, so they count here too.
+	 * Denominator: the Active memberships KPI figure for the window's end —
+	 * MembershipsReport::count_active_at(), the one definition of a member
+	 * (catalog §13.1). It used to divide by every client holding ANY
+	 * active client package, class packs included, so a studio selling
+	 * packs saw its ARPM shrink.
 	 *
 	 * Revenue numerator: gross revenue from the standard whitelist
 	 * (matches `TransactionService::REVENUE_TYPES`). Refunds are NOT
@@ -836,38 +924,13 @@ final class ReportsPage {
 	 * `format_kpi_value`).
 	 */
 	private function arpm( string $start, string $end ): float {
-		global $wpdb;
-
-		$active_members = (int) $wpdb->get_var( $wpdb->prepare(
-			"SELECT COUNT( DISTINCT cp.client_id )
-			 FROM %i cp
-			 WHERE cp.status IN ( 'active', 'pending' )
-			 AND cp.created_at <= %s
-			 AND ( cp.expires_at IS NULL OR cp.expires_at >= %s )",
-			DbTables::client_packages(),
-			$end,
-			$start
-		) );
+		$active_members = MembershipsReport::count_active_at( $end );
 
 		if ( $active_members <= 0 ) {
 			return 0.0;
 		}
 
-		$revenue = (float) $wpdb->get_var( $wpdb->prepare(
-			"SELECT COALESCE( SUM( amount ), 0 )
-			 FROM %i
-			 WHERE FIND_IN_SET( type, %s )
-			 AND status = 'completed'
-			 AND amount > 0
-			 AND created_at BETWEEN %s AND %s AND ( %d = 1 OR is_demo = 0 )",
-			DbTables::transactions(),
-			implode( ',', TransactionService::REVENUE_TYPES ),
-			$start,
-			$end,
-			DemoFilter::flag()
-		) );
-
-		return $revenue / $active_members;
+		return TransactionService::get_revenue( $start, $end ) / $active_members;
 	}
 
 	/**
@@ -1261,42 +1324,6 @@ final class ReportsPage {
 	}
 
 	/**
-	 * Card 4 — Membership churn rate (catalog §5.4). Memberships cancelled in
-	 * the window as a share of memberships active at the window's start.
-	 * Memberships = client_packages on a ggrove_package of type 'membership'.
-	 */
-	private function membership_churn_rate( string $start, string $end ): float {
-		global $wpdb;
-
-		$cancelled = (int) $wpdb->get_var(
-			$wpdb->prepare(
-				"SELECT COUNT(*) FROM %i cp
-				 LEFT JOIN {$wpdb->postmeta} pm ON pm.post_id = cp.package_id AND pm.meta_key = 'gg_package_type'
-				 WHERE pm.meta_value = 'membership'
-				   AND cp.cancelled_at BETWEEN %s AND %s",
-				DbTables::client_packages(),
-				$start,
-				$end
-			)
-		);
-
-		$active_at_start = (int) $wpdb->get_var(
-			$wpdb->prepare(
-				"SELECT COUNT(*) FROM %i cp
-				 LEFT JOIN {$wpdb->postmeta} pm ON pm.post_id = cp.package_id AND pm.meta_key = 'gg_package_type'
-				 WHERE pm.meta_value = 'membership'
-				   AND cp.purchased_at <= %s
-				   AND ( cp.cancelled_at IS NULL OR cp.cancelled_at >= %s )",
-				DbTables::client_packages(),
-				$start,
-				$start
-			)
-		);
-
-		return $active_at_start > 0 ? ( $cancelled / $active_at_start ) * 100.0 : 0.0;
-	}
-
-	/**
 	 * Card 5 (left) — Average lifetime value (catalog §5.5). All-time revenue
 	 * divided by the number of clients who have booked at least once.
 	 */
@@ -1643,19 +1670,69 @@ final class ReportsPage {
 			?>
 
 			<?php
-			
-			// path — the drill-down panels, the transaction log, and the
-			
-			// is stripped from the free WordPress.org build. The free build
-			// renders NOTHING here — no locked-feature notice (wp.org Round 9:
+			// Reports → Memberships (1.237.0). Counts and the member list for
+			// every studio; the analytics inside it follow the drill-down gate.
 			
 			
+			?>
+
+			<?php
 			
-			// (rule 131), headline KPI bar, and metric chart above all stay
-			// free — the "where are we right now" view every studio needs.
+			// path — the drill-down panels and the email export — carries the
+			
+			// WordPress.org build. The free build renders NOTHING in their
+			// place — no locked-feature notice (wp.org Round 9: a locked-panel
+			
+			
+			// Business Snapshot (rule 131), headline KPI bar, metric chart and
+			// the transaction log stay free.
+			
+
+			$this->render_transaction_log( $transactions, $total_rows, $range, $date_from, $date_to, $paged, $type );
+
 			
 
 		Ui::page_close();
+	}
+
+	/**
+	 * The transaction log: a collapsible, paginated table of every ledger
+	 * row in the range, filtered by the type select above. Free in every
+	 * build since 1.237.0 — it shows the same rows the transactions CSV
+	 * already exported to everyone.
+	 *
+	 * @param array<int, object> $transactions This page of rows.
+	 */
+	private function render_transaction_log(
+		array $transactions,
+		int $total_rows,
+		string $range,
+		string $date_from,
+		string $date_to,
+		int $paged,
+		string $type
+	): void {
+		$total_pages = (int) ceil( $total_rows / max( 1, self::TX_PER_PAGE ) );
+
+		// Collapsed by default (Phase 3d). Auto-opens when a transaction
+		// filter (type) or pagination is active so the section survives
+		// the page reload those controls trigger — native <details>, no JS.
+		$tx_active = ( '' !== (string) $type && 'all' !== (string) $type ) || (int) $paged > 1;
+		?>
+		<details class="gg-booking-reports-collapsible gg-booking-reports-collapsible--transactions"<?php echo $tx_active ? ' open' : ''; ?>>
+			<summary class="gg-booking-reports-collapsible__summary"><?php esc_html_e( 'Transactions', 'gather-grove-booking' ); ?></summary>
+
+			<?php
+			Ui::card_open( '', '', '', 'gg-booking-card--table' );
+			if ( empty( $transactions ) ) {
+				Ui::empty_state( __( 'No transactions found for this period.', 'gather-grove-booking' ), '', '', '', true );
+			} else {
+				$this->render_transactions_table( $transactions, $range, $date_from, $date_to, $type, $paged, $total_pages, $total_rows );
+			}
+			Ui::card_close();
+			?>
+		</details>
+		<?php
 	}
 
 	private function render_filters( string $range, string $date_from, string $date_to, string $type ): void {
@@ -1689,18 +1766,10 @@ final class ReportsPage {
 
 					<select name="type">
 						<?php
-						$types = [
-							'all'                => __( 'All Types', 'gather-grove-booking' ),
-							'purchase'           => __( 'Class Pack Purchases', 'gather-grove-booking' ),
-							'membership'         => __( 'Memberships', 'gather-grove-booking' ),
-							'membership_renewal' => __( 'Membership Renewals', 'gather-grove-booking' ),
-							'pay_ahead'          => __( 'Memberships Paid Ahead', 'gather-grove-booking' ),
-							'late_fee'           => __( 'Late Fees', 'gather-grove-booking' ),
-							'booking_payment'    => __( 'Drop-in Payments', 'gather-grove-booking' ),
-							'cancellation'       => __( 'Cancellations', 'gather-grove-booking' ),
-							'refund'             => __( 'Refunds', 'gather-grove-booking' ),
-							'free'               => __( 'Free / Comp', 'gather-grove-booking' ),
-						];
+						// One source: TransactionService::type_labels() covers
+						// every revenue type plus the non-revenue rows worth
+						// filtering by, so a new revenue type can't go missing here.
+						$types = [ 'all' => __( 'All types', 'gather-grove-booking' ) ] + TransactionService::type_labels();
 						foreach ( $types as $val => $label ) {
 							printf(
 								'<option value="%s"%s>%s</option>',
@@ -1972,7 +2041,7 @@ final class ReportsPage {
 			'active_members' => [
 				'label'   => __( 'Active memberships', 'gather-grove-booking' ),
 				'format'  => 'integer',
-				'tooltip' => __( 'Recurring memberships active at the end of the selected period. The delta shows net change from the prior period — positive means your membership base grew.', 'gather-grove-booking' ),
+				'tooltip' => __( 'Memberships held at the end of the selected period: active, waiting on a first payment, or past due (a member whose payment is past due is still a member until the membership is cancelled). The delta shows net change from the prior period — positive means your membership base grew.', 'gather-grove-booking' ),
 			],
 			'fill_rate'      => [
 				'label'   => __( 'Class fill rate', 'gather-grove-booking' ),
@@ -2235,6 +2304,8 @@ final class ReportsPage {
 		$arpm       = (float) ( $data['arpm'] ?? 0.0 );
 		$refund     = (float) ( $data['refund_rate'] ?? 0.0 );
 		$by_cat     = $data['revenue_by_category'] ?? [];
+		$fees       = $data['late_fees'] ?? [ 'added' => 0.0, 'collected' => 0.0, 'owed' => 0.0, 'waived' => 0.0 ];
+		$fees_in    = (float) ( $recurring['late_fees'] ?? 0.0 );
 		?>
 
 		<?php /* Card 1 — Top performers (catalog §3.1, multi-block) */ ?>
@@ -2312,15 +2383,52 @@ final class ReportsPage {
 							esc_html( $this->format_kpi_value( (float) $recurring['recurring'], 'currency', $currency ) ),
 							esc_html( $this->format_kpi_value( (float) $recurring['one_time'], 'currency', $currency ) )
 						);
+						if ( $fees_in > 0 ) {
+							echo ' · ';
+							printf(
+								/* translators: %s: late fees collected */
+								esc_html__( '%s late fees', 'gather-grove-booking' ),
+								esc_html( $this->format_kpi_value( $fees_in, 'currency', $currency ) )
+							);
+						}
 						?>
 					</span>
 				<?php endif; ?>
 			</div>
 
 			<?php
+			// Late fees — their own bucket (tuition billing §4, 1.236.0).
+			// Only on a studio that has charged one: everyone else would
+			// read a permanent "$0" about a feature they never turned on.
+			if ( (float) $fees['added'] > 0 || (float) $fees['waived'] > 0 || $fees_in > 0 ) :
+				$fees_label = __( 'Late fees', 'gather-grove-booking' );
+				$fees_tip   = __( 'Late fees collected this period, counted on their own rather than as recurring revenue. Below: the fees added this period that are still owed, and any you waived.', 'gather-grove-booking' );
+				?>
+				<div class="gg-card gg-card--accent gg-booking-panel-stat">
+					<span class="gg-booking-panel-stat__label">
+						<?php echo esc_html( $fees_label ); ?>
+						<?php $this->render_tooltip_trigger( $fees_tip, $fees_label ); ?>
+					</span>
+					<span class="gg-booking-panel-stat__value">
+						<?php echo esc_html( $this->format_kpi_value( $fees_in, 'currency', $currency ) ); ?>
+					</span>
+					<span class="gg-booking-panel-stat__sublabel">
+						<?php
+						printf(
+							/* translators: 1: late fees still owed, 2: late fees waived */
+							esc_html__( '%1$s still owed · %2$s waived', 'gather-grove-booking' ),
+							esc_html( $this->format_kpi_value( (float) $fees['owed'], 'currency', $currency ) ),
+							esc_html( $this->format_kpi_value( (float) $fees['waived'], 'currency', $currency ) )
+						);
+						?>
+					</span>
+				</div>
+			<?php endif; ?>
+
+			<?php
 			// Card 4 — ARPM
 			$arpm_label = __( 'Revenue per active member', 'gather-grove-booking' );
-			$arpm_tip   = __( 'Average revenue earned per active member this period. The industry calls this ARPM. Boutique benchmark: $150–$250/month.', 'gather-grove-booking' );
+			$arpm_tip   = __( 'Revenue this period divided by your active memberships (the Active memberships figure above). The industry calls this ARPM. Boutique benchmark: $150–$250/month — compare it over a one-month range.', 'gather-grove-booking' );
 			$is_arpm_placeholder = 0.0 === $arpm;
 			$arpm_class          = 'gg-booking-panel-stat__value' . ( $is_arpm_placeholder ? ' gg-booking-panel-stat__value--placeholder' : '' );
 			?>
@@ -3337,5 +3445,155 @@ final class ReportsPage {
 			endif;
 			Ui::card_close();
 		endif;
+	}
+
+
+	private function render_transactions_table(
+		array $transactions,
+		string $range,
+		string $date_from,
+		string $date_to,
+		string $type,
+		int $paged,
+		int $total_pages,
+		int $total_rows
+	): void {
+		// Transaction type → badge label + variant (a stylesheet alias or a
+		// semantic name; the stylesheet maps every alias to a semantic pair).
+		$type_badges = [
+			'purchase'           => [ 'label' => __( 'Class Pack', 'gather-grove-booking' ),   'variant' => 'pack' ],
+			'membership'         => [ 'label' => __( 'Membership', 'gather-grove-booking' ),   'variant' => 'membership' ],
+			'membership_renewal' => [ 'label' => __( 'Renewal', 'gather-grove-booking' ),      'variant' => 'info' ],
+			'pay_ahead'          => [ 'label' => __( 'Paid Ahead', 'gather-grove-booking' ),   'variant' => 'membership' ],
+			'late_fee'           => [ 'label' => __( 'Late Fee', 'gather-grove-booking' ),     'variant' => 'warning' ],
+			'late_fee_payment'   => [ 'label' => __( 'Late Fee Paid', 'gather-grove-booking' ), 'variant' => 'warning' ],
+			'booking_payment'    => [ 'label' => __( 'Drop-in', 'gather-grove-booking' ),      'variant' => 'accent' ],
+			'cancellation'       => [ 'label' => __( 'Cancellation', 'gather-grove-booking' ), 'variant' => 'cancelled' ],
+			'refund'             => [ 'label' => __( 'Refund', 'gather-grove-booking' ),       'variant' => 'refunded' ],
+			'free'               => [ 'label' => __( 'Free', 'gather-grove-booking' ),         'variant' => 'free' ],
+			'comp'               => [ 'label' => __( 'Comp', 'gather-grove-booking' ),         'variant' => 'comp' ],
+		];
+		$status_badges = [
+			'completed' => [ 'label' => __( 'Completed', 'gather-grove-booking' ), 'variant' => 'success' ],
+			'pending'   => [ 'label' => __( 'Pending', 'gather-grove-booking' ),   'variant' => 'pending' ],
+			'waived'    => [ 'label' => __( 'Waived', 'gather-grove-booking' ),    'variant' => 'neutral' ],
+			'failed'    => [ 'label' => __( 'Failed', 'gather-grove-booking' ),    'variant' => 'failed' ],
+			'refunded'  => [ 'label' => __( 'Refunded', 'gather-grove-booking' ),  'variant' => 'refunded' ],
+		];
+
+		Ui::table_open( [
+			__( 'Date', 'gather-grove-booking' ),
+			__( 'Client', 'gather-grove-booking' ),
+			__( 'Package', 'gather-grove-booking' ),
+			__( 'Type', 'gather-grove-booking' ),
+			__( 'Amount', 'gather-grove-booking' ),
+			__( 'Status', 'gather-grove-booking' ),
+			__( 'Stripe ID', 'gather-grove-booking' ),
+			__( 'Actions', 'gather-grove-booking' ),
+		], null, '', 'gg-booking-transactions-table' );
+
+		foreach ( $transactions as $tx ) :
+			$tx_status = $tx->status ?? 'completed';
+			$badge     = $type_badges[ $tx->type ] ?? [ 'label' => ucfirst( $tx->type ?? '' ), 'variant' => 'neutral' ];
+			$s_badge   = $status_badges[ $tx_status ] ?? [ 'label' => ucfirst( $tx_status ), 'variant' => 'neutral' ];
+			?>
+			<tr>
+				<td><?php echo esc_html( wp_date( 'M j, Y g:i A', strtotime( $tx->created_at . ' UTC' ) ) ); ?></td>
+				<td>
+					<?php
+					if ( ! empty( $tx->client_name ) ) {
+						echo '<div class="gg-booking-table__stack">';
+						if ( ! empty( $tx->wp_user_id ) ) {
+							$client_url = add_query_arg(
+								[
+									'page'    => 'gg-booking-clients',
+									'view'    => 'detail',
+									'user_id' => (int) $tx->wp_user_id,
+								],
+								admin_url( 'admin.php' )
+							);
+							echo '<a href="' . esc_url( $client_url ) . '">' . esc_html( $tx->client_name ) . '</a>';
+						} else {
+							echo '<span>' . esc_html( $tx->client_name ) . '</span>';
+						}
+						if ( ! empty( $tx->client_email ) ) {
+							Ui::muted( (string) $tx->client_email );
+						}
+						echo '</div>';
+					} else {
+						Ui::muted( __( 'Guest', 'gather-grove-booking' ) );
+					}
+					?>
+				</td>
+				<td><?php echo esc_html( $tx->package_name ?? '—' ); ?></td>
+				<td><?php Ui::badge( (string) $badge['label'], (string) $badge['variant'] ); ?></td>
+				<td><strong>
+					<?php
+					if ( 0.0 === (float) $tx->amount ) {
+						echo esc_html__( 'Free', 'gather-grove-booking' );
+					} else {
+						echo '$' . esc_html( number_format( (float) $tx->amount, 2 ) );
+					}
+					?>
+				</strong></td>
+				<td><?php Ui::badge( (string) $s_badge['label'], (string) $s_badge['variant'] ); ?></td>
+				<td>
+					<?php
+					if ( ! empty( $tx->stripe_id ) ) {
+						$stripe_url = str_starts_with( $tx->stripe_id, 'sub_' )
+							? 'https://dashboard.stripe.com/subscriptions/'
+							: 'https://dashboard.stripe.com/payments/';
+						printf(
+							'<a href="%s" target="_blank" rel="noopener noreferrer" class="gg-booking-mono">%s&hellip;</a>',
+							esc_url( $stripe_url . $tx->stripe_id ),
+							esc_html( substr( $tx->stripe_id, 0, 20 ) )
+						);
+					} else {
+						Ui::muted( '—' );
+					}
+					?>
+				</td>
+				<td>
+					<?php
+					$show_refund = ! empty( $tx->booking_id ) && 'refund' !== $tx->type && 'completed' === $tx_status;
+
+					if ( $show_refund ) {
+						// `.gg-booking-refund-btn` + data-booking-id / data-nonce: the refund modal in gather-grove-admin.js.
+						Ui::row_actions( sprintf(
+							'<button type="button" class="button button-small gg-booking-refund-btn" data-booking-id="%s" data-nonce="%s">%s</button>',
+							esc_attr( (string) $tx->booking_id ),
+							esc_attr( wp_create_nonce( 'gather_grove_process_refund' ) ),
+							esc_html__( 'Refund', 'gather-grove-booking' )
+						) );
+					} elseif ( 'refund' === $tx->type ) {
+						Ui::badge( __( 'Refunded', 'gather-grove-booking' ), 'refunded' );
+					} else {
+						Ui::muted( '—' );
+					}
+					?>
+				</td>
+			</tr>
+			<?php
+		endforeach;
+
+		Ui::table_close();
+
+		if ( $total_pages > 1 ) {
+			Ui::pager(
+				$total_rows,
+				self::TX_PER_PAGE,
+				$paged,
+				add_query_arg(
+					[
+						'page'      => 'gg-booking-reports',
+						'range'     => $range,
+						'date_from' => $date_from,
+						'date_to'   => $date_to,
+						'type'      => $type,
+					],
+					admin_url( 'admin.php' )
+				)
+			);
+		}
 	}
 }

@@ -501,6 +501,19 @@ final class Upgrader {
 			}
 		}
 
+		// "Billed separately" (1.238.0) — who a household member's billing
+		// messages go to. Three states: NULL = never set (follow the default:
+		// rule 190's birthday reading for mail), 1 = the member, 0 = the
+		// payer. 🚨 NEVER BACKFILL: NULL plus the birthday fallback is exactly
+		// 1.236.0's behaviour, so nothing changes on update, and a seeded 0/1
+		// would be indistinguishable from a choice somebody actually made
+		// (docs/household-payer-billing-spec.md §3.2, Q2).
+		if ( ! get_option( 'gather_grove_migration_household_billed_separately_v1' ) ) {
+			if ( self::add_household_billed_separately_column() ) {
+				update_option( 'gather_grove_migration_household_billed_separately_v1', '1' );
+			}
+		}
+
 		// Membership requests learn who ASKED, separately from who the access
 		// is for (1.169.0). NULL on every existing row is correct and final —
 		// see the helper's docblock for why there is nothing to backfill.
@@ -881,6 +894,16 @@ final class Upgrader {
 		if ( ! get_option( 'gather_grove_migration_a3_providers_v1' ) ) {
 			if ( self::migrate_a3_providers() ) {
 				update_option( 'gather_grove_migration_a3_providers_v1', '1' );
+			}
+		}
+
+		// A renewal discount on a membership (1.237.0): what a recurring promo
+		// code or Stripe coupon takes off every renewal, and when it ends. NULL
+		// means none, which is right for every row until the next sync — the
+		// webhook fills it on the next renewal or subscription update.
+		if ( ! get_option( 'gather_grove_migration_renewal_discount_v1' ) ) {
+			if ( self::add_renewal_discount_columns() ) {
+				update_option( 'gather_grove_migration_renewal_discount_v1', '1' );
 			}
 		}
 
@@ -1706,6 +1729,18 @@ final class Upgrader {
 	}
 
 	/**
+	 * Adds `household_billed_separately` to gg_clients (1.238.0). NULL = never
+	 * set, which `ClientService::billing_contact_client_id()` answers with the
+	 * 1.236.0 birthday rule; 0 = billing goes to the household payer; 1 = to
+	 * the member. Existing rows stay NULL — see `maybe_upgrade()`.
+	 */
+	private static function add_household_billed_separately_column(): bool {
+		return self::apply_column_migration( DbTables::clients(), [
+			'household_billed_separately' => 'TINYINT(1) NULL DEFAULT NULL',
+		], 'Household billed separately' );
+	}
+
+	/**
 	 * Adds `requested_by_client_id` to gg_membership_requests (1.169.0).
 	 *
 	 * Splits the two questions the `client_id` column had been answering at
@@ -2299,6 +2334,23 @@ final class Upgrader {
 		return self::apply_column_migration( DbTables::client_packages(), [
 			'grace_until' => 'DATETIME NULL AFTER `pending_rate_effective`',
 		], 'Membership dunning grace window' );
+	}
+
+	/**
+	 * Adds the renewal-discount columns to gg_client_packages (1.237.0).
+	 *
+	 * `purchase_price` is the member's rate before any coupon. A promo code
+	 * that applies to renewals (or a coupon added in Stripe) takes money off
+	 * every invoice; these record it so MRR and renewal amounts match what is
+	 * actually charged: an amount off, a percent off, and when it ends (NULL =
+	 * for as long as the membership lasts). See RenewalDiscount.
+	 */
+	private static function add_renewal_discount_columns(): bool {
+		return self::apply_column_migration( DbTables::client_packages(), [
+			'renewal_discount'         => 'DECIMAL(10,2) NULL AFTER `grace_until`',
+			'renewal_discount_percent' => 'DECIMAL(5,2) NULL AFTER `renewal_discount`',
+			'renewal_discount_until'   => 'DATETIME NULL AFTER `renewal_discount_percent`',
+		], 'Membership renewal discount' );
 	}
 
 	/**

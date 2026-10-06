@@ -4015,6 +4015,25 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 
 		echo '</div>'; // member-head
 
+		// "Billed separately" (1.238.0) — offered for every linked adult, and
+		// for a dependent only while it is on (an unset flag follows the
+		// birthday, so an adult dependent may show ticked and the payer must
+		// be able to untick it). Payer-only: the route refuses anyone whose
+		// household this is not.
+		$billed = ! empty( $member['billed_separately'] );
+		if ( ! $is_dependent || $billed ) {
+			echo '<div class="gg-booking-household__billing">';
+			echo '<label class="gg-booking-household__billing-label">'
+				. '<input type="checkbox" class="gg-booking-household__billing-toggle" data-member-id="' . esc_attr( (string) $member_id ) . '"' . ( $billed ? ' checked' : '' ) . '> '
+				. esc_html__( 'Billed separately', 'gather-grove-booking' )
+				. '</label>';
+			echo '<p class="gg-booking-household__member-note">'
+				. esc_html__( 'This person gets their own billing emails and reminders instead of you. It does not change whose card is charged.', 'gather-grove-booking' )
+				. '</p>';
+			echo '<span class="gg-booking-household__billing-feedback" role="alert" aria-live="polite"></span>';
+			echo '</div>';
+		}
+
 		// The explanation the 403 used to deliver. A linked adult who has not
 		// agreed to be booked for is in the household but is not a booking
 		// target, and the payer needs to know that HERE — on the roster where

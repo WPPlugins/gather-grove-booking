@@ -202,6 +202,12 @@ final class WebhookController {
 				
 				break;
 
+			// Tuition billing §6 (1.236.0): a membership invoice was issued —
+			// `payment.invoiced` on the activity bus.
+			case 'invoice.finalized':
+				
+				break;
+
 			case 'invoice.payment_failed':
 				
 				break;

@@ -522,6 +522,16 @@ final class AutomationDailySweepJob {
 	}
 
 	/**
+	 * Whether the reminder should wait a day so it does not land with the
+	 * notice (one email per payer per day, decided 2026-09-28): the notice is
+	 * on, today is inside its window, and it has not been queued yet — so it
+	 * is about to be, this same morning. Pure.
+	 */
+	public static function due_soon_waits( bool $notice_enabled, bool $notice_window_open, bool $notice_queued ): bool {
+		return $notice_enabled && $notice_window_open && ! $notice_queued;
+	}
+
+	/**
 	 * Schedules waitlist_expiry_reminder rows for waitlist entries still
 	 * `status='waiting'` (never promoted) on a session starting within
 	 * the configured window (default 48h). Idempotency key is per-row

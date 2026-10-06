@@ -164,6 +164,9 @@ final class MessageCatalog {
 		'membership_grace_expired'     => 'memberships',
 		'membership_rate_check_in'     => 'memberships',
 		'membership_tuition_ready'     => 'memberships',
+		'membership_invoice_due_soon'  => 'memberships',
+		'membership_late_fee_warning'  => 'memberships',
+		'membership_late_fee_applied'  => 'memberships',
 		// Account & sign-in.
 		'email_verification'           => 'account',
 		'magic_link'                   => 'account',

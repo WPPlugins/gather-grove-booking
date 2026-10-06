@@ -62,6 +62,7 @@ final class ClientsPage {
 		add_action( 'wp_ajax_gather_grove_household_link_member',    [ $this, 'ajax_household_link_member' ] );
 		add_action( 'wp_ajax_gather_grove_household_unlink_member',  [ $this, 'ajax_household_unlink_member' ] );
 		add_action( 'wp_ajax_gather_grove_household_set_supported', [ $this, 'ajax_household_set_supported' ] );
+		add_action( 'wp_ajax_gather_grove_household_set_billed_separately', [ $this, 'ajax_household_set_billed_separately' ] );
 	}
 
 	/**
@@ -305,7 +306,10 @@ final class ClientsPage {
 		$name = sanitize_text_field( wp_unslash( $_POST['name'] ?? '' ) );
 		$dob  = sanitize_text_field( wp_unslash( $_POST['date_of_birth'] ?? '' ) );
 
-		$result = ClientService::create_dependent( $payer, $name, [ 'date_of_birth' => $dob ] );
+		$result = ClientService::create_dependent( $payer, $name, [
+			'date_of_birth'     => $dob,
+			'billed_separately' => $this->is_flag_on( sanitize_text_field( wp_unslash( $_POST['billed_separately'] ?? '' ) ) ),
+		] );
 		if ( is_wp_error( $result ) ) {
 			$this->household_send_error( $result );
 		}
@@ -323,7 +327,9 @@ final class ClientsPage {
 
 		$email = sanitize_email( wp_unslash( $_POST['email'] ?? '' ) );
 
-		$result = ClientService::link_existing_adult( $payer, $email );
+		$billed = $this->is_flag_on( sanitize_text_field( wp_unslash( $_POST['billed_separately'] ?? '' ) ) );
+
+		$result = ClientService::link_existing_adult( $payer, $email, $billed );
 		if ( is_wp_error( $result ) ) {
 			$this->household_send_error( $result );
 		}
@@ -386,6 +392,43 @@ final class ClientsPage {
 				? __( 'The household can now book for this person.', 'gather-grove-booking' )
 				: __( 'The household can no longer book for this person.', 'gather-grove-booking' ),
 		] );
+	}
+
+	/**
+	 * "Billed separately" (1.238.0) — whether a household member's billing
+	 * emails, reminders and payment events go to them or to the payer.
+	 * Staff path: the shared guard checks the nonce, the `gg_manage_bookings`
+	 * the member belongs to the posted payer. Changes who is MESSAGED, never
+	 * who is charged.
+	 */
+	public function ajax_household_set_billed_separately(): void {
+		// The guard verifies this too; repeating it here keeps the nonce beside the reads below.
+		check_ajax_referer( 'gather_grove_household_manage', 'nonce' );
+		$payer = $this->household_request_guard();
+
+		$member  = absint( $_POST['member_client_id'] ?? 0 );
+		$enabled = $this->is_flag_on( sanitize_text_field( wp_unslash( $_POST['billed_separately'] ?? '' ) ) );
+
+		$result = ClientService::set_member_billed_separately( $payer, $member, $enabled );
+		if ( is_wp_error( $result ) ) {
+			$this->household_send_error( $result );
+		}
+
+		wp_send_json_success( [
+			'billed_separately' => $enabled,
+			'message'           => $enabled
+				? __( 'Billing emails and reminders now go to this person.', 'gather-grove-booking' )
+				: __( 'Billing emails and reminders now go to the household payer.', 'gather-grove-booking' ),
+		] );
+	}
+
+	/**
+	 * Reads a checkbox-style boolean: '1' / 'true' / 'on' / 'yes' are on;
+	 * '', '0', 'false' and anything else are off — so a revoke can never
+	 * read as a grant.
+	 */
+	private function is_flag_on( string $raw ): bool {
+		return in_array( strtolower( trim( $raw ) ), [ '1', 'true', 'on', 'yes' ], true );
 	}
 
 	/**
@@ -4293,6 +4336,15 @@ final class ClientsPage {
 		$members    = ClientService::household_members( $client_id );
 		$nonce      = wp_create_nonce( 'gather_grove_household_manage' );
 
+		// "Billed separately" help text names the payer — the client whose
+		// household this is (1.238.0).
+		$payer_name = ClientService::display_name( $client_id );
+		if ( '' === $payer_name ) {
+			$payer_name = __( 'the household payer', 'gather-grove-booking' );
+		}
+		/* translators: %s: the household payer's name */
+		$billing_help = sprintf( __( 'This person gets their own billing emails and reminders instead of %s.', 'gather-grove-booking' ), $payer_name );
+
 		$detail_url = static function ( int $member_user_id ): string {
 			return add_query_arg(
 				[
@@ -4357,6 +4409,7 @@ final class ClientsPage {
 				__( 'Type', 'gather-grove-booking' ),
 				__( 'Date of birth', 'gather-grove-booking' ),
 				__( 'Booked for by household', 'gather-grove-booking' ),
+				__( 'Billed separately', 'gather-grove-booking' ),
 				'',
 			],
 			null,
@@ -4365,7 +4418,7 @@ final class ClientsPage {
 		);
 
 		if ( empty( $members ) ) {
-			Ui::empty_row( __( 'No household members yet. Add a dependent or link an adult below.', 'gather-grove-booking' ), 5 );
+			Ui::empty_row( __( 'No household members yet. Add a dependent or link an adult below.', 'gather-grove-booking' ), 6 );
 		}
 
 		foreach ( $members as $member ) {
@@ -4414,6 +4467,26 @@ final class ClientsPage {
 			}
 			echo '</td>';
 
+			// "Billed separately" (1.238.0). Offered for every member: an
+			// unset flag follows the birthday on dependents and linked adults
+			// alike, so staff must be able to see and decide either. When the
+			// flag was never stored (NULL) the box shows the birthday rule's
+			// answer and says so; saving it stores 0 or 1.
+			$billed = ! empty( $member['billed_separately'] );
+			echo '<td class="gg-household-billing-cell">';
+			printf(
+				'<label class="gg-household-billing" title="%s"><input type="checkbox" class="gg-household-billing-toggle" data-member-id="%d"%s> %s</label>',
+				esc_attr( $billing_help ),
+				absint( $member['client_id'] ),
+				$billed ? ' checked' : '',
+				esc_html__( 'Billed separately', 'gather-grove-booking' )
+			);
+			if ( empty( $member['billed_separately_set'] ) ) {
+				echo '<br>';
+				Ui::muted( __( 'From date of birth — not set yet', 'gather-grove-booking' ) );
+			}
+			echo '</td>';
+
 			echo '<td>';
 			Ui::row_actions( sprintf(
 				'<button type="button" class="button button-small button-link-delete gg-household-remove" data-member-id="%d">%s</button>',
@@ -4426,6 +4499,14 @@ final class ClientsPage {
 		}
 
 		Ui::table_close();
+
+		// What the flag does and does not change, said once under the table
+		// rather than on every row (1.238.0).
+		echo '<p class="description gg-household-billing-note">';
+		echo esc_html( $billing_help ) . ' ';
+		esc_html_e( '"Billed separately" changes who receives billing emails, payment reminders and payment events. It does not change whose card or Stripe account is charged.', 'gather-grove-booking' );
+		echo '</p>';
+
 		Ui::card_close();
 
 		echo '<div class="gg-household-add gg-booking-card-grid">';
@@ -4444,6 +4525,10 @@ final class ClientsPage {
 			<input type="date" id="gg-household-dep-dob">
 		</p>
 		<p>
+			<label><input type="checkbox" id="gg-household-dep-billed"> <?php esc_html_e( 'Billed separately', 'gather-grove-booking' ); ?></label><br>
+			<span class="description"><?php echo esc_html( $billing_help ); ?></span>
+		</p>
+		<p>
 			<button type="button" class="button button-primary" id="gg-household-add-dependent">
 				<?php esc_html_e( 'Add dependent', 'gather-grove-booking' ); ?>
 			</button>
@@ -4459,6 +4544,10 @@ final class ClientsPage {
 		<p>
 			<label for="gg-household-link-email"><?php esc_html_e( 'Account email', 'gather-grove-booking' ); ?></label><br>
 			<input type="email" class="regular-text" id="gg-household-link-email" autocomplete="off">
+		</p>
+		<p>
+			<label><input type="checkbox" id="gg-household-link-billed"> <?php esc_html_e( 'Billed separately', 'gather-grove-booking' ); ?></label><br>
+			<span class="description"><?php echo esc_html( $billing_help ); ?></span>
 		</p>
 		<p>
 			<button type="button" class="button button-primary" id="gg-household-link-adult">

@@ -1260,6 +1260,61 @@
 				householdCancelInvite( cancelBtn );
 			}
 		} );
+
+		// "Billed separately" (1.238.0) — a change event so keyboard toggling
+		// works. No confirm: it moves messages, never money.
+		panel.addEventListener( 'change', function ( e ) {
+			var billBox = e.target.closest ? e.target.closest( '.gg-booking-household__billing-toggle' ) : null;
+			if ( billBox ) {
+				householdSetBilling( billBox );
+			}
+		} );
+	}
+
+	/**
+	 * Set or clear "Billed separately" for a household member (1.238.0).
+	 * Payer-only — the server refuses anyone else. Repaints from the server's
+	 * answer, and puts the box back on any refusal.
+	 */
+	function householdSetBilling( box ) {
+		var memberId = parseInt( box.dataset.memberId, 10 );
+		var asked    = box.checked;
+		var wrap     = box.closest( '.gg-booking-household__billing' );
+		var feedback = wrap ? wrap.querySelector( '.gg-booking-household__billing-feedback' ) : null;
+
+		function say( msg ) {
+			if ( feedback ) {
+				feedback.textContent = msg;
+			}
+		}
+
+		box.disabled = true;
+		say( '' );
+		fetch( config.restUrl + 'household/members/' + memberId + '/billing', {
+			method: 'POST',
+			credentials: 'same-origin',
+			headers: {
+				'X-WP-Nonce': config.nonce,
+				'Content-Type': 'application/json'
+			},
+			body: JSON.stringify( { billed_separately: asked } )
+		} )
+			.then( function ( r ) { return r.json().then( function ( b ) { return { ok: r.ok, body: b }; } ); } )
+			.then( function ( res ) {
+				box.disabled = false;
+				if ( ! res.ok ) {
+					box.checked = ! asked;
+					say( ( res.body && res.body.message ) || 'Could not save that change.' );
+					return;
+				}
+				box.checked = !! ( res.body && res.body.billed_separately );
+				say( 'Saved.' );
+			} )
+			.catch( function () {
+				box.disabled = false;
+				box.checked = ! asked;
+				say( 'Connection error. Please try again.' );
+			} );
 	}
 
 	function bindHouseholdAdd( panel ) {

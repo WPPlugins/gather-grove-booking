@@ -83,7 +83,7 @@ final class MembershipGraceExpiredSender extends AutomationSender {
 			return false;
 		}
 
-		$client = $this->resolve_package_recipient( (int) $cp->client_id );
+		$client = $this->resolve_billing_recipient( (int) $cp->client_id );
 		if ( null === $client ) {
 			return false;
 		}
