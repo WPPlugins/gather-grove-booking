@@ -327,7 +327,11 @@ final class ClientsPage {
 
 		$email = sanitize_email( wp_unslash( $_POST['email'] ?? '' ) );
 
-		$billed = $this->is_flag_on( sanitize_text_field( wp_unslash( $_POST['billed_separately'] ?? '' ) ) );
+		// Three answers (1.240.0): '' = Automatic — no staff choice, so the
+		// link stamps an adult billed separately and leaves a child to the
+		// site default; '1' / '0' = the choice staff made.
+		$billed_raw = strtolower( trim( sanitize_text_field( wp_unslash( $_POST['billed_separately'] ?? '' ) ) ) );
+		$billed     = '' === $billed_raw ? null : $this->is_flag_on( $billed_raw );
 
 		$result = ClientService::link_existing_adult( $payer, $email, $billed );
 		if ( is_wp_error( $result ) ) {
@@ -396,10 +400,11 @@ final class ClientsPage {
 
 	/**
 	 * "Billed separately" (1.238.0) — whether a household member's billing
-	 * emails, reminders and payment events go to them or to the payer.
+	 * emails, reminders and payment events go to them or to the payer, and
+	 * (1.240.0) whose account pays for memberships started from now on.
 	 * Staff path: the shared guard checks the nonce, the `gg_manage_bookings`
-	 * the member belongs to the posted payer. Changes who is MESSAGED, never
-	 * who is charged.
+	 * the member belongs to the posted payer. A running membership is never
+	 * moved by it.
 	 */
 	public function ajax_household_set_billed_separately(): void {
 		// The guard verifies this too; repeating it here keeps the nonce beside the reads below.
@@ -927,7 +932,7 @@ final class ClientsPage {
 	private function stream_clients_csv(): void {
 		global $wpdb;
 
-		[ $like, $has_package, $has_credit, $guests_only, $hide_staff ] = $this->filter_values();
+		[ $like, $has_package, $has_credit, $guests_only, $hide_staff, $missing_dob ] = $this->filter_values();
 
 		// Same fixed WHERE/HAVING shape as query_clients().
 		$rows = $wpdb->get_results( $wpdb->prepare(
@@ -945,6 +950,7 @@ final class ClientsPage {
 			   AND ( %s = '' OR ( u.display_name LIKE %s OR u.user_email LIKE %s ) )
 			   AND ( %d = 0 OR gc.studio_credit_balance > 0 )
 			   AND ( %d = 0 OR gc.is_guest = 1 )
+			   AND ( %d = 0 OR ( gc.household_parent_id IS NOT NULL AND ( gc.date_of_birth IS NULL OR gc.date_of_birth = '0000-00-00' ) AND gc.household_manager = 0 AND gc.household_supported = 0 AND ( gc.household_billed_separately IS NULL OR gc.household_billed_separately = 0 ) ) )
 			   AND ( %d = 0 OR u.ID NOT IN (
 			         SELECT user_id FROM {$wpdb->usermeta}
 			         WHERE meta_key = %s
@@ -960,6 +966,7 @@ final class ClientsPage {
 				$like, $like, $like,
 				$has_credit,
 				$guests_only,
+				$missing_dob,
 				$hide_staff, $wpdb->prefix . 'capabilities', '%"administrator"%', '%"gg_instructor"%',
 				$has_package,
 			]
@@ -1041,6 +1048,7 @@ final class ClientsPage {
 		'has_credit',
 		'guests_only',
 		'hide_staff',
+		'missing_birthday',
 	];
 
 	/** Rows per page on the list screen. */
@@ -1158,6 +1166,9 @@ final class ClientsPage {
 			'has_credit'  => __( 'Has Credit Balance', 'gather-grove-booking' ),
 			'guests_only' => __( 'Guests Only', 'gather-grove-booking' ),
 			'hide_staff'  => __( 'Hide Staff', 'gather-grove-booking' ),
+			// Household members whose missing birthday affects billing and
+			// booking (1.240.0) — the admin notice links here.
+			'missing_birthday' => __( 'Household: birthday missing', 'gather-grove-booking' ),
 		];
 
 		Ui::card_open( __( 'All clients', 'gather-grove-booking' ), '', $export_html, 'gg-booking-card--table' );
@@ -1278,7 +1289,7 @@ final class ClientsPage {
 	private function query_clients( array $sort, int $per_page, int $offset ): array {
 		global $wpdb;
 
-		[ $like, $has_package, $has_credit, $guests_only, $hide_staff ] = $this->filter_values();
+		[ $like, $has_package, $has_credit, $guests_only, $hide_staff, $missing_dob ] = $this->filter_values();
 
 		// Whitelisted ORDER BY, bound as %i.%i.
 		$orderby_map = [
@@ -1306,6 +1317,7 @@ final class ClientsPage {
 			     AND ( %s = '' OR ( u.display_name LIKE %s OR u.user_email LIKE %s ) )
 			     AND ( %d = 0 OR gc.studio_credit_balance > 0 )
 			     AND ( %d = 0 OR gc.is_guest = 1 )
+			     AND ( %d = 0 OR ( gc.household_parent_id IS NOT NULL AND ( gc.date_of_birth IS NULL OR gc.date_of_birth = '0000-00-00' ) AND gc.household_manager = 0 AND gc.household_supported = 0 AND ( gc.household_billed_separately IS NULL OR gc.household_billed_separately = 0 ) ) )
 			     AND ( %d = 0 OR u.ID NOT IN (
 			           SELECT user_id FROM {$wpdb->usermeta}
 			           WHERE meta_key = %s
@@ -1321,6 +1333,7 @@ final class ClientsPage {
 				$like, $like, $like,
 				$has_credit,
 				$guests_only,
+				$missing_dob,
 				$hide_staff, $cap_key, $admin_like, $instr_like,
 				$has_package,
 			]
@@ -1343,6 +1356,7 @@ final class ClientsPage {
 				   AND ( %s = '' OR ( u.display_name LIKE %s OR u.user_email LIKE %s ) )
 				   AND ( %d = 0 OR gc.studio_credit_balance > 0 )
 				   AND ( %d = 0 OR gc.is_guest = 1 )
+				   AND ( %d = 0 OR ( gc.household_parent_id IS NOT NULL AND ( gc.date_of_birth IS NULL OR gc.date_of_birth = '0000-00-00' ) AND gc.household_manager = 0 AND gc.household_supported = 0 AND ( gc.household_billed_separately IS NULL OR gc.household_billed_separately = 0 ) ) )
 				   AND ( %d = 0 OR u.ID NOT IN (
 				         SELECT user_id FROM {$wpdb->usermeta}
 				         WHERE meta_key = %s
@@ -1359,6 +1373,7 @@ final class ClientsPage {
 					$like, $like, $like,
 					$has_credit,
 					$guests_only,
+					$missing_dob,
 					$hide_staff, $cap_key, $admin_like, $instr_like,
 					$has_package,
 					$order_alias, $order_col,
@@ -1382,6 +1397,7 @@ final class ClientsPage {
 				   AND ( %s = '' OR ( u.display_name LIKE %s OR u.user_email LIKE %s ) )
 				   AND ( %d = 0 OR gc.studio_credit_balance > 0 )
 				   AND ( %d = 0 OR gc.is_guest = 1 )
+				   AND ( %d = 0 OR ( gc.household_parent_id IS NOT NULL AND ( gc.date_of_birth IS NULL OR gc.date_of_birth = '0000-00-00' ) AND gc.household_manager = 0 AND gc.household_supported = 0 AND ( gc.household_billed_separately IS NULL OR gc.household_billed_separately = 0 ) ) )
 				   AND ( %d = 0 OR u.ID NOT IN (
 				         SELECT user_id FROM {$wpdb->usermeta}
 				         WHERE meta_key = %s
@@ -1398,6 +1414,7 @@ final class ClientsPage {
 					$like, $like, $like,
 					$has_credit,
 					$guests_only,
+					$missing_dob,
 					$hide_staff, $cap_key, $admin_like, $instr_like,
 					$has_package,
 					$order_alias, $order_col,
@@ -1417,7 +1434,7 @@ final class ClientsPage {
 	 * four filter flags is 1 (none for "all"). Each flag disables its clause
 	 * when 0 via ( %d = 0 OR … ).
 	 *
-	 * @return array{0: string, 1: int, 2: int, 3: int, 4: int} [ search LIKE, has_package, has_credit, guests_only, hide_staff ].
+	 * @return array{0: string, 1: int, 2: int, 3: int, 4: int, 5: int} [ search LIKE, has_package, has_credit, guests_only, hide_staff, missing_birthday ]. `missing_birthday` matches `ClientService::household_members_needing_birthday()` (1.240.0).
 	 */
 	private function filter_values(): array {
 		global $wpdb;
@@ -1440,6 +1457,7 @@ final class ClientsPage {
 			'has_credit' === $client_filter ? 1 : 0,
 			'guests_only' === $client_filter ? 1 : 0,
 			'hide_staff' === $client_filter ? 1 : 0,
+			'missing_birthday' === $client_filter ? 1 : 0,
 		];
 	}
 
@@ -4343,7 +4361,7 @@ final class ClientsPage {
 			$payer_name = __( 'the household payer', 'gather-grove-booking' );
 		}
 		/* translators: %s: the household payer's name */
-		$billing_help = sprintf( __( 'This person gets their own billing emails and reminders instead of %s.', 'gather-grove-booking' ), $payer_name );
+		$billing_help = sprintf( __( 'This person gets their own billing emails and reminders instead of %s, and pays for memberships started for them from now on.', 'gather-grove-booking' ), $payer_name );
 
 		$detail_url = static function ( int $member_user_id ): string {
 			return add_query_arg(
@@ -4444,7 +4462,19 @@ final class ClientsPage {
 			}
 			echo '</td>';
 
-			echo '<td>' . esc_html( '' !== $member['date_of_birth'] ? $member['date_of_birth'] : '—' ) . '</td>';
+			echo '<td>' . esc_html( '' !== $member['date_of_birth'] ? $member['date_of_birth'] : '—' );
+			// 1.240.0: a member with a login and no birthday cannot be booked
+			// or paid for by the payer (and new memberships default to them
+			// until one is added). Say so on the row staff can fix it from.
+			if ( ! empty( $member['needs_birthday'] ) ) {
+				echo '<br>';
+				Ui::badge(
+					__( 'Birthday missing — affects billing and booking', 'gather-grove-booking' ),
+					'warning',
+					__( 'Add a date of birth on this person\'s client page. Under 18, the household payer can then book and pay for them; 18 or over, they book and pay for themselves. Or tick Billed separately.', 'gather-grove-booking' )
+				);
+			}
+			echo '</td>';
 
 			// Supported adults (§12). Only a linked adult can be one: a
 			// dependent has no login, so the household books for them already
@@ -4504,7 +4534,7 @@ final class ClientsPage {
 		// rather than on every row (1.238.0).
 		echo '<p class="description gg-household-billing-note">';
 		echo esc_html( $billing_help ) . ' ';
-		esc_html_e( '"Billed separately" changes who receives billing emails, payment reminders and payment events. It does not change whose card or Stripe account is charged.', 'gather-grove-booking' );
+		esc_html_e( '"Billed separately" changes who receives billing emails, payment reminders and payment events, and whose account pays for memberships started from now on. Memberships already running keep billing the account they are on.', 'gather-grove-booking' );
 		echo '</p>';
 
 		Ui::card_close();
@@ -4546,8 +4576,18 @@ final class ClientsPage {
 			<input type="email" class="regular-text" id="gg-household-link-email" autocomplete="off">
 		</p>
 		<p>
-			<label><input type="checkbox" id="gg-household-link-billed"> <?php esc_html_e( 'Billed separately', 'gather-grove-booking' ); ?></label><br>
-			<span class="description"><?php echo esc_html( $billing_help ); ?></span>
+			<label for="gg-household-link-billed"><?php esc_html_e( 'Billing', 'gather-grove-booking' ); ?></label><br>
+			<select id="gg-household-link-billed">
+				<option value=""><?php esc_html_e( 'Automatic — adults pay for themselves', 'gather-grove-booking' ); ?></option>
+				<option value="1"><?php esc_html_e( 'Billed separately', 'gather-grove-booking' ); ?></option>
+				<option value="0">
+					<?php
+					/* translators: %s: the household payer's name */
+					echo esc_html( sprintf( __( 'Billed to %s', 'gather-grove-booking' ), $payer_name ) );
+					?>
+				</option>
+			</select><br>
+			<span class="description"><?php esc_html_e( 'Automatic: someone 18 or over, or with no date of birth on file, is billed separately; someone under 18 follows the site setting under Settings → Payments.', 'gather-grove-booking' ); ?></span>
 		</p>
 		<p>
 			<button type="button" class="button button-primary" id="gg-household-link-adult">

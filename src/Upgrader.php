@@ -907,6 +907,29 @@ final class Upgrader {
 			}
 		}
 
+		// Who pays for each membership (1.239.0,
+		// docs/household-payer-billing-spec.md §3.1): gg_client_packages.
+		// payer_client_id, backfilled from whose Stripe customer each
+		// membership is actually on. Records today's reality — nothing about
+		// the money moves.
+		if ( ! get_option( 'gather_grove_migration_membership_payer_v1' ) ) {
+			if ( self::add_membership_payer_column() ) {
+				update_option( 'gather_grove_migration_membership_payer_v1', '1' );
+			}
+		}
+
+		// Adults who joined a household by accepting an invite are "Billed
+		// separately" (1.240.0, docs/household-payer-billing-spec.md Q3) —
+		// the stamp the link paths now write, applied to links made before
+		// it. Moves no money: it decides who pays for memberships started
+		// from now on. The one deliberate exception to rule 190's "never
+		// backfill".
+		if ( ! get_option( 'gather_grove_migration_invited_adults_billed_separately_v1' ) ) {
+			if ( self::stamp_invited_adults_billed_separately() ) {
+				update_option( 'gather_grove_migration_invited_adults_billed_separately_v1', '1' );
+			}
+		}
+
 		// Role definitions (rule 169): Studio Director + the catalog / waiver
 		// caps on administrator, gg_admin and gg_studio_director. Keyed on
 		// Capabilities::ROLES_VERSION, so a role change reaches sites that
@@ -1021,6 +1044,9 @@ final class Upgrader {
 				break;
 			case 'related|related_type,related_id':
 				$wpdb->query( $wpdb->prepare( 'ALTER TABLE %i ADD KEY related (related_type,related_id)', $table ) );
+				break;
+			case 'idx_payer_status|payer_client_id,status':
+				$wpdb->query( $wpdb->prepare( 'ALTER TABLE %i ADD KEY idx_payer_status (payer_client_id,status)', $table ) );
 				break;
 			default:
 				Logger::error( 'Index migration: unknown index requested', [ 'table' => $table, 'key' => $key_name ] );
@@ -2351,6 +2377,126 @@ final class Upgrader {
 			'renewal_discount_percent' => 'DECIMAL(5,2) NULL AFTER `renewal_discount`',
 			'renewal_discount_until'   => 'DATETIME NULL AFTER `renewal_discount_percent`',
 		], 'Membership renewal discount' );
+	}
+
+	/**
+	 * Adds gg_client_packages.payer_client_id and backfills it (1.239.0,
+	 * docs/household-payer-billing-spec.md §3.1). Membership rows only.
+	 *
+	 * 1. The client whose `gg_clients.stripe_customer_id` is the row's
+	 *    customer — the person Stripe actually bills, whatever the household
+	 *    looks like today (a dependent who later got a login keeps the
+	 *    parent here).
+	 * 2. Rows with no customer, or one no client owns: today's resolver
+	 *    (`ClientService::legacy_membership_payer_client_id()`) in SQL — the
+	 *    household payer for a login-less dependent, else the member.
+	 *
+	 * Idempotent: only NULL rows are written, so a re-run after a partial
+	 * failure finishes the job. No Stripe calls.
+	 */
+	public static function add_membership_payer_column(): bool {
+		global $wpdb;
+
+		$table = DbTables::client_packages();
+
+		if ( ! self::apply_column_migration( $table, [
+			'payer_client_id' => 'BIGINT UNSIGNED NULL AFTER `stripe_customer_id`',
+		], 'Membership payer' ) ) {
+			return false;
+		}
+
+		if ( ! self::ensure_index( $table, 'idx_payer_status', 'payer_client_id,status', 'membership_payer' ) ) {
+			return false;
+		}
+
+		// 1. Whose customer the subscription is on.
+		$wpdb->query( $wpdb->prepare(
+			"UPDATE %i cp
+			    SET cp.payer_client_id = ( SELECT MIN( c.id ) FROM %i c WHERE c.stripe_customer_id = cp.stripe_customer_id )
+			  WHERE cp.payer_client_id IS NULL
+			    AND cp.stripe_customer_id IS NOT NULL AND cp.stripe_customer_id <> ''
+			    AND cp.package_id IN ( SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key = %s AND meta_value = %s )",
+			$table,
+			DbTables::clients(),
+			'gg_package_type',
+			'membership'
+		) );
+		if ( $wpdb->last_error ) {
+			Logger::error( 'Membership payer migration: customer backfill failed', [ 'error' => $wpdb->last_error ] );
+			return false;
+		}
+
+		// 2. Everything else: the member's household payer when they have
+		// no login, else the member.
+		$wpdb->query( $wpdb->prepare(
+			"UPDATE %i cp
+			   JOIN %i m ON m.id = cp.client_id
+			    SET cp.payer_client_id = CASE
+			          WHEN m.user_id IS NULL AND m.household_parent_id IS NOT NULL THEN m.household_parent_id
+			          ELSE m.id END
+			  WHERE cp.payer_client_id IS NULL
+			    AND cp.package_id IN ( SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key = %s AND meta_value = %s )",
+			$table,
+			DbTables::clients(),
+			'gg_package_type',
+			'membership'
+		) );
+		if ( $wpdb->last_error ) {
+			Logger::error( 'Membership payer migration: resolver backfill failed', [ 'error' => $wpdb->last_error ] );
+			return false;
+		}
+
+		return true;
+	}
+
+	/**
+	 * Stamps "Billed separately" = 1 on household members who joined by
+	 * accepting an adult invite (`gg_household_invites.accepted_client_id`)
+	 * and whose flag was never set — unless a birthday on file says they are
+	 * under 18 (`ClientService::stamps_billed_separately_at_link()`, the
+	 * link-time rule). Only members still in the household that invited
+	 * them. Idempotent: NULL flags only. No Stripe calls, no money moves.
+	 */
+	public static function stamp_invited_adults_billed_separately(): bool {
+		global $wpdb;
+
+		$clients = DbTables::clients();
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- one-time migration.
+		$ids = $wpdb->get_col( $wpdb->prepare(
+			"SELECT DISTINCT c.id
+			   FROM %i i
+			   JOIN %i c ON c.id = i.accepted_client_id AND c.household_parent_id = i.payer_client_id
+			  WHERE i.status = %s
+			    AND c.user_id IS NOT NULL
+			    AND c.household_billed_separately IS NULL",
+			DbTables::household_invites(),
+			$clients,
+			'accepted'
+		) );
+		if ( $wpdb->last_error ) {
+			Logger::error( 'Invited adults billed-separately migration failed', [ 'error' => $wpdb->last_error ] );
+			return false;
+		}
+
+		$stamped = 0;
+		foreach ( (array) $ids as $id ) {
+			if ( ! ClientService::stamps_billed_separately_at_link( (int) $id ) ) {
+				continue;
+			}
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- one-time migration.
+			$stamped += (int) $wpdb->query( $wpdb->prepare(
+				'UPDATE %i SET household_billed_separately = 1 WHERE id = %d AND household_billed_separately IS NULL',
+				$clients,
+				(int) $id
+			) );
+		}
+
+		if ( $stamped > 0 ) {
+			Logger::info( 'Invited adults marked billed separately', [ 'count' => $stamped ] );
+		}
+
+		return true;
 	}
 
 	/**

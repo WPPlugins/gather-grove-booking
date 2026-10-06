@@ -52,7 +52,10 @@ use GatherGrove\Booking\Models\DbTables;
  * resolve the way TransactionService::get_transactions() resolves them:
  * the member's WP user, then their gg_clients row, then the payer's user,
  * then the payer's row. The payer's name is carried separately so the list
- * can say who pays. */
+ * can say who pays — and comes from the membership's recorded payer
+ * (gg_client_packages.payer_client_id, 1.239.0): whose Stripe customer the
+ * subscription is on, empty when members pay for themselves. Rows with no
+ * payer recorded fall back to the household payer. */
 final class MembershipsReport {
 
 	/** Statuses that make someone a member right now. */
@@ -326,13 +329,19 @@ final class MembershipsReport {
 				     NULLIF( hpu.user_email, '' ),
 				     NULLIF( hp.email, '' )
 				   ) AS member_email,
-				   CASE WHEN c.household_parent_id IS NULL THEN NULL
-				        ELSE COALESCE( NULLIF( hpu.display_name, '' ), NULLIF( hp.name, '' ) ) END AS payer_name
+				   CASE
+				     WHEN cp.payer_client_id IS NULL THEN
+				       CASE WHEN c.household_parent_id IS NULL THEN NULL
+				            ELSE COALESCE( NULLIF( hpu.display_name, '' ), NULLIF( hp.name, '' ) ) END
+				     WHEN cp.payer_client_id = cp.client_id THEN NULL
+				     ELSE COALESCE( NULLIF( pyu.display_name, '' ), NULLIF( py.name, '' ) ) END AS payer_name
 				 FROM %i cp
 				 LEFT JOIN %i c ON c.id = cp.client_id
 				 LEFT JOIN {$wpdb->users} u ON u.ID = c.user_id
 				 LEFT JOIN %i hp ON hp.id = c.household_parent_id
 				 LEFT JOIN {$wpdb->users} hpu ON hpu.ID = hp.user_id
+				 LEFT JOIN %i py ON py.id = cp.payer_client_id
+				 LEFT JOIN {$wpdb->users} pyu ON pyu.ID = py.user_id
 				 LEFT JOIN {$wpdb->posts} p ON p.ID = cp.package_id
 				 WHERE ( %d = 1 OR COALESCE( c.is_demo, 0 ) = 0 )
 				 AND (
@@ -360,6 +369,7 @@ final class MembershipsReport {
 				 ORDER BY member_name ASC, cp.id ASC
 				 LIMIT %d",
 				DbTables::client_packages(),
+				DbTables::clients(),
 				DbTables::clients(),
 				DbTables::clients(),
 				DemoFilter::flag(),

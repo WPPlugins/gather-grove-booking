@@ -53,7 +53,7 @@ final class MembershipGraceExpiredSender extends AutomationSender {
 
 		$cp = $wpdb->get_row(
 			$wpdb->prepare(
-				"SELECT id, client_id, package_id, status, grace_until
+				"SELECT id, client_id, payer_client_id, package_id, status, grace_until
 				 FROM %i
 				 WHERE id = %d",
 				DbTables::client_packages(),
@@ -83,7 +83,7 @@ final class MembershipGraceExpiredSender extends AutomationSender {
 			return false;
 		}
 
-		$client = $this->resolve_billing_recipient( (int) $cp->client_id );
+		$client = $this->resolve_billing_recipient( $cp );
 		if ( null === $client ) {
 			return false;
 		}

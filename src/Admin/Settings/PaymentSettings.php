@@ -5,9 +5,11 @@
  * Settings are stored under the 'gather_grove_payments' option (an array),
  * which maps to SettingsManager keys: payments.stripe_publishable_key,
  * payments.stripe_secret_key, payments.stripe_webhook_secret,
- * payments.active_gateway, and the payments.alt_* keys of the "Other ways to
+ * payments.active_gateway, the payments.alt_* keys of the "Other ways to
  * pay" section (docs/alt-payment-methods-spec.md §2), read through
- * Services\AltPayments.
+ * Services\AltPayments, and payments.bill_household_children_to_payer
+ * (docs/household-payer-billing-spec.md §3.2), read through
+ * ClientService::bills_household_children_to_payer().
  *
  * This class must be instantiated and init() called inside an admin context
  * (see Admin.php).
@@ -27,6 +29,7 @@ final class PaymentSettings {
 	private const PAGE_SLUG   = 'gg-booking-settings-payments';
 	private const SECTION_ID  = 'gg_payments_stripe';
 	private const ALT_SECTION = 'gg_payments_alt';
+	private const HOUSEHOLD_SECTION = 'gg_payments_household';
 
 	/**
 	 * Registers settings sections and fields with the WordPress Settings API.
@@ -144,7 +147,12 @@ final class PaymentSettings {
 			self::ALT_SECTION
 		);
 
+		
 	}
+
+	// ---------------------------------------------------------------------------
+	// Household billing (docs/household-payer-billing-spec.md §3.2, 1.240.0)
+	// ---------------------------------------------------------------------------
 
 	// ---------------------------------------------------------------------------
 	// Section description
@@ -557,6 +565,12 @@ final class PaymentSettings {
 				? sanitize_text_field( $input['stripe_webhook_secret'] )
 				: ( $existing['stripe_webhook_secret'] ?? '' ),
 			'bank_payments_enabled'   => ! empty( $input['bank_payments_enabled'] ) ? '1' : '0',
+			// Household payer billing (1.240.0). The field renders only where
+			// it applies, so a save from a screen without it (the presence
+			// marker absent) keeps what is stored — default on.
+			'bill_household_children_to_payer' => ! empty( $input['bill_household_children_to_payer_present'] )
+				? ( ! empty( $input['bill_household_children_to_payer'] ) ? '1' : '0' )
+				: ( '0' === (string) ( $existing['bill_household_children_to_payer'] ?? '1' ) ? '0' : '1' ),
 		];
 
 		$clean = array_merge( $clean, $this->sanitize_alt_options( $input ) );

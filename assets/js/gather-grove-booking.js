@@ -4349,17 +4349,52 @@
 
 				var subjectSection = document.getElementById( 'gg-booking-subject-section' );
 				var subjectSelect  = document.getElementById( 'gg-booking-subject-select' );
+				var billingNote    = document.getElementById( 'gg-booking-subject-billing' );
 
-				modal.dataset.memberClientId = subjects.length === 1 ? String( subjects[0].id ) : '';
+				// Who pays for the chosen member (1.240.0): "Billed to your
+				// account" for a household child, a heads-up for someone billed
+				// separately, nothing for the viewer's own membership.
+				function showSubjectBilling( id ) {
+					if ( ! billingNote ) {
+						return;
+					}
+					var chosen = null;
+					subjects.forEach( function ( subject ) {
+						if ( String( subject.id ) === String( id ) ) {
+							chosen = subject;
+						}
+					} );
+					var kind = chosen && chosen.billing ? chosen.billing : 'self';
+					var text = 'self' === kind ? '' : ( billingNote.dataset[ kind ] || '' );
+					billingNote.textContent   = text;
+					billingNote.style.display = text ? '' : 'none';
+				}
+
+				// Approved members who cannot be chosen yet (1.240.0, no
+				// birthday on file) ride along with an `unavailable` reason:
+				// listed greyed out, never selectable, the reason shown below.
+				var selectable  = subjects.filter( function ( subject ) { return ! subject.unavailable; } );
+				var unavailable = subjects.filter( function ( subject ) { return !! subject.unavailable; } );
+				var unavailableNote = document.getElementById( 'gg-booking-subject-unavailable' );
+				if ( unavailableNote ) {
+					unavailableNote.textContent   = unavailable.map( function ( subject ) { return subject.unavailable; } ).join( ' ' );
+					unavailableNote.style.display = unavailable.length ? '' : 'none';
+				}
+
+				modal.dataset.memberClientId = selectable.length === 1 ? String( selectable[0].id ) : '';
+				showSubjectBilling( modal.dataset.memberClientId );
 
 				if ( subjectSection && subjectSelect ) {
 					subjectSelect.innerHTML = '';
 
-					if ( subjects.length > 1 ) {
-						subjects.forEach( function ( subject ) {
+					if ( selectable.length > 1 || ( selectable.length && unavailable.length ) ) {
+						selectable.concat( unavailable ).forEach( function ( subject ) {
 							var opt   = document.createElement( 'option' );
 							opt.value = String( subject.id );
-							opt.textContent = subject.name;
+							opt.textContent = subject.unavailable && unavailableNote && unavailableNote.dataset.option
+								? unavailableNote.dataset.option.replace( '%s', subject.name )
+								: subject.name;
+							opt.disabled    = !! subject.unavailable;
 							subjectSelect.appendChild( opt );
 						} );
 
@@ -4368,12 +4403,14 @@
 						subjectSelect.selectedIndex   = 0;
 						modal.dataset.memberClientId  = subjectSelect.value;
 						subjectSection.style.display  = '';
+						showSubjectBilling( subjectSelect.value );
 
 						// Assigned, not addEventListener — the modal is a
 						// page-level singleton reopened many times, and a
 						// stacking listener would fire once per open.
 						subjectSelect.onchange = function () {
 							modal.dataset.memberClientId = this.value;
+							showSubjectBilling( this.value );
 						};
 					} else {
 						subjectSection.style.display = 'none';

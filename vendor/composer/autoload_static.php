@@ -53,6 +53,7 @@ class ComposerStaticInit19980ceca6f6569e6212436b7aeb0cde
         'GatherGrove\\Booking\\Admin\\Notices\\CptListEmptyNotice' => __DIR__ . '/../..' . '/src/Admin/Notices/CptListEmptyNotice.php',
         'GatherGrove\\Booking\\Admin\\Notices\\ElementorRequiredNotice' => __DIR__ . '/../..' . '/src/Admin/Notices/ElementorRequiredNotice.php',
         'GatherGrove\\Booking\\Admin\\Notices\\EmailDeliverabilityNotice' => __DIR__ . '/../..' . '/src/Admin/Notices/EmailDeliverabilityNotice.php',
+        'GatherGrove\\Booking\\Admin\\Notices\\HouseholdBirthdayNotice' => __DIR__ . '/../..' . '/src/Admin/Notices/HouseholdBirthdayNotice.php',
         'GatherGrove\\Booking\\Admin\\Notices\\InstructorNoEmailNotice' => __DIR__ . '/../..' . '/src/Admin/Notices/InstructorNoEmailNotice.php',
         'GatherGrove\\Booking\\Admin\\Notices\\OnboardingNotice' => __DIR__ . '/../..' . '/src/Admin/Notices/OnboardingNotice.php',
         'GatherGrove\\Booking\\Admin\\Notices\\OnboardingTour' => __DIR__ . '/../..' . '/src/Admin/Notices/OnboardingTour.php',

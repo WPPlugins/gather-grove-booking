@@ -287,6 +287,7 @@ final class Installer {
 				transaction_id VARCHAR(200) NULL,
 				stripe_subscription_id VARCHAR(200) NULL,
 				stripe_customer_id VARCHAR(200) NULL,
+				payer_client_id BIGINT UNSIGNED NULL,
 				stripe_schedule_id VARCHAR(200) NULL,
 				plan_key VARCHAR(50) NULL,
 				plan_installments SMALLINT UNSIGNED NULL,
@@ -317,6 +318,7 @@ final class Installer {
 				KEY package_id (package_id),
 				KEY status (status),
 				KEY idx_stripe_subscription (stripe_subscription_id),
+				KEY idx_payer_status (payer_client_id,status),
 				KEY intake_entry_uuid (intake_entry_uuid)
 			) ENGINE=InnoDB {$charset_collate};"
 		);

@@ -2,6 +2,22 @@
 
 Gather Grove Booking: releases older than those listed in readme.txt.
 
+= 1.205.0 =
+* New: checkout now asks for the waiver BEFORE payment — your details, then the waiver (only if one is owed), then payment, then confirm — on class bookings, appointments, bundles, class packs, memberships and courses. People read and sign the terms before they type a card number. Returning clients who have already signed see no extra step.
+* Fixed: on a dark site the booking page card showed as a grey panel, and anything shown directly on it (the waiver form, notices, the confirmation) was hard to read. The card now uses your studio's own colours.
+* Fixed: the first click on "Confirm Booking" after typing in the form sometimes did nothing, and a class pack you had picked could switch back to the drop-in option. One click now books, and your choice stays.
+* Fixed: a guest enrolling in a course, buying a class pack with a booking, or buying an appointment bundle no longer gets an account (and a welcome email) when the checkout is refused for a reason like "no upcoming sessions" or an unavailable time.
+
+= 1.204.0 =
+* Fixed: a guest buying a class pack with a booking, enrolling in a course, or buying an appointment bundle, who had to sign a waiver first, was told "An account already exists for that email address. Please log in" when the booking carried on after signing. The checkout now recognises the account it created a moment earlier and finishes. An account that already existed, or whose owner has since signed in, is still asked to log in.
+
+= 1.203.0 =
+* New: a waiver built in Gather Grove Forms is now filled in right inside checkout, like any other waiver. The form appears in the booking, and the booking carries on as soon as it is submitted — for members, parents booking for their children, and guests. The "Form page" setting is now optional and only used for emailed and portal links. Needs Gather Grove Forms 1.33.0 or newer.
+* New: guests who fill in a waiver form do not have to fill it in again for 24 hours on the same browser, as long as they book with the same email.
+* New: if a waiver's form cannot be shown (Forms switched off or too old, the form archived, or the form takes a payment), bookings that need it are refused with a clear message, and a notice in your dashboard names the waiver and the form. The waiver's settings warn about forms that take a payment or redirect.
+* Security: a guest checkout is no longer given a permanent signing link for the account behind the email they typed.
+* Security: a waiver that uses a form can only be signed by completing that form — never by an "I agree" tick, including on appointments, the sign-ahead page and emailed signing pages.
+
 = 1.202.0 =
 * New: close the studio from Sessions → Closures. Pick the day (or the hours), whether it is the whole studio or only some locations, rooms, classes or instructors, and see every class it would cancel — with the bookings, people and money involved — before anything happens. Untick anything that should still run.
 * New: "Snow day: close today" and "Close tomorrow" buttons on the Sessions screen set up an all-day closure for the whole studio and take you straight to that preview.

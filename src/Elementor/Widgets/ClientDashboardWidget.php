@@ -3168,12 +3168,17 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 				   ON p.ID = pm.post_id
 				   AND pm.meta_key = 'gg_package_type'
 				   AND pm.meta_value = 'membership'
-				 WHERE FIND_IN_SET( cp.client_id, %s )
+				 WHERE ( FIND_IN_SET( cp.client_id, %s ) OR cp.payer_client_id = %d )
 				   AND cp.status IN ('active', 'pending', 'past_due')
 				 ORDER BY cp.purchased_at DESC",
 				DbTables::client_packages(),
 				DbTables::clients(),
-				$scope
+				$scope,
+				// Plus every membership the viewer PAYS for (1.239.0,
+				// household payer billing §7.1) — a parent still paying for a
+				// child who has their own login is not in the household
+				// scope, but it is their money and their bill.
+				$client_id
 			)
 		);
 
@@ -3229,7 +3234,9 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 			// Asked PER MEMBERSHIP, not once per viewer: a linked adult can be
 			// a non-payer for a child's plan and the payer of their own in the
 			// same list.
-			$pays_for_this = ClientService::pays_for( $client_id, (int) $m->member_client_id );
+			// Asked of the membership's recorded payer (1.239.0), not the
+			// login: whose Stripe customer this subscription is on.
+			$pays_for_this = ClientService::pays_for_membership( $client_id, $m );
 
 			echo '<div class="gg-booking-membership-card">';
 			echo '<div class="gg-booking-membership-card__info">';
@@ -3306,7 +3313,7 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 			// studio; naming the payer answers the question before it is asked.
 			if ( ! $pays_for_this ) {
 				$payer_name = ClientService::display_name(
-					ClientService::household_payer_client_id( (int) $m->member_client_id )
+					ClientService::membership_payer_of( $m )
 				);
 
 				echo '<span class="gg-booking-membership-card__billing-note">'
@@ -3754,6 +3761,8 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 					: __( 'You are part of a household. Your own classes and agreements stay private to you.', 'gather-grove-booking' )
 			) . '</p>';
 
+			$this->render_household_billing_line( $client_id, $payer_id );
+
 			$this->render_household_support_control( $client_id, $is_supported );
 
 			echo '</div>';
@@ -3810,7 +3819,45 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 			. esc_html__( 'Billing and membership rates are handled by whoever pays, and are not shown here.', 'gather-grove-booking' )
 			. '</p>';
 
+		$this->render_household_billing_line( $client_id, $payer_id );
+
 		echo '</div>';
+	}
+
+	/**
+	 * A linked adult's own "Billed separately" state, READ-ONLY (1.239.0,
+	 * Rob; docs/household-payer-billing-spec.md §3.2): where their billing
+	 * emails go. No control — only the payer or staff change it.
+	 *
+	 * Read through `ClientService::billing_contact_client_id()` (1.238.0),
+	 * the same answer rule 190's mail uses, so the line can never disagree
+	 * with where the email actually goes — including the birthday default
+	 * when the flag was never set.
+	 */
+	private function render_household_billing_line( int $client_id, int $payer_id ): void {
+		$goes_to_you = ClientService::billing_contact_client_id( $client_id ) === $client_id;
+		$payer_name  = ClientService::display_name( $payer_id );
+
+		if ( $goes_to_you ) {
+			$line = __( 'Billing emails go to you.', 'gather-grove-booking' );
+		} elseif ( '' !== $payer_name ) {
+			/* translators: %s: the household payer's name */
+			$line = sprintf( __( 'Billing emails go to %s.', 'gather-grove-booking' ), $payer_name );
+		} else {
+			$line = __( 'Billing emails go to the household account holder.', 'gather-grove-booking' );
+		}
+
+		echo '<p class="gg-booking-household__billing-line">' . esc_html( $line ) . ' <span class="gg-booking-household__billing-who">'
+			. esc_html(
+				'' !== $payer_name
+					? sprintf(
+						/* translators: %s: the household payer's name */
+						__( 'Only %s or the studio can change this.', 'gather-grove-booking' ),
+						$payer_name
+					)
+					: __( 'Only the household account holder or the studio can change this.', 'gather-grove-booking' )
+			)
+			. '</span></p>';
 	}
 
 	/**
@@ -3959,7 +4006,12 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 		// at the 403. Read-only here BY DESIGN — the payer never grants this,
 		// so there is no control beside it, only the fact.
 		$is_supported = ! $is_dependent && ! empty( $member['is_supported'] );
-		if ( $is_supported ) {
+		// A child with their own login (under 18 by the birthday on file) is
+		// in the payer's booking set too (1.240.0) — the same badge, because
+		// the same thing is true: you book for them.
+		$is_child_login = ! $is_dependent && ! $is_manager && ! $is_supported
+			&& ClientService::is_minor_by_birthday( (string) ( $member['date_of_birth'] ?? '' ) );
+		if ( $is_supported || $is_child_login ) {
 			echo wp_kses(
 				'<span class="gg-badge gg-badge--success gg-booking-household__member-supported">'
 					. esc_html__( 'You book for them', 'gather-grove-booking' )
@@ -4028,7 +4080,7 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 				. esc_html__( 'Billed separately', 'gather-grove-booking' )
 				. '</label>';
 			echo '<p class="gg-booking-household__member-note">'
-				. esc_html__( 'This person gets their own billing emails and reminders instead of you. It does not change whose card is charged.', 'gather-grove-booking' )
+				. esc_html__( 'This person gets their own billing emails and reminders instead of you, and pays for memberships started for them from now on. Memberships already running keep billing the account they are on.', 'gather-grove-booking' )
 				. '</p>';
 			echo '<span class="gg-booking-household__billing-feedback" role="alert" aria-live="polite"></span>';
 			echo '</div>';
@@ -4038,7 +4090,19 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 		// agreed to be booked for is in the household but is not a booking
 		// target, and the payer needs to know that HERE — on the roster where
 		// they added them — rather than at the checkout that turns them down.
-		if ( ! $is_dependent && ! $is_supported && ! $is_manager ) {
+		// No birthday on file (1.240.0): the payer cannot book or pay for
+		// this member until one is added, and they cannot add it themselves
+		// (a member with a login owns their profile). Say so, and who can —
+		// instead of the "they book for themselves" note, which may not be
+		// true of a child.
+		$needs_birthday = ! empty( $member['needs_birthday'] );
+		if ( $needs_birthday ) {
+			echo '<p class="gg-booking-household__member-note gg-booking-household__birthday-needed" role="note">'
+				. esc_html( ClientService::missing_birthday_reason( $name ) )
+				. '</p>';
+		}
+
+		if ( ! $is_dependent && ! $is_supported && ! $is_manager && ! $is_child_login && ! $needs_birthday ) {
 			echo '<p class="gg-booking-household__member-note">'
 				. esc_html(
 					sprintf(

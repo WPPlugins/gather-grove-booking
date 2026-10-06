@@ -849,8 +849,9 @@ final class ClientService {
 	 *
 	 * - **A payer** (`household_parent_id IS NULL`) gets the household's
 	 *   login-less members — dependents, plus their own Me+Guests attendees
-	 *   (rows they created by booking a seat for someone) — and every
-	 *   SUPPORTED ADULT (see below).
+	 *   (rows they created by booking a seat for someone) — every
+	 *   SUPPORTED ADULT (see below), and every CHILD WITH THEIR OWN LOGIN
+	 *   (under 18 by the birthday on file, 1.240.0).
 	 * - **A managing adult** (`household_manager = 1`) gets the household's
 	 *   DEPENDENTS and SUPPORTED ADULTS, and nothing else. Never the payer,
 	 *   never an unsupported sibling adult. A manager acts *for the people
@@ -962,6 +963,34 @@ final class ClientService {
 					$table,
 					$actor_client_id
 				) );
+
+				// 🔑 The third limb (1.240.0, household payer billing step 2):
+				// a CHILD with their own login — under 18 by the birthday on
+				// file. A child is not an adult, so the "no adult without their
+				// consent" invariant above never covered them; they fell out
+				// of the payer's set only as a side effect of 1.121.0 keying
+				// "adult" on `user_id`. Without them the payer cannot see, book
+				// for, or start the membership of a child they pay for.
+				//
+				// 🚨 A birthday ON FILE is required. No birthday is how a
+				// linked spouse looks, and sweeping them in is exactly the
+				// asymmetry 1.121.0 removed. A manager never qualifies (the
+				// two-tier rule). Turning 18 drops them out on its own.
+				$children = $wpdb->get_results( $wpdb->prepare(
+					"SELECT id, date_of_birth FROM %i
+					  WHERE household_parent_id = %d
+					    AND user_id IS NOT NULL
+					    AND household_manager = 0
+					    AND household_supported = 0
+					    AND date_of_birth IS NOT NULL",
+					$table,
+					$actor_client_id
+				) );
+				foreach ( (array) $children as $child ) {
+					if ( self::is_minor_by_birthday( (string) $child->date_of_birth ) ) {
+						$rows[] = (int) $child->id;
+					}
+				}
 			} elseif ( 1 === (int) $actor->household_manager ) {
 				// Dependents and supported adults. `user_id IS NULL` is what
 				// makes someone a dependent (§8.4) — but guest attendees share
@@ -1121,10 +1150,11 @@ final class ClientService {
 	 * (portal Household panel) save it; existing links and links made by any
 	 * other path stay NULL, which is why step 3 reproduces 1.236.0 exactly.
 	 *
-	 * ⚠ **Messages, not money.** Distinct from `billing_user_id()` (whose
-	 * Stripe customer is charged: their own login, else the payer's —
-	 * unchanged), `household_payer_client_id()` and `pays_for()` (who may
-	 * see and press the portal's money buttons — unchanged).
+	 * ⚠ **Messages.** Distinct from `billing_user_id()` (whose Stripe
+	 * customer one-off purchases charge: their own login, else the payer's),
+	 * `membership_payer_client_id()` (whose account a NEW membership bills —
+	 * the same flag, its own default, 1.240.0) and `pays_for()`. A
+	 * membership's mail asks `billing_contact_for_membership( $cp )`.
 	 */
 	public static function billing_contact_client_id( int $client_id ): int {
 		$row = self::household_billing_row( $client_id );
@@ -1235,6 +1265,19 @@ final class ClientService {
 	}
 
 	/**
+	 * Whether a stored birthday says someone is UNDER 18 today. Not the
+	 * negation of `is_adult_by_birthday()`: an empty or unreadable birthday
+	 * is neither — it proves nothing, so this answers false (1.240.0).
+	 */
+	public static function is_minor_by_birthday( string $date_of_birth, ?string $today = null ): bool {
+		if ( ! preg_match( '/^\d{4}-\d{2}-\d{2}$/', $date_of_birth ) || '0000-00-00' === $date_of_birth ) {
+			return false;
+		}
+
+		return ! self::is_adult_by_birthday( $date_of_birth, $today );
+	}
+
+	/**
 	 * Does the actor pay for this subject? The gate for every money-bearing
 	 * detail in the portal — the agreed sliding-scale amount, "Change your
 	 * rate", the billing-cadence control, cancelling a membership.
@@ -1310,6 +1353,227 @@ final class ClientService {
 		) );
 
 		return $payer_user_id > 0 && $payer_user_id === $actor_user_id;
+	}
+
+	// -----------------------------------------------------------------------
+	// Who pays for a MEMBERSHIP (docs/household-payer-billing-spec.md §3,
+	// step 1, 1.239.0). One answer per membership row, read from the row's
+	// `payer_client_id`, so every billing surface asks the same question.
+	// -----------------------------------------------------------------------
+
+	/**
+	 * The site option "Bill children with their own login to the household
+	 * payer" (spec §3.2, step 2, 1.240.0): `payments.bill_household_children_to_payer`,
+	 * ON unless the studio turns it off under Settings → Payments.
+	 */
+	public const SETTING_BILL_CHILDREN_TO_PAYER = 'payments.bill_household_children_to_payer';
+
+	/** Whether the option above is on (the default). */
+	public static function bills_household_children_to_payer(): bool {
+		return '0' !== (string) SettingsManager::get( self::SETTING_BILL_CHILDREN_TO_PAYER, '1' );
+	}
+
+	/**
+	 * THE "who pays for a new membership" decision (spec §3.3), pure. One
+	 * table, read by `membership_payer_client_id()` and by the `--list`
+	 * audit's "would move" column, so the two can never disagree.
+	 *
+	 * | in a household | login | Billed separately | 18+ by birthday | answer |
+	 * |---|---|---|---|---|
+	 * | no  | —   | —    | —   | member |
+	 * | yes | no  | any  | any | payer  |
+	 * | yes | yes | 1    | any | member |
+	 * | yes | yes | 0    | any | payer  |
+	 * | yes | yes | NULL | yes | member |
+	 * | yes | yes | NULL | no / no birthday | payer if the option is on, else member |
+	 *
+	 * @return string 'member' or 'payer'.
+	 */
+	public static function membership_payer_decision( bool $in_household, bool $has_login, ?bool $billed_separately, bool $adult_by_birthday, bool $option_on ): string {
+		if ( ! $in_household ) {
+			return 'member';
+		}
+		if ( ! $has_login ) {
+			return 'payer';
+		}
+		if ( null !== $billed_separately ) {
+			return $billed_separately ? 'member' : 'payer';
+		}
+		if ( $adult_by_birthday ) {
+			return 'member';
+		}
+
+		return $option_on ? 'payer' : 'member';
+	}
+
+	/**
+	 * Whose account would pay if this person started a membership today —
+	 * the `gg_clients.id` behind the Stripe customer `purchase_membership()`
+	 * bills (spec §3.3, step 2). `membership_payer_decision()` decides; the
+	 * member's "Billed separately" flag is read through
+	 * `billed_separately_flag()` (one column, one reader).
+	 *
+	 * ⚠ **Who is at the keyboard still decides whether this applies** (spec
+	 * §4.1, Q6): a member checking out for themselves pays for themselves,
+	 * whatever this says. Callers that know the member is the buyer pass
+	 * the member to `purchase_membership()` explicitly.
+	 *
+	 * Not the fallback for a row with no recorded payer — that is
+	 * `legacy_membership_payer_client_id()`, so turning the option on (or
+	 * changing a flag) never changes the answer for an existing membership.
+	 */
+	public static function membership_payer_client_id( int $member_client_id ): int {
+		if ( $member_client_id <= 0 ) {
+			return 0;
+		}
+
+		global $wpdb;
+
+		$row = $wpdb->get_row( $wpdb->prepare(
+			'SELECT user_id, household_parent_id, date_of_birth, household_billed_separately FROM %i WHERE id = %d LIMIT 1',
+			DbTables::clients(),
+			$member_client_id
+		) );
+
+		if ( ! $row ) {
+			return 0;
+		}
+
+		$in_household = ! empty( $row->household_parent_id );
+
+		$decision = self::membership_payer_decision(
+			$in_household,
+			! empty( $row->user_id ),
+			$in_household ? self::flag_from_row( $row ) : null,
+			self::is_adult_by_birthday( (string) ( $row->date_of_birth ?? '' ) ),
+			self::bills_household_children_to_payer()
+		);
+
+		return 'payer' === $decision ? (int) $row->household_parent_id : $member_client_id;
+	}
+
+	/**
+	 * The step-1 answer (1.239.0), kept for rows with no recorded payer:
+	 * whoever `billing_user_id()` bills — the member when they have a login,
+	 * else their household payer, else the member. The rule every
+	 * membership sold before 1.240.0 was billed by, so a NULL row answers
+	 * exactly as it always did.
+	 */
+	public static function legacy_membership_payer_client_id( int $member_client_id ): int {
+		if ( $member_client_id <= 0 ) {
+			return 0;
+		}
+
+		global $wpdb;
+
+		$row = $wpdb->get_row( $wpdb->prepare(
+			'SELECT user_id, household_parent_id FROM %i WHERE id = %d LIMIT 1',
+			DbTables::clients(),
+			$member_client_id
+		) );
+
+		if ( ! $row ) {
+			return 0;
+		}
+
+		if ( empty( $row->user_id ) && ! empty( $row->household_parent_id ) ) {
+			return (int) $row->household_parent_id;
+		}
+
+		return $member_client_id;
+	}
+
+	/**
+	 * Whose account pays for a membership started at CHECKOUT (spec §4.1,
+	 * 1.240.0) — the keyboard rule. Buying for yourself, you pay (Q6), even
+	 * a child the site would otherwise bill to their household payer: no
+	 * charge lands on an account whose owner is not there to agree to it.
+	 * Buying for someone else in your household, the resolver decides.
+	 */
+	public static function checkout_membership_payer( int $buyer_client_id, int $subject_client_id ): int {
+		if ( $subject_client_id <= 0 || $subject_client_id === $buyer_client_id ) {
+			return $buyer_client_id;
+		}
+
+		return self::membership_payer_client_id( $subject_client_id );
+	}
+
+	/**
+	 * May `$payer_client_id` be recorded as the payer of a membership held by
+	 * `$member_client_id`? Only the member themselves or their household
+	 * payer (spec §4.1) — the guard `purchase_membership()` applies to an
+	 * explicit payer, so no caller can bill a third person's customer.
+	 */
+	public static function may_pay_for_membership( int $payer_client_id, int $member_client_id ): bool {
+		if ( $payer_client_id <= 0 || $member_client_id <= 0 ) {
+			return false;
+		}
+
+		return $payer_client_id === $member_client_id
+			|| $payer_client_id === self::household_payer_client_id( $member_client_id );
+	}
+
+	/**
+	 * Who pays for THIS membership: the row's recorded `payer_client_id`
+	 * (whose Stripe customer the subscription is on — backfilled 1.239.0,
+	 * written at signup), else `legacy_membership_payer_client_id()`.
+	 *
+	 * 🔑 Ask this, never the household or the login. A dependent who later
+	 * got a login of their own still has their membership on the parent's
+	 * customer (spec §2.3); the row says so, the login does not.
+	 *
+	 * @param object $cp A gg_client_packages row (at least `client_id`;
+	 *                   `payer_client_id` when selected).
+	 */
+	public static function membership_payer_of( object $cp ): int {
+		$recorded = (int) ( $cp->payer_client_id ?? 0 );
+
+		return $recorded > 0 ? $recorded : self::legacy_membership_payer_client_id( (int) ( $cp->client_id ?? 0 ) );
+	}
+
+	/**
+	 * Does the actor pay for this membership? The gate for every money
+	 * control on a membership — its price and rate, Change how you pay,
+	 * Change your rate, Pay ahead / Pay now (spec §3.4). Replaces
+	 * `pays_for( actor, member )` for memberships; `pays_for()` stays for
+	 * every other kind of money.
+	 *
+	 * Same answers as `pays_for()` for every membership whose subscription is
+	 * on the customer the member's login would give it. The one difference
+	 * is the graduated dependent: the parent whose customer is charged now
+	 * passes, and the member, who is not charged, does not.
+	 *
+	 * A household manager is never the payer, so is never let through
+	 * (Co-Parent Flow, Rob 2026-08-16).
+	 */
+	public static function pays_for_membership( int $actor_client_id, object $cp ): bool {
+		return $actor_client_id > 0 && self::membership_payer_of( $cp ) === $actor_client_id;
+	}
+
+	/**
+	 * Who BILLING messages about this membership go to (rule 190, spec §3.5)
+	 * — the membership-row form of `billing_contact_client_id()`.
+	 *
+	 * Step 1 keeps rule 190's answer exactly: when the payer is the member
+	 * or the member's household payer, the member's
+	 * `billing_contact_client_id()` decides (Billed separately flag, else the
+	 * birthday rule). A payer outside the household — reachable only through
+	 * the later re-home steps (spec §8.2–8.3) — gets the mail: whoever pays
+	 * gets the bill.
+	 */
+	public static function billing_contact_for_membership( object $cp ): int {
+		$member = (int) ( $cp->client_id ?? 0 );
+		if ( $member <= 0 ) {
+			return 0;
+		}
+
+		$payer = self::membership_payer_of( $cp );
+
+		if ( $payer <= 0 || $payer === $member || $payer === self::household_payer_client_id( $member ) ) {
+			return self::billing_contact_client_id( $member );
+		}
+
+		return $payer;
 	}
 
 	/**
@@ -1498,16 +1762,26 @@ final class ClientService {
 		return array_map(
 			static function ( $row ): array {
 				$is_dependent = null === $row->user_id;
+				$dob          = null === $row->date_of_birth ? '' : (string) $row->date_of_birth;
+				$flag         = self::flag_from_row( $row );
 
 				return [
-					'client_id'     => (int) $row->id,
-					'user_id'       => $is_dependent ? null : (int) $row->user_id,
-					'name'          => (string) $row->name,
-					'email'         => (string) $row->email,
-					'date_of_birth' => null === $row->date_of_birth ? '' : (string) $row->date_of_birth,
-					'is_dependent'  => $is_dependent,
-					'is_manager'    => ! $is_dependent && 1 === (int) $row->household_manager,
-					'is_supported'  => ! $is_dependent && 1 === (int) $row->household_supported,
+					'client_id'      => (int) $row->id,
+					'user_id'        => $is_dependent ? null : (int) $row->user_id,
+					'name'           => (string) $row->name,
+					'email'          => (string) $row->email,
+					'date_of_birth'  => $dob,
+					'is_dependent'   => $is_dependent,
+					'is_manager'     => ! $is_dependent && 1 === (int) $row->household_manager,
+					'is_supported'   => ! $is_dependent && 1 === (int) $row->household_supported,
+					// The same rule as household_members_needing_birthday()
+					// (1.240.0): a login, no birthday, not a manager or
+					// supported adult, not Billed separately.
+					'needs_birthday' => ! $is_dependent
+						&& ( '' === $dob || '0000-00-00' === $dob )
+						&& 1 !== (int) $row->household_manager
+						&& 1 !== (int) $row->household_supported
+						&& true !== $flag,
 				] + self::billing_flags( $row );
 			},
 			$rows
@@ -2136,9 +2410,11 @@ final class ClientService {
 	 * owns a household, and a parent that is itself a member (one level deep).
 	 *
 	 * `$billed_separately` ("Billed separately", 1.238.0): a staff choice,
-	 * written only on a NEW link; null (the default, and every non-staff
-	 * path) leaves it never set. An already-linked member keeps theirs
-	 * (change it with `set_member_billed_separately()`).
+	 * written only on a NEW link. Null (no choice — the staff form's
+	 * "Automatic", and every non-staff path) stamps 1 for an adult or anyone
+	 * with no birthday on file, and leaves it never set for someone under 18
+	 * (1.240.0, `stamps_billed_separately_at_link()`). An already-linked
+	 * member keeps theirs (change it with `set_member_billed_separately()`).
 	 *
 	 * @return int|\WP_Error The linked member's client_id, or WP_Error.
 	 */
@@ -2253,13 +2529,25 @@ final class ClientService {
 			);
 		}
 
+		// "Billed separately" with no explicit choice (1.240.0, spec §3.3 /
+		// Q3): an ADULT joining a household keeps paying for themselves. Every
+		// path here links someone with their own login, so: no birthday on
+		// file, or 18+ by it → stamped 1. Only a birthday that says under 18
+		// leaves it NULL, where the site option decides. Without this a
+		// spouse with no birthday on file would read as a child and their
+		// next staff-made membership would land on the payer's card.
+		if ( null === $billed_separately && self::stamps_billed_separately_at_link( $target_id ) ) {
+			$billed_separately = true;
+		}
+
 		// Joining a household never carries management with it — the payer
 		// grants that separately and explicitly (`set_member_manager()`). Nor
 		// does it carry consent to be booked for (`set_member_supported()`).
 		// The `0`s are written rather than left alone so a re-link after an
 		// unlink cannot inherit a flag from a previous arrangement. "Billed
 		// separately" (1.238.0) is written too, for the same reason: the
-		// staff choice when one was saved, else NULL (never set).
+		// staff choice when one was saved, else the adult stamp above, else
+		// NULL (never set).
 		$updated = $wpdb->update(
 			DbTables::clients(),
 			[
@@ -2286,6 +2574,116 @@ final class ClientService {
 		] );
 
 		return $target_id;
+	}
+
+	/**
+	 * Household members whose MISSING BIRTHDAY stops the payer booking and
+	 * paying for them (1.240.0, Rob: never hide or block silently). A member
+	 * with their own login is in the payer's booking set only when a
+	 * birthday on file says under 18 (`manageable_client_ids()`), so without
+	 * one they cannot be booked or bought for by the payer. Excluded: managers
+	 * and supported adults (already handled), and anyone marked Billed
+	 * separately (they pay for and book themselves, so nothing is blocked).
+	 *
+	 * ⚠ A spouse linked before 1.240.0 with no birthday and no saved choice
+	 * also matches — we cannot tell them from a child, which is exactly why
+	 * the answer is "add the birthday" (or mark them Billed separately).
+	 *
+	 * @param int $payer_client_id One household, or 0 for every household.
+	 * @return array<int, array{client_id:int, name:string, payer_client_id:int}>
+	 */
+	public static function household_members_needing_birthday( int $payer_client_id = 0 ): array {
+		global $wpdb;
+
+		$rows = $wpdb->get_results( $wpdb->prepare(
+			"SELECT id, name, household_parent_id FROM %i
+			  WHERE household_parent_id IS NOT NULL
+			    AND ( %d = 0 OR household_parent_id = %d )
+			    AND user_id IS NOT NULL
+			    AND ( date_of_birth IS NULL OR date_of_birth = '0000-00-00' )
+			    AND household_manager = 0
+			    AND household_supported = 0
+			    AND ( household_billed_separately IS NULL OR household_billed_separately = 0 )
+			  ORDER BY name ASC, id ASC",
+			DbTables::clients(),
+			$payer_client_id,
+			$payer_client_id
+		) );
+
+		$out = [];
+		foreach ( (array) $rows as $row ) {
+			$id    = (int) $row->id;
+			$name  = self::display_name( $id );
+			$out[] = [
+				'client_id'       => $id,
+				'name'            => '' !== $name ? $name : (string) $row->name,
+				'payer_client_id' => (int) $row->household_parent_id,
+			];
+		}
+
+		return $out;
+	}
+
+	/**
+	 * How many household members `household_members_needing_birthday()`
+	 * would list, site-wide, as one COUNT — for the staff admin notice,
+	 * which asks on every admin page load.
+	 */
+	public static function count_household_members_needing_birthday(): int {
+		global $wpdb;
+
+		return (int) $wpdb->get_var( $wpdb->prepare(
+			"SELECT COUNT(*) FROM %i
+			  WHERE household_parent_id IS NOT NULL
+			    AND user_id IS NOT NULL
+			    AND ( date_of_birth IS NULL OR date_of_birth = '0000-00-00' )
+			    AND household_manager = 0
+			    AND household_supported = 0
+			    AND ( household_billed_separately IS NULL OR household_billed_separately = 0 )",
+			DbTables::clients()
+		) );
+	}
+
+	/**
+	 * The one sentence a payer sees wherever a member is unavailable for a
+	 * missing birthday — the Household panel, checkout, the booking picker
+	 * (1.240.0). Says why and what to do. A member with their own login
+	 * manages their own profile and the payer cannot edit it
+	 * (`update_member_profile()` refuses), so the next step is the studio.
+	 */
+	public static function missing_birthday_reason( string $name ): string {
+		$name = '' !== $name ? $name : __( 'this person', 'gather-grove-booking' );
+
+		return sprintf(
+			/* translators: 1: household member's name, 2: the studio with its determiner (e.g. "the studio") */
+			__( 'Add %1$s\'s birthday so you can book and pay for them. Ask %2$s to add it: %1$s has their own login, so only %2$s can change their details.', 'gather-grove-booking' ),
+			$name,
+			\GatherGrove\Booking\Utilities\LabelHelper::studio_ref( 'the' )
+		);
+	}
+
+	/**
+	 * Does linking this person stamp "Billed separately" = 1 (spec §3.3, Q3)?
+	 * True for anyone whose birthday is not on file or says 18+; false only
+	 * when a birthday on file says under 18. Read at link time — both link
+	 * paths (`link_existing_adult()`, `accept_invite()`) go through
+	 * `attach_member()`, and the 1.240.0 Upgrader applies the same rule to
+	 * adults already linked by invite.
+	 */
+	public static function stamps_billed_separately_at_link( int $client_id ): bool {
+		if ( $client_id <= 0 ) {
+			return false;
+		}
+
+		global $wpdb;
+
+		$dob = $wpdb->get_var( $wpdb->prepare(
+			'SELECT date_of_birth FROM %i WHERE id = %d LIMIT 1',
+			DbTables::clients(),
+			$client_id
+		) );
+
+		return ! self::is_minor_by_birthday( null === $dob ? '' : (string) $dob );
 	}
 
 	/**
@@ -2636,10 +3034,12 @@ final class ClientService {
 	 * On: their billing emails, reminders and `payment.*` events go to them.
 	 * Off: to the household payer. See `billing_contact_client_id()`.
 	 *
-	 * ⚠ **Messages, not money.** This does NOT change whose Stripe customer
-	 * is charged (`billing_user_id()`: their own login, else the payer's) or
-	 * who may press the portal's money buttons (`pays_for()`). A later "who
-	 * is charged" rule reads the same flag via `billed_separately_flag()`.
+	 * 💰 **And, from 1.240.0, the money for NEW memberships** (household
+	 * payer billing step 2): `membership_payer_client_id()` reads the same
+	 * flag, so a membership started for this person from now on is billed
+	 * to whoever the flag names. It moves NO money: a membership already
+	 * running keeps its recorded payer (`membership_payer_of()`) until staff
+	 * re-home it (spec §5).
 	 *
 	 * Callers: the PAYER from their portal Household panel, and studio staff
 	 * from the Clients → Household tab (which passes the payer id after its

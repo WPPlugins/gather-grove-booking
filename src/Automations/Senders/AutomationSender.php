@@ -99,6 +99,7 @@ abstract class AutomationSender extends EmailNotification {
 			'already_paid'             => __( 'Already paid ahead', 'gather-grove-booking' ),
 			'payment_on_its_way'       => __( 'A bank payment is already on its way', 'gather-grove-booking' ),
 			'nothing_due'              => __( 'Nothing left to pay', 'gather-grove-booking' ),
+			'billed_to_member_account' => __( "Billed to the member's own account, not this payer's", 'gather-grove-booking' ),
 			'tuition_notice_replaces'  => __( 'The "payment due soon" email covers this one', 'gather-grove-booking' ),
 		];
 	}
@@ -377,10 +378,18 @@ abstract class AutomationSender extends EmailNotification {
 	 * Package-use notices (expiring, completed) stay on
 	 * resolve_package_recipient(): they are about the child's classes.
 	 *
+	 * Pass the membership ROW (1.239.0) where there is one, so the answer is
+	 * `ClientService::billing_contact_for_membership()` — who pays for THAT
+	 * membership (docs/household-payer-billing-spec.md §3.5).
+	 *
+	 * @param int|object $membership gg_client_packages row, or the holder's gg_clients.id.
 	 * @return array{email:string, name:string, user_id:?int, member_name:string}|null
 	 */
-	protected function resolve_billing_recipient( int $client_id ): ?array {
-		$contact = ClientService::billing_contact_client_id( $client_id );
+	protected function resolve_billing_recipient( int|object $membership ): ?array {
+		$client_id = is_object( $membership ) ? (int) ( $membership->client_id ?? 0 ) : $membership;
+		$contact   = is_object( $membership )
+			? ClientService::billing_contact_for_membership( $membership )
+			: ClientService::billing_contact_client_id( $client_id );
 		if ( $contact > 0 && $contact !== $client_id ) {
 			$payer = $this->resolve_client( $contact );
 			if ( null !== $payer ) {

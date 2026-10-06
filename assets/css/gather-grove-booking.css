@@ -9912,3 +9912,21 @@ body.gg-starter-page .gg-starter-cta__sub {
 .gg-booking-add-seats__feedback {
 	margin-top: 12px;
 }
+
+/* A household member who cannot be booked yet (1.240.0): greyed out, with
+   the reason and the next step beside the name. */
+.gg-booking-member-selector__option--unavailable {
+	opacity: 0.6;
+	cursor: not-allowed;
+	flex-wrap: wrap;
+	border-radius: 12px;
+}
+.gg-booking-member-selector__reason {
+	flex-basis: 100%;
+	font-size: 0.85em;
+	line-height: 1.4;
+}
+.gg-booking-household__birthday-needed,
+.gg-booking-subject-unavailable {
+	font-weight: 600;
+}

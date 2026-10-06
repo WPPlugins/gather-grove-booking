@@ -80,6 +80,10 @@ final class SettingsManager {
 		'payments.alt_release_enabled'         => '0',
 		'payments.alt_release_hours'           => 24,
 		'payments.alt_in_person_enabled'       => '0',
+		// Household payer billing (docs/household-payer-billing-spec.md
+		// §3.2, 1.240.0): a child with their own login is billed to the
+		// household payer for NEW memberships unless the studio turns it off.
+		'payments.bill_household_children_to_payer' => '1',
 		'general.invoice_expiry_days'          => 30,
 		// Waiver reminders (1.188.0): the daily sweep that emails a signing
 		// link to clients booked in the next N days without a valid waiver.

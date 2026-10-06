@@ -56,6 +56,11 @@ final class HouseholdSelector {
 		// only thing left to fix is offering the action at all.
 		$is_payer = ClientService::household_parent_of( $client_id ) <= 0;
 
+		// Members the payer cannot book for YET because no birthday is on
+		// file (1.240.0). Shown greyed out with the reason, never silently
+		// left out — Rob: say why, and what to do next.
+		$blocked = $is_payer ? ClientService::household_members_needing_birthday( $client_id ) : [];
+
 		// A member with nobody to book for and no right to add anyone has no
 		// question to answer. Render nothing rather than a "Who is this for?"
 		// group whose only option is "Myself".
@@ -75,7 +80,7 @@ final class HouseholdSelector {
 		// A MANAGER never lands in this state: they reach the early return
 		// above instead, because collapsing to a lone "+ Add a family member"
 		// would offer them the one action they may not take.
-		$is_empty = empty( $members );
+		$is_empty = empty( $members ) && empty( $blocked );
 		$root_cls = 'gg-booking-member-selector'
 			. ( $is_empty ? ' gg-booking-member-selector--empty' : '' );
 
@@ -98,6 +103,17 @@ final class HouseholdSelector {
 				(bool) $m['is_dependent'],
 				false,
 				$type
+			);
+		}
+		foreach ( $blocked as $b ) {
+			self::option(
+				(string) (int) $b['client_id'],
+				(string) $b['name'],
+				false,
+				false,
+				true,
+				$type,
+				ClientService::missing_birthday_reason( (string) $b['name'] )
 			);
 		}
 		echo '</div>'; // options
@@ -148,7 +164,7 @@ final class HouseholdSelector {
 	 * Renders one option. `$type` is 'radio' (single-select) or 'checkbox'
 	 * (multi-select — the booking form, spec §3.1).
 	 */
-	private static function option( string $value, string $name, bool $checked, bool $is_dependent, bool $disabled = false, string $type = 'radio' ): void {
+	private static function option( string $value, string $name, bool $checked, bool $is_dependent, bool $disabled = false, string $type = 'radio', string $reason = '' ): void {
 		$type = 'checkbox' === $type ? 'checkbox' : 'radio';
 		// Build the COMPLETE input tag before wp_kses(). A prior revision ran
 		// wp_kses() on a half-open `<input …` fragment (the `>` + trailing attrs
@@ -163,9 +179,14 @@ final class HouseholdSelector {
 			$checked ? ' checked' : '',
 			$disabled ? ' disabled' : ''
 		);
-		echo '<label class="gg-booking-member-selector__option">';
+		// A `$reason` marks an option that cannot be chosen yet and says why
+		// (1.240.0): greyed out, with the next step beside the name.
+		echo '<label class="gg-booking-member-selector__option' . ( '' !== $reason ? ' gg-booking-member-selector__option--unavailable' : '' ) . '">';
 		echo wp_kses( $input, \GatherGrove\Booking\Utilities\WidgetKses::allowed() );
 		echo '<span class="gg-booking-member-selector__name">' . esc_html( $name ) . '</span>';
+		if ( '' !== $reason ) {
+			echo '<span class="gg-booking-member-selector__reason">' . esc_html( $reason ) . '</span>';
+		}
 		echo '</label>';
 	}
 

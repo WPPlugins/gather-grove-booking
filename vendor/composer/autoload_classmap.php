@@ -26,6 +26,7 @@ return array(
     'GatherGrove\\Booking\\Admin\\Notices\\CptListEmptyNotice' => $baseDir . '/src/Admin/Notices/CptListEmptyNotice.php',
     'GatherGrove\\Booking\\Admin\\Notices\\ElementorRequiredNotice' => $baseDir . '/src/Admin/Notices/ElementorRequiredNotice.php',
     'GatherGrove\\Booking\\Admin\\Notices\\EmailDeliverabilityNotice' => $baseDir . '/src/Admin/Notices/EmailDeliverabilityNotice.php',
+    'GatherGrove\\Booking\\Admin\\Notices\\HouseholdBirthdayNotice' => $baseDir . '/src/Admin/Notices/HouseholdBirthdayNotice.php',
     'GatherGrove\\Booking\\Admin\\Notices\\InstructorNoEmailNotice' => $baseDir . '/src/Admin/Notices/InstructorNoEmailNotice.php',
     'GatherGrove\\Booking\\Admin\\Notices\\OnboardingNotice' => $baseDir . '/src/Admin/Notices/OnboardingNotice.php',
     'GatherGrove\\Booking\\Admin\\Notices\\OnboardingTour' => $baseDir . '/src/Admin/Notices/OnboardingTour.php',

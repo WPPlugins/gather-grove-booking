@@ -5866,10 +5866,13 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 		linkBtn.addEventListener( 'click', function () {
 			var email = ( document.getElementById( 'gg-household-link-email' ).value || '' ).trim();
 			if ( ! email ) { notify( 'Please enter an email address.', true ); return; }
+			// '' = Automatic (1.240.0): the server stamps an adult (or anyone
+			// with no birthday on file) billed separately and leaves a child
+			// to the site default. '1' / '0' are an explicit staff choice.
 			var linkBilled = document.getElementById( 'gg-household-link-billed' );
 			post( 'gather_grove_household_link_member', {
 				email: email,
-				billed_separately: linkBilled && linkBilled.checked ? '1' : '0'
+				billed_separately: linkBilled ? linkBilled.value : ''
 			}, linkBtn );
 		} );
 	}
@@ -5892,8 +5895,9 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 	// 409 is a UI claiming access the gate does not grant.
 	panel.addEventListener( 'change', function ( e ) {
 		// "Billed separately" (1.238.0) — who billing emails and reminders go
-		// to. No confirm: either direction is easy to undo, and it never moves
-		// money. Put back by hand on refusal, like the toggle below.
+		// to, and from 1.240.0 whose account pays for memberships started
+		// from now on. No confirm: either direction is easy to undo, and it
+		// never moves a running membership. Put back by hand on refusal.
 		var billBox = e.target.closest ? e.target.closest( '.gg-household-billing-toggle' ) : null;
 		if ( billBox ) {
 			var billAsked = billBox.checked;

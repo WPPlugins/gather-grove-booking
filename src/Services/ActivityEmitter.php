@@ -438,10 +438,17 @@ final class ActivityEmitter {
 	 * the event's member, so the event names the parent. `context.
 	 * member_client_id` still names the child. Falls back to the holder's own
 	 * user when the payer has none.
+	 *
+	 * Pass the membership ROW (1.239.0) wherever there is one: the answer
+	 * then comes from `ClientService::billing_contact_for_membership()`, which
+	 * knows who pays for that membership (docs/household-payer-billing-spec.md
+	 * §3.5). A bare gg_clients.id still works, for callers with no row.
+	 *
+	 * @param int|object $membership gg_client_packages row, or the holder's gg_clients.id.
 	 */
-	public static function membership_member_id( int $client_id ): int {
-		$contact = ClientService::billing_contact_client_id( $client_id );
-		$user    = $contact > 0 ? self::resolve_user_id_from_client_id( $contact ) : 0;
+	public static function membership_member_id( int|object $membership ): int {
+		[ $client_id, $contact ] = self::holder_and_contact( $membership );
+		$user                    = $contact > 0 ? self::resolve_user_id_from_client_id( $contact ) : 0;
 
 		return $user > 0 ? $user : self::resolve_user_id_from_client_id( $client_id );
 	}
@@ -451,15 +458,30 @@ final class ActivityEmitter {
 	 * gg_clients.id, and the WP user billing messages go to (the same user as
 	 * the event's `member_id`; 0 when unresolvable).
 	 *
+	 * @param int|object $membership gg_client_packages row, or the holder's gg_clients.id.
 	 * @return array{member_client_id: int, payer_user_id: int}
 	 */
-	public static function payer_context( int $client_id ): array {
-		$contact = ClientService::billing_contact_client_id( $client_id );
+	public static function payer_context( int|object $membership ): array {
+		[ $client_id, $contact ] = self::holder_and_contact( $membership );
 
 		return [
 			'member_client_id' => $client_id,
 			'payer_user_id'    => $contact > 0 ? self::resolve_user_id_from_client_id( $contact ) : 0,
 		];
+	}
+
+	/**
+	 * The holder's gg_clients.id and the billing contact's, from a membership
+	 * row (row-aware, 1.239.0) or a bare holder id (rule 190's resolver).
+	 *
+	 * @return array{0: int, 1: int}
+	 */
+	private static function holder_and_contact( int|object $membership ): array {
+		if ( is_object( $membership ) ) {
+			return [ (int) ( $membership->client_id ?? 0 ), ClientService::billing_contact_for_membership( $membership ) ];
+		}
+
+		return [ $membership, ClientService::billing_contact_client_id( $membership ) ];
 	}
 
 	/**

@@ -4,7 +4,7 @@ Tags: class booking, yoga, studio, appointments, elementor
 Requires at least: 6.9
 Tested up to: 7.1
 Requires PHP: 8.2
-Stable tag: 1.238.0
+Stable tag: 1.240.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -145,6 +145,25 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 6. Settings — currency, timezone, formats and page URLs, plus the Booking, Notifications, Brand, Email, Payments and Integrations tabs.
 
 == Changelog ==
+
+= 1.240.0 =
+* New: Settings, Payments, "Bill children with their own login to the household payer", on by default. When a parent starts a membership for a child in their household, it is billed to the parent's account and the invoices come to the parent, whether or not the child has a login. A child who signs up themselves still pays for it. Memberships already running don't move.
+* New: "Billed separately" on a household member now also decides who pays for memberships started for them from now on. Adults linked into a household are billed separately unless you choose otherwise.
+* New: the household payer can book for, and start memberships for, a child who has their own login, once the child's date of birth is on file.
+* Fix: a parent's card is no longer saved on their child's account when the parent signs the child up.
+* New: when a household member's birthday is missing, the parent sees why they can't book or pay for them and who can add it, they appear greyed out (not missing) when booking and at checkout, the Household tab marks the row, and staff get one notice linking to a filtered client list.
+
+= 1.239.1 =
+* Security: a person who was given a membership could use the giver's card for their own payments (paying ahead, adding seats, their own memberships). The giver's card is now kept for the gift alone, everywhere. Studios that have sold gifted memberships should run `wp gather-grove billing gifts --list`, then `--tag --yes`.
+* Fix: switching a membership to automatic payments asks the member to add their own card when the only one on file belongs to whoever gave them a membership.
+* New (developers): `wp gather-grove billing gifts` lists gifted memberships and the giver's card, and tags those cards as the giver's.
+
+= 1.239.0 =
+* New: each membership now records who pays for it, so every billing screen, email and report asks the same question. Nothing about who is charged changes on update.
+* New: a household member who has their own login sees, on the Household panel of their account, where their billing emails go. Only the household payer or the studio can change it.
+* Fix: a child who got their own login after joining keeps their membership on the parent's account, as Stripe has it. The parent now sees and pays it from their account page, and gets its receipts.
+* Fix: Reports, Memberships no longer shows a household payer as "Paid by" for a membership billed to the member's own account.
+* New (developers): `wp gather-grove billing rehome --list` lists household members whose membership is billed to their own account. Read-only.
 
 = 1.238.0 =
 * New: a "Billed separately" checkbox for each household member, on the client's Household tab and in the member's own Household panel. Ticked, that person gets their own billing emails and reminders; unticked, they go to the household payer. It changes who is emailed, not whose card is charged.
@@ -334,22 +353,6 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 = 1.206.0 =
 * New: works with Gather Grove Pulse's automations. When you switch on a Pulse version of a Booking email (such as the no-show follow-up), Booking steps aside so nobody gets two copies, and takes over again by itself if Pulse's version is paused. Settings → Email → Automated shows which plugin sends each email, with "Send from Booking instead" and "Let Pulse send it" buttons.
 * New: with Pulse active, Booking's marketing emails respect Pulse's weekly limit on marketing email per person. A held-back email waits a day and tries again, and is skipped if it can't go out within two days of when it was due. Operational emails are never held back.
-
-= 1.205.0 =
-* New: checkout now asks for the waiver BEFORE payment — your details, then the waiver (only if one is owed), then payment, then confirm — on class bookings, appointments, bundles, class packs, memberships and courses. People read and sign the terms before they type a card number. Returning clients who have already signed see no extra step.
-* Fixed: on a dark site the booking page card showed as a grey panel, and anything shown directly on it (the waiver form, notices, the confirmation) was hard to read. The card now uses your studio's own colours.
-* Fixed: the first click on "Confirm Booking" after typing in the form sometimes did nothing, and a class pack you had picked could switch back to the drop-in option. One click now books, and your choice stays.
-* Fixed: a guest enrolling in a course, buying a class pack with a booking, or buying an appointment bundle no longer gets an account (and a welcome email) when the checkout is refused for a reason like "no upcoming sessions" or an unavailable time.
-
-= 1.204.0 =
-* Fixed: a guest buying a class pack with a booking, enrolling in a course, or buying an appointment bundle, who had to sign a waiver first, was told "An account already exists for that email address. Please log in" when the booking carried on after signing. The checkout now recognises the account it created a moment earlier and finishes. An account that already existed, or whose owner has since signed in, is still asked to log in.
-
-= 1.203.0 =
-* New: a waiver built in Gather Grove Forms is now filled in right inside checkout, like any other waiver. The form appears in the booking, and the booking carries on as soon as it is submitted — for members, parents booking for their children, and guests. The "Form page" setting is now optional and only used for emailed and portal links. Needs Gather Grove Forms 1.33.0 or newer.
-* New: guests who fill in a waiver form do not have to fill it in again for 24 hours on the same browser, as long as they book with the same email.
-* New: if a waiver's form cannot be shown (Forms switched off or too old, the form archived, or the form takes a payment), bookings that need it are refused with a clear message, and a notice in your dashboard names the waiver and the form. The waiver's settings warn about forms that take a payment or redirect.
-* Security: a guest checkout is no longer given a permanent signing link for the account behind the email they typed.
-* Security: a waiver that uses a form can only be signed by completing that form — never by an "I agree" tick, including on appointments, the sign-ahead page and emailed signing pages.
 
 Older releases are listed in changelog.txt, included with the plugin and viewable at https://plugins.svn.wordpress.org/gather-grove-booking/trunk/changelog.txt
 
