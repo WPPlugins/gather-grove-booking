@@ -52,7 +52,7 @@ final class MembershipGraceInAppNotifier {
 				: gmdate( 'Y-m-d' );
 			$inbox = new NotificationInboxService();
 
-			if ( $user_id > 0 ) {
+			if ( $user_id > 0 && ClientChannels::allows_category( (int) $cp->client_id, 'memberships', ClientChannels::INBOX ) ) {
 				$title = '' !== $grace_human
 					? sprintf(
 						/* translators: %s: date the grace window ends */
@@ -99,7 +99,7 @@ final class MembershipGraceInAppNotifier {
 			$day   = gmdate( 'Y-m-d' );
 			$inbox = new NotificationInboxService();
 
-			if ( $user_id > 0 ) {
+			if ( $user_id > 0 && ClientChannels::allows_category( (int) $cp->client_id, 'memberships', ClientChannels::INBOX ) ) {
 				$inbox->add(
 					$user_id,
 					'membership.payment_cured',
@@ -146,7 +146,7 @@ final class MembershipGraceInAppNotifier {
 			$user_id = ActivityEmitter::resolve_user_id_from_client_id( (int) $cp->client_id );
 			$inbox   = new NotificationInboxService();
 
-			if ( $user_id > 0 ) {
+			if ( $user_id > 0 && ClientChannels::allows_category( (int) $cp->client_id, 'memberships', ClientChannels::INBOX ) ) {
 				$inbox->add(
 					$user_id,
 					'membership.rate_changed',

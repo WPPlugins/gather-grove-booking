@@ -117,4 +117,13 @@ final class MilestoneClassCountSender extends AutomationSender {
 			'{studio_name}' => $this->studio_name,
 		];
 	}
+
+	/**
+	 * No In-account copy from the email (rule 188): MilestoneInAppNotifier writes
+	 * this moment's own bell row, under the same In-account choice — two
+	 * rows for one birthday / milestone would be a duplicate.
+	 */
+	protected function inbox_copy( string $subject, string $content ): ?array {
+		return null;
+	}
 }

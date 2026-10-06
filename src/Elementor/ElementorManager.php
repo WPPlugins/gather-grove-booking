@@ -581,6 +581,17 @@ final class ElementorManager {
 			true
 		);
 
+		// Client notification channels grid (rule 188) — the account
+		// dashboard's Notifications panel declares it. Config-free: the
+		// panel carries its REST url + nonce as data attributes.
+		wp_register_script(
+			'gather-grove-notification-channels',
+			GATHER_GROVE_PLUGIN_URL . 'assets/js/gg-booking-notification-channels.js',
+			[],
+			GATHER_GROVE_VERSION,
+			true
+		);
+
 		wp_register_script(
 			'gather-grove-booking-core',
 			GATHER_GROVE_PLUGIN_URL . 'assets/js/gather-grove-booking-core.js',

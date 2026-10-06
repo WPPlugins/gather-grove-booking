@@ -76,19 +76,24 @@ final class ClosureNotifier {
 		$url   = SectionPage::url( AccountSection::KEY_ACCOUNT_URL );
 
 		foreach ( $clients as $entry ) {
-			$mail = new ClosureNoticeEmail( ClosureNoticeEmail::KEY, $entry['person'], $entry['rows'], $closure, [
+			$mail    = new ClosureNoticeEmail( ClosureNoticeEmail::KEY, $entry['person'], $entry['rows'], $closure, [
 				'urgency'       => $urgency,
 				'waitlist_rows' => $entry['waitlist_rows'],
 			] );
-			if ( $mail->send() ) {
-				++$sent['clients'];
-			}
 			$user_id = (int) ( $entry['person']['user_id'] ?? 0 );
-			if ( $user_id > 0 && $inbox->add( $user_id, 'booking.closure', $title, [
+			// The client's bell IS the email's In-account copy (rule 188):
+			// written by the send seam, only when they keep it on.
+			$mail->with_inbox_copy( [
+				'kind'       => 'booking.closure',
+				'title'      => $title,
 				'body'       => (string) $closure->reason,
 				'url'        => $url,
 				'dedupe_key' => 'closure:' . (int) $closure->id . ':u' . $user_id,
-			] ) > 0 ) {
+			] );
+			if ( $mail->send() && $mail->last_channels()['planned']['email'] ) {
+				++$sent['clients'];
+			}
+			if ( $mail->last_channels()['inbox'] > 0 ) {
 				++$sent['bells'];
 			}
 		}
@@ -469,14 +474,18 @@ final class ClosureNotifier {
 		$dedupe    = 'closure:' . (int) $closure->id . ':reopen:' . md5( implode( ',', array_map( static fn( array $r ): int => (int) $r['session_id'], $reopened ) ) );
 
 		foreach ( self::reopened_digests( $reopened, $described ) as $entry ) {
-			if ( ( new ClosureNoticeEmail( ClosureNoticeEmail::KEY_REOPENED, $entry['person'], $entry['rows'], $closure ) )->send() ) {
+			$user_id = (int) ( $entry['person']['user_id'] ?? 0 );
+			$mail    = ( new ClosureNoticeEmail( ClosureNoticeEmail::KEY_REOPENED, $entry['person'], $entry['rows'], $closure ) )
+				->with_inbox_copy( [
+					'kind'       => 'booking.closure',
+					'title'      => $title,
+					'url'        => SectionPage::url( AccountSection::KEY_ACCOUNT_URL ),
+					'dedupe_key' => $dedupe . ':u' . $user_id,
+				] );
+			if ( $mail->send() && $mail->last_channels()['planned']['email'] ) {
 				++$sent['clients'];
 			}
-			$user_id = (int) ( $entry['person']['user_id'] ?? 0 );
-			if ( $user_id > 0 && $inbox->add( $user_id, 'booking.closure', $title, [
-				'url'        => SectionPage::url( AccountSection::KEY_ACCOUNT_URL ),
-				'dedupe_key' => $dedupe . ':u' . $user_id,
-			] ) > 0 ) {
+			if ( $mail->last_channels()['inbox'] > 0 ) {
 				++$sent['bells'];
 			}
 		}

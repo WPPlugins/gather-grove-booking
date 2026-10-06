@@ -112,4 +112,13 @@ final class BirthdayGreetingSender extends AutomationSender {
 			'{birthday_month}' => null !== $this->birth_month ? BirthdayMonth::name( $this->birth_month ) : '',
 		];
 	}
+
+	/**
+	 * No In-account copy from the email (rule 188): BirthdayInAppNotifier writes
+	 * this moment's own bell row, under the same In-account choice — two
+	 * rows for one birthday / milestone would be a duplicate.
+	 */
+	protected function inbox_copy( string $subject, string $content ): ?array {
+		return null;
+	}
 }

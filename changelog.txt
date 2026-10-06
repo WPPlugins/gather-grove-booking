@@ -2,6 +2,19 @@
 
 Gather Grove Booking: releases older than those listed in readme.txt.
 
+= 1.201.0 =
+* Fixed: a class you cancelled could come back. The nightly schedule builder re-created a cancelled date as a normal class when it was the last one it had made, and could re-create a one-off workshop date that had already passed. Cancelled dates now stay cancelled and past dates are never created.
+* Fixed: the reason you type when cancelling a class now reaches your clients' email.
+* Fixed: the "class cancelled" email is now sent after refunds run, and tells each client what happened to their payment: refunded to their card, returned as studio credit, their pack session returned, their invoice cancelled, or that there was nothing to return.
+* Fixed: cancelling bookings in bulk from the Bookings list now works exactly like the Cancel button on one booking: class-pack sessions, session credits, studio credit, invoices and card payments come back, and the client reads "Cancelled by the studio" instead of "bulk_cancel".
+* New: instructors are emailed when a class they teach is cancelled: the lead instructor, the substitute covering it and any co-instructors. Cancelling several dates at once sends each instructor one email listing them all. The instructor who cancels their own class is not emailed about it.
+* New: when a class is cancelled, its waitlist is closed and everyone on it gets one email saying so. An open "find a sub" request on the class is withdrawn.
+* Fixed: cancelling "this and following" or a whole series no longer wipes the session's staff notes. The reason is kept separately.
+* Changed: removing a class (moving it to the trash) and cancelling from the instructor dashboard now refund and notify the same way. Both new emails can be edited under Settings → Email → Templates.
+
+= 1.200.0 =
+* Fixed: searching the schedule or calendar for a category now also finds classes filed under its subcategories. A search for "Yoga" finds a class that is only in Yoga › Vinyasa; a search for "Vinyasa" still does not bring up every Yoga class.
+
 = 1.199.0 =
 * New: a promo code can now apply to several purchase types at once. Under Promo Codes → Applies To, tick any of Drop-in classes, Class packs, Memberships and Appointments, or tick Everything. Existing codes keep working exactly as before.
 * New: the category limit on a promo code is now labelled "Only for these categories (optional)" and combines with the purchase types: "Class packs" + Ceramics means Ceramics class packs only.

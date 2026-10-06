@@ -8483,56 +8483,156 @@ svg.gg-booking-login-button__icon {
 }
 
 /* =====================================================================
-   Client Dashboard — Notifications panel grouping (v0.7.112)
+   Client Dashboard — notification channels grid (rule 188)
 
-   Indeterminate state + power-user disclosure for the group-rollup UX
-   in `ClientDashboardWidget::render_notifications_panel()`. Layout still
-   rides on inline styles in PHP (matching the surrounding panels), but
-   the colours were moved onto --gg-* tokens (v1.1.34 Phase 3b) so the
-   panel inherits the studio's brand cascade; only :indeterminate styling
-   and the <details> marker rotation need real CSS hooks.
+   `ClientDashboardWidget::render_notifications_panel()`: categories ×
+   channels (Email / In your account), each row with a drill-down of its
+   messages. A 3-column grid that keeps its shape at phone width (the
+   switch columns are narrow); tokens only.
    ===================================================================== */
 
-.gg-booking-notif-group-toggle:indeterminate {
-	background-image: linear-gradient(
-		to bottom,
-		transparent 35%,
-		var( --gg-color-primary, #4a7c4a ) 35%,
-		var( --gg-color-primary, #4a7c4a ) 65%,
-		transparent 65%
-	);
-	background-color: var( --gg-color-primary, #4a7c4a );
+.gg-notif-channels__title {
+	margin-top: 0;
 }
 
-/* WebKit's UA stylesheet draws the indeterminate dash by default, but the
-   color follows accent-color when set. Pin to the GG primary so the dash
-   reads as on-brand in both states. */
-.gg-booking-notif-groups input[type="checkbox"],
-.gg-booking-notif-list input[type="checkbox"] {
-	accent-color: var( --gg-color-primary, #4a7c4a );
+.gg-notif-channels__intro {
+	margin: 0 0 18px;
+	color: var( --gg-color-text-muted );
 }
 
-.gg-booking-notif-details > summary {
-	list-style: none;
-	display: inline-flex;
+.gg-notif-channels__grid {
+	border: 1px solid var( --gg-color-border );
+	border-radius: 8px;
+	overflow: hidden;
+}
+
+.gg-notif-channels__head,
+.gg-notif-channels__row,
+.gg-notif-channels__message {
+	display: grid;
+	grid-template-columns: minmax( 0, 1fr ) 5.5rem 5.5rem;
+	gap: 8px;
+	align-items: start;
+	padding: 12px 14px;
+}
+
+.gg-notif-channels__head {
+	background: var( --gg-surface, var( --gg-color-background ) );
+	font-size: 13px;
+	font-weight: 600;
+	color: var( --gg-color-text-muted );
+}
+
+.gg-notif-channels__row + .gg-notif-channels__row,
+.gg-notif-channels__messages + .gg-notif-channels__row,
+.gg-notif-channels__head + .gg-notif-channels__row {
+	border-top: 1px solid var( --gg-color-border );
+}
+
+.gg-notif-channels__col {
+	text-align: center;
+	font-size: 12px;
+	color: var( --gg-color-text-muted );
+}
+
+.gg-notif-channels__label {
+	display: block;
+	font-weight: 600;
+	color: var( --gg-color-text );
+}
+
+.gg-notif-channels__desc {
+	display: block;
+	margin-top: 2px;
+	font-size: 13px;
+	color: var( --gg-color-text-muted );
+}
+
+.gg-notif-channels__more {
+	margin-top: 6px;
+	padding: 0;
+	border: 0;
+	background: none;
+	font-size: 13px;
+	color: var( --gg-color-primary );
+	text-decoration: underline;
+	cursor: pointer;
+}
+
+.gg-notif-channels__messages {
+	padding: 0 0 6px;
+	background: var( --gg-surface, var( --gg-color-background ) );
+}
+
+.gg-notif-channels__message {
+	padding-top: 8px;
+	padding-bottom: 8px;
+	padding-left: 28px;
+	font-size: 14px;
+}
+
+.gg-notif-channels__always,
+.gg-notif-channels__note {
+	display: block;
+	margin-top: 2px;
+	font-size: 12px;
+	color: var( --gg-color-text-muted );
+}
+
+.gg-notif-channels__switch input[type="checkbox"] {
+	width: 18px;
+	height: 18px;
+	margin: 0;
+	accent-color: var( --gg-color-primary );
+	cursor: pointer;
+}
+
+.gg-notif-channels__switch input[type="checkbox"]:disabled {
+	opacity: 0.5;
+	cursor: not-allowed;
+}
+
+.gg-notif-channels__sr {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	margin: -1px;
+	padding: 0;
+	overflow: hidden;
+	clip: rect( 0, 0, 0, 0 );
+	white-space: nowrap;
+	border: 0;
+}
+
+.gg-notif-channels__actions {
+	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
-	gap: 6px;
-	user-select: none;
+	gap: 12px;
+	margin-top: 20px;
 }
 
-.gg-booking-notif-details > summary::-webkit-details-marker {
-	display: none;
+.gg-notif-channels__feedback {
+	font-size: 14px;
+	color: var( --gg-color-success );
 }
 
-.gg-booking-notif-details > summary::before {
-	content: "▸";
-	display: inline-block;
-	transition: transform 150ms ease;
-	font-size: 11px;
+.gg-notif-channels__feedback--error {
+	color: var( --gg-color-error );
 }
 
-.gg-booking-notif-details[open] > summary::before {
-	transform: rotate( 90deg );
+@media ( max-width: 480px ) {
+	.gg-notif-channels__head,
+	.gg-notif-channels__row,
+	.gg-notif-channels__message {
+		grid-template-columns: minmax( 0, 1fr ) 4rem 4rem;
+		padding-left: 10px;
+		padding-right: 10px;
+	}
+
+	.gg-notif-channels__message {
+		padding-left: 18px;
+	}
 }
 
 /* =====================================================================

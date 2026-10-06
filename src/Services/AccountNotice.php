@@ -20,8 +20,10 @@
  *   - **Transactional.** Never marketing: no unsubscribe, no tracking, sent
  *     to people who opted out of news.
  *   - **Switchable by the studio** (`notifications.{id}`, default on —
- *     Settings → Notifications, or Pulse → Messages), and a client whose
- *     `notification_prefs` holds the id as false is not sent it.
+ *     Settings → Notifications, or Pulse → Messages); the client's own
+ *     Email / In-account choices (ClientChannels, rule 188) apply through
+ *     the send seam. Staff may silence one correction ("Don't email the
+ *     client" — {@see staff_silenced()}).
  *   - **Registered** in MessageHandshake::transactional() / MessageCatalog,
  *     so each kind is listed in Pulse → Messages and logged.
  *
@@ -92,23 +94,91 @@ final class AccountNotice {
 	}
 
 	/**
-	 * Whether the client's own preferences allow it: only an explicit false
-	 * for this id in `gg_clients.notification_prefs` stops it.
+	 * Whether the client's own preferences allow the EMAIL (rule 188 —
+	 * ClientChannels decides; a pre-1.234 `{ id: false }` still reads as
+	 * "email off"). Kept for callers that only ask about email; the send
+	 * itself goes through the EmailNotification seam, which asks both
+	 * channels.
 	 */
 	public static function client_allows( int $client_id, string $id ): bool {
+		return ClientChannels::allows( $client_id, $id, ClientChannels::EMAIL );
+	}
+
+	/**
+	 * Staff ticked "Don't email the client" for this correction (rule 188):
+	 * no email AND no In-account row. Logged — one `skipped` audit row in
+	 * gg_notifications_log (reason `staff_chose_silent`, who chose it) —
+	 * so the account history still shows the client was not told.
+	 */
+	public static function staff_silenced( string $id, int $client_id, int $related_id = 0, string $related_type = '' ): void {
 		global $wpdb;
 
-		if ( $client_id <= 0 ) {
-			return true;
-		}
-		$raw = (string) $wpdb->get_var(
-			$wpdb->prepare( 'SELECT notification_prefs FROM %i WHERE id = %d', DbTables::clients(), $client_id )
+		self::$last = array(
+			'id'        => $id,
+			'client_id' => $client_id,
+			'summary'   => array(),
+			'sent'      => false,
+			'silenced'  => true,
 		);
-		if ( '' === $raw ) {
-			return true;
+
+		$row   = $client_id > 0
+			? $wpdb->get_row( $wpdb->prepare( 'SELECT user_id, email FROM %i WHERE id = %d', DbTables::clients(), $client_id ) )
+			: null;
+		$staff = get_current_user_id();
+		$data  = array(
+			'recipient_email'   => (string) ( $row->email ?? '' ),
+			'notification_type' => $id,
+			'channel'           => ClientChannels::EMAIL,
+			'status'            => 'skipped',
+			'error_message'     => 'staff_chose_silent' . ( $staff > 0 ? ':user_' . $staff : '' ),
+		);
+		$formats = array( '%s', '%s', '%s', '%s', '%s' );
+		if ( ! empty( $row->user_id ) ) {
+			$data['recipient_user_id'] = (int) $row->user_id;
+			$formats[]                 = '%d';
 		}
-		$prefs = json_decode( $raw, true );
-		return ! ( is_array( $prefs ) && array_key_exists( $id, $prefs ) && false === (bool) $prefs[ $id ] );
+		if ( $related_id > 0 ) {
+			$data['related_id'] = $related_id;
+			$formats[]          = '%d';
+		}
+		if ( '' !== $related_type ) {
+			$data['related_type'] = $related_type;
+			$formats[]            = '%s';
+		}
+		$wpdb->insert( DbTables::notifications_log(), $data, $formats );
+
+		// Rule 189: both channels, one send, in the suite's message log.
+		$reason = (string) $data['error_message'];
+		\GatherGrove\Booking\Automations\MessageHandshake::report_skipped_for_client(
+			$id,
+			$client_id,
+			array(
+				ClientChannels::EMAIL => $reason,
+				ClientChannels::INBOX => $reason,
+			),
+			$related_id > 0 && '' !== $related_type ? $related_type . ':' . $related_id : ''
+		);
+
+		\GatherGrove\Booking\Utilities\Logger::info(
+			'AccountNotice: staff chose not to notify the client',
+			array(
+				'id'        => $id,
+				'client_id' => $client_id,
+				'staff'     => $staff,
+			)
+		);
+	}
+
+	/**
+	 * Whether a staff request asked for silence — the "Don't email the
+	 * client" checkbox (`quiet=1`). Only staff who may make the change can
+	 * reach the handlers that read it.
+	 *
+	 * @param array<string, mixed> $request Usually $_POST.
+	 */
+	public static function quiet_requested( array $request ): bool {
+		$raw = isset( $request['quiet'] ) ? sanitize_text_field( wp_unslash( (string) $request['quiet'] ) ) : '';
+		return in_array( strtolower( $raw ), array( '1', 'true', 'yes', 'on' ), true );
 	}
 
 	/** Another email in this request already told the client about `$type:$id`. */
@@ -140,7 +210,11 @@ final class AccountNotice {
 			'sent'      => false,
 		);
 
-		if ( ! self::enabled( $id ) || ! self::client_allows( $client_id, $id ) ) {
+		// The studio's switch here; the client's channels (Email and
+		// In-account, rule 188) are decided by the EmailNotification seam.
+		// A staff "Don't email the client" never reaches this method — the
+		// handler calls staff_silenced() instead.
+		if ( ! self::enabled( $id ) ) {
 			return false;
 		}
 
@@ -149,8 +223,9 @@ final class AccountNotice {
 			return false;
 		}
 
-		$sent               = $email->send();
-		self::$last['sent'] = $sent;
+		$sent                   = $email->send();
+		self::$last['sent']     = $sent;
+		self::$last['channels'] = $email->last_channels();
 		return $sent;
 	}
 

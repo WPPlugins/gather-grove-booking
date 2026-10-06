@@ -26,6 +26,8 @@ final class NotificationSettings {
 
 	private const ACCOUNT_SECTION_ID = 'gg_notifications_account_updates';
 
+	private const CHANNELS_SECTION_ID = 'gg_notifications_client_channels';
+
 	/**
 	 * Registers the admin_init hook. Called by Admin::boot_settings().
 	 */
@@ -151,7 +153,67 @@ final class NotificationSettings {
 			self::ACCOUNT_SECTION_ID
 		);
 
+		// Client channels (rule 188): per category, the default for Email
+		// and In-account, or a lock.
+		add_settings_section(
+			self::CHANNELS_SECTION_ID,
+			esc_html__( 'How clients are reached', 'gather-grove-booking' ),
+			[ $this, 'render_channels_section' ],
+			self::PAGE_SLUG
+		);
+
+		add_settings_field(
+			'client_channels',
+			esc_html__( 'Defaults and locks', 'gather-grove-booking' ),
+			[ $this, 'render_channels_field' ],
+			self::PAGE_SLUG,
+			self::CHANNELS_SECTION_ID
+		);
+
 		
+	}
+
+	public function render_channels_section(): void {
+		echo '<p>' . esc_html__( 'Every message to a client can arrive by email, in their account (the Inbox on their account page), or both. Clients choose for themselves on their account page. Here you set what each category starts as, or lock it so clients cannot change it.', 'gather-grove-booking' ) . '</p>';
+	}
+
+	public function render_channels_field(): void {
+		$modes    = \GatherGrove\Booking\Services\ClientChannels::studio_modes();
+		$channels = \GatherGrove\Booking\Services\ClientChannels::channel_labels();
+
+		printf( '<input type="hidden" name="%s" value="1" />', esc_attr( self::OPTION_NAME . '[client_channels_present]' ) );
+		echo '<table class="widefat striped gg-booking-client-channels" style="max-width:760px;"><thead><tr>';
+		echo '<th scope="col">' . esc_html__( 'Category', 'gather-grove-booking' ) . '</th>';
+		foreach ( $channels as $label ) {
+			echo '<th scope="col">' . esc_html( $label ) . '</th>';
+		}
+		echo '</tr></thead><tbody>';
+		foreach ( \GatherGrove\Booking\Services\ClientChannels::categories() as $category => $meta ) {
+			echo '<tr><th scope="row">' . esc_html( $meta['label'] ) . '<br><span class="description">' . esc_html( $meta['description'] ) . '</span></th>';
+			foreach ( array_keys( $channels ) as $channel ) {
+				$name = self::OPTION_NAME . '[client_channels][' . $category . '][' . $channel . ']';
+				echo '<td><select name="' . esc_attr( $name ) . '" id="' . esc_attr( 'gg_channels_' . $category . '_' . $channel ) . '">';
+				foreach ( \GatherGrove\Booking\Services\ClientChannels::mode_labels( $category, $channel ) as $mode => $mode_label ) {
+					printf(
+						'<option value="%1$s"%2$s>%3$s</option>',
+						esc_attr( $mode ),
+						selected( $modes[ $category ][ $channel ] ?? 'on', $mode, false ),
+						esc_html( $mode_label )
+					);
+				}
+				echo '</select></td>';
+			}
+			echo '</tr>';
+		}
+		echo '</tbody></table>';
+
+		$essentials = [];
+		foreach ( array_keys( \GatherGrove\Booking\Services\ClientChannels::essentials() ) as $id ) {
+			$essentials[] = \GatherGrove\Booking\Services\ClientChannels::message_label( $id );
+		}
+		echo '<p class="description">' . esc_html__( 'Always emailed, whatever is set here or chosen by the client: sign-in and account-security links, receipts, refunds and payment notices, booking and purchase confirmations, waiver notices, and changes to something a client booked or pays for. Their In-account copy follows the settings above.', 'gather-grove-booking' ) . '</p>';
+		echo '<details><summary>' . esc_html__( 'The always-emailed messages', 'gather-grove-booking' ) . '</summary><p class="description">' . esc_html( implode( ' · ', $essentials ) ) . '</p></details>';
+		echo '<p class="description">' . esc_html__( 'News & offers always follows each client\'s own sign-up: by email only while they are signed up, and in their account starting on only if they are signed up (they can turn it on themselves). You can switch either off for everyone, never force it on.', 'gather-grove-booking' ) . '</p>';
 	}
 
 	public function render_account_section(): void {
@@ -395,6 +457,19 @@ final class NotificationSettings {
 			} elseif ( isset( $stored[ $id ] ) ) {
 				$clean[ $id ] = '0' === (string) $stored[ $id ] ? '0' : '1';
 			}
+		}
+
+		// Client channels (rule 188): the form's grid (the `_present`
+		// marker), or a programmatic save carrying the array; otherwise the
+		// stored grid is kept — a save from anywhere else never resets it.
+		$channels_source = null;
+		if ( ! empty( $input['client_channels_present'] ) || ( isset( $input['client_channels'] ) && is_array( $input['client_channels'] ) ) ) {
+			$channels_source = $input['client_channels'] ?? [];
+		} elseif ( isset( $stored['client_channels'] ) && is_array( $stored['client_channels'] ) ) {
+			$channels_source = $stored['client_channels'];
+		}
+		if ( null !== $channels_source ) {
+			$clean = array_merge( $clean, [ 'client_channels' => \GatherGrove\Booking\Services\ClientChannels::sanitize_studio( $channels_source ) ] );
 		}
 
 		if ( array_key_exists( 'monthly_instructor_report_recipients', $input ) ) {

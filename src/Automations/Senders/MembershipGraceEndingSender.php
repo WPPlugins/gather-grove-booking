@@ -172,18 +172,8 @@ final class MembershipGraceEndingSender extends AutomationSender {
 		$base  = 'dunning:cp_' . $this->client_package_id . ':ending:' . $episode;
 		$inbox = new NotificationInboxService();
 
-		if ( null !== $this->user_id && $this->user_id > 0 ) {
-			$inbox->add(
-				$this->user_id,
-				'membership.grace_ending',
-				sprintf(
-					/* translators: %s: date the grace window ends */
-					__( 'Reminder: your booking access continues until %s — updating your card keeps it seamless', 'gather-grove-booking' ),
-					$this->grace_date_human
-				),
-				[ 'body' => $this->package_name, 'dedupe_key' => $base ]
-			);
-		}
+		// The member's own In-account row is the seam's (inbox_copy(), rule
+		// 188) — written with the email, and only when they keep it on.
 
 		$staff_subject = __( 'Membership grace period ending soon', 'gather-grove-booking' );
 		$staff_body    = sprintf(
@@ -249,5 +239,29 @@ final class MembershipGraceEndingSender extends AutomationSender {
 			'{grace_date}'   => $this->grace_date_human,
 			'{studio_name}'  => $this->studio_name,
 		];
+	}
+
+	/**
+	 * The member's In-account copy (rule 188) — the seam writes it with the
+	 * email, deduped on the grace episode.
+	 *
+	 * @return array<string, string>
+	 */
+	protected function inbox_copy( string $subject, string $content ): ?array {
+		return [
+			'kind'       => 'membership.grace_ending',
+			'title'      => sprintf(
+				/* translators: %s: date the grace window ends */
+				__( 'Reminder: your booking access continues until %s — updating your card keeps it seamless', 'gather-grove-booking' ),
+				$this->grace_date_human
+			),
+			'body'       => $this->package_name,
+			'url'        => $this->account_url(),
+			'dedupe_key' => 'dunning:cp_' . $this->client_package_id . ':ending:' . $this->grace_episode(),
+		];
+	}
+
+	private function grace_episode(): string {
+		return ! empty( $this->row->scheduled_for ) ? substr( (string) $this->row->scheduled_for, 0, 10 ) : gmdate( 'Y-m-d' );
 	}
 }

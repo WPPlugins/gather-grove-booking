@@ -70,7 +70,9 @@ final class MilestoneInAppNotifier {
 
 			// The member, about themselves.
 			$member_user_id = (int) ( $client->user_id ?? 0 );
-			if ( $member_user_id > 0 ) {
+			// The member's In-account choice (rule 188) — Milestones sit
+			// under News & offers.
+			if ( $member_user_id > 0 && ClientChannels::allows( $client_id, 'milestone_class_count', ClientChannels::INBOX ) ) {
 				if ( 1 === $count ) {
 					$title = sprintf(
 						/* translators: %s: the studio's singular class label, lowercased. */

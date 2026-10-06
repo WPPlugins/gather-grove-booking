@@ -1029,8 +1029,19 @@ final class Core {
 	 *         undefined and the control strip went square. Not loading
 	 *         tokens.css from the player on purpose: a later copy at :root
 	 *         could override a plugin's studio-brand variables. CSS only.
+	 * 0.75.0: Every channel of a send has a record (bundle-handshakes §2.16
+	 *         step 10). `MessageRegistry::report_delivery()` fires the new
+	 *         `ACTION_DELIVERY` (`gather_grove/messages/delivery`) for what
+	 *         `wp_mail()` never sees — an account notice written / read /
+	 *         dismissed, a channel deliberately skipped and why (`SKIP_*`
+	 *         slugs), a future SMS. `tag()` takes a `group`
+	 *         (`new_send_group()`, header `X-GG-Message-Group`, stripped like
+	 *         the rest) and `SentTracker` announces it as `send_group` on
+	 *         ACTION_SENT / ACTION_FAILED, which also gain `channel` ('email'),
+	 *         so a log can fold an email and its account notice into one
+	 *         row. Additive: new keys at the end of the payload.
 	 */
-	public const VERSION = '0.74.1';
+	public const VERSION = '0.75.0';
 
 	/**
 	 * Whether boot() has already announced readiness.

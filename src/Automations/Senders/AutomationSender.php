@@ -141,6 +141,7 @@ abstract class AutomationSender extends EmailNotification {
 	 *   skipped: bool,
 	 *   reason: string,
 	 *   deferred?: bool,
+	 *   email_sent?: bool,
 	 * }
 	 */
 	final public function dispatch( ?callable $before_send = null ): array {
@@ -164,12 +165,27 @@ abstract class AutomationSender extends EmailNotification {
 				}
 			}
 
-			$ok = $this->send();
+			$ok       = $this->send();
+			$channels = $this->last_channels();
+
+			// Neither channel allowed (rule 188) — a skip, never a retry.
+			if ( ! $ok && $channels['skipped'] ) {
+				return [
+					'ok'         => false,
+					'skipped'    => true,
+					'reason'     => \GatherGrove\Booking\Services\ClientChannels::REASON_PREFS_OFF,
+					'email_sent' => false,
+				];
+			}
 
 			return [
-				'ok'      => $ok,
-				'skipped' => false,
-				'reason'  => $ok ? '' : 'wp_mail_failed',
+				'ok'         => $ok,
+				'skipped'    => false,
+				'reason'     => $ok ? '' : 'wp_mail_failed',
+				// Only an email counts toward the suite's weekly limit. A
+				// sender that replaced send() outright never planned
+				// channels: its answer is the email's.
+				'email_sent' => [] === $channels['planned'] ? $ok : $channels['email'],
 			];
 		} catch ( \Throwable $e ) {
 			return [
@@ -178,6 +194,15 @@ abstract class AutomationSender extends EmailNotification {
 				'reason'  => $e->getMessage(),
 			];
 		}
+	}
+
+	/**
+	 * One In-account row per queue row (rule 188): a retried row never adds
+	 * a second.
+	 */
+	protected function inbox_dedupe_key( string $id, int $user_id, string $title, string $body ): string {
+		$row_id = (int) ( $this->row->id ?? 0 );
+		return $row_id > 0 ? 'automation:' . $row_id . ':u' . $user_id : parent::inbox_dedupe_key( $id, $user_id, $title, $body );
 	}
 
 	/**

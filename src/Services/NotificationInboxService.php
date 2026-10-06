@@ -186,6 +186,8 @@ final class NotificationInboxService {
 			return;
 		}
 
+		$ids = $this->unread_ids_for_report( $user_id, 0 );
+
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name via DbTables.
 		$wpdb->query(
 			$wpdb->prepare(
@@ -198,6 +200,8 @@ final class NotificationInboxService {
 				$user_id
 			)
 		);
+
+		$this->report_lifecycle( $ids, 'read' );
 	}
 
 	/**
@@ -219,8 +223,10 @@ final class NotificationInboxService {
 			return 0;
 		}
 
+		$ids = $this->unread_ids_for_report( $user_id, $notification_id );
+
 		// One literal: the optional id filter switches itself off at 0.
-		return (int) $wpdb->query(
+		$stamped = (int) $wpdb->query(
 			$wpdb->prepare(
 				'UPDATE %i
 				 SET read_at = %s
@@ -234,6 +240,11 @@ final class NotificationInboxService {
 				$notification_id
 			)
 		);
+
+		if ( $stamped > 0 ) {
+			$this->report_lifecycle( $ids, 'read' );
+		}
+		return $stamped;
 	}
 
 	/**
@@ -265,6 +276,73 @@ final class NotificationInboxService {
 			)
 		);
 
-		return 1 === (int) $updated;
+		$dismissed = 1 === (int) $updated;
+		if ( $dismissed ) {
+			$this->report_lifecycle( array( $notification_id ), 'dismissed' );
+		}
+		return $dismissed;
+	}
+
+	/** At most this many rows are reported read by one "Mark all read". */
+	private const REPORT_MAX = 200;
+
+	/**
+	 * The unread `booking.*` rows a read is about to stamp — only when
+	 * somebody listens for delivery reports (rule 189), so a site without
+	 * Pulse spends no query on it.
+	 *
+	 * @return list<int>
+	 */
+	private function unread_ids_for_report( int $user_id, int $notification_id ): array {
+		global $wpdb;
+
+		if ( ! \GatherGrove\Booking\Automations\MessageHandshake::delivery_listened() ) {
+			return array();
+		}
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name via DbTables.
+		$ids = $wpdb->get_col(
+			$wpdb->prepare(
+				'SELECT id FROM %i
+				 WHERE recipient_user_id = %d
+				   AND read_at IS NULL
+				   AND kind LIKE %s
+				   AND ( %d = 0 OR id = %d )
+				 ORDER BY id DESC
+				 LIMIT %d',
+				DbTables::notifications(),
+				$user_id,
+				$wpdb->esc_like( 'booking.' ) . '%',
+				$notification_id,
+				$notification_id,
+				self::REPORT_MAX
+			)
+		);
+
+		return array_map( 'intval', is_array( $ids ) ? $ids : array() );
+	}
+
+	/**
+	 * Tells the suite's message log a person read / dismissed In-account
+	 * rows Booking wrote (rule 189). The log matches them by row id.
+	 *
+	 * @param array<int, int> $ids Row ids.
+	 */
+	private function report_lifecycle( array $ids, string $status ): void {
+		if ( array() === $ids || ! \GatherGrove\Booking\Automations\MessageHandshake::delivery_listened() ) {
+			return;
+		}
+		$at = gmdate( 'Y-m-d H:i:s' );
+		foreach ( $ids as $id ) {
+			\GatherGrove\Booking\Automations\MessageHandshake::report_delivery(
+				'',
+				array(
+					'channel'     => ClientChannels::INBOX,
+					'status'      => $status,
+					'item_id'     => (int) $id,
+					'occurred_at' => $at,
+				)
+			);
+		}
 	}
 }

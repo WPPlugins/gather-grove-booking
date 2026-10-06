@@ -4,7 +4,7 @@ Tags: class booking, yoga, studio, appointments, elementor
 Requires at least: 6.9
 Tested up to: 7.1
 Requires PHP: 8.2
-Stable tag: 1.233.0
+Stable tag: 1.235.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -145,6 +145,15 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 6. Settings — currency, timezone, formats and page URLs, plus the Booking, Notifications, Brand, Email, Payments and Integrations tabs.
 
 == Changelog ==
+
+= 1.235.0 =
+* New: every client message is reported to Pulse for each channel — email, in-account notice, and any channel skipped with the reason — so Pulse's Message log shows the full picture. Requires Pulse 0.78.0 to see it.
+* Changed: vendors gather-grove-core 0.75.0.
+
+= 1.234.0 =
+* New: every message to a client also appears in their account Inbox, and clients choose Email and In-account per category (with a per-message drill-down) on their Notifications page; studios set the defaults and can lock categories.
+* Changed: essentials stay emailed no matter what — sign-in links, receipts and refunds, confirmations, cancellations and closures, waivers and instructor messages to a class.
+* New: a Don't email the client box for staff credit and session corrections.
 
 = 1.233.0 =
 * New: when staff mark a late cancel, they choose what happens to the money (per refund terms, no refund, or full refund), shown with the real amounts; the choice is logged.
@@ -330,19 +339,6 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 * New: each client gets one email listing every booking the closure cancelled and what happened to it. A parent who booked for their children gets one email listing each child's seat. Waitlisted clients and instructors get their own single email, and managers get a summary. Clients and instructors are reminded the day before, unless the closure was announced at short notice.
 * New: a "Studio closed" notice on the client account page and the instructor dashboard during the week before and during a closure.
 * New: only Studio Directors, Gather Grove Admins and site administrators can close the studio. Managers can see the list of closures.
-
-= 1.201.0 =
-* Fixed: a class you cancelled could come back. The nightly schedule builder re-created a cancelled date as a normal class when it was the last one it had made, and could re-create a one-off workshop date that had already passed. Cancelled dates now stay cancelled and past dates are never created.
-* Fixed: the reason you type when cancelling a class now reaches your clients' email.
-* Fixed: the "class cancelled" email is now sent after refunds run, and tells each client what happened to their payment: refunded to their card, returned as studio credit, their pack session returned, their invoice cancelled, or that there was nothing to return.
-* Fixed: cancelling bookings in bulk from the Bookings list now works exactly like the Cancel button on one booking: class-pack sessions, session credits, studio credit, invoices and card payments come back, and the client reads "Cancelled by the studio" instead of "bulk_cancel".
-* New: instructors are emailed when a class they teach is cancelled: the lead instructor, the substitute covering it and any co-instructors. Cancelling several dates at once sends each instructor one email listing them all. The instructor who cancels their own class is not emailed about it.
-* New: when a class is cancelled, its waitlist is closed and everyone on it gets one email saying so. An open "find a sub" request on the class is withdrawn.
-* Fixed: cancelling "this and following" or a whole series no longer wipes the session's staff notes. The reason is kept separately.
-* Changed: removing a class (moving it to the trash) and cancelling from the instructor dashboard now refund and notify the same way. Both new emails can be edited under Settings → Email → Templates.
-
-= 1.200.0 =
-* Fixed: searching the schedule or calendar for a category now also finds classes filed under its subcategories. A search for "Yoga" finds a class that is only in Yoga › Vinyasa; a search for "Vinyasa" still does not bring up every Yoga class.
 
 Older releases are listed in changelog.txt, included with the plugin and viewable at https://plugins.svn.wordpress.org/gather-grove-booking/trunk/changelog.txt
 

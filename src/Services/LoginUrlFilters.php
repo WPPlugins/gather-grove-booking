@@ -190,6 +190,15 @@ final class LoginUrlFilters {
 
 		$email = new PasswordResetEmail( $user_data, (string) $key );
 
+		// WordPress mails this one itself, so the send seam never runs: write
+		// the In-account copy here (rule 188) — "a reset was requested", never
+		// the link. Always emailed; the copy follows the client's choice.
+		try {
+			$email->mirror_to_inbox();
+		} catch ( \Throwable $e ) {
+			unset( $e ); // A bell row must never break a password reset.
+		}
+
 		// Wrap in the full core email layout (studio header/footer + a real
 		// <html> document) rather than returning the bare body fragment. WP's
 		// retrieve_password() dispatches this itself, so it never goes through

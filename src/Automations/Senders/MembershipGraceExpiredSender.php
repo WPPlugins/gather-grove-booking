@@ -165,14 +165,8 @@ final class MembershipGraceExpiredSender extends AutomationSender {
 		$base  = 'dunning:cp_' . $this->client_package_id . ':expired:' . $this->grace_episode;
 		$inbox = new NotificationInboxService();
 
-		if ( null !== $this->user_id && $this->user_id > 0 ) {
-			$inbox->add(
-				$this->user_id,
-				'membership.grace_expired',
-				__( 'Your booking access is paused — it comes straight back once the payment goes through', 'gather-grove-booking' ),
-				[ 'body' => $this->package_name, 'dedupe_key' => $base ]
-			);
-		}
+		// The member's own In-account row is the seam's (inbox_copy(), rule
+		// 188) — written with the email, and only when they keep it on.
 
 		$staff_subject = __( 'Membership grace period expired — access paused', 'gather-grove-booking' );
 		$staff_body    = sprintf(
@@ -234,6 +228,22 @@ final class MembershipGraceExpiredSender extends AutomationSender {
 			'{member_name}'  => $this->member_name,
 			'{package_name}' => $this->package_name,
 			'{studio_name}'  => $this->studio_name,
+		];
+	}
+
+	/**
+	 * The member's In-account copy (rule 188) — the seam writes it with the
+	 * email, deduped on the grace episode.
+	 *
+	 * @return array<string, string>
+	 */
+	protected function inbox_copy( string $subject, string $content ): ?array {
+		return [
+			'kind'       => 'membership.grace_expired',
+			'title'      => __( 'Your booking access is paused — it comes straight back once the payment goes through', 'gather-grove-booking' ),
+			'body'       => $this->package_name,
+			'url'        => $this->account_url(),
+			'dedupe_key' => 'dunning:cp_' . $this->client_package_id . ':expired:' . $this->grace_episode,
 		];
 	}
 }

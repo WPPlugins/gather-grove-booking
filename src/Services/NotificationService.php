@@ -1314,7 +1314,7 @@ final class NotificationService {
 			       WHERE nl.related_id         = b.id
 			         AND nl.related_type        = 'booking'
 			         AND nl.notification_type   = 'reminder'
-			         AND nl.status              = 'sent'
+			         AND nl.status              IN ( 'sent', 'skipped' )
 			   )", DbTables::bookings(), DbTables::sessions(), $to_hours, $from_hours, self::REMINDER_FLOOR_HOURS, self::REMINDER_MIN_AGE_HOURS, DbTables::notifications_log() ));
 
 		return array_map( static fn( object $row ): int => (int) $row->id, (array) $bookings );

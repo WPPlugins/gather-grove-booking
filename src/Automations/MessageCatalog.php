@@ -106,6 +106,7 @@ final class MessageCatalog {
 		'appointment_rescheduled'      => 'bookings',
 		'booking_cancelled'            => 'bookings',
 		'booking_late_cancelled'       => 'bookings',
+		'instructor_message'           => 'bookings',
 		'booking_approval_request'     => 'bookings',
 		'booking_rejected'             => 'bookings',
 		'reminder'                     => 'bookings',
@@ -269,6 +270,17 @@ final class MessageCatalog {
 		$labels = self::topic_labels();
 		$slug   = self::TOPICS[ $id ] ?? 'bookings';
 		return $labels[ $slug ] ?? '';
+	}
+
+	/**
+	 * The topic slug for a message (`bookings`, `courses`, …) — '' for
+	 * marketing. ClientChannels groups the client's preference rows by it.
+	 */
+	public static function topic_slug( string $id ): string {
+		if ( self::GROUP_MARKETING === self::group( $id ) ) {
+			return '';
+		}
+		return self::TOPICS[ $id ] ?? 'bookings';
 	}
 
 	/**

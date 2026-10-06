@@ -397,74 +397,43 @@ final class ClientsController {
 	}
 
 	/**
-	 * GET /profile/notification-prefs — returns the current user's per-type
-	 * automation preferences plus the registry of toggleable types so the
-	 * UI can render checkboxes without hardcoding the list.
-	 *
-	 * Operational and force_send types are returned in the registry but
-	 * marked toggleable=false — those always send regardless of prefs and
-	 * the UI should hide or disable them.
+	 * GET /profile/notification-prefs — the client's channel preferences
+	 * (rule 188): `categories` (one row per category with an Email and an
+	 * In-account cell, and the row's messages for the drill-down),
+	 * `channels`, `marketing_opt_in`; plus the pre-1.234 `types` list
+	 * (automation types with their EMAIL state) for older dashboards.
 	 */
 	public function get_notification_prefs(): \WP_REST_Response {
-		global $wpdb;
-
-		$user_id = get_current_user_id();
-		$row     = $wpdb->get_row(
-			$wpdb->prepare(
-				"SELECT id, marketing_opt_in, notification_prefs
-				 FROM %i
-				 WHERE user_id = %d",
-				DbTables::clients(),
-				$user_id
-			)
-		);
-
-		$prefs = [];
-		if ( $row && ! empty( $row->notification_prefs ) ) {
-			$decoded = json_decode( (string) $row->notification_prefs, true );
-			if ( is_array( $decoded ) ) {
-				foreach ( $decoded as $k => $v ) {
-					$prefs[ (string) $k ] = (bool) $v;
-				}
-			}
-		}
+		$user_id   = get_current_user_id();
+		$client_id = \GatherGrove\Booking\Services\ClientChannels::client_id_for_user( $user_id );
+		$view      = \GatherGrove\Booking\Services\ClientChannels::view( $client_id );
 
 		$types = [];
 		foreach ( \GatherGrove\Booking\Automations\AutomationType::all() as $type => $meta ) {
 			if ( 'client' !== $meta['audience'] ) {
 				continue;
 			}
-			$toggleable = ! ( (bool) $meta['force_send'] || 'operational' === $meta['class'] );
-			$types[]    = [
+			$types[] = [
 				'key'         => $type,
 				'label'       => (string) $meta['label'],
 				'description' => (string) $meta['description'],
-				'toggleable'  => $toggleable,
-				'enabled'     => array_key_exists( $type, $prefs ) ? $prefs[ $type ] : true,
+				'toggleable'  => ! \GatherGrove\Booking\Services\ClientChannels::is_essential( (string) $type ),
+				'enabled'     => \GatherGrove\Booking\Services\ClientChannels::allows( $client_id, (string) $type, \GatherGrove\Booking\Services\ClientChannels::EMAIL ),
 			];
 		}
 
-		return rest_ensure_response( [
-			// Both facts (rule 180): Booking's flag AND core's consent.
-			'marketing_opt_in' => \GatherGrove\Booking\Services\MarketingConsent::is_subscribed(
-				$row ? (int) ( $row->marketing_opt_in ?? 0 ) : 1,
-				(int) $user_id
-			),
-			'types'            => $types,
-		] );
+		return rest_ensure_response( $view + [ 'types' => $types ] );
 	}
 
 	/**
-	 * POST /profile/notification-prefs — accepts a JSON object of
-	 * { "{automation_type}": bool, ... } plus an optional
-	 * "marketing_opt_in" boolean.
-	 *
-	 * Only known toggleable types are persisted. Unknown keys silently
-	 * dropped so the client cannot inject arbitrary JSON into the column.
+	 * POST /profile/notification-prefs — saves the client's choices:
+	 * `{ categories: { cat: { email, inbox } }, messages: { id: { email,
+	 * inbox } } }`. Still accepts the pre-1.234 body (`types: { type: bool }`
+	 * for the email channel, `marketing_opt_in`). Unknown categories,
+	 * messages and channels are dropped; locked cells and essential email
+	 * cannot be changed (ClientChannels::save()).
 	 */
 	public function update_notification_prefs( \WP_REST_Request $request ): \WP_REST_Response {
-		global $wpdb;
-
 		$user_id = get_current_user_id();
 
 		// Resolve gg_clients.id (rule 34).
@@ -473,53 +442,22 @@ final class ClientsController {
 			return rest_ensure_response( [ 'success' => false, 'reason' => 'client_not_resolvable' ] );
 		}
 
-		// Build whitelist of toggleable client-audience types.
-		$toggleable = [];
-		foreach ( \GatherGrove\Booking\Automations\AutomationType::all() as $type => $meta ) {
-			if ( 'client' !== $meta['audience'] ) {
-				continue;
-			}
-			if ( $meta['force_send'] || 'operational' === $meta['class'] ) {
-				continue;
-			}
-			$toggleable[] = $type;
-		}
-
-		$incoming = (array) ( $request['types'] ?? [] );
-		$clean    = [];
-		foreach ( $incoming as $type => $enabled ) {
-			$type = (string) $type;
-			if ( ! in_array( $type, $toggleable, true ) ) {
-				continue;
-			}
-			$clean[ $type ] = (bool) $enabled;
-		}
-
-		$data    = [ 'notification_prefs' => wp_json_encode( $clean ) ];
-		$formats = [ '%s' ];
-
-		$wpdb->update(
-			DbTables::clients(),
-			$data,
-			[ 'id' => $client_id ],
-			$formats,
-			[ '%d' ]
-		);
-
-		// The member's own switch writes BOTH facts (rule 180): Booking's flag
-		// and core's consent — so turning it back on after an unsubscribe
-		// link really resubscribes them, in Booking and in Pulse.
+		$input = [
+			'categories' => (array) ( $request['categories'] ?? [] ),
+			'messages'   => (array) ( $request['messages'] ?? [] ),
+			'types'      => (array) ( $request['types'] ?? [] ),
+		];
+		// The old master switch is the News & offers email cell (rule 180).
 		if ( $request->has_param( 'marketing_opt_in' ) ) {
-			\GatherGrove\Booking\Services\MarketingConsent::set_subscribed(
-				$client_id,
-				(bool) $request->get_param( 'marketing_opt_in' ),
-				'booking_profile'
-			);
+			$input['categories'][ \GatherGrove\Booking\Services\ClientChannels::NEWS ][ \GatherGrove\Booking\Services\ClientChannels::EMAIL ] = (bool) $request->get_param( 'marketing_opt_in' );
 		}
+
+		$stored = \GatherGrove\Booking\Services\ClientChannels::save( $client_id, $input );
 
 		return rest_ensure_response( [
 			'success' => true,
-			'count'   => count( $clean ),
+			'count'   => count( $stored['categories'] ) + count( $stored['messages'] ),
+			'prefs'   => \GatherGrove\Booking\Services\ClientChannels::view( $client_id ),
 		] );
 	}
 }

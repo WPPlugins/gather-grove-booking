@@ -250,6 +250,9 @@ final class MessageHandshake {
 			'booking_cancelled'            => __( 'Booking cancellation', 'gather-grove-booking' ),
 			// A late cancel — the client's own, or staff marking it (rule 187).
 			'booking_late_cancelled'       => __( 'Late cancel', 'gather-grove-booking' ),
+			// An instructor's (or the front desk's) message to a class's
+			// participants — ParticipantMessenger (rule 188).
+			'instructor_message'           => __( 'Message from the instructor', 'gather-grove-booking' ),
 			'booking_approval_request'     => __( 'Booking approval request (staff)', 'gather-grove-booking' ),
 			'booking_rejected'             => __( 'Booking request declined', 'gather-grove-booking' ),
 			'reminder'                     => __( 'Class reminder', 'gather-grove-booking' ),
@@ -466,6 +469,119 @@ final class MessageHandshake {
 		}
 		$registry = self::REGISTRY;
 		$registry::report_marketing_sent( $email, self::key( $type ), $context );
+	}
+
+	// ── Delivery records (core 0.75.0, rule 189) ─────────────────────────────
+
+	/**
+	 * Whether the winning core can take delivery reports (0.75.0) —
+	 * feature-detected, never a version compare.
+	 */
+	public static function delivery_available(): bool {
+		return self::available() && method_exists( self::REGISTRY, 'report_delivery' );
+	}
+
+	/**
+	 * A fresh send group for one send — shared by its email tag and every
+	 * delivery report about the same send — or '' on an older core.
+	 */
+	public static function new_send_group(): string {
+		if ( ! self::delivery_available() || ! method_exists( self::REGISTRY, 'new_send_group' ) ) {
+			return '';
+		}
+		$registry = self::REGISTRY;
+		try {
+			return (string) $registry::new_send_group();
+		} catch ( \Throwable $e ) {
+			return '';
+		}
+	}
+
+	/**
+	 * Core's wire name for one of Booking's channels: `email` → email,
+	 * `inbox` (In-account) → core's `account` channel.
+	 */
+	public static function wire_channel( string $channel ): string {
+		return \GatherGrove\Booking\Services\ClientChannels::INBOX === $channel ? 'account' : $channel;
+	}
+
+	/**
+	 * Report one delivery attempt core cannot see — an In-account row
+	 * written / read / dismissed, a channel deliberately skipped and why —
+	 * so the managing plugin's message log (Pulse) shows every channel of
+	 * a send. A no-op on a core without `report_delivery()`, or when
+	 * nobody listens; 🚨 never throws into the send path.
+	 *
+	 * @param string               $id       Booking message id (`booking_confirmed`), '' when unknown.
+	 * @param array<string, mixed> $delivery Core's shape; `channel` may be Booking's own
+	 *                                       (`inbox` is translated).
+	 */
+	public static function report_delivery( string $id, array $delivery ): void {
+		if ( ! self::delivery_listened() ) {
+			return;
+		}
+		$registry            = self::REGISTRY;
+		$delivery['channel'] = self::wire_channel( (string) ( $delivery['channel'] ?? '' ) );
+		if ( ! isset( $delivery['plugin'] ) ) {
+			$delivery['plugin'] = self::PLUGIN;
+		}
+		try {
+			$registry::report_delivery( '' !== $id ? self::key( $id ) : '', $delivery );
+		} catch ( \Throwable $e ) {
+			\GatherGrove\Booking\Utilities\Logger::debug(
+				'MessageHandshake: delivery report failed',
+				[
+					'id'    => $id,
+					'error' => $e->getMessage(),
+				]
+			);
+		}
+	}
+
+	/**
+	 * Whether anyone listens for delivery reports right now — lets a caller
+	 * skip the query that would only feed a report (Inbox read/dismiss).
+	 */
+	public static function delivery_listened(): bool {
+		if ( ! self::delivery_available() ) {
+			return false;
+		}
+		$constant = self::REGISTRY . '::ACTION_DELIVERY';
+		return defined( $constant ) && function_exists( 'has_action' ) && false !== has_action( constant( $constant ) );
+	}
+
+	/**
+	 * A client message that went out on NO channel because of a decision
+	 * made before any sender ran (the automation dispatcher's gates, a
+	 * staff "don't tell the client"): one skipped report per channel, one
+	 * send group, addressed from the client row.
+	 *
+	 * @param array<string, string> $reasons channel (`email` / `inbox`) → reason slug.
+	 */
+	public static function report_skipped_for_client( string $id, int $client_id, array $reasons, string $ref = '' ): void {
+		if ( ! self::delivery_listened() || [] === $reasons ) {
+			return;
+		}
+		$row = null;
+		if ( $client_id > 0 ) {
+			global $wpdb;
+			$row = $wpdb->get_row( $wpdb->prepare( 'SELECT user_id, email FROM %i WHERE id = %d', DbTables::clients(), $client_id ) );
+		}
+		$group = self::new_send_group();
+		foreach ( $reasons as $channel => $reason ) {
+			self::report_delivery(
+				$id,
+				[
+					'channel'    => (string) $channel,
+					'status'     => 'skipped',
+					'reason'     => (string) $reason,
+					'user_id'    => (int) ( $row->user_id ?? 0 ),
+					'email'      => (string) ( $row->email ?? '' ),
+					'ref'        => $ref,
+					'send_group' => $group,
+				]
+			);
+		}
 	}
 
 	/**

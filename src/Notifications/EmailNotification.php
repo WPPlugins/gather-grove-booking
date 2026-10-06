@@ -30,6 +30,7 @@ use GatherGrove\Booking\Admin\Settings\EmailSettings;
 use GatherGrove\Booking\Admin\Settings\SettingsManager;
 use GatherGrove\Booking\Automations\MessageCatalog;
 use GatherGrove\Booking\Automations\MessageHandshake;
+use GatherGrove\Booking\Services\ClientChannels;
 use GatherGrove\Booking\Services\DemoMode;
 use GatherGrove\Booking\Utilities\DateTimeHelper;
 use GatherGrove\Booking\Utilities\LabelHelper;
@@ -181,12 +182,66 @@ abstract class EmailNotification {
 	public function send(): bool {
 		$to = $this->get_recipient();
 
-		if ( empty( $to ) || ! is_email( $to ) ) {
+		// Rule 189: one id for every channel of THIS send — the email's tag
+		// carries it, each delivery report repeats it — so the suite's
+		// message log folds them into one row. '' on an older core.
+		$this->send_group = MessageHandshake::new_send_group();
+
+		// Rule 188: which channels this send may use — Email, In-account, or
+		// both — from ONE resolver (ClientChannels::allows()). Staff and
+		// unregistered mail answer "email only", exactly as before.
+		$plan                = $this->channel_plan( $to );
+		$this->last_channels = [
+			'email'   => false,
+			'inbox'   => 0,
+			'planned' => [ 'email' => $plan['email'], 'inbox' => $plan['inbox'] ],
+			'skipped' => false,
+		];
+
+		if ( ! $plan['email'] && ! $plan['inbox'] ) {
+			// The client turned both off (or the studio locked them off).
+			// One audit row, so the send is accounted for and a dedupe that
+			// looks for "already handled" (the reminder sweep) is satisfied.
+			$this->last_channels['skipped'] = true;
+			if ( '' !== $to ) {
+				$this->write_log( $to, true, null, 'email', 'skipped', ClientChannels::REASON_PREFS_OFF );
+			}
+			$this->report_skip( $plan, ClientChannels::EMAIL, (string) $plan['email_reason'] );
+			$this->report_unplanned_inbox( $plan );
+			return false;
+		}
+
+		$email_ok = $plan['email'];
+		if ( $email_ok && ( empty( $to ) || ! is_email( $to ) ) ) {
 			Logger::error(
 				'EmailNotification: invalid or empty recipient — send aborted.',
 				[ 'class' => static::class, 'recipient' => $to ]
 			);
-			return false;
+			$this->report_skip( $plan, ClientChannels::EMAIL, self::REASON_UNDELIVERABLE );
+			if ( ! $plan['inbox'] ) {
+				$this->report_unplanned_inbox( $plan );
+				return false;
+			}
+			$email_ok = false;
+		} elseif ( ! $email_ok ) {
+			$this->report_skip( $plan, ClientChannels::EMAIL, (string) $plan['email_reason'] );
+		}
+
+		if ( ! $email_ok ) {
+			// In-account only: same demo-mode rule as a send, then one row.
+			$subject = $this->get_subject();
+			if ( DemoMode::should_block_gg_mail( array(
+				'to'         => $to,
+				'subject'    => $subject,
+				'booking_id' => 'booking' === $this->get_related_type() ? $this->get_related_id() : 0,
+			) ) ) {
+				return true;
+			}
+			$written = $this->write_inbox( $plan, $subject, $this->get_content() );
+			if ( $written && '' !== $to ) {
+				$this->write_log( $to, true, null, 'inbox' );
+			}
+			return $written;
 		}
 
 		// Reserved-domain recipients (.test/.invalid/.localhost/.example) can
@@ -200,6 +255,12 @@ abstract class EmailNotification {
 				'EmailNotification: recipient domain is RFC-reserved and undeliverable — send skipped.',
 				[ 'class' => static::class, 'recipient' => $to ]
 			);
+			$this->report_skip( $plan, ClientChannels::EMAIL, self::REASON_UNDELIVERABLE );
+			if ( $plan['inbox'] ) {
+				$this->write_inbox( $plan, $this->get_subject(), $this->get_content() );
+			} else {
+				$this->report_unplanned_inbox( $plan );
+			}
 			$this->write_log( $to, true, null );
 			return true;
 		}
@@ -227,6 +288,15 @@ abstract class EmailNotification {
 		$content = $this->get_content();
 		$context = [];
 		$headers = $this->build_headers();
+
+		// The In-account copy mirrors THIS send — one row per email (rule
+		// 157 holds: one action, one email, one row). Written before the
+		// hand-off so a MailThrottle retry of the same mail never adds one.
+		if ( $plan['inbox'] ) {
+			$this->write_inbox( $plan, $subject, $content );
+		} else {
+			$this->report_unplanned_inbox( $plan );
+		}
 
 		// Marketing automations go out AS marketing (rule 180, G5): core's
 		// marketing stream + tracking, the one-click List-Unsubscribe pair,
@@ -262,7 +332,7 @@ abstract class EmailNotification {
 			$mail['attachments'] = $attachments;
 		}
 
-		return MailThrottle::dispatch(
+		$ok = MailThrottle::dispatch(
 			$mail,
 			[
 				'notification_type' => $this->get_notification_type(),
@@ -271,6 +341,376 @@ abstract class EmailNotification {
 				'recipient_user_id' => $this->get_recipient_user_id(),
 			]
 		);
+		$this->last_channels['email'] = $ok;
+		return $ok;
+	}
+
+	// -------------------------------------------------------------------------
+	// Channels (rule 188) — Email and In-account from one seam
+	// -------------------------------------------------------------------------
+
+	/**
+	 * What the last send() did: `email` (bool — handed to the mailer),
+	 * `inbox` (the In-account row id; 0 none or deduped), `planned`
+	 * (channel → allowed), `skipped` (true when no channel was allowed).
+	 *
+	 * @var array{email:bool, inbox:int, planned:array<string, bool>, skipped:bool}
+	 */
+	private array $last_channels = [
+		'email'   => false,
+		'inbox'   => 0,
+		'planned' => [],
+		'skipped' => false,
+	];
+
+	/**
+	 * Channels a caller switched off for this one send (`email` for a
+	 * marketing recipient who unsubscribed but keeps In-account news),
+	 * each with the reason the message log shows.
+	 *
+	 * @var array<string, string>
+	 */
+	private array $channels_off = [];
+
+	/**
+	 * This send's group id (rule 189) — '' between sends and on an older
+	 * core. Set at the top of send() and by mirror_to_inbox().
+	 *
+	 * @var string
+	 */
+	private string $send_group = '';
+
+	/** Skip reason: the address cannot receive mail (core's `undeliverable_address`). */
+	public const REASON_UNDELIVERABLE = 'undeliverable_address';
+
+	/** Skip reason when a caller switched a channel off without saying why. */
+	public const REASON_SENDER_OFF = 'sender_off';
+
+	/**
+	 * In-account copy supplied by the caller (ClosureNotifier's bell title).
+	 *
+	 * @var array<string, string>|null
+	 */
+	private ?array $inbox_override = null;
+
+	/**
+	 * Switches one channel off for this send only. Chainable.
+	 *
+	 * @return static
+	 */
+	public function without_channel( string $channel, string $reason = self::REASON_SENDER_OFF ): static {
+		$this->channels_off[ $channel ] = '' !== $reason ? $reason : self::REASON_SENDER_OFF;
+		return $this;
+	}
+
+	/**
+	 * Sets the In-account copy for this send — any of `title`, `body`,
+	 * `url`, `kind`, `dedupe_key`. Missing keys keep the defaults.
+	 *
+	 * @param array<string, string> $copy
+	 * @return static
+	 */
+	public function with_inbox_copy( array $copy ): static {
+		$this->inbox_override = array_map( 'strval', $copy );
+		return $this;
+	}
+
+	/**
+	 * What the last send() did on each channel.
+	 *
+	 * @return array{email:bool, inbox:int, planned:array<string, bool>, skipped:bool}
+	 */
+	public function last_channels(): array {
+		return $this->last_channels;
+	}
+
+	/**
+	 * Writes ONLY the In-account copy, when the client allows it — for a
+	 * message WordPress mails itself (the password reset, whose body
+	 * Booking supplies through a filter). Returns the row id, 0 for none.
+	 */
+	public function mirror_to_inbox(): int {
+		$to               = $this->get_recipient();
+		$this->send_group = MessageHandshake::new_send_group();
+		$plan             = $this->channel_plan( $to );
+		if ( ! $plan['inbox'] ) {
+			return 0;
+		}
+		$this->write_inbox( $plan, $this->get_subject(), $this->get_content() );
+		return $this->last_channels['inbox'];
+	}
+
+	/**
+	 * The message id, recipient and allowed channels for a send.
+	 *
+	 * `email_reason` / `inbox_reason` say why a channel is off (null when
+	 * it is on, or — for the inbox — when there is nothing to report:
+	 * staff mail, or a message whose notifier writes its own bell).
+	 * `client` is true for a client message (rule 188 applies).
+	 *
+	 * @return array{id:?string, user_id:int, client_id:int, email:bool, inbox:bool, client:bool, email_reason:?string, inbox_reason:?string}
+	 */
+	private function channel_plan( string $to ): array {
+		$id   = MessageCatalog::id_for_notification_type( $this->get_notification_type() );
+		$plan = [
+			'id'           => $id,
+			'user_id'      => 0,
+			'client_id'    => 0,
+			'email'        => true,
+			'inbox'        => false,
+			'client'       => false,
+			'email_reason' => null,
+			'inbox_reason' => null,
+		];
+
+		if ( null !== $id && ClientChannels::is_client_message( $id ) ) {
+			$user_id = (int) ( $this->get_recipient_user_id() ?? 0 );
+			if ( $user_id <= 0 && '' !== $to && is_email( $to ) ) {
+				$user    = get_user_by( 'email', $to );
+				$user_id = $user instanceof \WP_User ? (int) $user->ID : 0;
+			}
+			$client_id = $this->channel_client_id( $user_id, $to );
+
+			$plan['user_id']   = $user_id;
+			$plan['client_id'] = $client_id;
+			$plan['client']    = true;
+			$decided           = ClientChannels::decide_with_reasons( $client_id, $id );
+			$plan['email']     = null === $decided[ ClientChannels::EMAIL ];
+			$has_copy          = null !== $this->inbox_copy( '', '' );
+			// Only a person who can sign in has an account to put it in.
+			$plan['inbox'] = null === $decided[ ClientChannels::INBOX ] && $user_id > 0 && $has_copy;
+
+			$plan['email_reason'] = $decided[ ClientChannels::EMAIL ];
+			if ( ! $has_copy ) {
+				$plan['inbox_reason'] = null; // Its notifier writes (and reports) its own bell.
+			} elseif ( null !== $decided[ ClientChannels::INBOX ] ) {
+				$plan['inbox_reason'] = $decided[ ClientChannels::INBOX ];
+			} elseif ( $user_id <= 0 ) {
+				$plan['inbox_reason'] = ClientChannels::REASON_NO_ACCOUNT;
+			}
+		}
+
+		foreach ( $this->channels_off as $channel => $reason ) {
+			if ( ! empty( $plan[ $channel ] ) ) {
+				$plan[ $channel ]             = false;
+				$plan[ $channel . '_reason' ] = $reason;
+			}
+		}
+		return $plan;
+	}
+
+	/**
+	 * Reports a channel this send did not use, and why (rule 189). Nothing
+	 * for an empty reason; a no-op without a listener.
+	 *
+	 * @param array<string, mixed> $plan From channel_plan().
+	 */
+	private function report_skip( array $plan, string $channel, string $reason ): void {
+		if ( '' === $reason || null === $plan['id'] || ! MessageHandshake::delivery_listened() ) {
+			return;
+		}
+		$this->report_delivery( $plan, $channel, 'skipped', $reason, 0 );
+	}
+
+	/**
+	 * The In-account copy was not planned: report why — only for a client
+	 * message whose copy this seam would have written.
+	 *
+	 * @param array<string, mixed> $plan From channel_plan().
+	 */
+	private function report_unplanned_inbox( array $plan ): void {
+		if ( empty( $plan['client'] ) || ! empty( $plan['inbox'] ) || null === $plan['inbox_reason'] ) {
+			return;
+		}
+		$this->report_skip( $plan, ClientChannels::INBOX, (string) $plan['inbox_reason'] );
+	}
+
+	/**
+	 * One delivery report for this send (rule 189).
+	 *
+	 * @param array<string, mixed> $plan From channel_plan().
+	 */
+	private function report_delivery( array $plan, string $channel, string $status, string $reason, int $item_id, string $subject = '' ): void {
+		if ( '' === $subject ) {
+			try {
+				$subject = $this->get_subject();
+			} catch ( \Throwable $e ) {
+				$subject = '';
+			}
+		}
+		$user_id = (int) $plan['user_id'] > 0 ? (int) $plan['user_id'] : (int) ( $this->get_recipient_user_id() ?? 0 );
+		MessageHandshake::report_delivery(
+			(string) $plan['id'],
+			[
+				'channel'    => $channel,
+				'status'     => $status,
+				'reason'     => $reason,
+				'user_id'    => $user_id,
+				'email'      => $this->get_recipient(),
+				'ref'        => $this->message_ref(),
+				'subject'    => $subject,
+				'send_group' => $this->send_group,
+				'item_id'    => $item_id,
+			]
+		);
+	}
+
+	/**
+	 * The sender's reference for this send — `<related_type>:<id>` — or ''.
+	 */
+	private function message_ref(): string {
+		$related = $this->get_related_type();
+		return '' !== $related && $this->get_related_id() > 0 ? $related . ':' . $this->get_related_id() : '';
+	}
+
+	/**
+	 * The gg_clients row whose preferences govern this send: the
+	 * recipient's own (by WP user, else by address).
+	 */
+	protected function channel_client_id( int $user_id, string $to ): int {
+		$client_id = ClientChannels::client_id_for_user( $user_id );
+		if ( $client_id <= 0 && '' !== $to ) {
+			$client_id = ClientChannels::client_id_for_email( $to );
+		}
+		return $client_id;
+	}
+
+	/**
+	 * The In-account copy of this message: `title`, `body` (short plain
+	 * text), `url`, and optionally `kind` / `dedupe_key`. Null = this
+	 * message has no In-account copy (one written elsewhere covers it).
+	 *
+	 * The default is built from the email itself — the subject, the first
+	 * real sentence of the body (links removed), the client's account page.
+	 * A message whose email IS a personal link (sign-in, payment, claim)
+	 * never repeats it: its copy only says the email was sent.
+	 *
+	 * Called once with empty arguments when planning, to ask "is there a
+	 * copy at all?" — an override that returns null must do so regardless
+	 * of the arguments.
+	 *
+	 * @return array<string, string>|null
+	 */
+	protected function inbox_copy( string $subject, string $content ): ?array {
+		$id = (string) MessageCatalog::id_for_notification_type( $this->get_notification_type() );
+
+		if ( [] !== MessageCatalog::locked( $id ) || in_array( $id, [ 'course_free_claim', 'guest_account_welcome' ], true ) ) {
+			$body = __( 'We sent this to your email address. Open that email to use the link inside.', 'gather-grove-booking' );
+		} else {
+			$body = self::summary_from_html( $content, $subject );
+		}
+
+		return [
+			'title' => $subject,
+			'body'  => $body,
+			'url'   => self::inbox_account_url(),
+		];
+	}
+
+	/**
+	 * The client's account page (or the home page when none is set).
+	 */
+	protected static function inbox_account_url(): string {
+		$url = trim( (string) SettingsManager::get( 'general.my_account_page_url', '' ) );
+		return '' !== $url ? $url : home_url( '/' );
+	}
+
+	/**
+	 * The first real sentence-length paragraph of an email body, plain
+	 * text, links removed, at most ~200 characters.
+	 */
+	public static function summary_from_html( string $html, string $subject = '' ): string {
+		$candidates = [];
+		if ( preg_match_all( '#<p\b[^>]*>(.*?)</p>#is', $html, $m ) ) {
+			$candidates = $m[1];
+		}
+		$candidates[] = $html;
+
+		$pick = '';
+		foreach ( $candidates as $chunk ) {
+			$text = html_entity_decode( wp_strip_all_tags( (string) $chunk ), ENT_QUOTES, 'UTF-8' );
+			$text = (string) preg_replace( '#\bhttps?://\S+#i', '', $text );
+			$text = trim( (string) preg_replace( '/\s+/u', ' ', $text ) );
+			if ( '' === $text || ( '' !== $subject && 0 === strcasecmp( $text, $subject ) ) ) {
+				continue;
+			}
+			if ( mb_strlen( $text ) >= 40 ) {
+				$pick = $text;
+				break;
+			}
+			if ( '' === $pick ) {
+				$pick = $text;
+			}
+		}
+
+		if ( mb_strlen( $pick ) > 200 ) {
+			$cut  = mb_substr( $pick, 0, 200 );
+			$last = mb_strrpos( $cut, ' ' );
+			$pick = rtrim( false !== $last && $last > 120 ? mb_substr( $cut, 0, $last ) : $cut, ' ,;:-' ) . '…';
+		}
+		return $pick;
+	}
+
+	/**
+	 * Key that makes the In-account row one per send: the same message,
+	 * about the same thing, to the same person, with the same words, in the
+	 * same hour is the same row (a double-fired hook or a re-run writes
+	 * nothing new; the same sign-in link asked for again tomorrow does).
+	 * Automation rows key on the queue row instead (AutomationSender).
+	 */
+	protected function inbox_dedupe_key( string $id, int $user_id, string $title, string $body ): string {
+		return 'msg:' . $id . ':' . $this->get_related_type() . ':' . $this->get_related_id() . ':u' . $user_id . ':' . md5( $title . '|' . $body . '|' . gmdate( 'Y-m-d H' ) );
+	}
+
+	/**
+	 * Writes the In-account row for a planned send. True when the row was
+	 * written or already there (a dedupe is a success, not a failure).
+	 *
+	 * @param array{id:?string, user_id:int, client_id:int, email:bool, inbox:bool} $plan
+	 */
+	private function write_inbox( array $plan, string $subject, string $content ): bool {
+		if ( $plan['user_id'] <= 0 || null === $plan['id'] ) {
+			return false;
+		}
+		$copy = $this->inbox_copy( $subject, $content );
+		if ( null === $copy ) {
+			return false;
+		}
+		if ( null !== $this->inbox_override ) {
+			$copy = array_merge( $copy, array_filter( $this->inbox_override, static fn( string $v ): bool => '' !== $v ) );
+		}
+
+		$title = trim( (string) ( $copy['title'] ?? '' ) );
+		if ( '' === $title ) {
+			$title = $subject;
+		}
+		$body = (string) ( $copy['body'] ?? '' );
+		$key  = '' !== (string) ( $copy['dedupe_key'] ?? '' )
+			? (string) $copy['dedupe_key']
+			: $this->inbox_dedupe_key( (string) $plan['id'], $plan['user_id'], $title, $body );
+
+		try {
+			$row_id = ( new \GatherGrove\Booking\Services\NotificationInboxService() )->add(
+				$plan['user_id'],
+				'' !== (string) ( $copy['kind'] ?? '' ) ? (string) $copy['kind'] : MessageHandshake::key( (string) $plan['id'] ),
+				$title,
+				[
+					'body'       => $body,
+					'url'        => (string) ( $copy['url'] ?? '' ),
+					'dedupe_key' => $key,
+				]
+			);
+		} catch ( \Throwable $e ) {
+			Logger::error( 'EmailNotification: in-account copy failed', [ 'class' => static::class, 'error' => $e->getMessage() ] );
+			return false;
+		}
+
+		$this->last_channels['inbox'] = $row_id;
+		// A dedupe (0) was reported when the row was first written.
+		if ( $row_id > 0 ) {
+			$this->report_delivery( $plan, ClientChannels::INBOX, 'written', '', $row_id, $title );
+		}
+		return true;
 	}
 
 	/**
@@ -657,14 +1097,14 @@ abstract class EmailNotification {
 		if ( null === $id ) {
 			return [];
 		}
-		$related = $this->get_related_type();
-		$ref     = '' !== $related && $this->get_related_id() > 0 ? $related . ':' . $this->get_related_id() : '';
 		try {
 			$lines = $registry::tag(
 				MessageHandshake::key( $id ),
 				[
 					'user_id' => (int) ( $this->get_recipient_user_id() ?? 0 ),
-					'ref'     => $ref,
+					'ref'     => $this->message_ref(),
+					// Rule 189 — ignored by a core older than 0.75.0.
+					'group'   => $this->send_group,
 				]
 			);
 		} catch ( \Throwable $e ) {
@@ -706,8 +1146,11 @@ abstract class EmailNotification {
 	 * @param string      $to_email      Recipient address.
 	 * @param bool        $success       Whether wp_mail() returned true.
 	 * @param string|null $error_message Error detail on failure, null on success.
+	 * @param string      $channel       `email`, or `inbox` for an In-account-only send (rule 188).
+	 * @param string|null $status        Overrides sent/failed — `skipped` when no channel was allowed.
+	 * @param string|null $reason        Why it was skipped (stored in error_message).
 	 */
-	private function write_log( string $to_email, bool $success, ?string $error_message ): void {
+	private function write_log( string $to_email, bool $success, ?string $error_message, string $channel = 'email', ?string $status = null, ?string $reason = null ): void {
 		global $wpdb;
 
 		$data    = [];
@@ -737,11 +1180,15 @@ abstract class EmailNotification {
 			$formats[]            = '%s';
 		}
 
-		$data['channel'] = 'email';
+		$data['channel'] = $channel;
 		$formats[]       = '%s';
 
-		$data['status'] = $success ? 'sent' : 'failed';
+		$data['status'] = null !== $status ? $status : ( $success ? 'sent' : 'failed' );
 		$formats[]      = '%s';
+
+		if ( null === $error_message && null !== $reason ) {
+			$error_message = $reason;
+		}
 
 		if ( null !== $error_message ) {
 			$data['error_message'] = $error_message;

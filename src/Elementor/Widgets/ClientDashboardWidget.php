@@ -84,7 +84,7 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 	 * @return string[]
 	 */
 	public function get_script_depends(): array {
-		return [ 'gather-grove-booking-core' ];
+		return [ 'gather-grove-booking-core', 'gather-grove-notification-channels' ];
 	}
 
 	/** @return string[] */
@@ -1884,169 +1884,124 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 	}
 
 	/**
-	 * Renders the Notifications preferences panel. The default view shows the
-	 * master marketing opt-in plus three client-pref group toggles defined by
-	 * AutomationType::client_pref_groups(); a collapsible "Manage individual
-	 * preferences" disclosure reveals the underlying per-type checkboxes for
-	 * power users. Group state is a derived UI concept (all-on / all-off /
-	 * indeterminate) — storage stays per-type in gg_clients.notification_prefs.
-	 * Operational, force_send, instructor- and admin-audience types are
-	 * excluded (they always send to the appropriate recipient).
-	 *
-	 * The form posts as JSON via the dashboard JS — no separate AJAX nonce
-	 * is required because the REST endpoint validates the standard X-WP-Nonce
-	 * header (rule 13).
+	 * Renders the Notifications preferences panel (rule 188): one grid —
+	 * rows are the categories (ClientChannels::categories()), columns the
+	 * channels (Email, In your account) — and under each row a drill-down
+	 * of its messages. Essential emails show greyed "Always emailed" with
+	 * the reason; cells the studio locked show greyed with the studio's
+	 * answer. News & offers by email IS the marketing opt-in (both facts,
+	 * rule 180). The JS (gg-booking-notification-channels.js) posts the grid
+	 * to /profile/notification-prefs; the REST endpoint validates the
+	 * standard X-WP-Nonce header (rule 13).
 	 */
 	private function render_notifications_panel( int $user_id, bool $as_fold = false ): void {
-		global $wpdb;
+		$client_id = \GatherGrove\Booking\Services\ClientChannels::client_id_for_user( $user_id );
+		$view      = \GatherGrove\Booking\Services\ClientChannels::view( $client_id );
+		$channels  = $view['channels'];
 
-		$client_row = $wpdb->get_row(
-			$wpdb->prepare(
-				"SELECT marketing_opt_in, notification_prefs
-				 FROM %i
-				 WHERE user_id = %d",
-				DbTables::clients(),
-				$user_id
-			)
-		);
-
-		$prefs = [];
-		if ( $client_row && ! empty( $client_row->notification_prefs ) ) {
-			$decoded = json_decode( (string) $client_row->notification_prefs, true );
-			if ( is_array( $decoded ) ) {
-				foreach ( $decoded as $k => $v ) {
-					$prefs[ (string) $k ] = (bool) $v;
-				}
-			}
-		}
-
-		// Both facts (rule 180): Booking's flag AND core's consent — an
-		// unsubscribe link (Booking's or Pulse's) shows here as off.
-		$marketing_opt_in = \GatherGrove\Booking\Services\MarketingConsent::is_subscribed(
-			$client_row ? (int) ( $client_row->marketing_opt_in ?? 0 ) : 1,
-			$user_id
-		);
-
-		$groups = \GatherGrove\Booking\Automations\AutomationType::client_pref_groups();
-
-		// Build a group → [type => meta] map in registry order. A type with a
-		// non-null client_pref_group that doesn't match a known group is dropped
-		// silently — keeps the registry editable without orphaning the UI.
-		$grouped = [];
-		foreach ( $groups as $group_key => $_g ) {
-			$grouped[ $group_key ] = [];
-		}
-		foreach ( \GatherGrove\Booking\Automations\AutomationType::all() as $type => $meta ) {
-			$group_key = $meta['client_pref_group'] ?? null;
-			if ( null === $group_key || ! isset( $grouped[ $group_key ] ) ) {
-				continue;
-			}
-			$grouped[ $group_key ][ $type ] = $meta;
-		}
-
-		// Compute initial group states server-side so the markup boots without a
-		// flash of "wrong" indeterminate state on slow devices.
-		$group_states = [];
-		foreach ( $grouped as $group_key => $members ) {
-			$on_count  = 0;
-			$total     = 0;
-			foreach ( $members as $type => $_m ) {
-				++$total;
-				$is_on = array_key_exists( $type, $prefs ) ? (bool) $prefs[ $type ] : true;
-				if ( $is_on ) {
-					++$on_count;
-				}
-			}
-			if ( 0 === $total || $on_count === $total ) {
-				$group_states[ $group_key ] = 'on';
-			} elseif ( 0 === $on_count ) {
-				$group_states[ $group_key ] = 'off';
-			} else {
-				$group_states[ $group_key ] = 'mixed';
-			}
+		if ( wp_script_is( 'gather-grove-notification-channels', 'registered' ) ) {
+			wp_enqueue_script( 'gather-grove-notification-channels' );
 		}
 
 		$this->panel_open( 'gg-booking-panel-notifications', $as_fold, __( 'Notification preferences', 'gather-grove-booking' ) );
-		echo '<div class="gg-booking-notifications-form" data-rest-nonce="' . esc_attr( Nonce::for_output() ) . '">';
+		printf(
+			'<div class="gg-booking-notifications-form gg-notif-channels" data-rest-url="%1$s" data-rest-nonce="%2$s" data-saved="%3$s" data-error="%4$s">',
+			esc_attr( esc_url_raw( rest_url( 'gather-grove/v1/profile/notification-prefs' ) ) ),
+			esc_attr( Nonce::for_output() ),
+			esc_attr__( 'Preferences saved.', 'gather-grove-booking' ),
+			esc_attr__( 'Could not save your preferences. Please try again.', 'gather-grove-booking' )
+		);
 
-		echo '<h3 style="margin-top:0;">' . esc_html__( 'Notification preferences', 'gather-grove-booking' ) . '</h3>';
-		echo '<p class="gg-booking-notifications-intro" style="margin:0 0 18px;color:var(--gg-color-text-muted);">'
-			. esc_html__( "Choose which automated emails you'd like to receive. Booking confirmations, payment receipts, and class-change notices always send — those are not listed here.", 'gather-grove-booking' )
+		echo '<h3 class="gg-notif-channels__title">' . esc_html__( 'Notification preferences', 'gather-grove-booking' ) . '</h3>';
+		echo '<p class="gg-notif-channels__intro">'
+			. esc_html__( 'Choose how we reach you about each kind of message: by email, in your account (your Inbox here), or both. A few emails always go out, so you never miss a receipt or a sign-in link.', 'gather-grove-booking' )
 			. '</p>';
 
-		// Master marketing opt-in toggle.
-		echo '<div class="gg-booking-form-row gg-booking-notif-master" style="padding:12px 14px;background:var(--gg-surface, var(--gg-color-background));border-radius:6px;margin-bottom:18px;">';
-		echo '<label style="display:flex;align-items:center;gap:10px;cursor:pointer;">';
-		echo '<input type="checkbox" id="gg-booking-notif-marketing-optin"' . checked( $marketing_opt_in, true, false ) . '>';
-		echo '<span><strong>' . esc_html__( 'Receive marketing emails', 'gather-grove-booking' ) . '</strong></span>';
-		echo '</label>';
-		echo '<p style="margin:6px 0 0 26px;font-size:13px;color:var(--gg-color-text-muted);">'
-			. esc_html__( 'Master switch. When off, every email below is suppressed — even when individually checked.', 'gather-grove-booking' )
-			. '</p>';
-		echo '</div>';
-
-		// Group rows — collapsed view (default).
-		echo '<div class="gg-booking-notif-groups" style="display:flex;flex-direction:column;gap:10px;">';
-		foreach ( $groups as $group_key => $group_meta ) {
-			$state   = $group_states[ $group_key ] ?? 'on';
-			$checked = 'off' !== $state;
-			?>
-			<label class="gg-booking-notif-group-row" data-group="<?php echo esc_attr( $group_key ); ?>" style="display:flex;align-items:flex-start;gap:10px;padding:12px 14px;border:1px solid var(--gg-color-border);border-radius:6px;cursor:pointer;">
-				<input type="checkbox"
-					class="gg-booking-notif-group-toggle"
-					data-group="<?php echo esc_attr( $group_key ); ?>"
-					data-initial-state="<?php echo esc_attr( $state ); ?>"
-					<?php checked( $checked ); ?>>
-				<span style="flex:1;">
-					<span style="display:block;font-weight:600;color:var(--gg-color-text);"><?php echo esc_html( (string) $group_meta['label'] ); ?></span>
-					<span style="display:block;font-size:13px;color:var(--gg-color-text-muted);margin-top:2px;"><?php echo esc_html( (string) $group_meta['description'] ); ?></span>
-				</span>
-			</label>
-			<?php
+		echo '<div class="gg-notif-channels__grid" role="table" aria-label="' . esc_attr__( 'Notification preferences', 'gather-grove-booking' ) . '">';
+		echo '<div class="gg-notif-channels__head" role="row">';
+		echo '<span class="gg-notif-channels__what" role="columnheader">' . esc_html__( 'Messages about', 'gather-grove-booking' ) . '</span>';
+		foreach ( $channels as $channel => $label ) {
+			echo '<span class="gg-notif-channels__col" role="columnheader" data-channel="' . esc_attr( $channel ) . '">' . esc_html( $label ) . '</span>';
 		}
 		echo '</div>';
 
-		// Power-user disclosure — per-type checkboxes grouped under their headings.
-		echo '<details class="gg-booking-notif-details" style="margin-top:18px;">';
-		echo '<summary style="cursor:pointer;font-size:14px;color:var(--gg-color-text-muted);padding:6px 0;">'
-			. esc_html__( 'Manage individual preferences', 'gather-grove-booking' )
-			. '</summary>';
-		echo '<div class="gg-booking-notif-list" style="display:flex;flex-direction:column;gap:14px;margin-top:12px;">';
-		foreach ( $grouped as $group_key => $members ) {
-			if ( empty( $members ) ) {
+		foreach ( $view['categories'] as $row ) {
+			$category = (string) $row['key'];
+			$list_id  = 'gg-notif-msgs-' . $category;
+
+			echo '<div class="gg-notif-channels__row" role="row" data-category="' . esc_attr( $category ) . '">';
+			echo '<div class="gg-notif-channels__what" role="rowheader">';
+			echo '<span class="gg-notif-channels__label">' . esc_html( (string) $row['label'] ) . '</span>';
+			echo '<span class="gg-notif-channels__desc">' . esc_html( (string) $row['description'] ) . '</span>';
+			if ( [] !== $row['messages'] ) {
+				printf(
+					'<button type="button" class="gg-notif-channels__more" aria-expanded="false" aria-controls="%1$s">%2$s</button>',
+					esc_attr( $list_id ),
+					esc_html__( 'Choose message by message', 'gather-grove-booking' )
+				);
+			}
+			echo '</div>';
+
+			foreach ( $channels as $channel => $channel_label ) {
+				$cell = $row['cells'][ $channel ];
+				echo '<div class="gg-notif-channels__col" role="cell" data-channel="' . esc_attr( $channel ) . '">';
+				printf(
+					'<label class="gg-notif-channels__switch"><input type="checkbox" class="gg-notif-channels__cat" data-category="%1$s" data-channel="%2$s" data-initial="%3$s"%4$s%5$s /><span class="gg-notif-channels__sr">%6$s</span></label>',
+					esc_attr( $category ),
+					esc_attr( $channel ),
+					$cell['on'] ? '1' : '0',
+					checked( $cell['on'], true, false ),
+					disabled( $cell['locked'], true, false ),
+					/* translators: 1: channel (Email / In your account), 2: category name */
+					esc_html( sprintf( __( '%1$s: %2$s', 'gather-grove-booking' ), $channel_label, (string) $row['label'] ) )
+				);
+				if ( '' !== $cell['note'] ) {
+					echo '<span class="gg-notif-channels__note">' . esc_html( $cell['note'] ) . '</span>';
+				}
+				echo '</div>';
+			}
+			echo '</div>';
+
+			if ( [] === $row['messages'] ) {
 				continue;
 			}
-			$group_meta = $groups[ $group_key ];
-			echo '<div class="gg-booking-notif-subgroup" data-group="' . esc_attr( $group_key ) . '">';
-			echo '<h4 style="margin:6px 0 8px;font-size:14px;color:var(--gg-color-text);">' . esc_html( (string) $group_meta['label'] ) . '</h4>';
-			echo '<div style="display:flex;flex-direction:column;gap:8px;">';
-			foreach ( $members as $type => $meta ) {
-				$is_enabled = array_key_exists( $type, $prefs ) ? $prefs[ $type ] : true;
-				?>
-				<label class="gg-booking-notif-row" style="display:flex;align-items:flex-start;gap:10px;padding:10px 14px;border:1px solid var(--gg-color-border);border-radius:6px;cursor:pointer;">
-					<input type="checkbox"
-						class="gg-booking-notif-toggle"
-						data-type="<?php echo esc_attr( $type ); ?>"
-						data-group="<?php echo esc_attr( $group_key ); ?>"
-						<?php checked( $is_enabled ); ?>>
-					<span style="flex:1;">
-						<span style="display:block;font-weight:600;color:var(--gg-color-text);"><?php echo esc_html( (string) $meta['label'] ); ?></span>
-						<span style="display:block;font-size:13px;color:var(--gg-color-text-muted);margin-top:2px;"><?php echo esc_html( (string) $meta['description'] ); ?></span>
-					</span>
-				</label>
-				<?php
+			echo '<div class="gg-notif-channels__messages" id="' . esc_attr( $list_id ) . '" role="rowgroup" hidden>';
+			foreach ( $row['messages'] as $message ) {
+				echo '<div class="gg-notif-channels__message" role="row" data-message="' . esc_attr( (string) $message['id'] ) . '">';
+				echo '<div class="gg-notif-channels__what" role="rowheader"><span class="gg-notif-channels__msg-label">' . esc_html( (string) $message['label'] ) . '</span>';
+				if ( '' !== (string) $message['essential'] ) {
+					echo '<span class="gg-notif-channels__always">' . esc_html( (string) $message['essential'] ) . '</span>';
+				}
+				echo '</div>';
+				foreach ( $channels as $channel => $channel_label ) {
+					$cell = $message['cells'][ $channel ];
+					echo '<div class="gg-notif-channels__col" role="cell" data-channel="' . esc_attr( $channel ) . '">';
+					printf(
+						'<label class="gg-notif-channels__switch"><input type="checkbox" class="gg-notif-channels__msg" data-category="%1$s" data-message="%2$s" data-channel="%3$s"%4$s%5$s /><span class="gg-notif-channels__sr">%6$s</span></label>',
+						esc_attr( $category ),
+						esc_attr( (string) $message['id'] ),
+						esc_attr( $channel ),
+						checked( $cell['on'], true, false ),
+						disabled( $cell['locked'], true, false ),
+						/* translators: 1: channel (Email / In your account), 2: message name */
+						esc_html( sprintf( __( '%1$s: %2$s', 'gather-grove-booking' ), $channel_label, (string) $message['label'] ) )
+					);
+					if ( '' !== $cell['note'] ) {
+						echo '<span class="gg-notif-channels__note">' . esc_html( $cell['note'] ) . '</span>';
+					}
+					echo '</div>';
+				}
+				echo '</div>';
 			}
 			echo '</div>';
-			echo '</div>';
 		}
-		echo '</div>';
-		echo '</details>';
+		echo '</div>'; // .gg-notif-channels__grid
 
-		echo '<div class="gg-booking-form-row" style="margin-top:20px;">';
-		echo '<button type="button" id="gg-booking-save-notif-prefs" class="gg-booking-btn gg-booking-btn--primary">'
+		echo '<div class="gg-booking-form-row gg-notif-channels__actions">';
+		echo '<button type="button" class="gg-booking-btn gg-booking-btn--primary gg-notif-channels__save">'
 			. esc_html__( 'Save preferences', 'gather-grove-booking' )
 			. '</button>';
-		echo '<span id="gg-booking-notif-prefs-feedback" style="margin-left:12px;font-size:14px;display:none;"></span>';
+		echo '<span class="gg-notif-channels__feedback" role="status" aria-live="polite"></span>';
 		echo '</div>';
 
 		echo '</div>'; // .gg-booking-notifications-form

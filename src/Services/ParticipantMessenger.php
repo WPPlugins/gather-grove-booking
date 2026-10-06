@@ -17,6 +17,8 @@ namespace GatherGrove\Booking\Services;
 defined( 'ABSPATH' ) || exit;
 
 use GatherGrove\Booking\Models\DbTables;
+use GatherGrove\Booking\Notifications\EmailNotification;
+use GatherGrove\Booking\Notifications\InstructorMessageEmail;
 use GatherGrove\Booking\Utilities\DateTimeHelper;
 use GatherGrove\Booking\Utilities\Logger;
 use GatherGrove\Booking\Utilities\MailAddress;
@@ -39,7 +41,6 @@ final class ParticipantMessenger {
 
 		$sessions_t = DbTables::sessions();
 		$bookings_t = DbTables::bookings();
-		$notif_t    = DbTables::notifications_log();
 
 		$session = $wpdb->get_row(
 			$wpdb->prepare(
@@ -87,19 +88,20 @@ final class ParticipantMessenger {
 			$session_date = '';
 		}
 
-		$studio_name = get_bloginfo( 'name' );
-		$from_header = 'From: ' . $studio_name . ' <' . get_bloginfo( 'admin_email' ) . '>';
-		$sent        = 0;
-		$failed      = 0;
-		$last_body   = '';
-		$now_mysql   = current_time( 'mysql', true );
+		$sent      = 0;
+		$failed    = 0;
+		$last_text = '';
 
+		// One email + one In-account row per recipient, through the normal
+		// send seam (rule 188): branded, throttled (MailThrottle paces a
+		// roster-sized burst), tagged `booking.instructor_message`, logged
+		// once, Demo Mode honoured. A guest with no account gets the email.
 		foreach ( $bookings as $booking ) {
 			$to_email = ! empty( $booking->user_email ) ? (string) $booking->user_email : (string) $booking->guest_email;
 			$to_name  = ! empty( $booking->display_name ) ? (string) $booking->display_name : (string) $booking->guest_name;
 
 			if ( '' === $to_email || ! is_email( $to_email ) ) {
-				$failed++;
+				++$failed;
 				continue;
 			}
 
@@ -111,69 +113,35 @@ final class ParticipantMessenger {
 				continue;
 			}
 
-			$body = sprintf(
-				/* translators: 1: client name, 2: message body, 3: class name, 4: session date, 5: studio name */
-				__(
-					"Hi %1\$s,\n\n%2\$s\n\n---\nThis message is regarding your booking for %3\$s on %4\$s.\n\n%5\$s",
-					'gather-grove-booking'
-				),
+			$mail = new InstructorMessageEmail(
+				$to_email,
 				$to_name,
+				! empty( $booking->user_id ) ? (int) $booking->user_id : null,
+				(int) $booking->id,
+				$subject,
 				$message,
 				(string) $session->class_name,
-				$session_date,
-				$studio_name
+				$session_date
 			);
 
-			// Demo Mode: skip the real send (GG-scoped) but treat as sent so the
-			// sender's "messaged N participants" flow still reads normally.
-			$sent_ok = DemoMode::should_block_gg_mail( [ 'to' => $to_email, 'subject' => $subject ] )
-				? true
-				: wp_mail( $to_email, $subject, $body, [ $from_header ] );
-
-			if ( $sent_ok ) {
-				$sent++;
-				$last_body = $body;
-				// NB: the columns here must match the real notifications_log
-				// schema (recipient_email / notification_type / related_* /
-				// channel / sent_at). The admin handler this was extracted
-				// from inserted a phantom booking_id/type/recipient/created_at
-				// shape, so its logging had silently no-op'd since it shipped.
-				$wpdb->insert(
-					$notif_t,
-					[
-						'recipient_email'   => $to_email,
-						'recipient_user_id' => ! empty( $booking->user_id ) ? (int) $booking->user_id : null,
-						'notification_type' => 'instructor_message',
-						'related_id'        => (int) $booking->id,
-						'related_type'      => 'booking',
-						'channel'           => 'email',
-						'status'            => 'sent',
-						'sent_at'           => $now_mysql,
-					],
-					[ '%s', '%d', '%s', '%d', '%s', '%s', '%s', '%s' ]
-				);
+			if ( $mail->send() ) {
+				++$sent;
+				$last_text = $mail->plain_text();
 			} else {
-				$failed++;
+				++$failed;
 			}
-
-			// Pace the blast: SendLayer's burst limits dropped sends when a
-			// roster's worth of mail went out back-to-back (2026-07-01
-			// free-plan incident). 150ms between sends caps a full 25-person
-			// roster at under 4s of added wall-time while smoothing the burst
-			// enough for per-second API limits. The real fix (queued blast
-			// through the planned GG mail throttle) supersedes this.
-			usleep( 150000 );
 		}
 
-		if ( $send_copy ) {
+		if ( $send_copy && '' !== $last_text ) {
 			$current_user = wp_get_current_user();
 			if ( $current_user && ! empty( $current_user->user_email )
 				&& ! DemoMode::should_block_gg_mail( [ 'to' => $current_user->user_email, 'subject' => '[Copy] ' . $subject ] ) ) {
 				wp_mail(
 					$current_user->user_email,
 					'[Copy] ' . $subject,
-					$last_body,
-					[ $from_header ]
+					$last_text,
+					// Plain text: the From line only, not the HTML content type.
+					array_values( array_filter( EmailNotification::sender_headers(), static fn( string $h ): bool => 0 === stripos( $h, 'From:' ) ) )
 				);
 			}
 		}

@@ -70,7 +70,8 @@ final class BirthdayInAppNotifier {
 
 			try {
 				$member_user_id = (int) ( $client->user_id ?? 0 );
-				if ( $member_user_id > 0 ) {
+				// The member's In-account choice (rule 188).
+				if ( $member_user_id > 0 && ClientChannels::allows( $client_id, 'birthday_greeting', ClientChannels::INBOX ) ) {
 					$inbox->add(
 						$member_user_id,
 						'client.birthday',

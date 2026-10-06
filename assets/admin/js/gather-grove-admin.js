@@ -1948,9 +1948,12 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 				this.textContent = 'Expiring...';
 
 				var formData = new FormData();
+				var quietEl = this.parentElement.querySelector( '.gg-booking-expire-quiet' );
+
 				formData.append( 'action',            'gather_grove_expire_client_package' );
 				formData.append( 'client_package_id', clientPackageId );
 				formData.append( 'nonce',             nonce );
+				formData.append( 'quiet',             quietEl && quietEl.checked ? '1' : '0' );
 
 				fetch( window.ajaxurl, { method: 'POST', body: formData, credentials: 'same-origin' } )
 				.then( function ( r ) { return r.json(); } )
@@ -4880,6 +4883,11 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 					'<label for="gg-booking-bal-reason">Reason / Note</label>' +
 					'<input type="text" id="gg-booking-bal-reason" maxlength="200" class="large-text" placeholder="e.g. Studio comp, refund credit, signup bonus">' +
 				'</div>' +
+				'<div class="gg-booking-modal-field gg-booking-quiet-field">' +
+					'<label><input type="checkbox" id="gg-booking-bal-quiet" value="1"> ' +
+						'Don\'t email the client <span class="gg-booking-muted">(a correction they don\'t need to hear about — nothing is sent to their email or their account)</span>' +
+					'</label>' +
+				'</div>' +
 				'<div class="gg-booking-bal-msg gg-booking-modal-message" hidden></div>' +
 			'</div>' +
 			'<div class="gg-booking-admin-modal__footer">' +
@@ -4924,12 +4932,14 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 		submitBtn.disabled    = true;
 		submitBtn.textContent = 'Saving…';
 
+		var quietEl = modalEl.querySelector( '#gg-booking-bal-quiet' );
 		var body = new URLSearchParams( {
 			action:    action,
 			nonce:     ctx.nonce,
 			client_id: ctx.clientId,
 			amount:    String( amount ),
 			reason:    reason,
+			quiet:     quietEl && quietEl.checked ? '1' : '0',
 		} );
 
 		fetch( ( window.gatherGroveAdmin && window.gatherGroveAdmin.ajaxUrl ) || ( window.ajaxurl || '/wp-admin/admin-ajax.php' ), {
@@ -5076,6 +5086,11 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 					'<label for="gg-booking-pkg-reason">Reason / Note (required)</label>' +
 					'<input type="text" id="gg-booking-pkg-reason" maxlength="200" class="large-text" placeholder="e.g. Comp for missed class, signup bonus, data correction">' +
 				'</div>' +
+				'<div class="gg-booking-modal-field gg-booking-quiet-field">' +
+					'<label><input type="checkbox" id="gg-booking-pkg-quiet" value="1"> ' +
+						'Don\'t email the client <span class="gg-booking-muted">(a correction they don\'t need to hear about — nothing is sent to their email or their account)</span>' +
+					'</label>' +
+				'</div>' +
 				'<div class="gg-booking-pkg-msg gg-booking-modal-message" hidden></div>' +
 			'</div>' +
 			'<div class="gg-booking-admin-modal__footer">' +
@@ -5126,12 +5141,14 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 		submitBtn.disabled    = true;
 		submitBtn.textContent = 'Saving…';
 
+		var quietEl = modalEl.querySelector( '#gg-booking-pkg-quiet' );
 		var body = new URLSearchParams( {
 			action:             'gather_grove_adjust_package_sessions',
 			nonce:              ctx.nonce,
 			client_package_id:  ctx.clientPackageId,
 			delta:              String( delta ),
 			reason:             reason,
+			quiet:              quietEl && quietEl.checked ? '1' : '0',
 		} );
 
 		fetch( ( window.gatherGroveAdmin && window.gatherGroveAdmin.ajaxUrl ) || ( window.ajaxurl || '/wp-admin/admin-ajax.php' ), {

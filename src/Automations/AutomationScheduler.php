@@ -24,6 +24,7 @@ use DateTimeImmutable;
 use DateTimeInterface;
 use DateTimeZone;
 use GatherGrove\Booking\Models\Automation;
+use GatherGrove\Booking\Services\ClientChannels;
 use GatherGrove\Booking\Services\MarketingConsent;
 use GatherGrove\Booking\Utilities\Logger;
 
@@ -62,10 +63,12 @@ final class AutomationScheduler {
 		// A client who unsubscribed from marketing is never queued for it
 		// (rule 180, G5) — the dispatcher re-checks at send time too, for
 		// anyone who unsubscribes after this. Operational types never ask.
+		// The unsubscribe is about EMAIL (rule 188): a client who keeps News
+		// & offers In-account is still queued, for that copy alone.
 		$client_id = isset( $args['client_id'] ) ? (int) $args['client_id'] : 0;
 		if ( $client_id > 0 && AutomationType::is_marketing( $type ) ) {
 			$opted_out = MarketingConsent::skip_reason_for_client( $client_id );
-			if ( null !== $opted_out ) {
+			if ( null !== $opted_out && ! ( ClientChannels::mirrors_to_inbox( $type ) && ClientChannels::allows( $client_id, $type, ClientChannels::INBOX ) ) ) {
 				Logger::info( 'AutomationScheduler: marketing not queued — client opted out', [
 					'type'      => $type,
 					'client_id' => $client_id,

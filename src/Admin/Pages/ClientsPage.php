@@ -431,8 +431,14 @@ final class ClientsPage {
 			wp_send_json_error( [ 'message' => $result['message'] ?? '' ], 400 );
 		}
 
-		// Rule 187: the client is told their credit changed (one email).
-		\GatherGrove\Booking\Services\AccountNotice::credit_adjusted( $client_id, $direction, $amount, (float) $result['balance'], $reason );
+		// Rule 187: the client is told their credit changed (one email) —
+		// unless staff ticked "Don't email the client" (rule 188): then
+		// nothing at all, and the silence is logged.
+		if ( \GatherGrove\Booking\Services\AccountNotice::quiet_requested( $_POST ) ) {
+			\GatherGrove\Booking\Services\AccountNotice::staff_silenced( \GatherGrove\Booking\Services\AccountNotice::CREDIT, $client_id, (int) $result['transaction_id'], 'transaction' );
+		} else {
+			\GatherGrove\Booking\Services\AccountNotice::credit_adjusted( $client_id, $direction, $amount, (float) $result['balance'], $reason );
+		}
 
 		$currency = (string) SettingsManager::get( 'general.currency', 'USD' );
 
@@ -500,18 +506,23 @@ final class ClientsPage {
 			wp_send_json_error( [ 'message' => __( 'Could not grant session credits.', 'gather-grove-booking' ) ], 400 );
 		}
 
-		// Rule 187: the client is told credits were added (one email).
+		// Rule 187: the client is told credits were added (one email) —
+		// unless staff ticked "Don't email the client" (rule 188).
 		$type_term = get_term( $class_type_id );
-		\GatherGrove\Booking\Services\AccountNotice::sessions_adjusted(
-			$client_id,
-			'granted',
-			[
-				'name'       => $type_term instanceof \WP_Term ? html_entity_decode( (string) $type_term->name, ENT_QUOTES ) : '',
-				'count'      => $count,
-				'expires'    => '' !== $expires_raw ? $expires_raw : '',
-				'related_id' => $lot_id,
-			]
-		);
+		if ( \GatherGrove\Booking\Services\AccountNotice::quiet_requested( $_POST ) ) {
+			\GatherGrove\Booking\Services\AccountNotice::staff_silenced( \GatherGrove\Booking\Services\AccountNotice::SESSIONS, $client_id, $lot_id, 'session_credit' );
+		} else {
+			\GatherGrove\Booking\Services\AccountNotice::sessions_adjusted(
+				$client_id,
+				'granted',
+				[
+					'name'       => $type_term instanceof \WP_Term ? html_entity_decode( (string) $type_term->name, ENT_QUOTES ) : '',
+					'count'      => $count,
+					'expires'    => '' !== $expires_raw ? $expires_raw : '',
+					'related_id' => $lot_id,
+				]
+			);
+		}
 
 		wp_send_json_success( [
 			'message' => __( 'Session credits granted.', 'gather-grove-booking' ),
@@ -2204,6 +2215,10 @@ final class ClientsPage {
 					<?php esc_html_e( 'Expires (optional)', 'gather-grove-booking' ); ?><br />
 					<input type="date" name="expires_at" />
 				</label>
+				<label class="gg-booking-quiet-field">
+					<input type="checkbox" name="quiet" value="1" />
+					<?php esc_html_e( "Don't email the client", 'gather-grove-booking' ); ?>
+				</label>
 				<button type="submit" class="button button-primary gg-booking-session-credit-grant-btn">
 					<?php esc_html_e( 'Grant credits', 'gather-grove-booking' ); ?>
 				</button>
@@ -2534,6 +2549,11 @@ final class ClientsPage {
 					esc_attr( (string) $pkg->id ),
 					esc_attr( $pkg_action_nonce ),
 					esc_html__( 'Expire', 'gather-grove-booking' )
+				);
+				// Rule 188: staff may close a pack without telling the client.
+				$actions .= sprintf(
+					'<label class="gg-booking-expire-quiet-label"><input type="checkbox" class="gg-booking-expire-quiet" value="1" /> %s</label>',
+					esc_html__( "Don't email the client", 'gather-grove-booking' )
 				);
 			}
 			if ( '' === $actions ) {
@@ -3156,7 +3176,11 @@ final class ClientsPage {
 
 		// Rule 187: the client is told the pack was closed (one email). Not
 		// for one that had already ended.
-		if ( $before && in_array( (string) $before->status, [ 'active', 'pending', 'exhausted', 'paused' ], true ) ) {
+		if ( $before && in_array( (string) $before->status, [ 'active', 'pending', 'exhausted', 'paused' ], true )
+			&& \GatherGrove\Booking\Services\AccountNotice::quiet_requested( $_POST ) ) {
+			// "Don't email the client" (rule 188): nothing sent, logged.
+			\GatherGrove\Booking\Services\AccountNotice::staff_silenced( \GatherGrove\Booking\Services\AccountNotice::SESSIONS, (int) $before->client_id, $client_package_id, 'client_package' );
+		} elseif ( $before && in_array( (string) $before->status, [ 'active', 'pending', 'exhausted', 'paused' ], true ) ) {
 			\GatherGrove\Booking\Services\AccountNotice::sessions_adjusted(
 				(int) $before->client_id,
 				'expired',
@@ -3809,81 +3833,77 @@ final class ClientsPage {
 	}
 
 	/**
-	 * Read-only summary of the client's automation notification prefs.
-	 *
-	 * Editing happens client-side via the REST endpoint
-	 * `POST /gather-grove/v1/profile/notification-prefs` — admins can
-	 * see at a glance whether a client has customized their preferences,
-	 * which marketing-class types they have disabled, and their global
-	 * marketing opt-in status.
+	 * Read-only summary of the client's notification channels (rule 188):
+	 * per category, whether they get it by Email and In their account, and
+	 * any message they set differently. Clients edit these on their account
+	 * page (POST /gather-grove/v1/profile/notification-prefs).
 	 *
 	 * @param object|null $client_record
 	 */
 	private function render_client_notification_prefs_summary( $client_record ): void {
-		$opt_in = $client_record ? (int) ( $client_record->marketing_opt_in ?? 0 ) === 1 : true;
-		$prefs  = [];
-		$raw    = $client_record ? (string) ( $client_record->notification_prefs ?? '' ) : '';
-		if ( '' !== $raw ) {
-			$decoded = json_decode( $raw, true );
-			if ( is_array( $decoded ) ) {
-				foreach ( $decoded as $k => $v ) {
-					$prefs[ (string) $k ] = (bool) $v;
-				}
-			}
-		}
-
-		$disabled = [];
-		foreach ( \GatherGrove\Booking\Automations\AutomationType::all() as $type => $meta ) {
-			if ( 'client' !== $meta['audience'] ) {
-				continue;
-			}
-			if ( $meta['force_send'] ) {
-				continue;
-			}
-			if ( array_key_exists( $type, $prefs ) && false === $prefs[ $type ] ) {
-				$disabled[] = (string) $meta['label'];
-			}
-		}
+		$client_id = $client_record ? (int) ( $client_record->id ?? 0 ) : 0;
+		$view      = \GatherGrove\Booking\Services\ClientChannels::view( $client_id );
+		$channels  = $view['channels'];
 
 		Ui::card_open( __( 'Notification Preferences', 'gather-grove-booking' ), '', '', 'gg-booking-form-card' );
 		?>
-		<table class="form-table">
-			<tr>
-				<th><?php esc_html_e( 'Marketing Opt-In', 'gather-grove-booking' ); ?></th>
-				<td>
-					<?php
-					if ( $opt_in ) {
-						Ui::badge( __( 'Subscribed', 'gather-grove-booking' ), 'success' );
-					} else {
-						Ui::badge( __( 'Opted out', 'gather-grove-booking' ), 'error' );
-					}
-					?>
-					<p class="description">
-						<?php esc_html_e( 'When opted out, every marketing-class automation skips this client. Operational notifications (booking changes, package expiry, membership renewal) still send.', 'gather-grove-booking' ); ?>
-					</p>
-				</td>
-			</tr>
-			<tr>
-				<th><?php esc_html_e( 'Custom Per-Type Settings', 'gather-grove-booking' ); ?></th>
-				<td>
-					<?php if ( empty( $disabled ) ) : ?>
-						<?php Ui::muted( __( 'Using defaults.', 'gather-grove-booking' ) ); ?>
-					<?php else : ?>
-						<p class="gg-booking-list__lead">
-							<?php esc_html_e( 'Disabled by client:', 'gather-grove-booking' ); ?>
-						</p>
-						<ul class="gg-booking-list">
-							<?php foreach ( $disabled as $label ) : ?>
-								<li><?php echo esc_html( $label ); ?></li>
-							<?php endforeach; ?>
-						</ul>
-					<?php endif; ?>
-					<p class="description">
-						<?php esc_html_e( 'Clients edit these via their account dashboard. To change them as an admin, use the REST endpoint /gather-grove/v1/profile/notification-prefs while logged in as the client, or update gg_clients.notification_prefs directly.', 'gather-grove-booking' ); ?>
-					</p>
-				</td>
-			</tr>
+		<table class="widefat striped gg-booking-client-channels-summary">
+			<thead>
+				<tr>
+					<th scope="col"><?php esc_html_e( 'Category', 'gather-grove-booking' ); ?></th>
+					<?php foreach ( $channels as $label ) : ?>
+						<th scope="col"><?php echo esc_html( $label ); ?></th>
+					<?php endforeach; ?>
+					<th scope="col"><?php esc_html_e( 'Set differently', 'gather-grove-booking' ); ?></th>
+				</tr>
+			</thead>
+			<tbody>
+				<?php foreach ( $view['categories'] as $row ) : ?>
+					<tr>
+						<th scope="row"><?php echo esc_html( (string) $row['label'] ); ?></th>
+						<?php foreach ( array_keys( $channels ) as $channel ) : ?>
+							<td>
+								<?php
+								$cell = $row['cells'][ $channel ];
+								Ui::badge( $cell['on'] ? __( 'On', 'gather-grove-booking' ) : __( 'Off', 'gather-grove-booking' ), $cell['on'] ? 'success' : 'neutral' );
+								if ( $cell['locked'] ) {
+									echo ' ';
+									Ui::muted( __( '(locked by the studio)', 'gather-grove-booking' ) );
+								}
+								?>
+							</td>
+						<?php endforeach; ?>
+						<td>
+							<?php
+							$differs = [];
+							foreach ( $row['messages'] as $message ) {
+								foreach ( array_keys( $channels ) as $channel ) {
+									$cell = $message['cells'][ $channel ];
+									if ( ! $cell['locked'] && $cell['on'] !== $row['cells'][ $channel ]['on'] ) {
+										$differs[] = sprintf(
+											/* translators: 1: message name, 2: channel name, 3: On or Off */
+											__( '%1$s — %2$s %3$s', 'gather-grove-booking' ),
+											(string) $message['label'],
+											$channels[ $channel ],
+											$cell['on'] ? __( 'on', 'gather-grove-booking' ) : __( 'off', 'gather-grove-booking' )
+										);
+									}
+								}
+							}
+							if ( [] === $differs ) {
+								echo '—';
+							} else {
+								echo esc_html( implode( '; ', $differs ) );
+							}
+							?>
+						</td>
+					</tr>
+				<?php endforeach; ?>
+			</tbody>
 		</table>
+		<p class="description">
+			<?php esc_html_e( 'News & offers by email is the client\'s marketing sign-up. Receipts, confirmations and sign-in links are always emailed. Clients change these on their account page.', 'gather-grove-booking' ); ?>
+		</p>
 		<?php
 		Ui::card_close();
 	}

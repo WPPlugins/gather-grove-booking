@@ -11,6 +11,7 @@ defined( 'ABSPATH' ) || exit;
 
 use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\Models\Automation;
+use GatherGrove\Booking\Services\ClientChannels;
 use GatherGrove\Booking\Services\MarketingConsent;
 use GatherGrove\Booking\Utilities\Logger;
 
@@ -36,8 +37,13 @@ use GatherGrove\Booking\Utilities\Logger;
  *      carries, and Pulse's, both land there). Re-checked on the ACTUAL
  *      recipient once it is known (step 6's gate). Skipped for operational
  *      types.
- *   5. Per-client preferences — gg_clients.notification_prefs.{type}
- *      defaults to true. force_send=true types bypass this layer.
+ *   5. Per-client preferences — ClientChannels::decide() (rule 188): the
+ *      row goes ahead while EITHER channel (Email, In-account) may carry
+ *      it, and is skipped `client_preference_off` only when neither may.
+ *      Step 4's opt-out is about EMAIL: an unsubscribed client whose News &
+ *      offers In-account cell is on still gets the In-account copy (the
+ *      skip reason stays `opted_out` / `marketing_opt_out` when it is off
+ *      too). Essential types (force_send among them) always email.
  *   6. Suite frequency limit (1.206.0, rule 176) — MARKETING types only,
  *      once the recipient is known (inside the sender, before render):
  *      MessageRegistry::marketing_allowed(). A "no" defers the row one day
@@ -217,6 +223,9 @@ final class AutomationDispatcher {
 			$gate = $this->client_gate( (int) $row->client_id, $type );
 			if ( null !== $gate ) {
 				Automation::mark_skipped( $id, $gate );
+				if ( 'client_not_found' !== $gate ) {
+					$this->report_skipped( $row, $type, null );
+				}
 				return 'skipped';
 			}
 		}
@@ -250,11 +259,23 @@ final class AutomationDispatcher {
 				// (rule 180, G5). Skipped for good, never deferred.
 				$opted_out = MarketingConsent::skip_reason_for_recipient( $recipient, $context['user_id'] > 0 ? $context['user_id'] : null );
 				if ( null !== $opted_out ) {
+					// Unsubscribed from EMAIL (rule 188): the In-account copy
+					// may still go, when the client keeps it on.
+					if ( $this->inbox_allowed( $row, $type ) ) {
+						$sender->without_channel( ClientChannels::EMAIL, ClientChannels::REASON_NO_CONSENT );
+						return null;
+					}
+					$this->report_skipped( $row, $type, ClientChannels::REASON_NO_CONSENT );
 					return [
 						'ok'      => false,
 						'skipped' => true,
 						'reason'  => $opted_out,
 					];
+				}
+				// The weekly limit is about email — an In-account-only send
+				// never asks.
+				if ( ! $this->email_allowed( $row, $type ) ) {
+					return null;
 				}
 				if ( '' === $recipient || MessageHandshake::marketing_allowed( $recipient, $type, $context ) ) {
 					return null;
@@ -291,7 +312,7 @@ final class AutomationDispatcher {
 
 		if ( $result['ok'] ) {
 			Automation::mark_sent( $id );
-			if ( $is_marketing && '' !== $recipient ) {
+			if ( $is_marketing && '' !== $recipient && ! empty( $result['email_sent'] ) ) {
 				MessageHandshake::report_sent( $recipient, $type, $context );
 			}
 			return 'sent';
@@ -316,6 +337,7 @@ final class AutomationDispatcher {
 
 		if ( false === $first_ts || $first_ts <= $now - self::FREQUENCY_MAX_AGE_SECONDS ) {
 			Automation::mark_skipped( $id, MessageHandshake::REASON_FREQUENCY_CAP );
+			$this->report_skipped( $row, (string) $row->automation_type, MessageHandshake::REASON_FREQUENCY_CAP );
 			return 'skipped';
 		}
 
@@ -351,6 +373,7 @@ final class AutomationDispatcher {
 
 		if ( false === $first_ts || $first_ts <= $now - self::PAUSE_MAX_AGE_SECONDS ) {
 			Automation::mark_skipped( $id, MessageHandshake::REASON_PAUSED_TOO_LONG );
+			$this->report_skipped( $row, (string) $row->automation_type, MessageHandshake::REASON_PAUSED_TOO_LONG );
 			return 'skipped';
 		}
 
@@ -443,17 +466,15 @@ final class AutomationDispatcher {
 	}
 
 	/**
-	 * Returns null when the client passes the marketing/preference gates,
-	 * or a string reason when the row should be skipped.
+	 * Returns null when the row may go on at least one channel, or a string
+	 * reason when it should be skipped (rule 188).
 	 */
 	private function client_gate( int $client_id, string $type ): ?string {
 		global $wpdb;
 
-		$client = $wpdb->get_row(
+		$client = $wpdb->get_var(
 			$wpdb->prepare(
-				"SELECT user_id, marketing_opt_in, notification_prefs
-				 FROM %i
-				 WHERE id = %d",
+				'SELECT id FROM %i WHERE id = %d',
 				DbTables::clients(),
 				$client_id
 			)
@@ -463,45 +484,74 @@ final class AutomationDispatcher {
 			return 'client_not_found';
 		}
 
-		$is_marketing = AutomationType::is_marketing( $type );
-
-		// Core's consent (rule 180, G5): an unsubscribe from Booking's link
-		// or from Pulse is one fact. Asked first, so an unsubscribed member
-		// reads `opted_out`. Marketing only — never operational.
-		if ( $is_marketing && MarketingConsent::user_opted_out( (int) ( $client->user_id ?? 0 ) ) ) {
-			return MarketingConsent::REASON_OPTED_OUT;
+		$channels = ClientChannels::decide( $client_id, $type );
+		$inbox    = $channels[ ClientChannels::INBOX ] && ClientChannels::mirrors_to_inbox( $type );
+		if ( $channels[ ClientChannels::EMAIL ] || $inbox ) {
+			return null;
 		}
 
-		if ( $is_marketing && (int) ( $client->marketing_opt_in ?? 0 ) !== 1 ) {
-			return MarketingConsent::REASON_FLAG_OFF;
-		}
-
-		if ( ! AutomationType::force_send( $type ) ) {
-			$prefs = $this->decode_prefs( $client->notification_prefs ?? null );
-			// Default to true: missing keys mean "use default".
-			if ( array_key_exists( $type, $prefs ) && false === (bool) $prefs[ $type ] ) {
-				return 'client_preference_off';
+		// Neither channel. For marketing, say WHY the email may not go —
+		// core's consent first (rule 180, G5), then Booking's flag.
+		if ( AutomationType::is_marketing( $type ) ) {
+			$why = MarketingConsent::skip_reason_for_client( $client_id );
+			if ( null !== $why ) {
+				return $why;
 			}
 		}
 
-		return null;
+		return ClientChannels::REASON_PREFS_OFF;
 	}
 
 	/**
-	 * @return array<string, bool>
+	 * A client's queued message that went out on NO channel (rule 189):
+	 * one skipped report per channel, for the suite's message log.
+	 *
+	 * `$why` overrides the email's reason (consent, frequency cap, paused);
+	 * null = ask ClientChannels, which also says why the In-account copy
+	 * was off. A channel the client allows but the row never reached
+	 * (a frequency cap holds both) carries `$why` too.
 	 */
-	private function decode_prefs( mixed $raw ): array {
-		if ( ! is_string( $raw ) || '' === $raw ) {
-			return [];
+	private function report_skipped( object $row, string $type, ?string $why ): void {
+		$client_id = (int) ( $row->client_id ?? 0 );
+		if ( $client_id <= 0 || 'client' !== AutomationType::audience( $type ) || ! MessageHandshake::delivery_listened() ) {
+			return;
 		}
-		$decoded = json_decode( $raw, true );
-		if ( ! is_array( $decoded ) ) {
-			return [];
+		$reasons = ClientChannels::decide_with_reasons( $client_id, $type );
+		$out     = [
+			ClientChannels::EMAIL => null !== $why ? $why : (string) ( $reasons[ ClientChannels::EMAIL ] ?? ClientChannels::REASON_PREFS_OFF ),
+		];
+		if ( ClientChannels::mirrors_to_inbox( $type ) ) {
+			$inbox = $reasons[ ClientChannels::INBOX ] ?? null;
+			if ( null === $inbox && null !== $why ) {
+				$inbox = $why;
+			}
+			if ( null !== $inbox && 'not_a_channel' !== $inbox ) {
+				$out[ ClientChannels::INBOX ] = $inbox;
+			}
 		}
-		$out = [];
-		foreach ( $decoded as $k => $v ) {
-			$out[ (string) $k ] = (bool) $v;
-		}
-		return $out;
+		$rel = (int) ( $row->related_id ?? 0 );
+		MessageHandshake::report_skipped_for_client(
+			$type,
+			$client_id,
+			$out,
+			$rel > 0 && '' !== (string) ( $row->related_type ?? '' ) ? $row->related_type . ':' . $rel : 'automation:' . (int) $row->id
+		);
+	}
+
+	/**
+	 * Whether this row's client keeps the In-account copy of `$type`.
+	 */
+	private function inbox_allowed( object $row, string $type ): bool {
+		return ! empty( $row->client_id )
+			&& ClientChannels::mirrors_to_inbox( $type )
+			&& ClientChannels::allows( (int) $row->client_id, $type, ClientChannels::INBOX );
+	}
+
+	/**
+	 * Whether this row's client may be emailed `$type` (true for a row with
+	 * no client — the recipient check decides those).
+	 */
+	private function email_allowed( object $row, string $type ): bool {
+		return empty( $row->client_id ) || ClientChannels::allows( (int) $row->client_id, $type, ClientChannels::EMAIL );
 	}
 }
