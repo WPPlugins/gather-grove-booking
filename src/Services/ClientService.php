@@ -1489,20 +1489,57 @@ final class ClientService {
 	 * a child the site would otherwise bill to their household payer: no
 	 * charge lands on an account whose owner is not there to agree to it.
 	 * Buying for someone else in your household, the resolver decides.
+	 *
+	 * 🔑 **A co-parent pays for what they start (1.240.1, Booking rule 192).**
+	 * When the resolver names the household payer but the buyer is a
+	 * household MANAGER acting for a member they manage, the manager pays,
+	 * from their own Stripe customer. Before 1.240.1 the manager's card went
+	 * onto the household payer's customer, untagged, as that customer's
+	 * default — one person's card on another person's customer, which rule
+	 * 192 forbids, and a charge on the account of someone who was not there
+	 * to agree to it (spec §4.1). The membership still belongs to the
+	 * member (rule 41); only who pays changes.
 	 */
 	public static function checkout_membership_payer( int $buyer_client_id, int $subject_client_id ): int {
 		if ( $subject_client_id <= 0 || $subject_client_id === $buyer_client_id ) {
 			return $buyer_client_id;
 		}
 
-		return self::membership_payer_client_id( $subject_client_id );
+		$resolved = self::membership_payer_client_id( $subject_client_id );
+
+		if ( $resolved > 0
+			&& $resolved !== $buyer_client_id
+			&& $resolved !== $subject_client_id
+			&& self::is_coparent_of( $buyer_client_id, $subject_client_id )
+		) {
+			return $buyer_client_id;
+		}
+
+		return $resolved;
+	}
+
+	/**
+	 * Is `$manager_client_id` a co-parent of `$member_client_id` — a
+	 * designated household manager (Co-Parent Flow, 1.121.0) of the member's
+	 * household who may act for them (`can_manage()`)? Never true of the
+	 * household payer or of the member themselves.
+	 */
+	public static function is_coparent_of( int $manager_client_id, int $member_client_id ): bool {
+		if ( $manager_client_id <= 0 || $member_client_id <= 0 || $manager_client_id === $member_client_id ) {
+			return false;
+		}
+
+		return self::is_household_manager( $manager_client_id )
+			&& self::can_manage( $manager_client_id, $member_client_id );
 	}
 
 	/**
 	 * May `$payer_client_id` be recorded as the payer of a membership held by
-	 * `$member_client_id`? Only the member themselves or their household
-	 * payer (spec §4.1) — the guard `purchase_membership()` applies to an
-	 * explicit payer, so no caller can bill a third person's customer.
+	 * `$member_client_id`? The member themselves, their household payer
+	 * (spec §4.1), or — from 1.240.1 — a co-parent who manages them and is
+	 * paying for it from their own account (`is_coparent_of()`). The guard
+	 * `purchase_membership()` applies to an explicit payer, so no caller can
+	 * bill a third person's customer.
 	 */
 	public static function may_pay_for_membership( int $payer_client_id, int $member_client_id ): bool {
 		if ( $payer_client_id <= 0 || $member_client_id <= 0 ) {
@@ -1510,7 +1547,8 @@ final class ClientService {
 		}
 
 		return $payer_client_id === $member_client_id
-			|| $payer_client_id === self::household_payer_client_id( $member_client_id );
+			|| $payer_client_id === self::household_payer_client_id( $member_client_id )
+			|| self::is_coparent_of( $payer_client_id, $member_client_id );
 	}
 
 	/**
@@ -1543,8 +1581,10 @@ final class ClientService {
 	 * is the graduated dependent: the parent whose customer is charged now
 	 * passes, and the member, who is not charged, does not.
 	 *
-	 * A household manager is never the payer, so is never let through
-	 * (Co-Parent Flow, Rob 2026-08-16).
+	 * A household manager is not the payer of the household's memberships
+	 * (Co-Parent Flow, Rob 2026-08-16), so is not let through — except for a
+	 * membership they started and pay for from their own account (1.240.1,
+	 * rule 192), whose row records them as its payer.
 	 */
 	public static function pays_for_membership( int $actor_client_id, object $cp ): bool {
 		return $actor_client_id > 0 && self::membership_payer_of( $cp ) === $actor_client_id;
