@@ -58,6 +58,9 @@ use GatherGrove\Booking\Models\DbTables;
  *                            installment); `context.product_type` splits them
  *                            and `context.previous_status` marks the first
  *                            failure apart from Stripe's retries
+ *   - `payment.payer_changed` — a membership's billing moved to another
+ *                            person's account (re-home, 1.241.0); about the
+ *                            new payer
  *   - `payment.invoiced`, `payment.fell_overdue`, `payment.late_fee_charged`
  *                          — tuition billing (1.236.0): a membership invoice
  *                            finalized, went unpaid past its due date (once),
@@ -420,6 +423,34 @@ final class ActivityEmitter {
 	public static function payment_late_fee_charged( int $member_id, int $product_id, array $context ): void {
 		self::emit(
 			'payment.late_fee_charged',
+			$member_id,
+			[ 'type' => 'product', 'id' => $product_id ],
+			array_merge( [ 'product_type' => 'membership' ], $context )
+		);
+	}
+
+	/**
+	 * Emits `payment.payer_changed` once per completed membership re-home
+	 * (docs/household-payer-billing-spec.md §7.6, decided Q12; Booking
+	 * 1.241.0): who pays for a membership moved to another person's account.
+	 * It is about the NEW payer — `member_id` is their WP user, so Pulse's
+	 * household billing view follows the money at once instead of at the
+	 * next invoice. `context.member_client_id` names the member, who keeps
+	 * the membership (rule 41).
+	 *
+	 * Not a lapse and not a purchase: no `membership.*` / `product.*` kind
+	 * fires for a re-home.
+	 *
+	 * @param int                  $member_id  The new payer's WP user id.
+	 * @param int                  $product_id The package post id.
+	 * @param array<string, mixed> $context    { client_package_id,
+	 *        member_client_id, payer_user_id, from_payer_user_id,
+	 *        to_payer_user_id, from_payer_client_id, to_payer_client_id,
+	 *        next_due_at, reason, rehome_id }.
+	 */
+	public static function payment_payer_changed( int $member_id, int $product_id, array $context ): void {
+		self::emit(
+			'payment.payer_changed',
 			$member_id,
 			[ 'type' => 'product', 'id' => $product_id ],
 			array_merge( [ 'product_type' => 'membership' ], $context )

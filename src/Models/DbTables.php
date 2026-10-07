@@ -216,6 +216,14 @@ final class DbTables {
 		return self::resolve( 'course_claims' );
 	}
 
+	/**
+	 * The membership re-home journal (docs/household-payer-billing-spec.md
+	 * §5.9; Services\RehomeJournal). Never deleted.
+	 */
+	public static function billing_rehomes(): string {
+		return self::resolve( 'billing_rehomes' );
+	}
+
 	public static function is_renamed(): bool {
 		return '1' === (string) get_option( self::RENAME_MIGRATION_FLAG, '' );
 	}
@@ -259,6 +267,7 @@ final class DbTables {
 			'closure_items'      => self::closure_items(),
 			'service_providers'  => self::service_providers(),
 			'course_claims'      => self::course_claims(),
+			'billing_rehomes'    => self::billing_rehomes(),
 		);
 	}
 

@@ -110,6 +110,10 @@ final class Menu {
 			[ DashboardShellPage::class, 'render' ]
 		);
 
+		// Reports (0.76.0, ADR 0018 point 5) — right after Dashboard, and only
+		// when a module declares report_sections and the viewer may open it.
+		\GatherGrove\Core\Reports\Hub::add_to_parent( $registry, $add_submenu, $can );
+
 		// Integrations — one tile per registered module (§8 item 4).
 		$add_submenu(
 			self::PARENT_SLUG,

@@ -67,7 +67,7 @@ final class DashboardPage {
 				<?php
 				Ui::stat( __( "Today's Sessions", 'gather-grove-booking' ), (string) $stats['todays_sessions'], '', admin_url( 'admin.php?page=gg-booking-sessions' ) );
 				Ui::stat( __( "Today's Bookings", 'gather-grove-booking' ), (string) $stats['todays_bookings'], '', admin_url( 'admin.php?page=gg-booking-bookings' ) );
-				Ui::stat( __( "This Week's Revenue", 'gather-grove-booking' ), CurrencyHelper::format( $stats['weekly_revenue'], $currency ), '', admin_url( 'admin.php?page=gg-booking-reports' ) );
+				Ui::stat( __( "This Week's Revenue", 'gather-grove-booking' ), CurrencyHelper::format( $stats['weekly_revenue'], $currency ), '', \GatherGrove\Booking\Reports\HubBridge::url( 'money', [ 'range' => 'week' ] ) );
 				Ui::stat( __( 'Active Clients (30d)', 'gather-grove-booking' ), (string) $stats['active_clients'], '', admin_url( 'admin.php?page=gg-booking-clients' ) );
 				?>
 			</div>

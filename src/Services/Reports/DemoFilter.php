@@ -31,6 +31,35 @@ defined( 'ABSPATH' ) || exit;
 final class DemoFilter {
 
 	/**
+	 * The answer while a Reports hub section runs: its Query's
+	 * `include_demo` (core asked `gather_grove/reports/include_demo`, which
+	 * Booking answers with include_demo() below). Null outside a section.
+	 *
+	 * @var bool|null
+	 */
+	private static ?bool $scoped = null;
+
+	/**
+	 * Run a report section's data callback with the include-demo answer its
+	 * Query was built with, so a lazily loaded section (a REST request that
+	 * carries no `gg_demo_data`) counts the same rows as the page around it.
+	 *
+	 * @template T
+	 * @param bool            $include Whether demo rows count.
+	 * @param callable(): T   $run     The callback.
+	 * @return T
+	 */
+	public static function scoped( bool $include, callable $run ) {
+		$previous     = self::$scoped;
+		self::$scoped = $include;
+		try {
+			return $run();
+		} finally {
+			self::$scoped = $previous;
+		}
+	}
+
+	/**
 	 * Whether demo-flagged rows should be INCLUDED in reporting.
 	 *
 	 * Default false (exclude). True when an authorised viewer has flipped the
@@ -38,6 +67,10 @@ final class DemoFilter {
 	 * setting can force either outcome.
 	 */
 	public static function include_demo(): bool {
+		if ( null !== self::$scoped ) {
+			return self::$scoped;
+		}
+
 		$enabled = false;
 
 		// Read-only reporting view; no state mutation, so no nonce needed.

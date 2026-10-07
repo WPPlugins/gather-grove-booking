@@ -4,7 +4,7 @@ Tags: class booking, yoga, studio, appointments, elementor
 Requires at least: 6.9
 Tested up to: 7.1
 Requires PHP: 8.2
-Stable tag: 1.240.1
+Stable tag: 1.242.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -145,6 +145,18 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 6. Settings — currency, timezone, formats and page URLs, plus the Booking, Notifications, Brand, Email, Payments and Integrations tabs.
 
 == Changelog ==
+
+= 1.242.0 =
+* New: the Overview opens on one headline row (revenue, bookings, active clients, active memberships, class fill rate) and the revenue trend for the range you pick.
+* Changed: "This week", "This month", "This quarter" and "This year" now compare with the same days of the previous period: on October 7, "This month" compares October 1–7 with September 1–7, and says "vs September". "Last month", "Last quarter" and "Last year" compare with the whole period before.
+* Changed: when other Gather Grove plugins are active, Booking → Reports opens Gather Grove → Reports, where their reports join yours.
+* Changed: the Email Export is now Reports → Marketing → Email lists. Pick a segment and export the CSV.
+* Changed: in Reports, Transactions now lists the client first (a link to them) and still has a Refund button on refundable rows; Instructors can be filtered to one instructor.
+
+= 1.241.0 =
+* New (developers): `wp gather-grove billing rehome --household=<id>` or `--membership=<id>` moves a running membership's billing to another account, usually a child's membership onto the household payer. It previews the exact plan and changes nothing unless you add `--yes`. The member keeps the membership, its due day, price, discount, trial, pending late fees and paid-ahead credit; nothing is charged before the next due date, and no "membership ended" email goes out. A membership with an open invoice, or on automatic payments when the payer has no card of their own yet, is queued and moves by itself once that is sorted. `--status` shows every move, `--resume` finishes one that was interrupted.
+* New (developers): a gifted membership can be moved to the giver's own account with `--reason=gift`; the giver's card is then removed from the recipient's account.
+* New: Pulse and other plugins hear `payment.payer_changed` when a membership's billing moves.
 
 = 1.240.1 =
 * Security: when a co-parent signed a child up for a membership, their card was saved on the paying parent's account, where the paying parent could use it. A co-parent now pays for a membership they start from their own account, with their own card, and gets its invoices, receipts and reminders. Studios using co-parents should run `wp gather-grove billing cards --list`, then `--tag --yes`.
@@ -343,21 +355,6 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 * New: Gather Grove Pulse can now show what a class promotion achieved. Booking tells Pulse who signed up since the promotion started — including dependents and guest seats, cancellations and moves — and how much they paid after refunds, so Pulse can count sign-ups and revenue from its emails and early-bird code. The class editor's Promote box and the Classes list show the results.
 * New: when you pause marketing email in Pulse, Booking's own marketing automations (win-backs, follow-ups and so on) wait too — up to 7 days, then they are skipped. Class reminders, receipts and other operational email are never held.
 * New: Pulse can move a promotion's early-bird code expiry when the class dates move.
-
-= 1.207.0 =
-* New: works with Gather Grove Pulse's "Promote this". The class editor has a Promote box and the Classes list a Promote link: Pulse can send a short, well-timed series of emails about one class (or one date of a drop-in class) to people who already know you — past students, last time's group, this category's regulars — with an optional early-bird code that only works for that class. Without Pulse, administrators see a one-line note instead.
-* Fixed: a relative registration close on a course-style class (for example "closes 1 day before") was measured from midnight UTC instead of midnight at the studio, so enrollment closed 4–5 hours early in North American time zones. It now closes at the right local time, including across daylight-saving changes.
-
-= 1.206.2 =
-* Fixed: when a membership belongs to a child with no email of their own, renewal reminders, payment warnings and package emails now go to the parent who pays, and say which child they're about. Before, they were skipped without anyone knowing.
-* Fixed: the "membership renews soon" reminder now goes out before every renewal, not only the first one.
-
-= 1.206.1 =
-* Fixed: on sites with smooth scrolling and a sticky header (common with Elementor themes), the calendar's class details popup could end up over the header with its title cut off. It now appears once the page has stopped scrolling, stays clear of the header, fits a long popup by scrolling inside it, and closes when its class scrolls out of view.
-
-= 1.206.0 =
-* New: works with Gather Grove Pulse's automations. When you switch on a Pulse version of a Booking email (such as the no-show follow-up), Booking steps aside so nobody gets two copies, and takes over again by itself if Pulse's version is paused. Settings → Email → Automated shows which plugin sends each email, with "Send from Booking instead" and "Let Pulse send it" buttons.
-* New: with Pulse active, Booking's marketing emails respect Pulse's weekly limit on marketing email per person. A held-back email waits a day and tries again, and is skipped if it can't go out within two days of when it was due. Operational emails are never held back.
 
 Older releases are listed in changelog.txt, included with the plugin and viewable at https://plugins.svn.wordpress.org/gather-grove-booking/trunk/changelog.txt
 

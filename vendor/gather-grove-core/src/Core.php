@@ -1040,8 +1040,65 @@ final class Core {
 	 *         ACTION_SENT / ACTION_FAILED, which also gain `channel` ('email'),
 	 *         so a log can fold an email and its account notice into one
 	 *         row. Additive: new keys at the end of the payload.
+	 * 0.75.1: the Admin Shell buffers every `dashboard_panel` call
+	 *         (`Contract::call_dashboard_panel()`, used by the REST feed and
+	 *         the Dashboard page). A callback that prints instead of
+	 *         returning its array no longer leaks HTML into the widget's JSON
+	 *         or onto the Dashboard page; the output is discarded and reported
+	 *         through `_doing_it_wrong()`. Defensive only — Communities 1.77.1
+	 *         and Pulse 0.77.1 fix the two modules that printed.
+	 * 0.76.0: NEW payload `Reports` — the Reports hub frame (ADR 0018 phase
+	 *         2, `reports-hub-spec-draft.md`). Core owns the frame; each
+	 *         plugin owns its numbers. A module adds an optional
+	 *         `report_sections` callable to its shell registration (lazy,
+	 *         like `dashboard_panel`); `Reports\Sections` validates each
+	 *         section against contract 1 and logs and drops a bad one.
+	 *         `Query` (immutable, UTC bounds) over `DateRange` (Booking's 12
+	 *         presets, named comparison periods, DST-safe day arithmetic),
+	 *         `LocationContext` (switcher from two locations), per-section
+	 *         `Cache` (5 minutes, query-hash keyed, `per_viewer` never cached,
+	 *         `gather_grove/reports/flush`), `Rest` (`gather-grove/core/v1/
+	 *         reports/groups` + `/sections/{id}`), `Export` (CSV via
+	 *         admin-post through `Csv`, Booking's formula guard moved here),
+	 *         `gg_view_reports` granted to `manage_options`, and the hub page
+	 *         `page=gg-reports` — Gather Grove → Reports after Dashboard when
+	 *         the parent renders and a module declares sections, or hosted by
+	 *         a plugin through `Hub::render( [ 'module' => … ] )`. Chart.js
+	 *         4.5.1 moves from Booking to `assets/js/vendor/` behind the
+	 *         `gg-chart` wrapper; `gg-reports` loads below-the-fold sections
+	 *         single-flight. Free in every build. Additive.
+	 * 0.76.1: wp.org Communities Round 2. Every `window.x = {json};` inline
+	 *         config encodes with `JSON_HEX_TAG | JSON_HEX_AMP`, so a value
+	 *         holding a closing script tag cannot end the script block
+	 *         (Player, Interactive, PWA worker, Push, Reports). NEW
+	 *         `Portal\Shell\Bar::STYLE_HANDLE` + `register_style()`: the
+	 *         strip's CSS as `assets/css/gg-portal-bar.css`, so a host enqueues
+	 *         a file instead of passing generated CSS to
+	 *         `wp_add_inline_style()`. `Bar::styles()` stays for older hosts.
+	 *         Additive.
+	 * 0.76.2: Reports hub polish. The metric "?" tooltip opens ABOVE its
+	 *         button, in its own `gg-reports-help-wrap`, and flips to anchor
+	 *         on its right edge near the viewport's edge; it used to drop
+	 *         down over the value it explains. A metric with no value shows
+	 *         one calm line (its new optional `empty` text, else "Nothing in
+	 *         this range") instead of an em-dash value with a second em-dash
+	 *         delta under it. Two more optional, additive keys: a metric item's
+	 *         `compare => false` (a count "as of today" has no comparison
+	 *         period, so no delta line) and a string `day_zero` (the section's
+	 *         own welcome sentence). Contract 1 unchanged. Fixes a fatal on
+	 *         Gather Grove → Reports: WordPress calls a page callback with
+	 *         `''`, and `Hub::render()` typed its argument `array`. And on a
+	 *         site with plain permalinks every lazily loaded section 404'd:
+	 *         `gg-reports.js` appended `?range=…` to a `rest_url()` that
+	 *         already carries `?rest_route=`; it joins with `&` now.
+	 *         Also additive: list `row_actions` (a callable run at render,
+	 *         per-action capability, escaped buttons or links) with row
+	 *         `meta`; table/list `export_order` and row `csv` (a cell's CSV value when
+	 *         the screen shows a formatted one); and a delta never draws a
+	 *         lone em-dash — nothing to compare draws no line, an unchanged
+	 *         value reads "Same as April", a zero baseline "No earlier data".
 	 */
-	public const VERSION = '0.75.0';
+	public const VERSION = '0.76.2';
 
 	/**
 	 * Whether boot() has already announced readiness.

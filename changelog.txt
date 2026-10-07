@@ -2,6 +2,21 @@
 
 Gather Grove Booking: releases older than those listed in readme.txt.
 
+= 1.207.0 =
+* New: works with Gather Grove Pulse's "Promote this". The class editor has a Promote box and the Classes list a Promote link: Pulse can send a short, well-timed series of emails about one class (or one date of a drop-in class) to people who already know you — past students, last time's group, this category's regulars — with an optional early-bird code that only works for that class. Without Pulse, administrators see a one-line note instead.
+* Fixed: a relative registration close on a course-style class (for example "closes 1 day before") was measured from midnight UTC instead of midnight at the studio, so enrollment closed 4–5 hours early in North American time zones. It now closes at the right local time, including across daylight-saving changes.
+
+= 1.206.2 =
+* Fixed: when a membership belongs to a child with no email of their own, renewal reminders, payment warnings and package emails now go to the parent who pays, and say which child they're about. Before, they were skipped without anyone knowing.
+* Fixed: the "membership renews soon" reminder now goes out before every renewal, not only the first one.
+
+= 1.206.1 =
+* Fixed: on sites with smooth scrolling and a sticky header (common with Elementor themes), the calendar's class details popup could end up over the header with its title cut off. It now appears once the page has stopped scrolling, stays clear of the header, fits a long popup by scrolling inside it, and closes when its class scrolls out of view.
+
+= 1.206.0 =
+* New: works with Gather Grove Pulse's automations. When you switch on a Pulse version of a Booking email (such as the no-show follow-up), Booking steps aside so nobody gets two copies, and takes over again by itself if Pulse's version is paused. Settings → Email → Automated shows which plugin sends each email, with "Send from Booking instead" and "Let Pulse send it" buttons.
+* New: with Pulse active, Booking's marketing emails respect Pulse's weekly limit on marketing email per person. A held-back email waits a day and tries again, and is skipped if it can't go out within two days of when it was due. Operational emails are never held back.
+
 = 1.205.0 =
 * New: checkout now asks for the waiver BEFORE payment — your details, then the waiver (only if one is owed), then payment, then confirm — on class bookings, appointments, bundles, class packs, memberships and courses. People read and sign the terms before they type a card number. Returning clients who have already signed see no extra step.
 * Fixed: on a dark site the booking page card showed as a grey panel, and anything shown directly on it (the waiver form, notices, the confirmation) was hard to read. The card now uses your studio's own colours.

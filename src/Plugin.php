@@ -361,6 +361,8 @@ final class Plugin {
 		// self-registers as a consumer module at plugins_loaded:20, like every
 		// other plugin. See gather-grove-core/docs/admin-shell-contract.md.
 		BookingModule::register_hooks();
+		// The core Reports hub: filters, hosting, cache flushes (1.242.0).
+		\GatherGrove\Booking\Reports\HubBridge::register_hooks();
 
 
 		// CPT + taxonomy registration — a coherent group of 13 instantiations.

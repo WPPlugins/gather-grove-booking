@@ -1100,5 +1100,48 @@ final class Installer {
 				KEY status_expires (status,expires_at)
 			) ENGINE=InnoDB {$charset_collate};"
 		);
+
+		// -----------------------------------------------------------------------
+		// {prefix}gg_billing_rehomes — the journal of membership re-homes
+		
+		// attempt to move a membership's billing onto another person's Stripe
+		// customer. `uuid` is the rehome id inside every Stripe idempotency key
+		// (`rehome:<uuid>:<step>`) and metadata stamp. `state` runs planned →
+		// waiting_on_invoice | waiting_on_payment_method → subscription_created
+		// → row_swapped → old_cancelled → credit_moved → done, or ends failed /
+		// rolled_back / abandoned. `plan` is the dry-run result that was
+		// approved (JSON); `steps` records every step with the Stripe ids and
+		// idempotency keys it used (JSON). Rows are never deleted (audit trail),
+		// as with gg_household_invites.
+		// -----------------------------------------------------------------------
+		dbDelta(
+			"CREATE TABLE " . DbTables::billing_rehomes() . " (
+				id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+				uuid CHAR(36) NOT NULL DEFAULT '',
+				client_package_id BIGINT UNSIGNED NOT NULL,
+				member_client_id BIGINT UNSIGNED NOT NULL DEFAULT 0,
+				reason VARCHAR(20) NOT NULL DEFAULT '',
+				from_payer_client_id BIGINT UNSIGNED NOT NULL DEFAULT 0,
+				to_payer_client_id BIGINT UNSIGNED NOT NULL DEFAULT 0,
+				from_customer_id VARCHAR(64) NOT NULL DEFAULT '',
+				to_customer_id VARCHAR(64) NOT NULL DEFAULT '',
+				from_subscription_id VARCHAR(64) NOT NULL DEFAULT '',
+				to_subscription_id VARCHAR(64) NOT NULL DEFAULT '',
+				state VARCHAR(32) NOT NULL DEFAULT 'planned',
+				plan LONGTEXT NULL,
+				steps LONGTEXT NULL,
+				requested_by BIGINT UNSIGNED NOT NULL DEFAULT 0,
+				last_error TEXT NULL,
+				created_at DATETIME NOT NULL,
+				updated_at DATETIME NOT NULL,
+				completed_at DATETIME NULL,
+				PRIMARY KEY  (id),
+				UNIQUE KEY uuid (uuid),
+				KEY cp_state (client_package_id,state),
+				KEY state (state),
+				KEY from_subscription (from_subscription_id),
+				KEY to_payer_state (to_payer_client_id,state)
+			) ENGINE=InnoDB {$charset_collate};"
+		);
 	}
 }

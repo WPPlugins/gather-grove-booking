@@ -293,4 +293,14 @@ if ( function_exists( 'add_action' ) ) {
 	 * turns them on). Tier-neutral; nothing loads where no media renders.
 	 */
 	\GatherGrove\Core\Player\Player::register_hooks();
+
+	/*
+	 * The Reports hub frame (0.76.0, ADR 0018 phase 2): `gg_view_reports` for
+	 * site managers, the section REST routes, CSV export, the cache flush
+	 * hook and the hub's assets. The page itself joins the Gather Grove menu
+	 * from Admin\Shell\Menu::build() once a module declares
+	 * `report_sections`; a plugin without the parent menu hosts
+	 * Reports\Hub::render() in its own. Free in every build.
+	 */
+	\GatherGrove\Core\Reports\Reports::register_hooks();
 }

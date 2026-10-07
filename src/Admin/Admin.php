@@ -553,8 +553,9 @@ final class Admin {
 
 		// ── Analysis + config ───────────────────────────────────────────────
 
-		// Reports.
-		add_submenu_page(
+		// Reports — the core Reports hub, filtered to Booking's sections (1.242.0).
+		// On a suite site, load() sends the visitor to Gather Grove → Reports.
+		$reports_hook = add_submenu_page(
 			self::MENU_SLUG,
 			__( 'Reports', 'gather-grove-booking' ),
 			__( 'Reports', 'gather-grove-booking' ),
@@ -562,6 +563,9 @@ final class Admin {
 			'gg-booking-reports',
 			[ $this->reports_page, 'render' ]
 		);
+		if ( is_string( $reports_hook ) && '' !== $reports_hook ) {
+			add_action( 'load-' . $reports_hook, [ $this->reports_page, 'load' ] );
+		}
 
 		// Settings — custom admin page.
 		add_submenu_page(
@@ -1308,6 +1312,10 @@ final class Admin {
 			true // load in footer
 		);
 
+		// Refund buttons (Bookings, Clients, the Reports transaction log):
+		// one delegated listener (1.242.0).
+		\GatherGrove\Booking\Reports\HubBridge::enqueue_refund_prompt();
+
 		// Onboarding tour (v0.7.71 / rule 136). Self-contained IIFE with
 		// no external deps — bootstrapped via wp_localize_script. Enqueued
 		// on every GG admin page so the tour can resume across page
@@ -1375,134 +1383,9 @@ final class Admin {
 			true
 		);
 
-		// Reports page — Chart.js + Revenue Trend Hero + Email export.
-		if ( false !== strpos( $hook, 'gg-booking-reports' ) ) {
-			// Vendored Chart.js 4.5.1 (UMD). Pin per CLAUDE.md.
-			wp_enqueue_script(
-				'gather-grove-chart-js',
-				GATHER_GROVE_PLUGIN_URL . 'assets/admin/js/vendor/chart.js',
-				[],
-				'4.5.1',
-				true
-			);
-
-			// Hero mount + comparison toggle + PNG export. Depends on
-			// Chart.js (UMD exposes `window.Chart`); inline config emitted
-			// via wp_add_inline_script per rule 36.
-			wp_enqueue_script(
-				'gather-grove-reports-hero',
-				GATHER_GROVE_PLUGIN_URL . 'assets/admin/js/gather-grove-reports-hero.js',
-				[ 'gather-grove-chart-js' ],
-				GATHER_GROVE_VERSION,
-				true
-			);
-
-			// Metric-over-time chart (Phase 2) — filter-driven companion to
-			// the Hero. Reads its colors from the --gg-* design tokens at
-			// runtime (getComputedStyle), so only i18n + locale need localizing.
-			wp_enqueue_script(
-				'gather-grove-reports-metric',
-				GATHER_GROVE_PLUGIN_URL . 'assets/admin/js/gather-grove-reports-metric.js',
-				[ 'gather-grove-chart-js' ],
-				GATHER_GROVE_VERSION,
-				true
-			);
-			wp_localize_script(
-				'gather-grove-reports-metric',
-				'gatherGroveReportsMetric',
-				[
-					'locale' => str_replace( '_', '-', get_locale() ),
-					'i18n'   => [
-						'loading'  => __( 'Loading…', 'gather-grove-booking' ),
-						'error'    => __( 'Could not load data.', 'gather-grove-booking' ),
-						'vsPrev'   => __( 'vs previous period', 'gather-grove-booking' ),
-						'current'  => __( 'This range', 'gather-grove-booking' ),
-						'previous' => __( 'Previous period', 'gather-grove-booking' ),
-					],
-				]
-			);
-
-			$site_url        = (string) get_bloginfo( 'url' );
-			$wp_site_title   = (string) get_bloginfo( 'name' );
-			$studio_name     = (string) SettingsManager::get( 'branding.studio_name', $wp_site_title );
-			$studio_slug     = sanitize_title( '' !== $studio_name ? $studio_name : $wp_site_title );
-			$studio_logo_id  = (int) SettingsManager::get( 'branding.studio_logo_id', 0 );
-			$studio_logo_url = $studio_logo_id > 0 ? (string) wp_get_attachment_image_url( $studio_logo_id, 'medium' ) : '';
-			$chart_primary   = (string) SettingsManager::get( 'branding.chart_primary_color', '' );
-			$forest_color    = '' !== $chart_primary ? $chart_primary : '#254032';
-
-			wp_localize_script(
-				'gather-grove-reports-hero',
-				'gatherGroveReportsHero',
-				[
-					'locale' => str_replace( '_', '-', determine_locale() ),
-					'leafMarkUrl' => GATHER_GROVE_PLUGIN_URL . 'assets/admin/img/gg-leaf-mark.svg',
-					'studio' => [
-						'name'    => $studio_name,
-						'slug'    => '' !== $studio_slug ? $studio_slug : 'studio',
-						'url'     => $site_url,
-						// Empty string when no logo configured. JS treats
-						// '' as "no logo, fall back to studio name only."
-						'logoUrl' => $studio_logo_url,
-					],
-					'brand' => [
-						// Locked palette per the v1.1 Hero spec. The
-						// `forest` line color is overridable per studio
-						// via Branding → Chart primary color
-						// (branding.chart_primary_color); the rest of the
-						// palette stays fixed.
-						'forest'    => $forest_color,
-						'sage'      => '#8EB18C',
-						'sand'      => '#C4A484',
-						'cream'     => '#FEFAF7',
-						'warmRed'   => '#A0524D',
-						'mutedGray' => '#555555',
-					],
-					'i18n' => [
-						'loading'      => __( 'Loading…', 'gather-grove-booking' ),
-						'error'        => __( 'Could not load revenue series.', 'gather-grove-booking' ),
-						'currentLabel' => __( 'Current period', 'gather-grove-booking' ),
-						'priorLabel'   => __( 'Prior period', 'gather-grove-booking' ),
-						/* translators: %s: named comparison period, e.g. "April", "Q1 2026", "2025" — already formatted by JS */
-						/* translators: %s: the named comparison period, e.g. "April". */
-						'vsNamed'      => __( 'vs %s', 'gather-grove-booking' ),
-						'vsPrior'      => __( 'vs the previous period', 'gather-grove-booking' ),
-						'best'         => __( 'Best', 'gather-grove-booking' ),
-						'worst'        => __( 'Worst', 'gather-grove-booking' ),
-						'noPriorData'  => __( 'no prior data', 'gather-grove-booking' ),
-						'exportTitle'  => __( 'Revenue Trend', 'gather-grove-booking' ),
-						'exportSuccess' => __( 'Revenue chart downloaded.', 'gather-grove-booking' ),
-						'exportError'  => __( 'Unable to export — try refreshing the page.', 'gather-grove-booking' ),
-						'exportFooterMark' => __( 'Generated by Gather Grove', 'gather-grove-booking' ),
-						/* translators: 1: total revenue formatted, 2: upward/downward, 3: percent change */
-						/* translators: 1: total revenue; 2: trend description; 3: change vs the prior period. */
-						'a11ySummary'  => __( 'Revenue chart for selected range. Total: %1$s. Trend: %2$s. Change vs prior period: %3$s.', 'gather-grove-booking' ),
-						/* translators: short month name for "Q1 2026"-style labels — quarter prefix */
-						'quarterPrefix' => __( 'Q', 'gather-grove-booking' ),
-						// v0.7.126 — rolling-window Hero: delta captions + legend.
-						/* translators: %s: number of days in the window (30 or 90) */
-						/* translators: %s: number of days in the comparison window. */
-						'vsPrevDays'    => __( 'vs previous %s days', 'gather-grove-booking' ),
-						'vsPrevYear'    => __( 'vs previous year', 'gather-grove-booking' ),
-						'vsYearAgo'     => __( 'vs a year ago', 'gather-grove-booking' ),
-						'legendCurrent' => __( 'This period', 'gather-grove-booking' ),
-						/* translators: %s: number of days in the window (30 or 90) */
-						/* translators: %s: number of days in the previous period. */
-						'legendPrev'    => __( 'Previous %s days', 'gather-grove-booking' ),
-						'legendPrevYear' => __( 'Previous year', 'gather-grove-booking' ),
-						'legendYear'    => __( 'A year ago', 'gather-grove-booking' ),
-						'noComparison'  => __( 'no comparison data', 'gather-grove-booking' ),
-					],
-				]
-			);
-
-			// Email export — also Reports-only. Part of
-			
-			// email-export.js asset is stripped from the free
-			// WordPress.org build, so the enqueue is removed there via
-			
-			 
-		}
+		// Reports page — the core Reports hub enqueues its own assets on the
+		// pages that host it (Hub::register_host(), 1.242.0): Chart.js, the
+		// gg-chart wrapper and the hub script now ship in vendored core.
 
 		// Email settings preview — only on the Gather Grove Settings page.
 		if ( false !== strpos( $hook, 'gg-booking-settings' ) ) {

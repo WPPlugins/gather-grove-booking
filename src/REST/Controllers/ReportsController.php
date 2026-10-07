@@ -10,6 +10,15 @@
  * 1.237.0: they only ever returned 501 `gg_not_implemented`, nothing called
  * them, and the drilldown tabs render server-side in ReportsPage.
  *
+ * ⚠ DEPRECATED since 1.242.0, removed in 1.243.0 (reports-hub spec §6).
+ * Booking → Reports is the core Reports hub now; its charts are the
+ * `booking.revenue-trend`, `booking.bookings-trend`, `booking.fill-trend`
+ * and `booking.new-clients-trend` sections, served by core's
+ * `gather-grove/core/v1/reports/sections/{id}`. Nothing in Booking calls
+ * these two routes any more; they stay unchanged for one minor so an
+ * outside caller has a release to move, and every response says so in a
+ * `Deprecation` header pointing at the hub's route.
+ *
  * All routes require `gg_view_reports`. The REST nonce is automatic
  * per rule 13 — never manually verify here. RestNamespaceBridge
  * (rule 137) aliases the canonical `gather-grove/booking/v1` namespace
@@ -175,6 +184,18 @@ final class ReportsController {
 	}
 
 	/**
+	 * Tell a caller this route is going (1.242.0 → removed in 1.243.0):
+	 * `Deprecation: true` and a `Link` to the hub's section route.
+	 */
+	private function announce_deprecation(): void {
+		if ( headers_sent() ) {
+			return;
+		}
+		header( 'Deprecation: true' );
+		header( 'Link: <' . esc_url_raw( rest_url( 'gather-grove/core/v1/reports/sections' ) ) . '>; rel="successor-version"' );
+	}
+
+	/**
 	 * YYYY-MM-DD validator. Accepts the three valid month/day digit
 	 * widths and refuses anything else. Range sanity (start <= end) is
 	 * left to each callback.
@@ -205,6 +226,8 @@ final class ReportsController {
 	 * without staling beyond noticeable.
 	 */
 	public function revenue_series( \WP_REST_Request $request ) {
+		$this->announce_deprecation();
+
 		$start    = (string) $request->get_param( 'start' );
 		$end      = (string) $request->get_param( 'end' );
 		$bucket   = (string) $request->get_param( 'bucket' );
@@ -377,6 +400,8 @@ final class ReportsController {
 	 * `view` (line|bars) is presentational — echoed back, doesn't affect data.
 	 */
 	public function metric_series( \WP_REST_Request $request ) {
+		$this->announce_deprecation();
+
 		$start    = (string) $request->get_param( 'start' );
 		$end      = (string) $request->get_param( 'end' );
 		$metric   = (string) $request->get_param( 'metric' );

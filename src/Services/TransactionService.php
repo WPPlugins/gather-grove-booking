@@ -101,6 +101,9 @@ final class TransactionService {
 			'amount' => $amount,
 		] );
 
+		// The Reports hub's cached Booking sections are stale now (flushed once, at shutdown).
+		\GatherGrove\Booking\Reports\HubBridge::dirty();
+
 		return $id;
 	}
 
@@ -141,6 +144,9 @@ final class TransactionService {
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		$moved = $wpdb->update( DbTables::transactions(), $data, [ 'id' => $id, 'status' => 'pending' ], $formats, [ '%d', '%s' ] );
+		if ( 1 === (int) $moved ) {
+			\GatherGrove\Booking\Reports\HubBridge::dirty();
+		}
 
 		return 1 === (int) $moved;
 	}
@@ -153,6 +159,9 @@ final class TransactionService {
 		global $wpdb;
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		$moved = $wpdb->update( DbTables::transactions(), [ 'status' => $status ], [ 'id' => $id, 'status' => 'pending' ], [ '%s' ], [ '%d', '%s' ] );
+		if ( 1 === (int) $moved ) {
+			\GatherGrove\Booking\Reports\HubBridge::dirty();
+		}
 
 		return 1 === (int) $moved;
 	}
@@ -526,11 +535,37 @@ final class TransactionService {
 			}
 		}
 
+		// Every other type the ledger stores (TransactionService::log() call
+		// sites; RevenueTypeLabelsTest scans them), so no row ever shows a slug.
 		return $revenue + [
-			'late_fee'     => __( 'Late fees', 'gather-grove-booking' ),
-			'cancellation' => __( 'Cancellations', 'gather-grove-booking' ),
-			'refund'       => __( 'Refunds', 'gather-grove-booking' ),
-			'free'         => __( 'Free / comp', 'gather-grove-booking' ),
+			'late_fee'           => __( 'Late fees', 'gather-grove-booking' ),
+			'cancellation'       => __( 'Cancellations', 'gather-grove-booking' ),
+			'refund'             => __( 'Refunds', 'gather-grove-booking' ),
+			'enrollment_refund'  => __( 'Course enrollment refunds', 'gather-grove-booking' ),
+			'promo_discount'     => __( 'Promo discounts', 'gather-grove-booking' ),
+			'free'               => __( 'Free / comp', 'gather-grove-booking' ),
+			'comp'               => __( 'Comped packages', 'gather-grove-booking' ),
+			'credit'             => __( 'Studio credit', 'gather-grove-booking' ),
+			'package_adjustment' => __( 'Package adjustments', 'gather-grove-booking' ),
+			'migration'          => __( 'Imported history', 'gather-grove-booking' ),
+			'beta_grandfather'   => __( 'Early-access grants', 'gather-grove-booking' ),
 		];
+	}
+
+	/**
+	 * A ledger row's status as people read it: "Completed", "Refunded"…
+	 * Unknown statuses fall back to their own name, capitalised.
+	 */
+	public static function status_label( string $status ): string {
+		$labels = [
+			'completed' => __( 'Completed', 'gather-grove-booking' ),
+			'pending'   => __( 'Pending', 'gather-grove-booking' ),
+			'waived'    => __( 'Waived', 'gather-grove-booking' ),
+			'failed'    => __( 'Failed', 'gather-grove-booking' ),
+			'refunded'  => __( 'Refunded', 'gather-grove-booking' ),
+			'cancelled' => __( 'Cancelled', 'gather-grove-booking' ),
+		];
+
+		return $labels[ $status ] ?? ucfirst( str_replace( '_', ' ', $status ) );
 	}
 }

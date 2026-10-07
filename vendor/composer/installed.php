@@ -2,11 +2,11 @@
   'root' => 
   array (
     'name' => 'golden-turtle-sound/gather-grove',
-    'pretty_version' => 'v1.240.1',
-    'version' => '1.240.1.0',
-    'reference' => 'a60014b09efeafaf47fd6dc9b8c595ccd0d20272',
+    'pretty_version' => 'v1.242.0',
+    'version' => '1.242.0.0',
+    'reference' => '1ac8e0f0295ea59fb0e93e32e6cb5193eb165101',
     'type' => 'wordpress-plugin',
-    'install_path' => '/private/var/folders/_z/v6yvnpmx5mz91tk62d72jhyc0000gn/T/tmp.H6aDmoqzf7/gather-grove-booking/vendor/composer/../../',
+    'install_path' => '/private/var/folders/_z/v6yvnpmx5mz91tk62d72jhyc0000gn/T/tmp.w057QwbbGN/gather-grove-booking/vendor/composer/../../',
     'aliases' => 
     array (
     ),
@@ -16,11 +16,11 @@
   array (
     'golden-turtle-sound/gather-grove' => 
     array (
-      'pretty_version' => 'v1.240.1',
-      'version' => '1.240.1.0',
-      'reference' => 'a60014b09efeafaf47fd6dc9b8c595ccd0d20272',
+      'pretty_version' => 'v1.242.0',
+      'version' => '1.242.0.0',
+      'reference' => '1ac8e0f0295ea59fb0e93e32e6cb5193eb165101',
       'type' => 'wordpress-plugin',
-      'install_path' => '/private/var/folders/_z/v6yvnpmx5mz91tk62d72jhyc0000gn/T/tmp.H6aDmoqzf7/gather-grove-booking/vendor/composer/../../',
+      'install_path' => '/private/var/folders/_z/v6yvnpmx5mz91tk62d72jhyc0000gn/T/tmp.w057QwbbGN/gather-grove-booking/vendor/composer/../../',
       'aliases' => 
       array (
       ),
@@ -32,7 +32,7 @@
       'version' => '21.3.0.0',
       'reference' => 'fe99159b9ee0a74be3c12c0305e5338e0b9905c3',
       'type' => 'library',
-      'install_path' => '/private/var/folders/_z/v6yvnpmx5mz91tk62d72jhyc0000gn/T/tmp.H6aDmoqzf7/gather-grove-booking/vendor/composer/../stripe/stripe-php',
+      'install_path' => '/private/var/folders/_z/v6yvnpmx5mz91tk62d72jhyc0000gn/T/tmp.w057QwbbGN/gather-grove-booking/vendor/composer/../stripe/stripe-php',
       'aliases' => 
       array (
       ),

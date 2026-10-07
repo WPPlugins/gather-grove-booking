@@ -930,6 +930,15 @@ final class Upgrader {
 			}
 		}
 
+		// The membership re-home journal (1.241.0, docs/household-payer-
+		// billing-spec.md §5.9, step 3): creates gg_billing_rehomes on existing
+		// installs. dbDelta is idempotent; nothing to backfill — no membership
+		// has ever been re-homed before this release.
+		if ( ! get_option( 'gather_grove_migration_billing_rehomes_v1' ) ) {
+			Installer::install_tables();
+			update_option( 'gather_grove_migration_billing_rehomes_v1', '1' );
+		}
+
 		// Role definitions (rule 169): Studio Director + the catalog / waiver
 		// caps on administrator, gg_admin and gg_studio_director. Keyed on
 		// Capabilities::ROLES_VERSION, so a role change reaches sites that

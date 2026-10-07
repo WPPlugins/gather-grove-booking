@@ -95,6 +95,9 @@ final class BookingModule {
 			'menu_callback'   => [ self::class, 'render_menu' ],
 			'settings_tab'    => [ self::class, 'render_settings_tab' ],
 			'dashboard_panel' => [ self::class, 'render_dashboard_panel' ],
+			// Booking's sections on the core Reports hub (ADR 0018, 1.242.0).
+			// Lazy: core calls it only on the hub, its REST routes and exports.
+			'report_sections' => [ \GatherGrove\Booking\Reports\Sections::class, 'all' ],
 			'rest_namespace'  => RestApi::NAMESPACE,
 			'description'     => __( 'Class scheduling, packages, memberships, and instructor tools.', 'gather-grove-booking' ),
 		];
@@ -134,7 +137,7 @@ final class BookingModule {
 				[
 					'label' => __( 'Revenue this week', 'gather-grove-booking' ),
 					'value' => CurrencyHelper::format( $stats['weekly_revenue'], $currency ),
-					'href'  => admin_url( 'admin.php?page=gg-booking-reports' ),
+					'href'  => \GatherGrove\Booking\Reports\HubBridge::url( 'money', [ 'range' => 'week' ] ),
 				],
 				[
 					'label' => __( 'Active clients (30d)', 'gather-grove-booking' ),
