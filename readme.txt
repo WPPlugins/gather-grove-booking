@@ -4,7 +4,7 @@ Tags: class booking, yoga, studio, appointments, elementor
 Requires at least: 6.9
 Tested up to: 7.1
 Requires PHP: 8.2
-Stable tag: 1.242.0
+Stable tag: 1.242.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -145,6 +145,9 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 6. Settings — currency, timezone, formats and page URLs, plus the Booking, Notifications, Brand, Email, Payments and Integrations tabs.
 
 == Changelog ==
+
+= 1.242.1 =
+* Fixed: when Demo Mode's sample classes rolled their schedule forward, the new sessions were saved as real ones. They are now saved as demo sessions like the rest of the class, and sessions already created this way are corrected when you update. A session a real person has booked is never changed.
 
 = 1.242.0 =
 * New: the Overview opens on one headline row (revenue, bookings, active clients, active memberships, class fill rate) and the revenue trend for the range you pick.

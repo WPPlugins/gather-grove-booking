@@ -939,6 +939,16 @@ final class Upgrader {
 			update_option( 'gather_grove_migration_billing_rehomes_v1', '1' );
 		}
 
+		// Sessions the generator rolled forward for a demo class before
+		// 1.242.1 carry is_demo = 0 (rule 195). Re-flag that tail to match
+		// the class's own demo sessions. Never touches a live-flagged class
+		// or a session a real client has booked.
+		if ( ! get_option( 'gather_grove_migration_generated_demo_sessions_v1' ) ) {
+			if ( self::reflag_generated_demo_sessions() ) {
+				update_option( 'gather_grove_migration_generated_demo_sessions_v1', '1' );
+			}
+		}
+
 		// Role definitions (rule 169): Studio Director + the catalog / waiver
 		// caps on administrator, gg_admin and gg_studio_director. Keyed on
 		// Capabilities::ROLES_VERSION, so a role change reaches sites that
@@ -2453,6 +2463,92 @@ final class Upgrader {
 		if ( $wpdb->last_error ) {
 			Logger::error( 'Membership payer migration: resolver backfill failed', [ 'error' => $wpdb->last_error ] );
 			return false;
+		}
+
+		return true;
+	}
+
+	/**
+	 * Re-flag the sessions SessionGenerator rolled forward for a demo class
+	 * with is_demo = 0 before 1.242.1 (rule 195).
+	 *
+	 * The footprint of that bug is exact: a class whose sessions were
+	 * flagged 1, followed by later rows (higher id) flagged 0. Only that
+	 * tail is re-flagged. Skipped:
+	 * - classes flagged live ({@see DemoMode::is_live_offering()});
+	 * - classes with no is_demo = 1 session at all — a showroom seeded at 0
+	 *   on purpose, or any real class;
+	 * - any session holding a booking or waitlist entry from a real
+	 *   (is_demo = 0) client. That row is left as it is and logged, so a
+	 *   nightly purge can never take a real person's booking with it.
+	 *
+	 * Public for tests and for re-running from WP-CLI if needed. Idempotent.
+	 */
+	public static function reflag_generated_demo_sessions(): bool {
+		global $wpdb;
+
+		$sessions = DbTables::sessions();
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- one-time migration.
+		$classes = $wpdb->get_results( $wpdb->prepare(
+			'SELECT class_id, MAX( id ) AS last_demo_id
+			   FROM %i
+			  WHERE is_demo = 1 AND class_id > 0
+			  GROUP BY class_id',
+			$sessions
+		) );
+		if ( $wpdb->last_error ) {
+			Logger::error( 'Generated demo sessions migration failed', [ 'error' => $wpdb->last_error ] );
+			return false;
+		}
+
+		$reflagged = 0;
+		$kept      = [];
+		foreach ( (array) $classes as $class ) {
+			$class_id = (int) $class->class_id;
+			if ( \GatherGrove\Booking\Services\DemoMode::is_live_offering( $class_id ) ) {
+				continue;
+			}
+
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- one-time migration.
+			$tail = $wpdb->get_results( $wpdb->prepare(
+				'SELECT s.id,
+				        ( SELECT COUNT(*) FROM %i b JOIN %i c ON c.id = b.client_id WHERE b.session_id = s.id AND c.is_demo = 0 )
+				      + ( SELECT COUNT(*) FROM %i w JOIN %i c ON c.id = w.client_id WHERE w.session_id = s.id AND c.is_demo = 0 ) AS real_rows
+				   FROM %i s
+				  WHERE s.class_id = %d AND s.is_demo = 0 AND s.id > %d',
+				DbTables::bookings(),
+				DbTables::clients(),
+				DbTables::waitlist(),
+				DbTables::clients(),
+				$sessions,
+				$class_id,
+				(int) $class->last_demo_id
+			) );
+			if ( $wpdb->last_error ) {
+				Logger::error( 'Generated demo sessions migration failed', [ 'class_id' => $class_id, 'error' => $wpdb->last_error ] );
+				return false;
+			}
+
+			foreach ( (array) $tail as $row ) {
+				if ( (int) $row->real_rows > 0 ) {
+					$kept[] = (int) $row->id;
+					continue;
+				}
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- one-time migration.
+				$reflagged += (int) $wpdb->query( $wpdb->prepare(
+					'UPDATE %i SET is_demo = 1 WHERE id = %d AND is_demo = 0',
+					$sessions,
+					(int) $row->id
+				) );
+			}
+		}
+
+		if ( $reflagged > 0 || [] !== $kept ) {
+			Logger::info(
+				'Generated demo sessions re-flagged',
+				[ 'count' => $reflagged, 'kept_for_real_clients' => $kept ]
+			);
 		}
 
 		return true;

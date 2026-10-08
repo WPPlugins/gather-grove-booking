@@ -24,6 +24,7 @@ namespace GatherGrove\Booking\Cron;
 defined( 'ABSPATH' ) || exit;
 
 use GatherGrove\Booking\Models\DbTables;
+use GatherGrove\Booking\Services\DemoMode;
 use GatherGrove\Booking\Services\OnlineRoom\OnlineLinkResolver;
 use GatherGrove\Booking\Services\RoomConflictChecker;
 use GatherGrove\Booking\Utilities\DateTimeHelper;
@@ -423,6 +424,8 @@ final class SessionGenerator {
 		// generation passes.
 		$inserted             = 0;
 		$now_for_db           = DateTimeHelper::format_for_db( $now );
+		// Same demo flag for every row of this pass (rule 195).
+		$is_demo = self::demo_flag_for_class( $class_id );
 		// Online link for every row of this pass: class link > facilitator's
 		// regular room > location default (OnlineLinkResolver). Same value
 		// for the whole pass — class, instructor and location are fixed here.
@@ -478,13 +481,14 @@ final class SessionGenerator {
 					'seats_taken'        => 0,
 					'status'             => 'scheduled',
 					'is_substitute'      => 0,
+					'is_demo'            => $is_demo,
 					'virtual_url'        => $online_link['url'],
 					'virtual_url_source' => $online_link['source'],
 					'schedule_block_id'  => $block_id,
 					'created_at'         => $now_for_db,
 					'updated_at'         => $now_for_db,
 				],
-				[ '%s', '%d', '%d', '%d', '%d', '%s', '%s', '%d', '%d', '%s', '%d', '%s', '%s', '%s', '%s', '%s' ]
+				[ '%s', '%d', '%d', '%d', '%d', '%s', '%s', '%d', '%d', '%s', '%d', '%d', '%s', '%s', '%s', '%s', '%s' ]
 			);
 
 			if ( false === $result ) {
@@ -677,6 +681,8 @@ final class SessionGenerator {
 		$inserted             = 0;
 		$now                  = DateTimeHelper::now_utc();
 		$now_for_db           = DateTimeHelper::format_for_db( $now );
+		// Same demo flag for every row of this pass (rule 195).
+		$is_demo = self::demo_flag_for_class( $class_id );
 		// Online link for every row of this pass: class link > facilitator's
 		// regular room > location default (OnlineLinkResolver). Same value
 		// for the whole pass — class, instructor and location are fixed here.
@@ -725,13 +731,14 @@ final class SessionGenerator {
 					'seats_taken'        => 0,
 					'status'             => 'scheduled',
 					'is_substitute'      => 0,
+					'is_demo'            => $is_demo,
 					'virtual_url'        => $online_link['url'],
 					'virtual_url_source' => $online_link['source'],
 					'schedule_block_id'  => 'course',
 					'created_at'         => $now_for_db,
 					'updated_at'         => $now_for_db,
 				],
-				[ '%s', '%d', '%d', '%d', '%d', '%s', '%s', '%d', '%d', '%s', '%d', '%s', '%s', '%s', '%s', '%s' ]
+				[ '%s', '%d', '%d', '%d', '%d', '%s', '%s', '%d', '%d', '%s', '%d', '%d', '%s', '%s', '%s', '%s', '%s' ]
 			);
 
 			if ( false === $result ) {
@@ -809,6 +816,8 @@ final class SessionGenerator {
 		$inserted   = 0;
 		$now        = DateTimeHelper::now_utc();
 		$now_for_db = DateTimeHelper::format_for_db( $now );
+		// Same demo flag for every row of this pass (rule 195).
+		$is_demo = self::demo_flag_for_class( $class_id );
 
 		// Pre-resolve site TZ as the universal fallback. Per-row TZ is
 		// re-derived if the row overrides location and that override has
@@ -959,13 +968,14 @@ final class SessionGenerator {
 					'seats_taken'        => 0,
 					'status'             => 'scheduled',
 					'is_substitute'      => 0,
+					'is_demo'            => $is_demo,
 					'virtual_url'        => $online_link['url'],
 					'virtual_url_source' => $online_link['source'],
 					'schedule_block_id'  => 'course',
 					'created_at'         => $now_for_db,
 					'updated_at'         => $now_for_db,
 				],
-				[ '%s', '%d', '%d', '%d', '%d', '%s', '%s', '%d', '%d', '%s', '%d', '%s', '%s', '%s', '%s', '%s' ]
+				[ '%s', '%d', '%d', '%d', '%d', '%s', '%s', '%d', '%d', '%s', '%d', '%d', '%s', '%s', '%s', '%s', '%s' ]
 			);
 
 			if ( false === $result ) {
@@ -992,6 +1002,53 @@ final class SessionGenerator {
 		);
 
 		return $inserted;
+	}
+
+	/**
+	 * The `is_demo` value for sessions this class gets next (rule 195).
+	 *
+	 * A generated session is the same kind of row as the class's sessions
+	 * already on file. Until 1.242.1 every insert here left the column at
+	 * its default 0, so a seeded demo class rolled forward into "real"
+	 * sessions: its first months flagged 1, everything after 0. Anything
+	 * reading `sessions.is_demo` then disagreed with itself about one class
+	 * — and on gathergrove.io a site mu-plugin filling "real" sessions of the
+	 * flagship demo class seated real sign-ups in it.
+	 *
+	 * In order:
+	 * - **Live-flagged class → 0.** {@see DemoMode::is_live_offering()} is
+	 *   the opt-out for real classes on a Demo Mode site; nothing here may
+	 *   override it.
+	 * - **Demo Mode's sample studio (`gg_is_demo`) → 1.** Those classes are
+	 *   purged whole, so their sessions must be swept with them.
+	 * - **Otherwise, the class's latest session.** This keeps whatever the
+	 *   seeder chose. The showroom seed may stamp 0 deliberately so a
+	 *   nightly "purge" keeps it ({@see DemoMode::nightly_cleanup_mode()});
+	 *   a class with no sessions yet, or only real ones, stays 0. It never
+	 *   derives "demo" from provenance alone, so no real class can become
+	 *   demo by this rule.
+	 */
+	private static function demo_flag_for_class( int $class_id ): int {
+		if ( $class_id <= 0 || DemoMode::is_live_offering( $class_id ) ) {
+			return 0;
+		}
+
+		if ( '1' === (string) get_post_meta( $class_id, DemoMode::SANDBOX_POST_META, true ) ) {
+			return 1;
+		}
+
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- once per generation pass.
+		$latest = $wpdb->get_var(
+			$wpdb->prepare(
+				'SELECT is_demo FROM %i WHERE class_id = %d ORDER BY id DESC LIMIT 1',
+				DbTables::sessions(),
+				$class_id
+			)
+		);
+
+		return 1 === (int) $latest ? 1 : 0;
 	}
 
 	/**
