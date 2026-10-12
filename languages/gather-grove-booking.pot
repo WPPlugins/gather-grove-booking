@@ -2,14 +2,14 @@
 # This file is distributed under the GPL-2.0-or-later.
 msgid ""
 msgstr ""
-"Project-Id-Version: Gather Grove Booking 1.242.1\n"
+"Project-Id-Version: Gather Grove Booking 1.243.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/gather-grove-booking\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"POT-Creation-Date: 2026-10-08T16:44:20+00:00\n"
+"POT-Creation-Date: 2026-10-12T21:45:50+00:00\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "X-Generator: WP-CLI 2.12.0\n"
 "X-Domain: gather-grove-booking\n"
@@ -86,9 +86,8 @@ msgstr ""
 #: src/Admin/Pages/ClosuresPage.php:557
 #: src/Admin/Pages/ClosuresPage.php:868
 #: src/Admin/Pages/WaiversPage.php:795
-#: src/Reports/Sections.php:145
-#: src/Reports/Sections.php:190
-#: src/REST/Controllers/ReportsController.php:473
+#: src/Reports/Sections.php:155
+#: src/Reports/Sections.php:204
 msgid "Bookings"
 msgstr ""
 
@@ -279,7 +278,7 @@ msgstr ""
 #: src/Admin/Pages/InvoicesPage.php:531
 #: src/Admin/Pages/WaiversPage.php:259
 #: src/Frontend/InstructorClassesTab.php:233
-#: src/Reports/Sections.php:392
+#: src/Reports/Sections.php:419
 #: templates/booking-approval-request.php:86
 #: templates/instructor-booking-notification.php:105
 msgid "Client"
@@ -388,12 +387,12 @@ msgstr ""
 
 #: src/Admin/Admin.php:794
 #: src/Admin/Pages/BookingsPage.php:983
-#: src/Reports/Sections.php:259
+#: src/Reports/Sections.php:279
 msgid "Cash"
 msgstr ""
 
 #: src/Admin/Admin.php:799
-#: src/Reports/Sections.php:259
+#: src/Reports/Sections.php:279
 msgid "Check"
 msgstr ""
 
@@ -1367,7 +1366,7 @@ msgstr ""
 #: src/Admin/Pages/SystemStatusPage.php:177
 #: src/Admin/Pages/WaiversPage.php:260
 #: src/Admin/Pages/WaiversPage.php:790
-#: src/Reports/Sections.php:399
+#: src/Reports/Sections.php:426
 #: src/Services/Reports/MembershipsReport.php:508
 msgid "Status"
 msgstr ""
@@ -3194,7 +3193,7 @@ msgstr ""
 #: src/Admin/Pages/ClientsPage.php:2147
 #: src/Admin/Pages/ClientsPage.php:2855
 #: src/Admin/Pages/SessionsPage.php:1501
-#: src/Reports/Sections.php:393
+#: src/Reports/Sections.php:420
 #: templates/appointment-confirmed.php:80
 #: templates/booking-approval-request.php:75
 #: templates/booking-cancelled.php:82
@@ -3909,7 +3908,7 @@ msgstr ""
 #: src/Elementor/Widgets/PasswordResetWidget.php:123
 #: src/Elementor/Widgets/PasswordResetWidget.php:610
 #: src/Frontend/WaiverSignAheadShortcode.php:329
-#: src/Reports/Sections.php:395
+#: src/Reports/Sections.php:422
 #: src/Services/ClientChannels.php:239
 #: src/Services/Reports/MembershipsReport.php:505
 msgid "Email"
@@ -3929,8 +3928,8 @@ msgstr ""
 #: src/Elementor/Widgets/DiscoveryWidget.php:1078
 #: src/Elementor/Widgets/ScheduleWidget.php:4706
 #: src/Elementor/Widgets/ScheduleWidget.php:5076
-#: src/Reports/Sections.php:109
-#: src/Reports/Sections.php:397
+#: src/Reports/Sections.php:117
+#: src/Reports/Sections.php:424
 msgid "Type"
 msgstr ""
 
@@ -4168,7 +4167,7 @@ msgstr ""
 #: src/Admin/Pages/InvoicesPage.php:541
 #: src/Admin/Pages/PromoCodesPage.php:793
 #: src/Elementor/ElementorManager.php:1174
-#: src/Reports/Sections.php:398
+#: src/Reports/Sections.php:425
 #: src/Services/AccountNotice.php:564
 #: src/Services/Reports/MembershipsReport.php:511
 msgid "Amount"
@@ -4473,7 +4472,7 @@ msgstr ""
 #: src/Admin/Pages/ClientsPage.php:2517
 #: src/Admin/Pages/ClientsPage.php:2684
 #: src/Admin/Pages/InvoicesPage.php:456
-#: src/Reports/Sections.php:396
+#: src/Reports/Sections.php:423
 msgid "Package"
 msgstr ""
 
@@ -4658,7 +4657,7 @@ msgstr ""
 #: src/Admin/Pages/ClientsPage.php:2969
 #: src/Admin/Pages/ClientsPage.php:2976
 #: src/Admin/Pages/ClientsPage.php:2983
-#: src/Reports/Sections.php:441
+#: src/Reports/Sections.php:468
 msgid "Refund"
 msgstr ""
 
@@ -23307,124 +23306,142 @@ msgstr ""
 msgid "Waitlist offers: held in Booking, but not yet replayed."
 msgstr ""
 
-#: src/Reports/Sections.php:74
+#: src/Reports/Sections.php:80
 msgid "Headline numbers"
 msgstr ""
 
-#: src/Reports/Sections.php:75
+#: src/Reports/Sections.php:81
 msgid "For the selected range, compared with the period it names. Click a number to see what is behind it."
 msgstr ""
 
-#: src/Reports/Sections.php:92
+#: src/Reports/Sections.php:99
 msgid "Revenue trend"
 msgstr ""
 
-#: src/Reports/Sections.php:93
+#: src/Reports/Sections.php:100
 msgid "Revenue from completed transactions over the selected range, with the period it is compared with as a dashed line."
 msgstr ""
 
-#: src/Reports/Sections.php:103
+#: src/Reports/Sections.php:111
 msgid "Transactions"
 msgstr ""
 
-#: src/Reports/Sections.php:104
+#: src/Reports/Sections.php:112
 msgid "Every ledger row in the selected range: payments, renewals, refunds, late fees, free and comp bookings. Export CSV downloads the same rows."
 msgstr ""
 
-#: src/Reports/Sections.php:124
-#: src/Reports/Sections.php:135
-#: src/Reports/Sections.php:318
-#: src/REST/Controllers/ReportsController.php:475
+#: src/Reports/Sections.php:132
+#: src/Reports/Sections.php:144
+#: src/Reports/Sections.php:345
 msgid "New clients"
 msgstr ""
 
-#: src/Reports/Sections.php:133
+#: src/Reports/Sections.php:142
 msgid "New clients over time"
 msgstr ""
 
-#: src/Reports/Sections.php:134
+#: src/Reports/Sections.php:143
 msgid "First-ever bookings over the selected range, charted against the period it is compared with."
 msgstr ""
 
-#: src/Reports/Sections.php:143
+#: src/Reports/Sections.php:153
 msgid "Bookings over time"
 msgstr ""
 
-#: src/Reports/Sections.php:144
+#: src/Reports/Sections.php:154
 msgid "Confirmed bookings over the selected range, by the day they were made."
 msgstr ""
 
-#: src/Reports/Sections.php:153
+#: src/Reports/Sections.php:164
 msgid "Class fill rate over time"
 msgstr ""
 
-#: src/Reports/Sections.php:154
+#: src/Reports/Sections.php:165
 msgid "Percentage of available class spots that got filled, by the day the class ran."
 msgstr ""
 
-#: src/Reports/Sections.php:155
-#: src/Reports/Sections.php:231
-#: src/REST/Controllers/ReportsController.php:477
+#: src/Reports/Sections.php:166
+#: src/Reports/Sections.php:250
 msgid "Class fill rate"
 msgstr ""
 
-#: src/Reports/Sections.php:174
+#: src/Reports/Sections.php:186
 msgid "Reports come alive once your studio starts taking bookings, selling packages, and processing payments."
 msgstr ""
 
-#: src/Reports/Sections.php:182
-#: src/Reports/Sections.php:279
-#: src/REST/Controllers/ReportsController.php:480
+#: src/Reports/Sections.php:194
+#: src/Reports/Sections.php:300
 msgid "Revenue"
 msgstr ""
 
-#: src/Reports/Sections.php:186
+#: src/Reports/Sections.php:194
+#: src/Reports/Sections.php:303
+msgid "Booking revenue"
+msgstr ""
+
+#: src/Reports/Sections.php:199
 msgid "Total revenue from completed transactions in the selected period. Includes bookings, packages, memberships, and retail."
 msgstr ""
 
-#: src/Reports/Sections.php:194
+#: src/Reports/Sections.php:200
+msgid "Revenue from completed payments tied to bookings at this location in the selected period. Packages, memberships and retail belong to the whole studio, so they are not counted here."
+msgstr ""
+
+#: src/Reports/Sections.php:208
 msgid "Confirmed bookings in the selected period."
 msgstr ""
 
-#: src/Reports/Sections.php:198
+#: src/Reports/Sections.php:212
 msgid "Active clients"
 msgstr ""
 
-#: src/Reports/Sections.php:202
+#: src/Reports/Sections.php:216
 msgid "Clients with at least one confirmed booking in the selected period. Your loyal regulars."
 msgstr ""
 
-#: src/Reports/Sections.php:206
+#: src/Reports/Sections.php:220
 msgid "Active memberships"
 msgstr ""
 
-#: src/Reports/Sections.php:210
+#: src/Reports/Sections.php:224
 msgid "Memberships held at the end of the selected period: active, waiting on a first payment, or past due (a member whose payment is past due is still a member until the membership is cancelled). The delta shows net change from the prior period — positive means your membership base grew."
 msgstr ""
 
-#: src/Reports/Sections.php:235
+#: src/Reports/Sections.php:231
+msgid "At this location: bookings, clients and fill count its classes only. Active memberships are studio-wide."
+msgstr ""
+
+#: src/Reports/Sections.php:254
 msgid "Percentage of available class spots that got filled in the selected period. Compared to the same metric in the prior equivalent period."
 msgstr ""
 
-#: src/Reports/Sections.php:236
+#: src/Reports/Sections.php:255
 msgid "No classes with a capacity in this range"
 msgstr ""
 
 #. translators: %s: comma-separated list such as "Venmo $120.00, Cash $40.00"
-#: src/Reports/Sections.php:264
+#: src/Reports/Sections.php:284
 #, php-format
 msgid "Collected off-platform in this range: %s."
 msgstr ""
 
-#: src/Reports/Sections.php:322
+#: src/Reports/Sections.php:304
+msgid "Payments tied to bookings at this location. Packages, memberships and retail are studio-wide and not counted here."
+msgstr ""
+
+#: src/Reports/Sections.php:341
+msgid "At this location: clients whose first booking here was in this period, wherever else they have booked."
+msgstr ""
+
+#: src/Reports/Sections.php:349
 msgid "Clients who made their first-ever booking in the selected period. The acquisition signal."
 msgstr ""
 
-#: src/Reports/Sections.php:394
+#: src/Reports/Sections.php:421
 msgid "Paid By"
 msgstr ""
 
-#: src/Reports/Sections.php:400
+#: src/Reports/Sections.php:427
 msgid "Stripe ID"
 msgstr ""
 
@@ -24286,11 +24303,6 @@ msgstr ""
 #: src/REST/Controllers/PromoController.php:386
 #, php-format
 msgid "🎉 %1$s gift card added to your credit (%2$s available). It will be used for this purchase."
-msgstr ""
-
-#: src/REST/Controllers/ReportsController.php:254
-#: src/REST/Controllers/ReportsController.php:418
-msgid "Start date must be on or before end date."
 msgstr ""
 
 #: src/REST/Controllers/ScheduleFragmentController.php:351

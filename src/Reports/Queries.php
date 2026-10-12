@@ -12,6 +12,12 @@
  * Every bound is a UTC `Y-m-d H:i:s` string; {@see Queries::bounds()} turns
  * the hub's Query into them.
  *
+ * Location (1.243.0, spec §4.6): an instance built with a location id scopes
+ * every session-, booking- and booking-revenue query to that location's
+ * sessions (`gg_sessions.location_id`). Each query carries the scope as a
+ * bound flag inside its one literal — `( %d = 0 OR … )` — so with no
+ * location (0) the statement, and the number, is exactly the unscoped one.
+ *
  * @package GatherGrove\Booking\Reports
  * @since   1.242.0
  */
@@ -33,6 +39,29 @@ class Queries {
 	public const BOOKED_STATUSES = [ 'confirmed', 'attended', 'no_show', 'late_cancel' ];
 
 	/**
+	 * The location (a `ggrove_location` post id) the numbers are scoped to;
+	 * 0 for every location.
+	 *
+	 * @var int
+	 */
+	protected int $location;
+
+	/**
+	 * @param int|null $location A location id, or null / 0 for every location
+	 *                           (a section's `Query::$location`).
+	 */
+	public function __construct( ?int $location = null ) {
+		$this->location = max( 0, (int) $location );
+	}
+
+	/**
+	 * The location these queries are scoped to, or 0 for every location.
+	 */
+	public function location(): int {
+		return $this->location;
+	}
+
+	/**
 	 * A Query's range and comparison as the UTC strings every query here takes.
 	 *
 	 * @return array{start: string, end: string, prior_start: string, prior_end: string}
@@ -48,9 +77,37 @@ class Queries {
 
 	/**
 	 * Revenue for a window: the ledger's revenue types (rule 32).
+	 *
+	 * At a location, only revenue tied to a booking there counts: package,
+	 * membership and other studio-wide money has no location, so it is left
+	 * out rather than guessed at.
 	 */
 	public function revenue( string $start, string $end ): float {
-		return TransactionService::get_revenue( $start, $end );
+		if ( 0 === $this->location ) {
+			return TransactionService::get_revenue( $start, $end );
+		}
+
+		global $wpdb;
+
+		return (float) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COALESCE( SUM( amount ), 0 )
+				 FROM %i
+				 WHERE FIND_IN_SET( type, %s )
+				 AND status = 'completed'
+				 AND amount > 0
+				 AND created_at BETWEEN %s AND %s AND ( %d = 1 OR is_demo = 0 )
+				 AND booking_id IN ( SELECT lb.id FROM %i lb INNER JOIN %i ls ON ls.id = lb.session_id WHERE ls.location_id = %d )",
+				DbTables::transactions(),
+				implode( ',', TransactionService::REVENUE_TYPES ),
+				$start,
+				$end,
+				DemoFilter::flag(),
+				DbTables::bookings(),
+				DbTables::sessions(),
+				$this->location
+			)
+		);
 	}
 
 	public function count_confirmed_bookings( string $start, string $end ): int {
@@ -60,11 +117,15 @@ class Queries {
 			$wpdb->prepare(
 				"SELECT COUNT(*) FROM %i
 				 WHERE status IN ( 'confirmed', 'attended', 'no_show', 'late_cancel' )
-				 AND created_at BETWEEN %s AND %s AND ( %d = 1 OR is_demo = 0 )",
+				 AND created_at BETWEEN %s AND %s AND ( %d = 1 OR is_demo = 0 )
+				 AND ( %d = 0 OR session_id IN ( SELECT id FROM %i WHERE location_id = %d ) )",
 				DbTables::bookings(),
 				$start,
 				$end,
-				DemoFilter::flag()
+				DemoFilter::flag(),
+				$this->location,
+				DbTables::sessions(),
+				$this->location
 			)
 		);
 	}
@@ -72,6 +133,8 @@ class Queries {
 	/**
 	 * Counts clients whose first-ever booking falls inside the window.
 	 * Considers all non-cancelled booking statuses to define "first booking".
+	 * At a location: clients whose first booking AT THAT LOCATION falls in
+	 * the window — new to the location, wherever else they have booked.
 	 */
 	public function count_new_clients( string $start, string $end ): int {
 		global $wpdb;
@@ -83,11 +146,15 @@ class Queries {
 					FROM %i
 					WHERE status IN ( 'confirmed', 'attended', 'no_show', 'late_cancel' )
 					AND client_id IS NOT NULL AND ( %d = 1 OR is_demo = 0 )
+					AND ( %d = 0 OR session_id IN ( SELECT id FROM %i WHERE location_id = %d ) )
 					GROUP BY client_id
 					HAVING first_booking BETWEEN %s AND %s
 				) AS firsts",
 				DbTables::bookings(),
 				DemoFilter::flag(),
+				$this->location,
+				DbTables::sessions(),
+				$this->location,
 				$start,
 				$end
 			)
@@ -108,11 +175,15 @@ class Queries {
 				"SELECT COUNT( DISTINCT client_id ) FROM %i
 				 WHERE status IN ( 'confirmed', 'attended', 'no_show', 'late_cancel' )
 				 AND client_id IS NOT NULL
-				 AND created_at BETWEEN %s AND %s AND ( %d = 1 OR is_demo = 0 )",
+				 AND created_at BETWEEN %s AND %s AND ( %d = 1 OR is_demo = 0 )
+				 AND ( %d = 0 OR session_id IN ( SELECT id FROM %i WHERE location_id = %d ) )",
 				DbTables::bookings(),
 				$start,
 				$end,
-				DemoFilter::flag()
+				DemoFilter::flag(),
+				$this->location,
+				DbTables::sessions(),
+				$this->location
 			)
 		);
 	}
@@ -131,11 +202,14 @@ class Queries {
 				  COALESCE( SUM( capacity ), 0 )    AS cap
 				 FROM %i
 				 WHERE status IN ( 'scheduled', 'completed' )
-				 AND start_datetime BETWEEN %s AND %s AND ( %d = 1 OR is_demo = 0 )",
+				 AND start_datetime BETWEEN %s AND %s AND ( %d = 1 OR is_demo = 0 )
+				 AND ( %d = 0 OR location_id = %d )",
 				DbTables::sessions(),
 				$start,
 				$end,
-				DemoFilter::flag()
+				DemoFilter::flag(),
+				$this->location,
+				$this->location
 			)
 		);
 
@@ -158,11 +232,14 @@ class Queries {
 				"SELECT 1 FROM %i
 				 WHERE status IN ( 'scheduled', 'completed' ) AND capacity > 0
 				   AND start_datetime BETWEEN %s AND %s AND ( %d = 1 OR is_demo = 0 )
+				   AND ( %d = 0 OR location_id = %d )
 				 LIMIT 1",
 				DbTables::sessions(),
 				$start,
 				$end,
-				DemoFilter::flag()
+				DemoFilter::flag(),
+				$this->location,
+				$this->location
 			)
 		);
 	}
@@ -249,11 +326,15 @@ class Queries {
 						 FROM %i
 						 WHERE status IN ( 'confirmed', 'attended', 'no_show', 'late_cancel' )
 						   AND created_at BETWEEN %s AND %s AND ( %d = 1 OR is_demo = 0 )
+						   AND ( %d = 0 OR session_id IN ( SELECT id FROM %i WHERE location_id = %d ) )
 						 GROUP BY hour",
 						DbTables::bookings(),
 						$start,
 						$end,
-						DemoFilter::flag()
+						DemoFilter::flag(),
+						$this->location,
+						DbTables::sessions(),
+						$this->location
 					),
 					ARRAY_A
 				);
@@ -268,12 +349,16 @@ class Queries {
 						   FROM %i
 						   WHERE status IN ( 'confirmed', 'attended', 'no_show', 'late_cancel' )
 						     AND client_id IS NOT NULL AND ( %d = 1 OR is_demo = 0 )
+						     AND ( %d = 0 OR session_id IN ( SELECT id FROM %i WHERE location_id = %d ) )
 						   GROUP BY client_id
 						   HAVING first_booking BETWEEN %s AND %s
 						 ) AS firsts
 						 GROUP BY hour",
 						DbTables::bookings(),
 						DemoFilter::flag(),
+						$this->location,
+						DbTables::sessions(),
+						$this->location,
 						$start,
 						$end
 					),
@@ -290,11 +375,14 @@ class Queries {
 						 FROM %i
 						 WHERE status IN ( 'scheduled', 'completed' )
 						   AND start_datetime BETWEEN %s AND %s AND ( %d = 1 OR is_demo = 0 )
+						   AND ( %d = 0 OR location_id = %d )
 						 GROUP BY hour",
 						DbTables::sessions(),
 						$start,
 						$end,
-						DemoFilter::flag()
+						DemoFilter::flag(),
+						$this->location,
+						$this->location
 					),
 					ARRAY_A
 				);
@@ -303,19 +391,25 @@ class Queries {
 			case 'revenue':
 			default:
 				// Revenue types ride on one comma list through FIND_IN_SET so
-				// the statement stays one literal (wp.org Round 12).
+				// the statement stays one literal (wp.org Round 12). At a
+				// location, only revenue tied to a booking there ({@see revenue()}).
 				$rows = $wpdb->get_results(
 					$wpdb->prepare(
 						"SELECT DATE_FORMAT( created_at, '%%Y-%%m-%%d %%H:00:00' ) AS hour, COALESCE( SUM( amount ), 0 ) AS value
 						 FROM %i
 						 WHERE FIND_IN_SET( type, %s ) AND status = 'completed' AND amount > 0
 						   AND created_at BETWEEN %s AND %s AND ( %d = 1 OR is_demo = 0 )
+						   AND ( %d = 0 OR booking_id IN ( SELECT lb.id FROM %i lb INNER JOIN %i ls ON ls.id = lb.session_id WHERE ls.location_id = %d ) )
 						 GROUP BY hour",
 						DbTables::transactions(),
 						implode( ',', TransactionService::REVENUE_TYPES ),
 						$start,
 						$end,
-						DemoFilter::flag()
+						DemoFilter::flag(),
+						$this->location,
+						DbTables::bookings(),
+						DbTables::sessions(),
+						$this->location
 					),
 					ARRAY_A
 				);

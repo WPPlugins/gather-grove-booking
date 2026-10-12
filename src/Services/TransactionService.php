@@ -308,10 +308,10 @@ final class TransactionService {
 
 	/**
 	 * Canonical revenue-type whitelist (rule 32). Both the scalar
-	 * `get_revenue()` and the time-series revenue feed in
-	 * `ReportsController::revenue_series()` MUST consult this constant
-	 * — never re-hardcode the type list at the call site, or the two
-	 * queries will silently drift.
+	 * `get_revenue()` and the Reports hub's revenue trend
+	 * (`Reports\Queries::series()`) MUST consult this constant — never
+	 * re-hardcode the type list at the call site, or the two queries will
+	 * silently drift.
 	 *
 	 * Excluded by design: `cancellation`, `refund`, `comp`, `free`,
 	 * `balance_credit`, `balance_debit`, `enrollment_refund`,

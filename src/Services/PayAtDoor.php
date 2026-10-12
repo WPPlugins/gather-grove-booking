@@ -176,10 +176,13 @@ final class PayAtDoor {
 	 *
 	 * Sums `offline_payment` ledger rows (the revenue type settle writes).
 	 * Rows written before the method was recorded group under 'other'.
+	 * With a location (Reports, 1.243.0), only rows tied to a booking at
+	 * that location.
 	 *
+	 * @param int $location A ggrove_location id, or 0 for every location.
 	 * @return array<string, float> method => amount, largest first.
 	 */
-	public static function collected_by_method( string $start, string $end ): array {
+	public static function collected_by_method( string $start, string $end, int $location = 0 ): array {
 		global $wpdb;
 
 		$rows = $wpdb->get_results(
@@ -191,11 +194,16 @@ final class PayAtDoor {
 				   AND status = 'completed'
 				   AND created_at BETWEEN %s AND %s
 				   AND ( %d = 1 OR is_demo = 0 )
+				   AND ( %d = 0 OR booking_id IN ( SELECT lb.id FROM %i lb INNER JOIN %i ls ON ls.id = lb.session_id WHERE ls.location_id = %d ) )
 				 GROUP BY method",
 				DbTables::transactions(),
 				$start,
 				$end,
-				DemoFilter::flag()
+				DemoFilter::flag(),
+				$location,
+				DbTables::bookings(),
+				DbTables::sessions(),
+				$location
 			)
 		);
 
@@ -216,11 +224,13 @@ final class PayAtDoor {
 	/**
 	 * Money still owed at the door on live bookings for sessions in a UTC
 	 * range. Not revenue — Reports shows it beside revenue so a studio
-	 * without a gateway can see what it has yet to collect.
+	 * without a gateway can see what it has yet to collect. With a location
+	 * (Reports, 1.243.0), only sessions at that location.
 	 *
+	 * @param int $location A ggrove_location id, or 0 for every location.
 	 * @return array{amount: float, count: int}
 	 */
-	public static function outstanding( string $start, string $end ): array {
+	public static function outstanding( string $start, string $end, int $location = 0 ): array {
 		global $wpdb;
 
 		$row = $wpdb->get_row(
@@ -233,14 +243,17 @@ final class PayAtDoor {
 				   AND b.payment_status = %s
 				   AND b.status IN ( 'confirmed', 'pending_approval' )
 				   AND s.start_datetime BETWEEN %s AND %s
-				   AND ( %d = 1 OR b.is_demo = 0 )",
+				   AND ( %d = 1 OR b.is_demo = 0 )
+				   AND ( %d = 0 OR s.location_id = %d )",
 				DbTables::bookings(),
 				DbTables::sessions(),
 				self::METHOD,
 				self::STATUS,
 				$start,
 				$end,
-				DemoFilter::flag()
+				DemoFilter::flag(),
+				$location,
+				$location
 			)
 		);
 

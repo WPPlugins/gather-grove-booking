@@ -4,7 +4,7 @@ Tags: class booking, yoga, studio, appointments, elementor
 Requires at least: 6.9
 Tested up to: 7.1
 Requires PHP: 8.2
-Stable tag: 1.242.1
+Stable tag: 1.243.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -145,6 +145,12 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 6. Settings — currency, timezone, formats and page URLs, plus the Booking, Notifications, Brand, Email, Payments and Integrations tabs.
 
 == Changelog ==
+
+= 1.243.0 =
+* Removed (developers): the deprecated `reports/revenue-series` and `reports/metric-series` REST routes. Reports data is served by the Gather Grove Reports hub.
+
+= 1.242.2 =
+* Maintenance: internal test fixes. Nothing changes on your site.
 
 = 1.242.1 =
 * Fixed: when Demo Mode's sample classes rolled their schedule forward, the new sessions were saved as real ones. They are now saved as demo sessions like the rest of the class, and sessions already created this way are corrected when you update. A session a real person has booked is never changed.
@@ -353,11 +359,6 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 
 = 1.209.0 =
 * Changed: the low sign-ups alert now goes to the class's instructor and the studio admin, a week before the class by default (you can choose how many days). It watches each class's own Minimum Enrollment and counts people, guests included. The email says plainly how many have signed up against the minimum, links to the class, and — if Gather Grove Pulse is promoting the class — to the promotion. Each class date gets at most one alert, and none if the date is cancelled or fills up first. It stays off until you switch it on under Settings → Email → Automated, where you can also turn off the instructor copy or watch classes without a minimum.
-
-= 1.208.0 =
-* New: Gather Grove Pulse can now show what a class promotion achieved. Booking tells Pulse who signed up since the promotion started — including dependents and guest seats, cancellations and moves — and how much they paid after refunds, so Pulse can count sign-ups and revenue from its emails and early-bird code. The class editor's Promote box and the Classes list show the results.
-* New: when you pause marketing email in Pulse, Booking's own marketing automations (win-backs, follow-ups and so on) wait too — up to 7 days, then they are skipped. Class reminders, receipts and other operational email are never held.
-* New: Pulse can move a promotion's early-bird code expiry when the class dates move.
 
 Older releases are listed in changelog.txt, included with the plugin and viewable at https://plugins.svn.wordpress.org/gather-grove-booking/trunk/changelog.txt
 

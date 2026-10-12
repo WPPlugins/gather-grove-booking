@@ -36,7 +36,6 @@ use GatherGrove\Booking\REST\Controllers\SeatsController;
 use GatherGrove\Booking\REST\Controllers\SessionCreditsController;
 use GatherGrove\Booking\REST\Controllers\SessionsCalendarController;
 use GatherGrove\Booking\REST\Controllers\PromoController;
-use GatherGrove\Booking\REST\Controllers\ReportsController;
 use GatherGrove\Booking\REST\Controllers\WaiversController;
 use GatherGrove\Booking\REST\Controllers\WebhookController;
 
@@ -196,7 +195,6 @@ final class RestApi {
 		( new WebhookController() )->register_routes();
 		( new InvoicesController() )->register_routes();
 		( new PromoController() )->register_routes();
-		( new ReportsController() )->register_routes();
 		( new WaiversController() )->register_routes();
 		( new AuthController() )->register_routes();
 	}

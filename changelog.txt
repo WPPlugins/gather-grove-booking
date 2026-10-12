@@ -2,6 +2,11 @@
 
 Gather Grove Booking: releases older than those listed in readme.txt.
 
+= 1.208.0 =
+* New: Gather Grove Pulse can now show what a class promotion achieved. Booking tells Pulse who signed up since the promotion started — including dependents and guest seats, cancellations and moves — and how much they paid after refunds, so Pulse can count sign-ups and revenue from its emails and early-bird code. The class editor's Promote box and the Classes list show the results.
+* New: when you pause marketing email in Pulse, Booking's own marketing automations (win-backs, follow-ups and so on) wait too — up to 7 days, then they are skipped. Class reminders, receipts and other operational email are never held.
+* New: Pulse can move a promotion's early-bird code expiry when the class dates move.
+
 = 1.207.0 =
 * New: works with Gather Grove Pulse's "Promote this". The class editor has a Promote box and the Classes list a Promote link: Pulse can send a short, well-timed series of emails about one class (or one date of a drop-in class) to people who already know you — past students, last time's group, this category's regulars — with an optional early-bird code that only works for that class. Without Pulse, administrators see a one-line note instead.
 * Fixed: a relative registration close on a course-style class (for example "closes 1 day before") was measured from midnight UTC instead of midnight at the studio, so enrollment closed 4–5 hours early in North American time zones. It now closes at the right local time, including across daylight-saving changes.

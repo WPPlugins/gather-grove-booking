@@ -4,7 +4,7 @@
 
 namespace Composer\Autoload;
 
-class ComposerStaticInit1ed4c25ec8b341768d01baa85ab6a054
+class ComposerStaticInitd9bf211f75ff5f9551424b5f78bae3db
 {
     public static $files = array (
         'd92f49fe138fde4e7a3ec6f988960524' => __DIR__ . '/..' . '/stripe/stripe-php/lib/version_check.php',
@@ -396,7 +396,6 @@ class ComposerStaticInit1ed4c25ec8b341768d01baa85ab6a054
         'GatherGrove\\Booking\\REST\\Controllers\\InvoicesController' => __DIR__ . '/../..' . '/src/REST/Controllers/InvoicesController.php',
         'GatherGrove\\Booking\\REST\\Controllers\\NotificationsController' => __DIR__ . '/../..' . '/src/REST/Controllers/NotificationsController.php',
         'GatherGrove\\Booking\\REST\\Controllers\\PromoController' => __DIR__ . '/../..' . '/src/REST/Controllers/PromoController.php',
-        'GatherGrove\\Booking\\REST\\Controllers\\ReportsController' => __DIR__ . '/../..' . '/src/REST/Controllers/ReportsController.php',
         'GatherGrove\\Booking\\REST\\Controllers\\ScheduleFragmentController' => __DIR__ . '/../..' . '/src/REST/Controllers/ScheduleFragmentController.php',
         'GatherGrove\\Booking\\REST\\Controllers\\SeatsController' => __DIR__ . '/../..' . '/src/REST/Controllers/SeatsController.php',
         'GatherGrove\\Booking\\REST\\Controllers\\SessionCreditsController' => __DIR__ . '/../..' . '/src/REST/Controllers/SessionCreditsController.php',
@@ -1042,9 +1041,9 @@ class ComposerStaticInit1ed4c25ec8b341768d01baa85ab6a054
     public static function getInitializer(ClassLoader $loader)
     {
         return \Closure::bind(function () use ($loader) {
-            $loader->prefixLengthsPsr4 = ComposerStaticInit1ed4c25ec8b341768d01baa85ab6a054::$prefixLengthsPsr4;
-            $loader->prefixDirsPsr4 = ComposerStaticInit1ed4c25ec8b341768d01baa85ab6a054::$prefixDirsPsr4;
-            $loader->classMap = ComposerStaticInit1ed4c25ec8b341768d01baa85ab6a054::$classMap;
+            $loader->prefixLengthsPsr4 = ComposerStaticInitd9bf211f75ff5f9551424b5f78bae3db::$prefixLengthsPsr4;
+            $loader->prefixDirsPsr4 = ComposerStaticInitd9bf211f75ff5f9551424b5f78bae3db::$prefixDirsPsr4;
+            $loader->classMap = ComposerStaticInitd9bf211f75ff5f9551424b5f78bae3db::$classMap;
 
         }, null, ClassLoader::class);
     }

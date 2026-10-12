@@ -13,6 +13,12 @@
  * appointments). Each wraps the query the 1.240.1 Reports page ran
  * ({@see Queries}), so the numbers are the page's.
  *
+ * Location (1.243.0, spec §4.6): every section here except the transaction
+ * log declares `location`, so with a location selected its bookings,
+ * clients and fill count that location's sessions only, and its revenue is
+ * the revenue tied to bookings there. The transaction log, like the money
+ * and membership sections, stays studio-wide under core's "All locations".
+ *
  * @package GatherGrove\Booking\Reports
  * @since   1.242.0
  */
@@ -74,6 +80,7 @@ final class Sections {
 				'title'    => __( 'Headline numbers', 'gather-grove-booking' ),
 				'help'     => __( 'For the selected range, compared with the period it names. Click a number to see what is behind it.', 'gather-grove-booking' ),
 				'data'     => self::data( [ self::class, 'headline' ] ),
+				'location' => true,
 				'drill'    => [
 					'revenue'        => [ 'section' => 'booking.transactions' ],
 					'active_members' => [
@@ -92,6 +99,7 @@ final class Sections {
 				'title'    => __( 'Revenue trend', 'gather-grove-booking' ),
 				'help'     => __( 'Revenue from completed transactions over the selected range, with the period it is compared with as a dashed line.', 'gather-grove-booking' ),
 				'data'     => self::data( [ self::class, 'revenue_trend' ] ),
+				'location' => true,
 				'export'   => true,
 			],
 			[
@@ -123,6 +131,7 @@ final class Sections {
 				'order'    => 15,
 				'title'    => __( 'New clients', 'gather-grove-booking' ),
 				'data'     => self::data( [ self::class, 'new_clients' ] ),
+				'location' => true,
 			],
 			[
 				'contract' => 1,
@@ -133,6 +142,7 @@ final class Sections {
 				'title'    => __( 'New clients over time', 'gather-grove-booking' ),
 				'help'     => __( 'First-ever bookings over the selected range, charted against the period it is compared with.', 'gather-grove-booking' ),
 				'data'     => self::data( static fn ( Query $q ): array => self::series( $q, 'new_clients', __( 'New clients', 'gather-grove-booking' ), 'count', 'bar' ) ),
+				'location' => true,
 			],
 			[
 				'contract' => 1,
@@ -143,6 +153,7 @@ final class Sections {
 				'title'    => __( 'Bookings over time', 'gather-grove-booking' ),
 				'help'     => __( 'Confirmed bookings over the selected range, by the day they were made.', 'gather-grove-booking' ),
 				'data'     => self::data( static fn ( Query $q ): array => self::series( $q, 'bookings', __( 'Bookings', 'gather-grove-booking' ), 'count', 'bar' ) ),
+				'location' => true,
 			],
 			[
 				'contract' => 1,
@@ -153,6 +164,7 @@ final class Sections {
 				'title'    => __( 'Class fill rate over time', 'gather-grove-booking' ),
 				'help'     => __( 'Percentage of available class spots that got filled, by the day the class ran.', 'gather-grove-booking' ),
 				'data'     => self::data( static fn ( Query $q ): array => self::series( $q, 'fill_rate', __( 'Class fill rate', 'gather-grove-booking' ), 'percent', 'line' ) ),
+				'location' => true,
 			],
 		];
 	}
@@ -169,7 +181,7 @@ final class Sections {
 	 * @return array<string, mixed>
 	 */
 	public static function headline( Query $q ): array {
-		$db = new Queries();
+		$db = new Queries( $q->location );
 		if ( ! $db->has_any_activity() ) {
 			return [ 'day_zero' => __( 'Reports come alive once your studio starts taking bookings, selling packages, and processing payments.', 'gather-grove-booking' ) ];
 		}
@@ -179,11 +191,13 @@ final class Sections {
 		$items = [
 			[
 				'key'    => 'revenue',
-				'label'  => __( 'Revenue', 'gather-grove-booking' ),
+				'label'  => null === $q->location ? __( 'Revenue', 'gather-grove-booking' ) : __( 'Booking revenue', 'gather-grove-booking' ),
 				'value'  => $db->revenue( $b['start'], $b['end'] ),
 				'prior'  => $db->revenue( $b['prior_start'], $b['prior_end'] ),
 				'format' => 'currency',
-				'help'   => __( 'Total revenue from completed transactions in the selected period. Includes bookings, packages, memberships, and retail.', 'gather-grove-booking' ),
+				'help'   => null === $q->location
+					? __( 'Total revenue from completed transactions in the selected period. Includes bookings, packages, memberships, and retail.', 'gather-grove-booking' )
+					: __( 'Revenue from completed payments tied to bookings at this location in the selected period. Packages, memberships and retail belong to the whole studio, so they are not counted here.', 'gather-grove-booking' ),
 			],
 			[
 				'key'    => 'bookings',
@@ -212,9 +226,14 @@ final class Sections {
 			self::fill_item( $db, $b ),
 		];
 
+		$note = self::money_captions( $b['start'], $b['end'], $db->location() );
+		if ( null !== $q->location ) {
+			$note = trim( __( 'At this location: bookings, clients and fill count its classes only. Active memberships are studio-wide.', 'gather-grove-booking' ) . ' ' . $note );
+		}
+
 		return [
 			'items' => $items,
-			'note'  => self::money_captions( $b['start'], $b['end'] ),
+			'note'  => $note,
 		];
 	}
 
@@ -239,18 +258,19 @@ final class Sections {
 
 	/**
 	 * The KPI bar's two captions (#254 and alternative payment methods):
-	 * money owed at the door, and off-platform money collected, by method.
+	 * money owed at the door, and off-platform money collected, by method;
+	 * at a location, for bookings there only.
 	 */
-	private static function money_captions( string $start, string $end ): string {
+	private static function money_captions( string $start, string $end, int $location = 0 ): string {
 		$currency = (string) SettingsManager::get( 'general.currency', 'USD' );
 		$lines    = [];
 
-		$owed = PayAtDoor::outstanding( $start, $end );
+		$owed = PayAtDoor::outstanding( $start, $end, $location );
 		if ( (float) ( $owed['amount'] ?? 0 ) > 0 ) {
 			$lines[] = PayAtDoor::owed_caption( CurrencyHelper::format( (float) $owed['amount'], $currency ), (int) $owed['count'] );
 		}
 
-		$collected = PayAtDoor::collected_by_method( $start, $end );
+		$collected = PayAtDoor::collected_by_method( $start, $end, $location );
 		if ( [] !== $collected ) {
 			$parts = [];
 			foreach ( $collected as $method => $amount ) {
@@ -276,7 +296,13 @@ final class Sections {
 	 * @return array<string, mixed>
 	 */
 	public static function revenue_trend( Query $q ): array {
-		return self::series( $q, 'revenue', __( 'Revenue', 'gather-grove-booking' ), 'currency', 'line' );
+		if ( null === $q->location ) {
+			return self::series( $q, 'revenue', __( 'Revenue', 'gather-grove-booking' ), 'currency', 'line' );
+		}
+
+		return self::series( $q, 'revenue', __( 'Booking revenue', 'gather-grove-booking' ), 'currency', 'line' ) + [
+			'note' => __( 'Payments tied to bookings at this location. Packages, memberships and retail are studio-wide and not counted here.', 'gather-grove-booking' ),
+		];
 	}
 
 	/**
@@ -285,7 +311,7 @@ final class Sections {
 	 * @return array<string, mixed>
 	 */
 	public static function series( Query $q, string $metric, string $label, string $format, string $chart ): array {
-		$db = new Queries();
+		$db = new Queries( $q->location );
 
 		return [
 			'buckets' => $q->buckets(),
@@ -308,10 +334,11 @@ final class Sections {
 	 * @return array<string, mixed>
 	 */
 	public static function new_clients( Query $q ): array {
-		$db = new Queries();
+		$db = new Queries( $q->location );
 		$b  = Queries::bounds( $q );
 
 		return [
+			'note'  => null === $q->location ? '' : __( 'At this location: clients whose first booking here was in this period, wherever else they have booked.', 'gather-grove-booking' ),
 			'items' => [
 				[
 					'key'    => 'new_clients',

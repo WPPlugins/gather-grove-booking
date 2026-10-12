@@ -369,7 +369,6 @@ return array(
     'GatherGrove\\Booking\\REST\\Controllers\\InvoicesController' => $baseDir . '/src/REST/Controllers/InvoicesController.php',
     'GatherGrove\\Booking\\REST\\Controllers\\NotificationsController' => $baseDir . '/src/REST/Controllers/NotificationsController.php',
     'GatherGrove\\Booking\\REST\\Controllers\\PromoController' => $baseDir . '/src/REST/Controllers/PromoController.php',
-    'GatherGrove\\Booking\\REST\\Controllers\\ReportsController' => $baseDir . '/src/REST/Controllers/ReportsController.php',
     'GatherGrove\\Booking\\REST\\Controllers\\ScheduleFragmentController' => $baseDir . '/src/REST/Controllers/ScheduleFragmentController.php',
     'GatherGrove\\Booking\\REST\\Controllers\\SeatsController' => $baseDir . '/src/REST/Controllers/SeatsController.php',
     'GatherGrove\\Booking\\REST\\Controllers\\SessionCreditsController' => $baseDir . '/src/REST/Controllers/SessionCreditsController.php',
