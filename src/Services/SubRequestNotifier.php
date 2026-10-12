@@ -46,6 +46,9 @@ final class SubRequestNotifier {
 	 */
 	public const MANAGER_EMAIL_FROM_HOURS = 72;
 
+	/** Element id of the dashboard's "needs a sub" list — the claim links' target. */
+	public const BOARD_ANCHOR = 'gg-sub-requests';
+
 	public function register_hooks(): void {
 		add_action( 'gather_grove_sub_requested', array( $this, 'on_requested' ), 10, 3 );
 		add_action( 'gather_grove_sub_claimed', array( $this, 'on_claimed' ), 10, 4 );
@@ -74,13 +77,14 @@ final class SubRequestNotifier {
 		);
 		$body = sprintf(
 			/* translators: 1: date and time, 2: location. */
-			__( '%1$s · %2$s — open the class to pick it up.', 'gather-grove-booking' ),
+			__( '%1$s · %2$s — take it from your dashboard.', 'gather-grove-booking' ),
 			$ctx['when'],
 			$ctx['where']
 		);
 
 		$inbox      = new NotificationInboxService();
 		$recipients = $this->other_instructor_user_ids( $instructor_id );
+		$take_url   = $this->dashboard_url( $ctx['url'] );
 
 		foreach ( $recipients as $user_id ) {
 			$inbox->add(
@@ -89,7 +93,7 @@ final class SubRequestNotifier {
 				$title,
 				array(
 					'body'       => $body,
-					'url'        => $ctx['url'],
+					'url'        => $take_url,
 					// One row per person per request, however many times the
 					// escalation ladder re-broadcasts.
 					'dedupe_key' => 'sub_requested:' . $request_id . ':' . $user_id,
@@ -300,7 +304,8 @@ final class SubRequestNotifier {
 			$hours_out
 		);
 
-		$inbox = new NotificationInboxService();
+		$inbox    = new NotificationInboxService();
+		$take_url = $this->dashboard_url( $ctx['url'] );
 
 		// Re-shout to the team; a fresh dedupe key per rung so the later,
 		// louder rungs are not swallowed as duplicates of the first.
@@ -311,7 +316,7 @@ final class SubRequestNotifier {
 				$title,
 				array(
 					'body'       => sprintf( '%s · %s', $ctx['when'], $ctx['where'] ),
-					'url'        => $ctx['url'],
+					'url'        => $take_url,
 					'dedupe_key' => 'sub_escalated:' . $request_id . ':' . $hours_out . ':' . $user_id,
 				)
 			);
@@ -588,9 +593,20 @@ final class SubRequestNotifier {
 	 * studio has set one, otherwise wherever the bell row already pointed.
 	 */
 	private function dashboard_url( string $fallback ): string {
-		$url = SectionPage::url( AccountSection::KEY_INSTRUCTOR_URL );
+		return self::claim_url( SectionPage::url( AccountSection::KEY_INSTRUCTOR_URL ), $fallback );
+	}
 
-		return '' !== $url ? $url : $fallback;
+	/**
+	 * The link an instructor follows to take a class: the dashboard's
+	 * "needs a sub" list, anchored so a phone lands on the button.
+	 *
+	 * ⚠ Never the class page. That is the PUBLIC sign-up page — it has no way
+	 * to claim anything, and an instructor sent there reads "Take this class"
+	 * as "enrol in it" (Anthony, 2026-10-12). Only with no dashboard configured
+	 * at all does this fall back, because some link beats a dead button.
+	 */
+	public static function claim_url( string $dashboard, string $fallback ): string {
+		return '' !== $dashboard ? $dashboard . '#' . self::BOARD_ANCHOR : $fallback;
 	}
 
 	/**

@@ -2475,6 +2475,11 @@
 		var sessionId = box.dataset.sessionId;
 		var feedback  = box.querySelector( '.gg-booking-find-a-sub__feedback' );
 
+		if ( mode === 'claim' ) {
+			claimSubRequest( box, btn, feedback );
+			return;
+		}
+
 		if ( mode === 'request' ) {
 			var confirmMsg = ( config.i18n && config.i18n.findSubConfirm )
 				|| 'Ask the teaching team to cover this class?';
@@ -2513,6 +2518,51 @@
 				btn.disabled    = false;
 				btn.textContent = original;
 				showFeedback( feedback, ( res.data && res.data.message ) || 'Something went wrong.', 'error' );
+			} )
+			.catch( function () {
+				btn.disabled    = false;
+				btn.textContent = original;
+				showFeedback( feedback, 'Network error. Please try again.', 'error' );
+			} );
+	}
+
+	/**
+	 * Takes another instructor's class from the "needs a sub" list. On success
+	 * the button is replaced by the confirmation — the class is theirs now and
+	 * appears in their schedule on the next load. A 409 (somebody was quicker)
+	 * also retires the button: there is nothing left to take.
+	 */
+	function claimSubRequest( box, btn, feedback ) {
+		var confirmMsg = ( config.i18n && config.i18n.claimSubConfirm )
+			|| 'Take this class? You will be teaching it.';
+		if ( ! window.confirm( confirmMsg ) ) {
+			return;
+		}
+
+		var original = btn.textContent;
+		btn.disabled    = true;
+		btn.textContent = ( config.i18n && config.i18n.saving ) || 'Saving…';
+		clearFeedback( feedback );
+
+		fetch( config.restUrl + 'instructor/sub-requests/' + encodeURIComponent( box.dataset.requestId ) + '/claim', {
+			method: 'POST',
+			credentials: 'same-origin',
+			headers: {
+				'Content-Type': 'application/json',
+				'X-WP-Nonce': config.nonce
+			}
+		} )
+			.then( function ( r ) { return r.json().then( function ( data ) { return { ok: r.ok, status: r.status, data: data }; } ); } )
+			.then( function ( res ) {
+				var msg = ( res.data && res.data.message ) || '';
+				if ( ( res.ok && res.data && res.data.success ) || res.status === 409 ) {
+					btn.remove();
+					showFeedback( feedback, msg, res.ok ? 'success' : 'error' );
+					return;
+				}
+				btn.disabled    = false;
+				btn.textContent = original;
+				showFeedback( feedback, msg || 'Something went wrong.', 'error' );
 			} )
 			.catch( function () {
 				btn.disabled    = false;

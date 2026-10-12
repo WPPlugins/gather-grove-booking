@@ -4,7 +4,7 @@ Tags: class booking, yoga, studio, appointments, elementor
 Requires at least: 6.9
 Tested up to: 7.1
 Requires PHP: 8.2
-Stable tag: 1.243.0
+Stable tag: 1.243.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -146,6 +146,8 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 
 == Changelog ==
 
+= 1.243.1 =
+* Fixed: Find a Sub — instructors could see that a colleague needed cover but had no way to take the class. "Take this class" in the email and the notification bell now opens the Instructor Dashboard, which lists every class needing a sub with its own Take this class button. Previously both links opened the public class page, which could only sign the instructor up as a student.
 = 1.243.0 =
 * Removed (developers): the deprecated `reports/revenue-series` and `reports/metric-series` REST routes. Reports data is served by the Gather Grove Reports hub.
 

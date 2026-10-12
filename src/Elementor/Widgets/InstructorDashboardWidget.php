@@ -1281,6 +1281,12 @@ final class InstructorDashboardWidget extends \Elementor\Widget_Base {
 		// Studio closures upcoming or in effect (1.202.0, rule 173).
 		\GatherGrove\Booking\Frontend\ClosureBanner::render_for_instructor( (int) $instructor_post_id );
 
+		// Other instructors' classes needing cover — where every claim link
+		// lands. Above the tabs so it is the first thing seen, whichever tab.
+		if ( $show_find_a_sub ) {
+			$this->render_sub_board( (int) $instructor_post_id );
+		}
+
 		$external_tabs = $this->get_external_tabs();
 
 		// The bar appears when there is more than one place to go — Booking's
@@ -2527,12 +2533,63 @@ final class InstructorDashboardWidget extends \Elementor\Widget_Base {
 	}
 
 	/**
+	 * "Classes needing a sub" — other instructors' open requests, each with a
+	 * Take this class button that claims it.
+	 *
+	 * This is the half of Find a Sub that 1.143.0 never drew: requests could be
+	 * raised, and `POST /instructor/sub-requests/{id}/claim` existed, but no
+	 * screen called it — the bell and email sent instructors to the public class
+	 * page, which can only enrol them. Renders nothing when nothing is open.
+	 */
+	private function render_sub_board( int $instructor_post_id ): void {
+		$rows = \GatherGrove\Booking\Services\SubRequestService::open_for_others( $instructor_post_id );
+		if ( [] === $rows ) {
+			return;
+		}
+
+		$tz = DateTimeHelper::get_site_timezone();
+
+		echo '<section class="gg-booking-sub-board" id="' . esc_attr( \GatherGrove\Booking\Services\SubRequestNotifier::BOARD_ANCHOR ) . '">';
+		echo '<h3 class="gg-booking-sub-board__title">' . esc_html__( 'Classes needing a sub', 'gather-grove-booking' ) . '</h3>';
+		echo '<ul class="gg-booking-sub-board__list">';
+
+		foreach ( $rows as $row ) {
+			$when = DateTimeHelper::to_local( DateTimeHelper::from_db( (string) $row->start_datetime ), $tz )->format( 'D M j, g:ia' );
+
+			echo '<li class="gg-booking-sub-board__item">';
+			printf(
+				'<span class="gg-booking-sub-board__class">%1$s</span> <span class="gg-booking-sub-board__meta">%2$s · %3$s</span>',
+				esc_html( (string) get_the_title( (int) $row->class_id ) ),
+				esc_html( $when ),
+				esc_html(
+					sprintf(
+						/* translators: %s: name of the instructor who asked for cover. */
+						__( 'asked by %s', 'gather-grove-booking' ),
+						(string) get_the_title( (int) $row->requested_by )
+					)
+				)
+			);
+			echo '<div class="gg-booking-find-a-sub" data-request-id="' . esc_attr( (string) $row->id ) . '">';
+			echo '<button type="button" class="gg-booking-btn gg-booking-btn--primary gg-booking-btn--sm gg-booking-find-a-sub__claim" data-find-a-sub="claim">'
+				. esc_html__( 'Take this class', 'gather-grove-booking' )
+				. '</button>';
+			echo '<span class="gg-booking-find-a-sub__feedback" role="status" aria-live="polite"></span>';
+			echo '</div>';
+			echo '</li>';
+		}
+
+		echo '</ul>';
+		echo '</section>';
+	}
+
+	/**
 	 * The Find-a-Sub control for one session.
 	 *
 	 * Two states, decided by whether a request is already open: ask for cover,
 	 * or show that cover has been asked for with a way to take it back. The
 	 * open state deliberately names nobody — a request is a request until
-	 * somebody claims it, and claiming happens from the notification, not here.
+	 * somebody claims it, and claiming happens on the OTHER instructors'
+	 * dashboards, in {@see self::render_sub_board()}.
 	 */
 	private function render_find_a_sub( int $session_id ): void {
 		$open = \GatherGrove\Booking\Services\SubRequestService::open_for_session( $session_id );

@@ -2,14 +2,14 @@
 # This file is distributed under the GPL-2.0-or-later.
 msgid ""
 msgstr ""
-"Project-Id-Version: Gather Grove Booking 1.243.0\n"
+"Project-Id-Version: Gather Grove Booking 1.243.1\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/gather-grove-booking\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"POT-Creation-Date: 2026-10-12T21:45:50+00:00\n"
+"POT-Creation-Date: 2026-10-12T22:24:50+00:00\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "X-Generator: WP-CLI 2.12.0\n"
 "X-Domain: gather-grove-booking\n"
@@ -215,13 +215,13 @@ msgstr ""
 
 #: src/Admin/Admin.php:661
 #: src/Admin/Settings/EmailSettings.php:1276
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2779
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2836
 #: src/Integrations/Messages/BookingMessages.php:182
 msgid "Subject"
 msgstr ""
 
 #: src/Admin/Admin.php:669
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2783
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2840
 #: src/Integrations/Messages/BookingMessages.php:184
 msgid "Message"
 msgstr ""
@@ -641,8 +641,8 @@ msgstr ""
 #: src/Admin/Pages/SessionsPage.php:549
 #: src/Elementor/DynamicTags/ClassNextSessionStatusTag.php:64
 #: src/Elementor/ElementorManager.php:983
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:1426
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2113
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:1432
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2119
 #: src/Elementor/Widgets/ScheduleWidget.php:4011
 #: src/Elementor/Widgets/ScheduleWidget.php:4337
 #: src/Elementor/Widgets/ScheduleWidget.php:4386
@@ -1528,10 +1528,10 @@ msgstr ""
 #: src/Admin/Settings/PaymentSettings.php:458
 #: src/Elementor/ElementorManager.php:1217
 #: src/Elementor/Widgets/ClientDashboardWidget.php:4065
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2309
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2337
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2458
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2482
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2315
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2343
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2464
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2488
 msgid "Remove"
 msgstr ""
 
@@ -2452,8 +2452,8 @@ msgid "Choose Photo"
 msgstr ""
 
 #: src/Admin/MetaBoxes/InstructorMetaBox.php:257
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2293
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2442
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2299
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2448
 msgid "Biography"
 msgstr ""
 
@@ -2470,21 +2470,21 @@ msgid "Optional. Paste a YouTube or Vimeo link, or a link to a video file you ho
 msgstr ""
 
 #: src/Admin/MetaBoxes/InstructorMetaBox.php:288
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2300
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2448
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2306
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2454
 #: src/Elementor/Widgets/InstructorProfileWidget.php:380
 #: src/Elementor/Widgets/InstructorProfileWidget.php:699
 msgid "Specialties"
 msgstr ""
 
 #: src/Admin/MetaBoxes/InstructorMetaBox.php:297
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2456
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2462
 msgid "e.g. Vinyasa Yoga"
 msgstr ""
 
 #: src/Admin/MetaBoxes/InstructorMetaBox.php:303
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2313
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2462
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2319
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2468
 msgid "+ Add specialty"
 msgstr ""
 
@@ -2493,19 +2493,19 @@ msgid "Shown on the instructor profile."
 msgstr ""
 
 #: src/Admin/MetaBoxes/InstructorMetaBox.php:309
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2320
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2468
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2326
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2474
 msgid "External Links"
 msgstr ""
 
 #: src/Admin/MetaBoxes/InstructorMetaBox.php:319
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2476
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2482
 msgid "Label (e.g. Instagram)"
 msgstr ""
 
 #: src/Admin/MetaBoxes/InstructorMetaBox.php:331
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2341
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2486
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2347
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2492
 msgid "+ Add link"
 msgstr ""
 
@@ -2514,14 +2514,14 @@ msgid "Personal site, social profiles, portfolio — shown as clickable pills on
 msgstr ""
 
 #: src/Admin/MetaBoxes/InstructorMetaBox.php:338
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2352
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2497
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2358
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2503
 msgid "Booking Notifications"
 msgstr ""
 
 #: src/Admin/MetaBoxes/InstructorMetaBox.php:345
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2353
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2500
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2359
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2506
 msgid "Immediate — notify on every booking"
 msgstr ""
 
@@ -2530,12 +2530,12 @@ msgid "Daily digest — one email per day at 7am"
 msgstr ""
 
 #: src/Admin/MetaBoxes/InstructorMetaBox.php:347
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2502
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2508
 msgid "Weekly digest — one email per week"
 msgstr ""
 
 #: src/Admin/MetaBoxes/InstructorMetaBox.php:348
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2503
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2509
 msgid "Off — no booking notifications"
 msgstr ""
 
@@ -3900,8 +3900,8 @@ msgstr ""
 #: src/Elementor/ElementorManager.php:1054
 #: src/Elementor/Widgets/ClientDashboardWidget.php:1644
 #: src/Elementor/Widgets/ClientDashboardWidget.php:2408
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2831
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2881
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2888
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2938
 #: src/Elementor/Widgets/LoginWidget.php:372
 #: src/Elementor/Widgets/LoginWidget.php:1870
 #: src/Elementor/Widgets/LoginWidget.php:1932
@@ -3966,13 +3966,13 @@ msgstr ""
 #: src/Admin/Pages/ClientsPage.php:1012
 #: src/Admin/Pages/ClientsPage.php:1484
 #: src/Admin/Pages/DashboardPage.php:177
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2648
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2705
 #: src/Frontend/InstructorClassesTab.php:275
 msgid "Guest"
 msgstr ""
 
 #: src/Admin/Pages/AttendancePage.php:425
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2697
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2754
 msgid "Owes a waiver"
 msgstr ""
 
@@ -4122,7 +4122,7 @@ msgstr ""
 
 #: src/Admin/Pages/BookingsPage.php:154
 #: src/Admin/Pages/ClientsPage.php:1990
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2673
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2730
 #: src/Frontend/InstructorClassesTab.php:185
 msgid "No bookings yet."
 msgstr ""
@@ -4226,9 +4226,9 @@ msgstr ""
 #: src/Admin/Pages/BookingsPage.php:2111
 #: src/Elementor/Widgets/ClientDashboardWidget.php:2284
 #: src/Elementor/Widgets/InstructorDashboardWidget.php:909
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2215
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2726
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2910
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2221
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2783
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2967
 msgid "Attended"
 msgstr ""
 
@@ -4381,7 +4381,7 @@ msgstr ""
 #: src/Admin/Pages/BookingsPage.php:967
 #: src/Admin/Pages/BookingsPage.php:1353
 #: src/Admin/Pages/InvoicesPage.php:601
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2196
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2202
 #: src/Models/Invoice.php:450
 #: src/Services/PayAtDoor.php:171
 #: src/Utilities/BookingAmountDisplay.php:349
@@ -4439,7 +4439,7 @@ msgstr ""
 #: src/Admin/Pages/InvoicesPage.php:457
 #: src/Automations/Senders/MembershipGraceEndingSender.php:148
 #: src/Automations/Senders/MembershipGraceExpiredSender.php:149
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2197
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2203
 #: src/Notifications/PurchaseReceiptEmail.php:79
 #: src/Services/Reports/MembershipsReport.php:507
 #: src/Utilities/BookingAmountDisplay.php:152
@@ -4450,7 +4450,7 @@ msgstr ""
 #: src/Admin/Pages/BookingsPage.php:977
 #: src/Admin/Pages/ClientsPage.php:1214
 #: src/Admin/Pages/ClientsPage.php:2170
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2199
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2205
 #: src/Utilities/BookingAmountDisplay.php:348
 msgid "Credit"
 msgstr ""
@@ -4720,12 +4720,12 @@ msgid "Update Status"
 msgstr ""
 
 #: src/Admin/Pages/BookingsPage.php:2110
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2918
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2975
 msgid "Registered"
 msgstr ""
 
 #: src/Admin/Pages/BookingsPage.php:2114
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2916
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2973
 msgid "Excused"
 msgstr ""
 
@@ -5667,8 +5667,8 @@ msgstr ""
 #: src/Elementor/ElementorManager.php:974
 #: src/Elementor/Widgets/ClientDashboardWidget.php:1740
 #: src/Elementor/Widgets/ClientDashboardWidget.php:2421
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2358
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2520
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2364
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2526
 msgid "Save Profile"
 msgstr ""
 
@@ -6929,7 +6929,7 @@ msgstr ""
 #: src/Elementor/Widgets/BookingFormWidget.php:2003
 #: src/Elementor/Widgets/BookingFormWidget.php:3116
 #: src/Elementor/Widgets/InstructorDashboardWidget.php:331
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2952
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:3009
 #: src/Elementor/Widgets/LoginWidget.php:819
 #: src/Elementor/Widgets/LoginWidget.php:2594
 #: src/Services/RoleSwitcher.php:75
@@ -7367,7 +7367,7 @@ msgid "Added seats on booking #%d"
 msgstr ""
 
 #: src/Admin/Pages/InvoicesPage.php:393
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2793
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2850
 msgid "Send"
 msgstr ""
 
@@ -8154,7 +8154,7 @@ msgid "Upcoming"
 msgstr ""
 
 #: src/Admin/Pages/SessionsPage.php:541
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:1429
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:1435
 msgid "Past"
 msgstr ""
 
@@ -11330,7 +11330,7 @@ msgstr ""
 #: src/Elementor/Widgets/BookingFormWidget.php:1507
 #: src/Elementor/Widgets/BookingFormWidget.php:1894
 #: src/Elementor/Widgets/BookingFormWidget.php:3228
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:1912
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:1918
 msgid "Apply"
 msgstr ""
 
@@ -11718,9 +11718,9 @@ msgid "Booking cancellation"
 msgstr ""
 
 #: src/Automations/MessageHandshake.php:252
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2219
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2728
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2914
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2225
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2785
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2971
 msgid "Late cancel"
 msgstr ""
 
@@ -12757,7 +12757,7 @@ msgstr ""
 #: src/Elementor/DynamicTags/ClassInstructorTag.php:32
 #: src/Elementor/DynamicTags/InstructorNameTag.php:31
 #: src/Elementor/ElementorManager.php:1053
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2287
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2293
 #: src/Elementor/Widgets/ScheduleWidget.php:4249
 #: src/Elementor/Widgets/SessionsListWidget.php:1445
 #: src/Elementor/Widgets/SessionsListWidget.php:1478
@@ -12914,8 +12914,8 @@ msgstr ""
 #: src/Elementor/DynamicTags/ClassRoomNameTag.php:33
 #: src/Elementor/DynamicTags/RoomNameTag.php:31
 #: src/Elementor/DynamicTags/ServiceRoomTag.php:32
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:1997
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2041
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2003
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2047
 #: src/Elementor/Widgets/ScheduleWidget.php:4057
 #: src/Elementor/Widgets/ScheduleWidget.php:4060
 #: src/Elementor/Widgets/ScheduleWidget.php:4062
@@ -12997,7 +12997,7 @@ msgstr ""
 #. translators: %s: start date
 #. translators: %s: formatted minimum / suggested price
 #: src/Elementor/DynamicTags/ClassPriceTag.php:79
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:1842
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:1848
 #: src/Utilities/ClassPrice.php:181
 #, php-format
 msgid "From %s"
@@ -13469,7 +13469,7 @@ msgstr ""
 #: src/Elementor/DynamicTags/SiteNextUpcomingSessionTag.php:35
 #: src/Elementor/Widgets/BookingFormWidget.php:1808
 #: src/Elementor/Widgets/ClientDashboardWidget.php:2259
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:1994
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2000
 #: src/Elementor/Widgets/InstructorProfileWidget.php:1360
 #: src/Elementor/Widgets/ScheduleWidget.php:4057
 #: src/Elementor/Widgets/ScheduleWidget.php:4156
@@ -15288,8 +15288,8 @@ msgstr ""
 #: src/Elementor/Widgets/BookingFormWidget.php:301
 #: src/Elementor/Widgets/BookingFormWidget.php:1013
 #: src/Elementor/Widgets/BookingFormWidget.php:1835
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2835
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2883
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2892
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2940
 #: src/Frontend/WaiverSignAheadShortcode.php:332
 msgid "Phone (optional)"
 msgstr ""
@@ -16587,9 +16587,9 @@ msgstr ""
 #: src/Elementor/Widgets/ClientDashboardWidget.php:1473
 #: src/Elementor/Widgets/ClientDashboardWidget.php:2130
 #: src/Elementor/Widgets/InstructorDashboardWidget.php:294
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:1943
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2251
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2967
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:1949
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2257
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:3024
 msgid "Log out"
 msgstr ""
 
@@ -16646,14 +16646,14 @@ msgstr ""
 
 #: src/Elementor/Widgets/ClientDashboardWidget.php:439
 #: src/Elementor/Widgets/ClientDashboardWidget.php:1496
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:1295
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2072
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:1301
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2078
 msgid "My Profile"
 msgstr ""
 
 #: src/Elementor/Widgets/ClientDashboardWidget.php:440
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2350
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2494
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2356
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2500
 msgid "Notifications"
 msgstr ""
 
@@ -16794,15 +16794,15 @@ msgstr ""
 
 #: src/Elementor/Widgets/ClientDashboardWidget.php:1613
 #: src/Elementor/Widgets/ClientDashboardWidget.php:2397
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2277
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2424
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2283
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2430
 msgid "Upload Photo"
 msgstr ""
 
 #: src/Elementor/Widgets/ClientDashboardWidget.php:1617
 #: src/Elementor/Widgets/ClientDashboardWidget.php:2398
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2278
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2428
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2284
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2434
 msgid "JPG, PNG or WebP. Max 5MB."
 msgstr ""
 
@@ -16899,7 +16899,7 @@ msgid "Mon · 7:00 AM · Studio A"
 msgstr ""
 
 #: src/Elementor/Widgets/ClientDashboardWidget.php:2260
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2012
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2018
 #: src/Elementor/Widgets/InstructorProfileWidget.php:1361
 #: src/Elementor/Widgets/ScheduleWidget.php:4059
 #: src/Elementor/Widgets/ScheduleWidget.php:4175
@@ -17750,7 +17750,7 @@ msgid "You have no upcoming sessions."
 msgstr ""
 
 #: src/Elementor/Widgets/InstructorDashboardWidget.php:266
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:1600
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:1606
 msgid "Please log in to view your schedule."
 msgstr ""
 
@@ -17759,7 +17759,7 @@ msgid "Login Button Text"
 msgstr ""
 
 #: src/Elementor/Widgets/InstructorDashboardWidget.php:275
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:1601
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:1607
 msgid "Log in →"
 msgstr ""
 
@@ -17871,8 +17871,8 @@ msgid "Enrolled Badge"
 msgstr ""
 
 #: src/Elementor/Widgets/InstructorDashboardWidget.php:823
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2172
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2667
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2178
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2724
 msgid "Roster"
 msgstr ""
 
@@ -17902,9 +17902,9 @@ msgid "Attendance Status Badges"
 msgstr ""
 
 #: src/Elementor/Widgets/InstructorDashboardWidget.php:920
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2217
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2727
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2912
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2223
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2784
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2969
 msgid "No-show"
 msgstr ""
 
@@ -17936,91 +17936,91 @@ msgstr ""
 msgid "My Account Link"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:1291
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2069
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:1297
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2075
 msgid "My Schedule"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:1315
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2081
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:1321
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2087
 msgid "Your Schedule"
 msgstr ""
 
 #. translators: %s: the active range, e.g. "Next 30 days".
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:1348
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:1354
 #, php-format
 msgid "Nothing scheduled in this range (%s)."
 msgstr ""
 
 #. translators: %s: a formatted date and time, e.g. "Tuesday, September 1 at 9:30 AM".
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:1356
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:1362
 #, php-format
 msgid "Your next session is %s."
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:1363
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:1369
 msgid "Show all upcoming"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:1456
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2131
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:1462
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2137
 msgid "Start Zoom Meeting"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:1459
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:1465
 msgid "Open Meeting Room"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:1462
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2133
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:1468
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2139
 msgid "Join Link"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:1474
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2142
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:1480
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2148
 msgid "Cancel Class"
 msgstr ""
 
 #. translators: 1: date, 2: time.
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:1698
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:1704
 #, php-format
 msgid "%1$s at %2$s"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:1742
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:1864
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:1748
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:1870
 msgid "Next 30 days"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:1743
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:1865
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:1749
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:1871
 msgid "Next 90 days"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:1744
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:1866
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:1750
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:1872
 msgid "Next 6 months"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:1751
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:1868
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:1757
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:1874
 msgid "Past 30 days"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:1752
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:1869
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:1758
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:1875
 msgid "Past 90 days"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:1785
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:1867
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:1791
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:1873
 msgid "All upcoming"
 msgstr ""
 
 #. translators: 1: start date, 2: end date
 #. translators: 1: first closed day, 2: last closed day
 #. translators: 1: start day and time, 2: end day and time
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:1838
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:1844
 #: src/Services/ClosureWindow.php:275
 #: src/Services/ClosureWindow.php:293
 #, php-format
@@ -18028,63 +18028,63 @@ msgid "%1$s – %2$s"
 msgstr ""
 
 #. translators: %s: end date
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:1845
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:1851
 #, php-format
 msgid "Through %s"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:1904
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:1910
 msgid "Custom range"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:1907
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:1913
 msgid "From date"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:1909
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:1915
 msgid "To date"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:1939
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:1945
 msgid "No instructor profile is linked to your account."
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:1995
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2001
 msgid "Monday, May 5"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:1996
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2002
 #: src/Elementor/Widgets/ScheduleWidget.php:4164
 #: src/Elementor/Widgets/ScheduleWidget.php:4467
 msgid "7:00 AM"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2005
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2011
 msgid "Sarah Chen"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2006
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2012
 msgid "Miguel Torres"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2007
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2013
 msgid "Priya Patel"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2008
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2014
 msgid "Jordan Kim"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2013
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2019
 msgid "Tuesday, May 6"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2014
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2020
 #: src/Elementor/Widgets/ScheduleWidget.php:4183
 msgid "6:30 PM"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2015
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2021
 #: src/Elementor/Widgets/ScheduleWidget.php:4059
 #: src/Elementor/Widgets/ScheduleWidget.php:4061
 #: src/Elementor/Widgets/ScheduleWidget.php:4178
@@ -18093,168 +18093,183 @@ msgstr ""
 msgid "Studio B"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2023
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2029
 msgid "Alex Rivera"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2024
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2030
 msgid "Dana Brooks"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2025
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2031
 msgid "Samir Hassan"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2026
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2032
 msgid "Lena Ortiz"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2038
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2044
 #: src/Elementor/Widgets/ScheduleWidget.php:4225
 msgid "Candlelight Yin"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2039
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2045
 msgid "Wednesday, May 7"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2040
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2046
 #: src/Elementor/Widgets/ScheduleWidget.php:4255
 #: src/Elementor/Widgets/SessionsListWidget.php:1494
 msgid "7:00 PM"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2046
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2052
 msgid "Rosa Delgado"
 msgstr ""
 
 #. translators: %d: number of days
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2085
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2091
 #, php-format
 msgid "Next %d days"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2155
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2544
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2161
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2601
 msgid "Find a Sub"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2158
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2548
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2164
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2605
 msgid "Sub requested — waiting for a taker"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2161
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2551
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2167
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2608
 msgid "Withdraw"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2195
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2201
 msgid "Pack 3/8"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2198
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2204
 #: src/Utilities/BookingAmountDisplay.php:350
 msgid "Unpaid"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2230
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2773
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2236
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2830
 msgid "Message Class"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2283
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2434
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2289
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2440
 msgid "Public Profile"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2286
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2437
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2292
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2443
 msgid "Display Name"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2294
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2300
 msgid "Certified yoga instructor with 10+ years of teaching experience in vinyasa, yin, and restorative traditions."
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2295
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2444
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2301
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2450
 msgid "Use the toolbar to add bold, italics, lists and links — your formatting shows on your public profile."
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2315
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2464
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2321
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2470
 msgid "Shown on your public profile."
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2324
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2330
 msgid "Instagram"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2325
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2331
 #: src/Frontend/WaiverSignAheadShortcode.php:494
 msgid "Website"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2343
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2488
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2349
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2494
 msgid "Personal site, social profiles, portfolio — shown as clickable pills on your public profile."
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2501
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2507
 msgid "Daily digest — one email per day"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2696
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2553
+msgid "Classes needing a sub"
+msgstr ""
+
+#. translators: %s: name of the instructor who asked for cover.
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2567
+#, php-format
+msgid "asked by %s"
+msgstr ""
+
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2574
+#: src/Notifications/SubRequestEmail.php:206
+msgid "Take this class"
+msgstr ""
+
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2753
 msgid "Has not signed a required waiver — collect a signature at the door."
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2748
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2805
 msgid "Anyone marked \"Owes a waiver\" has not signed yet — please collect a signature at the door before class."
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2783
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2840
 msgid "Your message to everyone booked into this class…"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2787
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2844
 msgid "Send me a copy"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2813
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2868
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2870
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2925
 msgid "Add Walk-in"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2820
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2874
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2877
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2931
 msgid "First name"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2824
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2876
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2881
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2933
 msgid "Last name"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2843
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2890
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2900
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2947
 msgid "This session is full — add them anyway"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2849
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2896
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2906
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2953
 msgid "Add to Class"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2875
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2932
 msgid "Priya"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2877
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2934
 msgid "Patel"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2920
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2977
 msgid "Not checked in"
 msgstr ""
 
@@ -21901,14 +21916,14 @@ msgstr ""
 
 #. translators: 1: class name, 2: hours until it starts.
 #: src/Notifications/SubRequestEmail.php:120
-#: src/Services/SubRequestNotifier.php:298
+#: src/Services/SubRequestNotifier.php:302
 #, php-format
 msgid "Still no sub for %1$s — %2$dh away"
 msgstr ""
 
 #. translators: 1: instructor name, 2: class name.
 #: src/Notifications/SubRequestEmail.php:130
-#: src/Services/SubRequestNotifier.php:71
+#: src/Services/SubRequestNotifier.php:74
 #, php-format
 msgid "%1$s needs a sub for %2$s"
 msgstr ""
@@ -21962,10 +21977,6 @@ msgstr ""
 
 #: src/Notifications/SubRequestEmail.php:201
 msgid "Open my dashboard"
-msgstr ""
-
-#: src/Notifications/SubRequestEmail.php:206
-msgid "Take this class"
 msgstr ""
 
 #. translators: %s: class name
@@ -26997,13 +27008,13 @@ msgid "That date isn’t open for booking yet. Please choose another date."
 msgstr ""
 
 #. translators: 1: date and time, 2: location.
-#: src/Services/SubRequestNotifier.php:77
+#: src/Services/SubRequestNotifier.php:80
 #, php-format
-msgid "%1$s · %2$s — open the class to pick it up."
+msgid "%1$s · %2$s — take it from your dashboard."
 msgstr ""
 
 #. translators: 1: instructor name, 2: class name, 3: date and time, 4: location.
-#: src/Services/SubRequestNotifier.php:163
+#: src/Services/SubRequestNotifier.php:167
 #, php-format
 msgid ""
 "🙋 %1$s needs a sub for **%2$s** — %3$s%4$s.\n"
@@ -27012,30 +27023,30 @@ msgid ""
 msgstr ""
 
 #. translators: 1: instructor name, 2: class name.
-#: src/Services/SubRequestNotifier.php:227
+#: src/Services/SubRequestNotifier.php:231
 #, php-format
 msgid "%1$s is covering %2$s"
 msgstr ""
 
 #. translators: %s: date and time.
-#: src/Services/SubRequestNotifier.php:233
+#: src/Services/SubRequestNotifier.php:237
 #, php-format
 msgid "%s — you are all set, nothing else to do."
 msgstr ""
 
 #. translators: 1: date and time, 2: the instructor who asked.
-#: src/Services/SubRequestNotifier.php:261
+#: src/Services/SubRequestNotifier.php:265
 #, php-format
 msgid "%1$s — covering for %2$s."
 msgstr ""
 
 #. translators: %s: date, time and location.
-#: src/Services/SubRequestNotifier.php:330
+#: src/Services/SubRequestNotifier.php:335
 #, php-format
 msgid "%s — nobody has picked this up yet."
 msgstr ""
 
-#: src/Services/SubRequestNotifier.php:379
+#: src/Services/SubRequestNotifier.php:384
 msgid "a class"
 msgstr ""
 

@@ -4665,6 +4665,46 @@ body.gg-modal-lock {
 	flex-basis: 100%;
 }
 
+/* "Classes needing a sub" — other instructors' open requests. Unlike the
+   Find a Sub button this one SHOULD be loud: it is where claim links land. */
+.gg-booking-sub-board {
+	margin: 0 0 20px;
+	padding: 14px 16px;
+	border-radius: 10px;
+	border: 1px solid color-mix( in srgb, var( --gg-color-warning ) 45%, transparent );
+	background: color-mix( in srgb, var( --gg-color-warning ) 10%, transparent );
+	scroll-margin-top: 90px;
+}
+
+.gg-booking-sub-board__title {
+	margin: 0 0 8px;
+	font-size: 16px;
+}
+
+.gg-booking-sub-board__list {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+.gg-booking-sub-board__item {
+	padding: 8px 0;
+}
+
+.gg-booking-sub-board__item + .gg-booking-sub-board__item {
+	border-top: 1px solid color-mix( in srgb, var( --gg-color-warning ) 25%, transparent );
+}
+
+.gg-booking-sub-board__class {
+	font-weight: 600;
+}
+
+.gg-booking-sub-board__meta {
+	display: block;
+	font-size: 13px;
+	opacity: 0.8;
+}
+
 /* Funding chip — "how is this person covered for today?". Rides in the name
    stack (not its own grid column) so the roster's responsive rules are
    untouched. Colours reuse the same semantic tokens as the admin payment

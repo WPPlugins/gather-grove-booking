@@ -362,6 +362,44 @@ final class SubRequestService {
 		);
 	}
 
+	/**
+	 * Open requests somebody OTHER than this instructor could take — the
+	 * dashboard's "classes needing a sub" list.
+	 *
+	 * Upcoming, still-scheduled sessions only: a request left open on a class
+	 * that has already run is history, not an offer. The asker's own requests
+	 * are excluded because `claim()` refuses them anyway (`gg_sub_self`).
+	 *
+	 * @param int $instructor_id ggrove_instructor post ID of the viewer.
+	 * @return object[] Request rows plus `start_datetime` and `class_id`.
+	 */
+	public static function open_for_others( int $instructor_id ): array {
+		global $wpdb;
+
+		if ( $instructor_id <= 0 ) {
+			return [];
+		}
+
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				'SELECT r.*, s.start_datetime, s.class_id
+				   FROM %i r
+				   JOIN %i' . " s ON s.id = r.session_id
+				  WHERE r.status = %s
+				    AND r.requested_by <> %d
+				    AND s.status = 'scheduled'
+				    AND s.start_datetime > UTC_TIMESTAMP()
+				  ORDER BY s.start_datetime ASC",
+				DbTables::sub_requests(),
+				DbTables::sessions(),
+				self::STATUS_OPEN,
+				$instructor_id
+			)
+		);
+
+		return is_array( $rows ) ? $rows : [];
+	}
+
 	public static function find( int $request_id ): ?object {
 		global $wpdb;
 
