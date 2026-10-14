@@ -4,7 +4,7 @@ Tags: class booking, yoga, studio, appointments, elementor
 Requires at least: 6.9
 Tested up to: 7.1
 Requires PHP: 8.2
-Stable tag: 1.243.1
+Stable tag: 1.244.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -145,6 +145,9 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 6. Settings — currency, timezone, formats and page URLs, plus the Booking, Notifications, Brand, Email, Payments and Integrations tabs.
 
 == Changelog ==
+
+= 1.244.0 =
+* New: when Gather Grove Pulse is asked to merge two member accounts, Booking says whether the account that would be deleted has bookings, memberships or passes, payments or a household. If it does, the merge is stopped, and when the other account has nothing in Booking, Pulse suggests merging the other way round so nothing is lost. Booking never moves or changes anything when asked.
 
 = 1.243.1 =
 * Fixed: Find a Sub — instructors could see that a colleague needed cover but had no way to take the class. "Take this class" in the email and the notification bell now opens the Instructor Dashboard, which lists every class needing a sub with its own Take this class button. Previously both links opened the public class page, which could only sign the instructor up as a student.
@@ -358,9 +361,6 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 * New: Booking's marketing emails (birthday greeting, first-class follow-up, win-back and the rest) are now sent as marketing: they carry an Unsubscribe link and the one-click unsubscribe header mail providers expect. Someone who unsubscribes — here or from a Pulse email — stops getting marketing from both, but still gets confirmations, reminders and receipts.
 * Changed: emails to instructors and staff now end with "This is a staff notice from" your studio, instead of the member wording.
 * Fixed: saving the Email or Automated settings can no longer wipe wording or switches the form did not send.
-
-= 1.209.0 =
-* Changed: the low sign-ups alert now goes to the class's instructor and the studio admin, a week before the class by default (you can choose how many days). It watches each class's own Minimum Enrollment and counts people, guests included. The email says plainly how many have signed up against the minimum, links to the class, and — if Gather Grove Pulse is promoting the class — to the promotion. Each class date gets at most one alert, and none if the date is cancelled or fills up first. It stays off until you switch it on under Settings → Email → Automated, where you can also turn off the instructor copy or watch classes without a minimum.
 
 Older releases are listed in changelog.txt, included with the plugin and viewable at https://plugins.svn.wordpress.org/gather-grove-booking/trunk/changelog.txt
 

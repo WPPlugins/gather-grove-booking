@@ -259,6 +259,7 @@ final class Plugin {
 		$this->set( CronManager::class,         static fn(): CronManager         => new CronManager() );
 		$this->set( LoginUrlFilters::class,     static fn(): LoginUrlFilters     => new LoginUrlFilters() );
 		$this->set( UserSyncService::class,     static fn(): UserSyncService     => new UserSyncService() );
+		$this->set( \GatherGrove\Booking\Services\MemberMergeFootprint::class, static fn(): \GatherGrove\Booking\Services\MemberMergeFootprint => new \GatherGrove\Booking\Services\MemberMergeFootprint() );
 		$this->set( InstructorClassesTab::class, static fn(): InstructorClassesTab => new InstructorClassesTab() );
 		$this->set( NotificationInboxTab::class, static fn(): NotificationInboxTab => new NotificationInboxTab() );
 		$this->set( ScheduleSection::class,     static fn(): ScheduleSection     => new ScheduleSection() );
@@ -429,6 +430,8 @@ final class Plugin {
 		// Extracted services: login-surface URL filters + WP user lifecycle sync.
 		$this->get( LoginUrlFilters::class )->register_hooks();
 		$this->get( UserSyncService::class )->register_hooks();
+		// Rule 197 — answers the suite's member-merge footprint contract.
+		$this->get( \GatherGrove\Booking\Services\MemberMergeFootprint::class )->register_hooks();
 
 		// "My Classes" instructor roster tab — registers on Booking's own
 		// instructor_dashboard_tabs seam (order 5, ahead of the sibling bands).

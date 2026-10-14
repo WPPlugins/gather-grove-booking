@@ -2,6 +2,9 @@
 
 Gather Grove Booking: releases older than those listed in readme.txt.
 
+= 1.209.0 =
+* Changed: the low sign-ups alert now goes to the class's instructor and the studio admin, a week before the class by default (you can choose how many days). It watches each class's own Minimum Enrollment and counts people, guests included. The email says plainly how many have signed up against the minimum, links to the class, and — if Gather Grove Pulse is promoting the class — to the promotion. Each class date gets at most one alert, and none if the date is cancelled or fills up first. It stays off until you switch it on under Settings → Email → Automated, where you can also turn off the instructor copy or watch classes without a minimum.
+
 = 1.208.0 =
 * New: Gather Grove Pulse can now show what a class promotion achieved. Booking tells Pulse who signed up since the promotion started — including dependents and guest seats, cancellations and moves — and how much they paid after refunds, so Pulse can count sign-ups and revenue from its emails and early-bird code. The class editor's Promote box and the Classes list show the results.
 * New: when you pause marketing email in Pulse, Booking's own marketing automations (win-backs, follow-ups and so on) wait too — up to 7 days, then they are skipped. Class reminders, receipts and other operational email are never held.
