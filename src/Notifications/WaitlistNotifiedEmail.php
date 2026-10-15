@@ -195,7 +195,7 @@ final class WaitlistNotifiedEmail extends EmailNotification {
 			$dt = DateTimeHelper::from_db( $row->start_datetime )->setTimezone( $tz );
 
 			$this->session_date = $dt->format( 'l, F j, Y' );
-			$this->session_time = $dt->format( 'g:i A' );
+			$this->session_time = \GatherGrove\Booking\Utilities\DateTimeHelper::with_zone( $dt, 'g:i A' );
 
 			// Accept-by deadline: convert UTC → local, same format as format_datetime().
 			if ( ! empty( $row->accept_by ) ) {

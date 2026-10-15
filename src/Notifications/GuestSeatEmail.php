@@ -165,7 +165,7 @@ final class GuestSeatEmail extends EmailNotification {
 					$tz_string
 				);
 				$this->session_date = $dt->format( (string) get_option( 'date_format', 'F j, Y' ) );
-				$this->session_time = $dt->format( (string) get_option( 'time_format', 'g:i a' ) );
+				$this->session_time = \GatherGrove\Booking\Utilities\DateTimeHelper::with_zone( $dt, (string) get_option( 'time_format', 'g:i a' ) );
 			} catch ( \Throwable ) {
 				$this->session_date = (string) $session->start_datetime;
 				$this->session_time = '';

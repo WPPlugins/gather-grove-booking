@@ -278,7 +278,7 @@ final class BookingReminderEmail extends EmailNotification {
 			$now_local = DateTimeHelper::now_utc()->setTimezone( $tz );
 
 			$this->session_date = $session->format( 'l, F j, Y' );
-			$this->session_time = $session->format( 'g:i A' );
+			$this->session_time = \GatherGrove\Booking\Utilities\DateTimeHelper::with_zone( $session, 'g:i A' );
 			$this->is_today     = $session->format( 'Y-m-d' ) === $now_local->format( 'Y-m-d' );
 		} catch ( \Throwable $e ) {
 			Logger::error( 'BookingReminderEmail: date conversion failed.', [ 'error' => $e->getMessage() ] );

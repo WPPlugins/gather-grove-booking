@@ -420,7 +420,7 @@ final class AppointmentConfirmedEmail extends EmailNotification {
 			$date_format = (string) SettingsManager::get( 'general.date_format', get_option( 'date_format', 'F j, Y' ) );
 			$time_format = (string) SettingsManager::get( 'general.time_format', get_option( 'time_format', 'g:i a' ) );
 			$this->session_date = $start_local->format( $date_format );
-			$this->session_time = $start_local->format( $time_format );
+			$this->session_time = \GatherGrove\Booking\Utilities\DateTimeHelper::with_zone( $start_local, $time_format );
 
 			// Stripe-friendly GCal timestamps in UTC YYYYMMDDTHHMMSSZ.
 			$start_utc = DateTimeHelper::from_db( $this->gc_start );

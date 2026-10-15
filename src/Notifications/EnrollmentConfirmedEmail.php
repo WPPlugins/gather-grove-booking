@@ -374,7 +374,7 @@ final class EnrollmentConfirmedEmail extends EmailNotification {
 			try {
 				$dt   = DateTimeHelper::from_db( (string) $row->start_datetime )->setTimezone( new \DateTimeZone( $tz_name ) );
 				$date = $dt->format( 'l, F j, Y' );
-				$time = $dt->format( 'g:i A' );
+				$time = \GatherGrove\Booking\Utilities\DateTimeHelper::with_zone( $dt, 'g:i A' );
 			} catch ( \Throwable $e ) {
 				Logger::error(
 					'EnrollmentConfirmedEmail: date conversion failed.',

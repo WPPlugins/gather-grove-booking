@@ -44,6 +44,22 @@ final class DateTimeHelper {
 	}
 
 	/**
+	 * A local time for a client email, with its zone: "12:00 PM MDT".
+	 *
+	 * Client emails used to say "12:00 PM" alone, which is ambiguous for a
+	 * virtual class with people in other zones (Open Grove Call no-show,
+	 * 2026-10-15). The zone is the session's own, so it reads correctly
+	 * wherever the client is. A zone with no abbreviation prints its offset
+	 * ("+05").
+	 *
+	 * @param \DateTimeInterface $dt     Already in the session's local zone.
+	 * @param string             $format The time format, e.g. 'g:i A'.
+	 */
+	public static function with_zone( \DateTimeInterface $dt, string $format = 'g:i A' ): string {
+		return $dt->format( $format ) . ' ' . $dt->format( 'T' );
+	}
+
+	/**
 	 * Converts a UTC DateTimeImmutable to the given named timezone.
 	 *
 	 * Use this for display only — never store the result in the database.
