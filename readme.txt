@@ -4,7 +4,7 @@ Tags: class booking, yoga, studio, appointments, elementor
 Requires at least: 6.9
 Tested up to: 7.1
 Requires PHP: 8.2
-Stable tag: 1.244.0
+Stable tag: 1.244.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -145,6 +145,9 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 6. Settings — currency, timezone, formats and page URLs, plus the Booking, Notifications, Brand, Email, Payments and Integrations tabs.
 
 == Changelog ==
+
+= 1.244.1 =
+* Fixed: a class booked from the admin and paid at the desk (cash, check or Mark as paid), or extra seats added the same way, now counts in Reports revenue and in the "collected by method" breakdown. Before, that money was marked paid on the booking but never reached Reports.
 
 = 1.244.0 =
 * New: when Gather Grove Pulse is asked to merge two member accounts, Booking says whether the account that would be deleted has bookings, memberships or passes, payments or a household. If it does, the merge is stopped, and when the other account has nothing in Booking, Pulse suggests merging the other way round so nothing is lost. Booking never moves or changes anything when asked.

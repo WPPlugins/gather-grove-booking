@@ -172,6 +172,41 @@ final class PayAtDoor {
 	}
 
 	/**
+	 * Logs money staff took at the desk while booking someone in — Book a
+	 * Client or Add Seats paid by cash, check or "Mark as paid".
+	 *
+	 * Those rails write a booking already `paid`, so they never pass through
+	 * Mark Settled, and before 1.244.1 nothing reached the ledger: Reports
+	 * revenue sums transactions only, so a studio taking a third of its
+	 * classes in cash saw a third of its money missing (Yoga Kinesi-k,
+	 * 2026-10-15). Same `offline_payment` row settle writes, so Reports
+	 * counts it once and groups it by method beside door payments.
+	 *
+	 * `admin_override` is recorded as 'other' — it has no method of its own.
+	 *
+	 * @return int Transaction id, or 0 when nothing was received.
+	 */
+	public static function record_desk_payment( int $booking_id, int $client_id, float $amount, string $method ): int {
+		$amount = round( $amount, 2 );
+		if ( $booking_id <= 0 || $amount <= 0.0 ) {
+			return 0;
+		}
+
+		$method = in_array( $method, self::ALWAYS_OFFERED, true ) ? $method : 'other';
+
+		return TransactionService::log(
+			'offline_payment',
+			$client_id,
+			$amount,
+			[
+				'booking_id'     => $booking_id,
+				'payment_method' => $method,
+				'description'    => 'Paid at the desk (' . $method . ')',
+			]
+		);
+	}
+
+	/**
 	 * Off-platform money collected in a UTC range, by how it arrived.
 	 *
 	 * Sums `offline_payment` ledger rows (the revenue type settle writes).

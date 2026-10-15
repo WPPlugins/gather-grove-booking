@@ -25,6 +25,7 @@ use GatherGrove\Booking\Services\ClientConflictChecker;
 use GatherGrove\Booking\Services\ClientService;
 use GatherGrove\Booking\Services\InvoiceService;
 use GatherGrove\Booking\Services\PackageService;
+use GatherGrove\Booking\Services\PayAtDoor;
 use GatherGrove\Booking\Services\WalkInService;
 use GatherGrove\Booking\Utilities\DateTimeHelper;
 use GatherGrove\Booking\Utilities\Logger;
@@ -372,6 +373,11 @@ final class ManualBookingAjax {
 		// as instructor walk-ins.
 		if ( $is_past ) {
 			WalkInService::stamp_attendance( $session_id, $booking_id, $gg_client_id );
+		}
+
+		// Money taken at the desk reaches the ledger, so Reports sees it.
+		if ( in_array( $payment_method, [ 'cash', 'check', 'admin_override' ], true ) ) {
+			PayAtDoor::record_desk_payment( $booking_id, $gg_client_id, (float) $booking_args['amount_paid'], $payment_method );
 		}
 
 		// Invoice method: booking is confirmed (payment pending); now create

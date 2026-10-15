@@ -927,6 +927,9 @@ final class AddSeats {
 					(string) \GatherGrove\Booking\Admin\Settings\SettingsManager::get( 'general.currency', 'USD' )
 				);
 			}
+			if ( in_array( $child['payment_method'], self::OFFLINE_METHODS, true ) ) {
+				PayAtDoor::record_desk_payment( $child['booking_id'], $actor_client_id, $child['amount'], $child['payment_method'] );
+			}
 		}
 
 		if ( $promo_id > 0 && [] !== $children ) {

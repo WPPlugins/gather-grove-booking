@@ -2,14 +2,14 @@
 # This file is distributed under the GPL-2.0-or-later.
 msgid ""
 msgstr ""
-"Project-Id-Version: Gather Grove Booking 1.244.0\n"
+"Project-Id-Version: Gather Grove Booking 1.244.1\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/gather-grove-booking\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"POT-Creation-Date: 2026-10-14T04:10:46+00:00\n"
+"POT-Creation-Date: 2026-10-15T15:45:52+00:00\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "X-Generator: WP-CLI 2.12.0\n"
 "X-Domain: gather-grove-booking\n"
@@ -483,12 +483,12 @@ msgstr ""
 #: src/Admin/Ajax/DocumentsAjax.php:26
 #: src/Admin/Ajax/DocumentsAjax.php:69
 #: src/Admin/Ajax/DocumentsAjax.php:96
-#: src/Admin/Ajax/ManualBookingAjax.php:49
-#: src/Admin/Ajax/ManualBookingAjax.php:500
-#: src/Admin/Ajax/ManualBookingAjax.php:559
-#: src/Admin/Ajax/ManualBookingAjax.php:604
-#: src/Admin/Ajax/ManualBookingAjax.php:636
-#: src/Admin/Ajax/ManualBookingAjax.php:743
+#: src/Admin/Ajax/ManualBookingAjax.php:50
+#: src/Admin/Ajax/ManualBookingAjax.php:506
+#: src/Admin/Ajax/ManualBookingAjax.php:565
+#: src/Admin/Ajax/ManualBookingAjax.php:610
+#: src/Admin/Ajax/ManualBookingAjax.php:642
+#: src/Admin/Ajax/ManualBookingAjax.php:749
 #: src/Admin/Ajax/StripeSettingsAjax.php:38
 #: src/Admin/Pages/AttendancePage.php:598
 #: src/Admin/Pages/AttendancePage.php:802
@@ -521,12 +521,12 @@ msgstr ""
 #: src/Admin/Ajax/DocumentsAjax.php:30
 #: src/Admin/Ajax/DocumentsAjax.php:73
 #: src/Admin/Ajax/DocumentsAjax.php:100
-#: src/Admin/Ajax/ManualBookingAjax.php:53
-#: src/Admin/Ajax/ManualBookingAjax.php:503
-#: src/Admin/Ajax/ManualBookingAjax.php:563
-#: src/Admin/Ajax/ManualBookingAjax.php:608
-#: src/Admin/Ajax/ManualBookingAjax.php:640
-#: src/Admin/Ajax/ManualBookingAjax.php:747
+#: src/Admin/Ajax/ManualBookingAjax.php:54
+#: src/Admin/Ajax/ManualBookingAjax.php:509
+#: src/Admin/Ajax/ManualBookingAjax.php:569
+#: src/Admin/Ajax/ManualBookingAjax.php:614
+#: src/Admin/Ajax/ManualBookingAjax.php:646
+#: src/Admin/Ajax/ManualBookingAjax.php:753
 #: src/Admin/Ajax/StripeSettingsAjax.php:42
 #: src/Admin/Notices/OnboardingNotice.php:412
 #: src/Admin/Notices/OnboardingTour.php:130
@@ -772,7 +772,7 @@ msgid "Please select a session."
 msgstr ""
 
 #: src/Admin/Admin.php:1484
-#: src/Admin/Ajax/ManualBookingAjax.php:227
+#: src/Admin/Ajax/ManualBookingAjax.php:228
 msgid "Please select a package."
 msgstr ""
 
@@ -811,7 +811,7 @@ msgid "Booking #%d."
 msgstr ""
 
 #: src/Admin/Admin.php:1496
-#: src/Admin/Ajax/ManualBookingAjax.php:406
+#: src/Admin/Ajax/ManualBookingAjax.php:412
 msgid "Booking created successfully."
 msgstr ""
 
@@ -944,7 +944,7 @@ msgid "Choose how the seats are paid for."
 msgstr ""
 
 #: src/Admin/Ajax/AdminAddSeatsAjax.php:172
-#: src/Admin/Ajax/ManualBookingAjax.php:240
+#: src/Admin/Ajax/ManualBookingAjax.php:241
 msgid "Selected package does not belong to this client."
 msgstr ""
 
@@ -953,8 +953,8 @@ msgid "The card needs the client to confirm this payment with their bank, which 
 msgstr ""
 
 #: src/Admin/Ajax/DocumentsAjax.php:37
-#: src/Admin/Ajax/ManualBookingAjax.php:72
-#: src/Admin/Ajax/ManualBookingAjax.php:762
+#: src/Admin/Ajax/ManualBookingAjax.php:73
+#: src/Admin/Ajax/ManualBookingAjax.php:768
 #: src/Admin/Pages/ClientsPage.php:601
 #: src/Admin/Pages/ClientsPage.php:803
 msgid "Invalid client."
@@ -988,25 +988,25 @@ msgstr ""
 msgid "Waiver manually signed."
 msgstr ""
 
-#: src/Admin/Ajax/ManualBookingAjax.php:82
-#: src/Admin/Ajax/ManualBookingAjax.php:92
+#: src/Admin/Ajax/ManualBookingAjax.php:83
+#: src/Admin/Ajax/ManualBookingAjax.php:93
 msgid "Unknown payment method."
 msgstr ""
 
-#: src/Admin/Ajax/ManualBookingAjax.php:108
-#: src/Admin/Ajax/ManualBookingAjax.php:758
+#: src/Admin/Ajax/ManualBookingAjax.php:109
+#: src/Admin/Ajax/ManualBookingAjax.php:764
 #: src/REST/Controllers/InstructorController.php:692
 #: src/REST/Controllers/InstructorController.php:757
 #: src/REST/Controllers/InstructorController.php:823
 msgid "Invalid session."
 msgstr ""
 
-#: src/Admin/Ajax/ManualBookingAjax.php:112
+#: src/Admin/Ajax/ManualBookingAjax.php:113
 msgid "Invalid payment method."
 msgstr ""
 
-#: src/Admin/Ajax/ManualBookingAjax.php:127
-#: src/Admin/Ajax/ManualBookingAjax.php:584
+#: src/Admin/Ajax/ManualBookingAjax.php:128
+#: src/Admin/Ajax/ManualBookingAjax.php:590
 #: src/Admin/Pages/AttendancePage.php:119
 #: src/Admin/Pages/SessionsPage.php:1658
 #: src/Admin/Pages/SessionsPage.php:1714
@@ -1026,98 +1026,98 @@ msgstr ""
 msgid "Session not found."
 msgstr ""
 
-#: src/Admin/Ajax/ManualBookingAjax.php:130
+#: src/Admin/Ajax/ManualBookingAjax.php:131
 #: src/Services/BookingService.php:2691
 msgid "This session is not available for booking."
 msgstr ""
 
-#: src/Admin/Ajax/ManualBookingAjax.php:162
+#: src/Admin/Ajax/ManualBookingAjax.php:163
 msgid "This client is already booked into another session at the same time."
 msgstr ""
 
-#: src/Admin/Ajax/ManualBookingAjax.php:185
+#: src/Admin/Ajax/ManualBookingAjax.php:186
 msgid "Admin manual booking"
 msgstr ""
 
-#: src/Admin/Ajax/ManualBookingAjax.php:196
-#: src/Admin/Ajax/ManualBookingAjax.php:198
+#: src/Admin/Ajax/ManualBookingAjax.php:197
+#: src/Admin/Ajax/ManualBookingAjax.php:199
 msgid "admin booking"
 msgstr ""
 
-#: src/Admin/Ajax/ManualBookingAjax.php:215
 #: src/Admin/Ajax/ManualBookingAjax.php:216
+#: src/Admin/Ajax/ManualBookingAjax.php:217
 msgid "admin backfill"
 msgstr ""
 
-#: src/Admin/Ajax/ManualBookingAjax.php:217
+#: src/Admin/Ajax/ManualBookingAjax.php:218
 msgid "Admin manual booking (past-session backfill)"
 msgstr ""
 
-#: src/Admin/Ajax/ManualBookingAjax.php:264
+#: src/Admin/Ajax/ManualBookingAjax.php:265
 msgid "Comp packages are not available on this site."
 msgstr ""
 
-#: src/Admin/Ajax/ManualBookingAjax.php:286
+#: src/Admin/Ajax/ManualBookingAjax.php:287
 msgid "Enter the amount to debit from the client's balance."
 msgstr ""
 
-#: src/Admin/Ajax/ManualBookingAjax.php:306
-#: src/Admin/Ajax/ManualBookingAjax.php:766
+#: src/Admin/Ajax/ManualBookingAjax.php:307
+#: src/Admin/Ajax/ManualBookingAjax.php:772
 #: src/Services/InvoiceService.php:171
 msgid "Invoice amount must be at least $0.50."
 msgstr ""
 
-#: src/Admin/Ajax/ManualBookingAjax.php:312
+#: src/Admin/Ajax/ManualBookingAjax.php:313
 msgid "This member has no account to invoice — invoice the household payer instead."
 msgstr ""
 
-#: src/Admin/Ajax/ManualBookingAjax.php:332
+#: src/Admin/Ajax/ManualBookingAjax.php:333
 msgid "Could not prepare booking. See logs."
 msgstr ""
 
-#: src/Admin/Ajax/ManualBookingAjax.php:366
+#: src/Admin/Ajax/ManualBookingAjax.php:367
 #: src/Services/WalkInService.php:286
 #: src/Services/WalkInService.php:346
 #: src/Services/WalkInService.php:408
 msgid "Could not create booking."
 msgstr ""
 
-#: src/Admin/Ajax/ManualBookingAjax.php:395
+#: src/Admin/Ajax/ManualBookingAjax.php:401
 msgid "The invoice could not be created — create it from the Invoices page."
 msgstr ""
 
-#: src/Admin/Ajax/ManualBookingAjax.php:399
+#: src/Admin/Ajax/ManualBookingAjax.php:405
 msgid "Invoice created but the email failed — send it from the Invoices page."
 msgstr ""
 
-#: src/Admin/Ajax/ManualBookingAjax.php:400
+#: src/Admin/Ajax/ManualBookingAjax.php:406
 msgid "Invoice emailed to the client."
 msgstr ""
 
 #. translators: %s: class name.
-#: src/Admin/Ajax/ManualBookingAjax.php:424
+#: src/Admin/Ajax/ManualBookingAjax.php:430
 #: src/Services/WalkInService.php:437
 #, php-format
 msgid "Drop-in: %s"
 msgstr ""
 
 #. translators: %s: course (class) name.
-#: src/Admin/Ajax/ManualBookingAjax.php:441
+#: src/Admin/Ajax/ManualBookingAjax.php:447
 #, php-format
 msgid "Course session: %s"
 msgstr ""
 
 #. translators: 1: course (class) name, 2: session date.
-#: src/Admin/Ajax/ManualBookingAjax.php:448
+#: src/Admin/Ajax/ManualBookingAjax.php:454
 #, php-format
 msgid "Course session: %1$s (%2$s)"
 msgstr ""
 
-#: src/Admin/Ajax/ManualBookingAjax.php:647
+#: src/Admin/Ajax/ManualBookingAjax.php:653
 msgid "Invalid class."
 msgstr ""
 
-#: src/Admin/Ajax/ManualBookingAjax.php:776
+#: src/Admin/Ajax/ManualBookingAjax.php:782
 msgid "This member has no account to invoice. Invoice the household payer instead."
 msgstr ""
 
@@ -24887,26 +24887,26 @@ msgid "Added seat #%1$d on booking #%2$d"
 msgstr ""
 
 #. translators: %s: amount invoiced
-#: src/Services/AddSeats.php:1006
+#: src/Services/AddSeats.php:1009
 #, php-format
 msgid "An invoice for %s has been emailed — the seats are held until it is paid."
 msgstr ""
 
 #. translators: %s: amount invoiced
-#: src/Services/AddSeats.php:1008
+#: src/Services/AddSeats.php:1011
 #, php-format
 msgid "An invoice for %s was created but not emailed — send it from the Invoices page. The seats are held until it is paid."
 msgstr ""
 
 #. translators: 1: seats added, 2: seats now on the booking
-#: src/Services/AddSeats.php:1016
+#: src/Services/AddSeats.php:1019
 #, php-format
 msgid "Done — %1$d seat added. Your booking now has %2$d seats."
 msgid_plural "Done — %1$d seats added. Your booking now has %2$d seats."
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/Services/AddSeats.php:1119
+#: src/Services/AddSeats.php:1122
 msgid "Package could not be debited for this seat."
 msgstr ""
 
