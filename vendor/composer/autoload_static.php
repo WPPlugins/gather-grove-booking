@@ -450,6 +450,8 @@ class ComposerStaticInit1ed4c25ec8b341768d01baa85ab6a054
         'GatherGrove\\Booking\\Services\\DemoSeeder' => __DIR__ . '/../..' . '/src/Services/DemoSeeder.php',
         'GatherGrove\\Booking\\Services\\Demo\\DemoContent' => __DIR__ . '/../..' . '/src/Services/Demo/DemoContent.php',
         'GatherGrove\\Booking\\Services\\DepositCalculator' => __DIR__ . '/../..' . '/src/Services/DepositCalculator.php',
+        'GatherGrove\\Booking\\Services\\DeskBooking' => __DIR__ . '/../..' . '/src/Services/DeskBooking.php',
+        'GatherGrove\\Booking\\Services\\DeskRoster' => __DIR__ . '/../..' . '/src/Services/DeskRoster.php',
         'GatherGrove\\Booking\\Services\\DocumentCipher' => __DIR__ . '/../..' . '/src/Services/DocumentCipher.php',
         'GatherGrove\\Booking\\Services\\DocumentService' => __DIR__ . '/../..' . '/src/Services/DocumentService.php',
         'GatherGrove\\Booking\\Services\\DocumentStorageHealth' => __DIR__ . '/../..' . '/src/Services/DocumentStorageHealth.php',

@@ -274,9 +274,7 @@ final class Sections {
 		if ( [] !== $collected ) {
 			$parts = [];
 			foreach ( $collected as $method => $amount ) {
-				$name    = in_array( (string) $method, [ 'venmo', 'zelle', 'other' ], true )
-					? \GatherGrove\Booking\Services\AltPayments::label( (string) $method )
-					: ( 'check' === $method ? __( 'Check', 'gather-grove-booking' ) : __( 'Cash', 'gather-grove-booking' ) );
+				$name    = PayAtDoor::method_label( (string) $method );
 				$parts[] = $name . ' ' . CurrencyHelper::format( (float) $amount, $currency );
 			}
 			$lines[] = sprintf(

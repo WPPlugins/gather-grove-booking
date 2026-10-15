@@ -423,6 +423,8 @@ return array(
     'GatherGrove\\Booking\\Services\\DemoSeeder' => $baseDir . '/src/Services/DemoSeeder.php',
     'GatherGrove\\Booking\\Services\\Demo\\DemoContent' => $baseDir . '/src/Services/Demo/DemoContent.php',
     'GatherGrove\\Booking\\Services\\DepositCalculator' => $baseDir . '/src/Services/DepositCalculator.php',
+    'GatherGrove\\Booking\\Services\\DeskBooking' => $baseDir . '/src/Services/DeskBooking.php',
+    'GatherGrove\\Booking\\Services\\DeskRoster' => $baseDir . '/src/Services/DeskRoster.php',
     'GatherGrove\\Booking\\Services\\DocumentCipher' => $baseDir . '/src/Services/DocumentCipher.php',
     'GatherGrove\\Booking\\Services\\DocumentService' => $baseDir . '/src/Services/DocumentService.php',
     'GatherGrove\\Booking\\Services\\DocumentStorageHealth' => $baseDir . '/src/Services/DocumentStorageHealth.php',

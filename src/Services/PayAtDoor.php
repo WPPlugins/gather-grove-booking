@@ -45,10 +45,18 @@ final class PayAtDoor {
 	 * the chosen value becomes the booking's payment_method and the
 	 * offline_payment ledger row's, which is what Reports groups by.
 	 */
-	public const SETTLE_METHODS = [ 'cash', 'check', 'venmo', 'zelle', 'other' ];
+	public const SETTLE_METHODS = [ 'cash', 'check', 'card_terminal', 'bank_transfer', 'venmo', 'zelle', 'other' ];
 
-	/** The two that are always offered; the rest follow the studio's settings. */
+	/** The two the admin Bookings list always offers; the rest follow the studio's settings. */
 	public const ALWAYS_OFFERED = [ 'cash', 'check' ];
+
+	/**
+	 * How money arrives at a front desk, in button order (1.245.0, rule 199).
+	 * The studio keeps its own card reader or bank; Front Desk records which
+	 * one was used (Yoga Kinesi-k: ~30% pay at the desk by cash, terminal or
+	 * transfer). Kept off the admin list's buttons, which stay cash + check.
+	 */
+	public const DESK_METHODS = [ 'cash', 'card_terminal', 'bank_transfer', 'check' ];
 
 	/**
 	 * Whether a booking owes money that no online payment will collect.
@@ -162,6 +170,10 @@ final class PayAtDoor {
 				return __( 'Paid in cash', 'gather-grove-booking' );
 			case 'check':
 				return __( 'Paid by check', 'gather-grove-booking' );
+			case 'card_terminal':
+				return __( 'Paid on card terminal', 'gather-grove-booking' );
+			case 'bank_transfer':
+				return __( 'Paid by bank transfer', 'gather-grove-booking' );
 			case 'venmo':
 			case 'zelle':
 			case 'other':
@@ -169,6 +181,25 @@ final class PayAtDoor {
 				return sprintf( __( 'Paid by %s', 'gather-grove-booking' ), AltPayments::label( $method ) );
 		}
 		return __( 'Paid', 'gather-grove-booking' );
+	}
+
+	/**
+	 * The plain name of an off-platform method: "Cash", "Card terminal",
+	 * "Venmo"… — what Reports and Front Desk print beside an amount.
+	 */
+	public static function method_label( string $method ): string {
+		switch ( $method ) {
+			case 'cash':
+				return __( 'Cash', 'gather-grove-booking' );
+			case 'check':
+				return __( 'Check', 'gather-grove-booking' );
+			case 'card_terminal':
+				return __( 'Card terminal', 'gather-grove-booking' );
+			case 'bank_transfer':
+				return __( 'Bank transfer', 'gather-grove-booking' );
+		}
+		$alt = AltPayments::label( $method );
+		return '' !== $alt ? $alt : __( 'Other', 'gather-grove-booking' );
 	}
 
 	/**
@@ -183,6 +214,7 @@ final class PayAtDoor {
 	 * counts it once and groups it by method beside door payments.
 	 *
 	 * `admin_override` is recorded as 'other' — it has no method of its own.
+	 * Card terminal and bank transfer are their own methods (1.245.0).
 	 *
 	 * @return int Transaction id, or 0 when nothing was received.
 	 */
@@ -192,7 +224,7 @@ final class PayAtDoor {
 			return 0;
 		}
 
-		$method = in_array( $method, self::ALWAYS_OFFERED, true ) ? $method : 'other';
+		$method = in_array( $method, self::SETTLE_METHODS, true ) ? $method : 'other';
 
 		return TransactionService::log(
 			'offline_payment',
@@ -204,6 +236,114 @@ final class PayAtDoor {
 				'description'    => 'Paid at the desk (' . $method . ')',
 			]
 		);
+	}
+
+	/**
+	 * Marks what a booking still owes as paid — Mark Settled, shared by the
+	 * admin Bookings page and Front Desk (rule 199). The booking is brought
+	 * up to its total and one `offline_payment` row is logged.
+	 *
+	 * A pay-at-the-door row takes the method staff chose (cash / check /
+	 * venmo / zelle / other); a deposit row keeps its card method — the card
+	 * paid the deposit.
+	 *
+	 * @param string $requested_method How the money arrived; ignored for a deposit balance.
+	 * @return array{ok: bool, status?: int, message?: string, at_door?: bool, total?: float, balance?: float}
+	 */
+	public static function settle( int $booking_id, string $requested_method = '' ): array {
+		global $wpdb;
+		$row = $wpdb->get_row( $wpdb->prepare(
+			"SELECT id, client_id, amount_paid, total_amount, payment_status, payment_method
+			 FROM %i WHERE id = %d",
+			DbTables::bookings(),
+			$booking_id
+		) );
+
+		if ( ! $row ) {
+			return self::settle_error( __( 'Booking not found.', 'gather-grove-booking' ), 404 );
+		}
+
+		if ( null === $row->total_amount ) {
+			return self::settle_error( __( 'This booking has no outstanding balance.', 'gather-grove-booking' ) );
+		}
+
+		$paid    = (float) $row->amount_paid;
+		$total   = (float) $row->total_amount;
+		$balance = round( $total - $paid, 2 );
+
+		if ( $balance <= 0 ) {
+			return self::settle_error( __( 'No balance owed on this booking.', 'gather-grove-booking' ) );
+		}
+
+		// Pay at the door (#254): the row's method becomes how the money
+		// actually arrived (cash / check / venmo / zelle / other), matching a
+		// Book a Client cash booking. A deposit row keeps its card method —
+		// the card paid the deposit. `pay_via` (what the booker intended) is
+		// left as it was: intent and fact are recorded separately.
+		$at_door = self::is_owed( $row );
+		$fields  = [
+			'amount_paid'    => number_format( $total, 2, '.', '' ),
+			'payment_status' => 'paid',
+			'updated_at'     => current_time( 'mysql', true ),
+		];
+		$settle_method = '';
+		if ( $at_door ) {
+			$settle_method            = self::settle_method( $requested_method );
+			$fields['payment_method'] = $settle_method;
+			$fields['transaction_id'] = 'admin_' . $settle_method;
+		}
+
+		$updated = $wpdb->update(
+			DbTables::bookings(),
+			$fields,
+			[ 'id' => $booking_id ],
+			array_fill( 0, count( $fields ), '%s' ),
+			[ '%d' ]
+		);
+
+		if ( false === $updated ) {
+			return self::settle_error( __( 'Could not settle balance.', 'gather-grove-booking' ), 500 );
+		}
+
+		// The money is in: a code held on this booking becomes a use (promo holds).
+		PromoCodeService::redeem_held_for_booking( $booking_id );
+
+		TransactionService::log(
+			'offline_payment',
+			(int) ( $row->client_id ?? 0 ),
+			$balance,
+			$at_door
+				? [
+					'booking_id'     => $booking_id,
+					'payment_method' => $settle_method,
+					'description'    => in_array( $settle_method, self::DESK_METHODS, true )
+						? 'Paid at the door (' . $settle_method . ')'
+						: 'Paid off-platform (' . $settle_method . ')',
+				]
+				: [
+					'booking_id'  => $booking_id,
+					'description' => 'Deposit balance settled offline',
+				]
+		);
+
+
+		return [
+			'ok'      => true,
+			'at_door' => $at_door,
+			'total'   => $total,
+			'balance' => $balance,
+		];
+	}
+
+	/**
+	 * @return array{ok: false, status: int, message: string}
+	 */
+	private static function settle_error( string $message, int $status = 400 ): array {
+		return [
+			'ok'      => false,
+			'status'  => $status,
+			'message' => $message,
+		];
 	}
 
 	/**

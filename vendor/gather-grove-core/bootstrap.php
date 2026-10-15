@@ -249,6 +249,15 @@ if ( function_exists( 'add_action' ) ) {
 	\GatherGrove\Core\Mail\Webhooks\Receiver::register_hooks();
 
 	/*
+	 * Team (0.77.0, team-and-roles spec T1+T2): gg_manage_team for
+	 * administrator + gg_admin, and the Team screen's writes. The menu entry
+	 * itself is added by Admin\Shell\Menu (core chrome) or, with no Gather
+	 * Grove parent, under Users.
+	 */
+	\GatherGrove\Core\Admin\Team\Capability::register_hooks();
+	\GatherGrove\Core\Admin\Team\Page::register_hooks();
+
+	/*
 	 * ADR 0017 step 4: the router. Every wp_mail() through the studio's own
 	 * provider -- but only once the connection is verified AND the studio has
 	 * switched routing on (both off on every site today). Until then it

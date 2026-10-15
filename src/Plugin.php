@@ -493,7 +493,16 @@ final class Plugin {
 		// Waiver gaps (1.188.0): the sign-ahead page ([gather_grove_waiver])
 		// and the "⚠ Waiver pending" clean-up that runs on every signature,
 		// whatever route it came by. Free, like waivers themselves.
+		// Core's Team screen (core 0.77.0) offers Booking's roles as checkboxes —
+		// how a studio gives desk staff the Front Desk role (rule 199).
+		add_filter( 'gather_grove/team/assignable_roles', [ \GatherGrove\Booking\Capabilities::class, 'team_roles' ] );
+
 		( new \GatherGrove\Booking\Frontend\WaiverSignAheadShortcode() )->register_hooks();
+
+		
+		// shortcode and its assets — no Elementor needed. The class is
+		
+		
 		\GatherGrove\Booking\Services\WaiverPendingNotes::register();
 
 		// Recording eligibility for Courses' requires_attendance / cohort_only

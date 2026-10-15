@@ -4,7 +4,7 @@ Tags: class booking, yoga, studio, appointments, elementor
 Requires at least: 6.9
 Tested up to: 7.1
 Requires PHP: 8.2
-Stable tag: 1.244.1
+Stable tag: 1.245.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -145,6 +145,10 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 6. Settings — currency, timezone, formats and page URLs, plus the Booking, Notifications, Brand, Email, Payments and Integrations tabs.
 
 == Changelog ==
+
+= 1.245.0 =
+* New: a Front Desk staff role. People with it can run the desk without WordPress admin, and land on the Front Desk page when they log in. Give it to someone on Gather Grove → Team (or Users → Gather Grove Team on a Booking-only site).
+* New: card terminal and bank transfer are recorded as their own payment methods in Reports.
 
 = 1.244.1 =
 * Fixed: a class booked from the admin and paid at the desk (cash, check or Mark as paid), or extra seats added the same way, now counts in Reports revenue and in the "collected by method" breakdown. Before, that money was marked paid on the booking but never reached Reports.
@@ -358,12 +362,6 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 * Changed: Sessions → Closures is now "Closures & Bulk Cancels", and its button is "Bulk cancel classes", because it cancels some rooms, classes or instructors as often as the whole studio. The snow-day shortcuts are unchanged.
 * Changed: a closure that doesn't cover the whole studio no longer tells clients the studio is closed. Its emails, reminders, account-page banner and notifications say the class is cancelled instead.
 * Changed: the closure preview shows the dates with the year and how far away they are ("starts in 11 days"), with a warning when they look unusual, and the confirm box repeats the dates.
-
-= 1.210.0 =
-* New: with Gather Grove Pulse, every Booking email can be managed from Pulse → Messages — switch automations on and off, edit and reset the wording, preview it and send yourself a test. Edits are saved in Booking, so they stay if Pulse is switched off, and each email keeps a short edit history. While Pulse manages an email, Booking's Email settings show it read-only with an "Edit in Pulse" link.
-* New: Booking's marketing emails (birthday greeting, first-class follow-up, win-back and the rest) are now sent as marketing: they carry an Unsubscribe link and the one-click unsubscribe header mail providers expect. Someone who unsubscribes — here or from a Pulse email — stops getting marketing from both, but still gets confirmations, reminders and receipts.
-* Changed: emails to instructors and staff now end with "This is a staff notice from" your studio, instead of the member wording.
-* Fixed: saving the Email or Automated settings can no longer wipe wording or switches the form did not send.
 
 Older releases are listed in changelog.txt, included with the plugin and viewable at https://plugins.svn.wordpress.org/gather-grove-booking/trunk/changelog.txt
 

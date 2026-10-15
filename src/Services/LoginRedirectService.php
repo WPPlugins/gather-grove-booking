@@ -72,13 +72,15 @@ final class LoginRedirectService {
 	 *
 	 * Precedence (matches login_redirect filter):
 	 *   1. Admins (manage_options) → wp-admin URL.
-	 *   2. Instructors → general.instructor_dashboard_page_url →
+	 *   2. Front Desk staff (gg_work_front_desk without gg_manage_bookings)
+	 *      → general.front_desk_page_url, when set.
+	 *   3. Instructors → general.instructor_dashboard_page_url →
 	 *      general.my_account_page_url → home.
-	 *   3. Members → general.my_account_page_url → home. A member is a
+	 *   4. Members → general.my_account_page_url → home. A member is a
 	 *      `gg_client`, OR a user with an active Courses enrollment (a
 	 *      course-only student never gets `gg_client`), OR anyone the
 	 *      `gather_grove/booking/login_redirect_to_account` filter opts in.
-	 *   4. Anyone else → home.
+	 *   5. Anyone else → home.
 	 *
 	 * Returns home_url('/') for an invalid / non-existent user ID so
 	 * callers never get an empty string back.
@@ -97,6 +99,17 @@ final class LoginRedirectService {
 		// in the first place.
 		if ( user_can( $user, 'manage_options' ) ) {
 			return admin_url();
+		}
+
+		// Front Desk (rule 199): the desk staff's place to work. Checked by
+		// capability, and only for people without the wp-admin Booking screens
+		// (managers keep their current landing). Ahead of the instructor branch
+		// so an instructor who also works the desk starts at the desk.
+		if ( user_can( $user, \GatherGrove\Booking\Capabilities::WORK_FRONT_DESK ) && ! user_can( $user, 'gg_manage_bookings' ) ) {
+			$url = (string) SettingsManager::get( 'general.front_desk_page_url', '' );
+			if ( '' !== $url ) {
+				return $url;
+			}
 		}
 
 		if ( in_array( 'gg_instructor', (array) $user->roles, true ) ) {

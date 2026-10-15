@@ -41,6 +41,14 @@ final class Capabilities {
 	public const MANAGE_CLOSURES = 'gg_manage_closures';
 
 	/**
+	 * Open Front Desk, the staff screen a studio runs its day from (1.245.0,
+	 * rule 199, docs/front-desk-spec.md). Every Front Desk surface checks
+	 * this cap and never a role. Held by `gg_front_desk`, `gg_manager`,
+	 * `gg_studio_director`, `gg_admin` and `administrator`.
+	 */
+	public const WORK_FRONT_DESK = 'gg_work_front_desk';
+
+	/**
 	 * All custom capabilities registered by this plugin.
 	 */
 	public const CAPS = array(
@@ -54,6 +62,7 @@ final class Capabilities {
 		self::MANAGE_CATALOG,
 		self::MANAGE_WAIVERS,
 		self::MANAGE_CLOSURES,
+		self::WORK_FRONT_DESK,
 	);
 
 	/**
@@ -65,6 +74,7 @@ final class Capabilities {
 		'gg_admin'           => 'Gather Grove Admin',
 		'gg_manager'         => 'Gather Grove Manager',
 		'gg_studio_director' => 'Studio Director',
+		'gg_front_desk'      => 'Front Desk',
 		'gg_instructor'      => 'Gather Grove Instructor',
 		'gg_client'          => 'Gather Grove Client',
 	);
@@ -81,6 +91,20 @@ final class Capabilities {
 		'gg_view_reports',
 		'gg_manage_sessions',
 		'gg_checkin_attendance',
+		self::WORK_FRONT_DESK,
+	);
+
+	/**
+	 * Everything the Front Desk role holds (rule 199). The people who run the
+	 * desk but not the studio — HV InterArts' desk staff are not managers.
+	 * Deliberately NO wp-admin Booking cap: `gg_manage_bookings` would open
+	 * the admin Bookings screens, and Reports, the catalog and settings are
+	 * the studio's, not the desk's. They work entirely from Front Desk.
+	 */
+	public const FRONT_DESK_CAPS = array(
+		'read',
+		'gg_checkin_attendance',
+		self::WORK_FRONT_DESK,
 	);
 
 	/**
@@ -155,8 +179,10 @@ final class Capabilities {
 	 *
 	 * 2 = 1.202.0: `gg_manage_closures` for administrator, gg_admin and
 	 * gg_studio_director (rule 173).
+	 * 3 = 1.245.0: the `gg_front_desk` role, and `gg_work_front_desk` for it,
+	 * gg_manager, gg_studio_director, gg_admin and administrator (rule 199).
 	 */
-	public const ROLES_VERSION = 2;
+	public const ROLES_VERSION = 3;
 
 	/**
 	 * Option recording the ROLES_VERSION this site was last synced to.
@@ -272,7 +298,10 @@ final class Capabilities {
 	 *   sibling plugins' grants — Pulse, Forms, Communities, `upload_files` —
 	 *   come along whatever order the plugins update in) minus
 	 *   DIRECTOR_NEVER_CAPS, and the catalog + waiver caps.
-	 * - `gg_manager` is not touched.
+	 * - `gg_front_desk` is created if missing and given FRONT_DESK_CAPS.
+	 * - `gg_manager` gains `gg_work_front_desk` and nothing else: the front
+	 *   desk screen is theirs too (rule 199). Every other cap on it is left
+	 *   exactly as the site has it.
 	 */
 	public static function sync_roles(): void {
 		foreach ( array( 'administrator', 'gg_admin' ) as $slug ) {
@@ -285,6 +314,24 @@ final class Capabilities {
 					$role->add_cap( $cap );
 				}
 			}
+		}
+
+		$front_desk = get_role( 'gg_front_desk' );
+		if ( ! $front_desk ) {
+			add_role( 'gg_front_desk', self::ROLES['gg_front_desk'], array( 'read' => true ) );
+			$front_desk = get_role( 'gg_front_desk' );
+		}
+		if ( $front_desk ) {
+			foreach ( self::FRONT_DESK_CAPS as $cap ) {
+				if ( ! $front_desk->has_cap( $cap ) ) {
+					$front_desk->add_cap( $cap );
+				}
+			}
+		}
+
+		$manager = get_role( 'gg_manager' );
+		if ( $manager && ! $manager->has_cap( self::WORK_FRONT_DESK ) ) {
+			$manager->add_cap( self::WORK_FRONT_DESK );
 		}
 
 		$director = get_role( 'gg_studio_director' );
@@ -301,6 +348,55 @@ final class Capabilities {
 				$director->add_cap( $cap );
 			}
 		}
+	}
+
+	/**
+	 * Booking's answer to core's Team screen (core 0.77.0,
+	 * `gather_grove/team/assignable_roles`): the roles a studio may tick for
+	 * a person, in the order they read best. Staff roles put someone on the
+	 * Team roster; gg_client is offered but is not staff. Plain-language
+	 * `describes` feeds the roster's "Can do" column.
+	 *
+	 * @param mixed $roles
+	 * @return array<string, array{label: string, staff: bool, describes: string}>
+	 */
+	public static function team_roles( $roles ): array {
+		$roles = is_array( $roles ) ? $roles : array();
+
+		// Least to most powerful: the first is what "Add a team member" offers
+		// by default, so a slip never makes someone an admin.
+		return $roles + array(
+			'gg_front_desk'      => array(
+				'label'     => __( 'Front Desk', 'gather-grove-booking' ),
+				'staff'     => true,
+				'describes' => __( 'Front Desk: book, check in, take payment', 'gather-grove-booking' ),
+			),
+			'gg_instructor'      => array(
+				'label'     => __( 'Instructor', 'gather-grove-booking' ),
+				'staff'     => true,
+				'describes' => __( 'Their own classes and rosters', 'gather-grove-booking' ),
+			),
+			'gg_manager'         => array(
+				'label'     => __( 'Manager', 'gather-grove-booking' ),
+				'staff'     => true,
+				'describes' => __( 'Bookings, clients, sessions, reports', 'gather-grove-booking' ),
+			),
+			'gg_studio_director' => array(
+				'label'     => __( 'Studio Director', 'gather-grove-booking' ),
+				'staff'     => true,
+				'describes' => __( 'Runs the studio: classes, catalog, waivers, closures', 'gather-grove-booking' ),
+			),
+			'gg_admin'           => array(
+				'label'     => __( 'Gather Grove Admin', 'gather-grove-booking' ),
+				'staff'     => true,
+				'describes' => __( 'All of Booking, incl. settings', 'gather-grove-booking' ),
+			),
+			'gg_client'          => array(
+				'label'     => __( 'Client', 'gather-grove-booking' ),
+				'staff'     => false,
+				'describes' => '',
+			),
+		);
 	}
 
 	/**

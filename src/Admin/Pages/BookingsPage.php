@@ -1271,80 +1271,13 @@ final class BookingsPage {
 			wp_send_json_error( [ 'message' => __( 'Invalid booking ID.', 'gather-grove-booking' ) ], 400 );
 		}
 
-		global $wpdb;
-		$row = $wpdb->get_row( $wpdb->prepare(
-			"SELECT id, client_id, amount_paid, total_amount, payment_status, payment_method
-			 FROM %i WHERE id = %d",
-			DbTables::bookings(),
-			$booking_id
-		) );
-
-		if ( ! $row ) {
-			wp_send_json_error( [ 'message' => __( 'Booking not found.', 'gather-grove-booking' ) ], 404 );
+		$settled = PayAtDoor::settle( $booking_id, sanitize_text_field( wp_unslash( $_POST['method'] ?? '' ) ) );
+		if ( empty( $settled['ok'] ) ) {
+			wp_send_json_error( [ 'message' => (string) $settled['message'] ], (int) $settled['status'] );
 		}
-
-		if ( null === $row->total_amount ) {
-			wp_send_json_error( [ 'message' => __( 'This booking has no outstanding balance.', 'gather-grove-booking' ) ], 400 );
-		}
-
-		$paid    = (float) $row->amount_paid;
-		$total   = (float) $row->total_amount;
-		$balance = round( $total - $paid, 2 );
-
-		if ( $balance <= 0 ) {
-			wp_send_json_error( [ 'message' => __( 'No balance owed on this booking.', 'gather-grove-booking' ) ], 400 );
-		}
-
-		// Pay at the door (#254): the row's method becomes how the money
-		// actually arrived (cash / check / venmo / zelle / other), matching a
-		// Book a Client cash booking. A deposit row keeps its card method —
-		// the card paid the deposit. `pay_via` (what the booker intended) is
-		// left as it was: intent and fact are recorded separately.
-		$at_door = PayAtDoor::is_owed( $row );
-		$fields  = [
-			'amount_paid'    => number_format( $total, 2, '.', '' ),
-			'payment_status' => 'paid',
-			'updated_at'     => current_time( 'mysql', true ),
-		];
-		$settle_method = '';
-		if ( $at_door ) {
-			$settle_method            = PayAtDoor::settle_method( sanitize_text_field( wp_unslash( $_POST['method'] ?? '' ) ) );
-			$fields['payment_method'] = $settle_method;
-			$fields['transaction_id'] = 'admin_' . $settle_method;
-		}
-
-		$updated = $wpdb->update(
-			DbTables::bookings(),
-			$fields,
-			[ 'id' => $booking_id ],
-			array_fill( 0, count( $fields ), '%s' ),
-			[ '%d' ]
-		);
-
-		if ( false === $updated ) {
-			wp_send_json_error( [ 'message' => __( 'Could not settle balance.', 'gather-grove-booking' ) ], 500 );
-		}
-
-		// The money is in: a code held on this booking becomes a use (promo holds).
-		\GatherGrove\Booking\Services\PromoCodeService::redeem_held_for_booking( $booking_id );
-
-		\GatherGrove\Booking\Services\TransactionService::log(
-			'offline_payment',
-			(int) ( $row->client_id ?? 0 ),
-			$balance,
-			$at_door
-				? [
-					'booking_id'     => $booking_id,
-					'payment_method' => $settle_method,
-					'description'    => in_array( $settle_method, PayAtDoor::ALWAYS_OFFERED, true )
-						? 'Paid at the door (' . $settle_method . ')'
-						: 'Paid off-platform (' . $settle_method . ')',
-				]
-				: [
-					'booking_id'  => $booking_id,
-					'description' => 'Deposit balance settled offline',
-				]
-		);
+		$at_door = (bool) $settled['at_door'];
+		$total   = (float) $settled['total'];
+		$balance = (float) $settled['balance'];
 
 		wp_send_json_success( [
 			'message'         => $at_door

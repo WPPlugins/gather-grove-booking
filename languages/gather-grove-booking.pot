@@ -2,14 +2,14 @@
 # This file is distributed under the GPL-2.0-or-later.
 msgid ""
 msgstr ""
-"Project-Id-Version: Gather Grove Booking 1.244.1\n"
+"Project-Id-Version: Gather Grove Booking 1.245.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/gather-grove-booking\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"POT-Creation-Date: 2026-10-15T15:45:52+00:00\n"
+"POT-Creation-Date: 2026-10-15T19:24:05+00:00\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "X-Generator: WP-CLI 2.12.0\n"
 "X-Domain: gather-grove-booking\n"
@@ -21,7 +21,7 @@ msgstr ""
 #: src/Admin/Notices/ElementorRequiredNotice.php:87
 #: src/Admin/Notices/ElementorRequiredNotice.php:114
 #: src/Elementor/ElementorManager.php:268
-#: src/Elementor/ElementorManager.php:309
+#: src/Elementor/ElementorManager.php:311
 #: src/Integrations/Migration/BookingTarget.php:62
 msgid "Gather Grove Booking"
 msgstr ""
@@ -95,7 +95,7 @@ msgstr ""
 #: src/Admin/Admin.php:405
 #: src/Admin/Pages/AttendancePage.php:264
 #: src/Admin/Pages/AttendancePage.php:316
-#: src/Admin/Pages/BookingsPage.php:2078
+#: src/Admin/Pages/BookingsPage.php:2011
 msgid "Attendance"
 msgstr ""
 
@@ -133,7 +133,7 @@ msgstr ""
 #: src/Admin/Admin.php:500
 #: src/Admin/Notices/OnboardingNotice.php:301
 #: src/Admin/Pages/FactoryResetPage.php:91
-#: src/Admin/Settings/GeneralSettings.php:449
+#: src/Admin/Settings/GeneralSettings.php:457
 #: src/Elementor/Widgets/ClientDashboardWidget.php:441
 #: src/Elementor/Widgets/ClientDashboardWidget.php:1500
 #: src/PostTypes/WaiverPostType.php:129
@@ -154,7 +154,7 @@ msgstr ""
 #: src/Admin/Pages/FactoryResetPage.php:90
 #: src/Admin/Pages/InvoicesPage.php:117
 #: src/Admin/Pages/InvoicesPage.php:183
-#: src/Admin/Settings/GeneralSettings.php:474
+#: src/Admin/Settings/GeneralSettings.php:482
 #: src/PostTypes/InvoicePostType.php:179
 msgid "Invoices"
 msgstr ""
@@ -184,7 +184,7 @@ msgstr ""
 #: src/Admin/Admin.php:588
 #: src/Admin/Admin.php:589
 #: src/Admin/Pages/FactoryResetPage.php:55
-#: src/Admin/Settings/GeneralSettings.php:548
+#: src/Admin/Settings/GeneralSettings.php:556
 msgid "Factory Reset"
 msgstr ""
 
@@ -206,7 +206,7 @@ msgstr ""
 #: src/Admin/Pages/SessionsPage.php:1379
 #: src/Admin/Pages/SessionsPage.php:1489
 #: src/Admin/SessionCourseLink.php:239
-#: src/Elementor/ElementorManager.php:685
+#: src/Elementor/ElementorManager.php:687
 #: src/Elementor/Widgets/LoginWidget.php:2911
 #: src/Elementor/Widgets/ScheduleWidget.php:4014
 #: src/Elementor/Widgets/ScheduleWidget.php:4439
@@ -215,13 +215,13 @@ msgstr ""
 
 #: src/Admin/Admin.php:661
 #: src/Admin/Settings/EmailSettings.php:1276
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2836
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2775
 #: src/Integrations/Messages/BookingMessages.php:182
 msgid "Subject"
 msgstr ""
 
 #: src/Admin/Admin.php:669
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2840
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2779
 #: src/Integrations/Messages/BookingMessages.php:184
 msgid "Message"
 msgstr ""
@@ -277,8 +277,9 @@ msgstr ""
 #: src/Admin/Pages/InvoicesPage.php:426
 #: src/Admin/Pages/InvoicesPage.php:531
 #: src/Admin/Pages/WaiversPage.php:259
+#: src/Capabilities.php:395
 #: src/Frontend/InstructorClassesTab.php:233
-#: src/Reports/Sections.php:419
+#: src/Reports/Sections.php:417
 #: templates/booking-approval-request.php:86
 #: templates/instructor-booking-notification.php:105
 msgid "Client"
@@ -293,7 +294,7 @@ msgid "Search clients and household members (dependents included)."
 msgstr ""
 
 #: src/Admin/Admin.php:738
-#: src/Admin/Pages/BookingsPage.php:2031
+#: src/Admin/Pages/BookingsPage.php:1964
 #: src/Admin/Pages/ClientsPage.php:1993
 #: src/Admin/Pages/ClientsPage.php:2392
 #: src/Admin/Pages/ClosuresPage.php:630
@@ -302,7 +303,7 @@ msgstr ""
 #: src/Admin/Pages/DashboardPage.php:92
 #: src/Admin/Pages/DashboardPage.php:150
 #: src/Admin/Pages/SessionsPage.php:215
-#: src/Admin/Settings/GeneralSettings.php:673
+#: src/Admin/Settings/GeneralSettings.php:681
 #: src/Admin/StarterPageImporter.php:1242
 #: src/Elementor/Widgets/ClassCardWidget.php:92
 #: src/Elementor/Widgets/ClassCardWidget.php:1126
@@ -353,7 +354,7 @@ msgid "This session already happened. The client will be marked as attended on t
 msgstr ""
 
 #: src/Admin/Admin.php:763
-#: src/Admin/Pages/BookingsPage.php:1966
+#: src/Admin/Pages/BookingsPage.php:1899
 #: src/Elementor/Widgets/AppointmentBookingWidget.php:2089
 #: src/Elementor/Widgets/AppointmentBookingWidget.php:2905
 #: src/Elementor/Widgets/BookingFormWidget.php:1878
@@ -387,12 +388,12 @@ msgstr ""
 
 #: src/Admin/Admin.php:794
 #: src/Admin/Pages/BookingsPage.php:983
-#: src/Reports/Sections.php:279
+#: src/Services/PayAtDoor.php:193
 msgid "Cash"
 msgstr ""
 
 #: src/Admin/Admin.php:799
-#: src/Reports/Sections.php:279
+#: src/Services/PayAtDoor.php:195
 msgid "Check"
 msgstr ""
 
@@ -483,19 +484,19 @@ msgstr ""
 #: src/Admin/Ajax/DocumentsAjax.php:26
 #: src/Admin/Ajax/DocumentsAjax.php:69
 #: src/Admin/Ajax/DocumentsAjax.php:96
-#: src/Admin/Ajax/ManualBookingAjax.php:50
-#: src/Admin/Ajax/ManualBookingAjax.php:506
-#: src/Admin/Ajax/ManualBookingAjax.php:565
-#: src/Admin/Ajax/ManualBookingAjax.php:610
-#: src/Admin/Ajax/ManualBookingAjax.php:642
-#: src/Admin/Ajax/ManualBookingAjax.php:749
+#: src/Admin/Ajax/ManualBookingAjax.php:47
+#: src/Admin/Ajax/ManualBookingAjax.php:174
+#: src/Admin/Ajax/ManualBookingAjax.php:233
+#: src/Admin/Ajax/ManualBookingAjax.php:278
+#: src/Admin/Ajax/ManualBookingAjax.php:310
+#: src/Admin/Ajax/ManualBookingAjax.php:417
 #: src/Admin/Ajax/StripeSettingsAjax.php:38
 #: src/Admin/Pages/AttendancePage.php:598
 #: src/Admin/Pages/AttendancePage.php:802
 #: src/Admin/Pages/AttendancePage.php:956
 #: src/Admin/Pages/AttendancePage.php:1080
 #: src/Admin/Pages/BookingsPage.php:1262
-#: src/Admin/Pages/BookingsPage.php:1372
+#: src/Admin/Pages/BookingsPage.php:1305
 #: src/Admin/Pages/ClientsPage.php:628
 #: src/Admin/Pages/InvoicesPage.php:757
 #: src/Admin/Pages/InvoicesPage.php:817
@@ -521,12 +522,12 @@ msgstr ""
 #: src/Admin/Ajax/DocumentsAjax.php:30
 #: src/Admin/Ajax/DocumentsAjax.php:73
 #: src/Admin/Ajax/DocumentsAjax.php:100
-#: src/Admin/Ajax/ManualBookingAjax.php:54
-#: src/Admin/Ajax/ManualBookingAjax.php:509
-#: src/Admin/Ajax/ManualBookingAjax.php:569
-#: src/Admin/Ajax/ManualBookingAjax.php:614
-#: src/Admin/Ajax/ManualBookingAjax.php:646
-#: src/Admin/Ajax/ManualBookingAjax.php:753
+#: src/Admin/Ajax/ManualBookingAjax.php:51
+#: src/Admin/Ajax/ManualBookingAjax.php:177
+#: src/Admin/Ajax/ManualBookingAjax.php:237
+#: src/Admin/Ajax/ManualBookingAjax.php:282
+#: src/Admin/Ajax/ManualBookingAjax.php:314
+#: src/Admin/Ajax/ManualBookingAjax.php:421
 #: src/Admin/Ajax/StripeSettingsAjax.php:42
 #: src/Admin/Notices/OnboardingNotice.php:412
 #: src/Admin/Notices/OnboardingTour.php:130
@@ -537,8 +538,8 @@ msgstr ""
 #: src/Admin/Pages/AttendancePage.php:960
 #: src/Admin/Pages/AttendancePage.php:1084
 #: src/Admin/Pages/BookingsPage.php:1266
-#: src/Admin/Pages/BookingsPage.php:1376
-#: src/Admin/Pages/BookingsPage.php:1415
+#: src/Admin/Pages/BookingsPage.php:1309
+#: src/Admin/Pages/BookingsPage.php:1348
 #: src/Admin/Pages/ClientsPage.php:76
 #: src/Admin/Pages/ClientsPage.php:186
 #: src/Admin/Pages/ClientsPage.php:235
@@ -640,7 +641,7 @@ msgstr ""
 #: src/Admin/Pages/ClosuresPage.php:881
 #: src/Admin/Pages/SessionsPage.php:549
 #: src/Elementor/DynamicTags/ClassNextSessionStatusTag.php:64
-#: src/Elementor/ElementorManager.php:983
+#: src/Elementor/ElementorManager.php:985
 #: src/Elementor/Widgets/InstructorDashboardWidget.php:1432
 #: src/Elementor/Widgets/InstructorDashboardWidget.php:2119
 #: src/Elementor/Widgets/ScheduleWidget.php:4011
@@ -671,7 +672,7 @@ msgstr ""
 
 #: src/Admin/Admin.php:1362
 #: src/Admin/Admin.php:1463
-#: src/Elementor/ElementorManager.php:1115
+#: src/Elementor/ElementorManager.php:1117
 msgid "Processing…"
 msgstr ""
 
@@ -757,9 +758,9 @@ msgstr ""
 
 #: src/Admin/Admin.php:1481
 #: src/Admin/Pages/DashboardPage.php:415
-#: src/Elementor/ElementorManager.php:747
-#: src/Elementor/ElementorManager.php:964
-#: src/Elementor/ElementorManager.php:1148
+#: src/Elementor/ElementorManager.php:749
+#: src/Elementor/ElementorManager.php:966
+#: src/Elementor/ElementorManager.php:1150
 msgid "Something went wrong. Please try again."
 msgstr ""
 
@@ -772,7 +773,7 @@ msgid "Please select a session."
 msgstr ""
 
 #: src/Admin/Admin.php:1484
-#: src/Admin/Ajax/ManualBookingAjax.php:228
+#: src/Services/DeskBooking.php:208
 msgid "Please select a package."
 msgstr ""
 
@@ -811,7 +812,7 @@ msgid "Booking #%d."
 msgstr ""
 
 #: src/Admin/Admin.php:1496
-#: src/Admin/Ajax/ManualBookingAjax.php:412
+#: src/Services/DeskBooking.php:410
 msgid "Booking created successfully."
 msgstr ""
 
@@ -944,7 +945,7 @@ msgid "Choose how the seats are paid for."
 msgstr ""
 
 #: src/Admin/Ajax/AdminAddSeatsAjax.php:172
-#: src/Admin/Ajax/ManualBookingAjax.php:241
+#: src/Services/DeskBooking.php:220
 msgid "Selected package does not belong to this client."
 msgstr ""
 
@@ -953,10 +954,11 @@ msgid "The card needs the client to confirm this payment with their bank, which 
 msgstr ""
 
 #: src/Admin/Ajax/DocumentsAjax.php:37
-#: src/Admin/Ajax/ManualBookingAjax.php:73
-#: src/Admin/Ajax/ManualBookingAjax.php:768
+#: src/Admin/Ajax/ManualBookingAjax.php:68
+#: src/Admin/Ajax/ManualBookingAjax.php:436
 #: src/Admin/Pages/ClientsPage.php:601
 #: src/Admin/Pages/ClientsPage.php:803
+#: src/Services/DeskBooking.php:96
 msgid "Invalid client."
 msgstr ""
 
@@ -988,25 +990,12 @@ msgstr ""
 msgid "Waiver manually signed."
 msgstr ""
 
-#: src/Admin/Ajax/ManualBookingAjax.php:83
-#: src/Admin/Ajax/ManualBookingAjax.php:93
+#: src/Admin/Ajax/ManualBookingAjax.php:78
+#: src/Admin/Ajax/ManualBookingAjax.php:88
 msgid "Unknown payment method."
 msgstr ""
 
-#: src/Admin/Ajax/ManualBookingAjax.php:109
-#: src/Admin/Ajax/ManualBookingAjax.php:764
-#: src/REST/Controllers/InstructorController.php:692
-#: src/REST/Controllers/InstructorController.php:757
-#: src/REST/Controllers/InstructorController.php:823
-msgid "Invalid session."
-msgstr ""
-
-#: src/Admin/Ajax/ManualBookingAjax.php:113
-msgid "Invalid payment method."
-msgstr ""
-
-#: src/Admin/Ajax/ManualBookingAjax.php:128
-#: src/Admin/Ajax/ManualBookingAjax.php:590
+#: src/Admin/Ajax/ManualBookingAjax.php:258
 #: src/Admin/Pages/AttendancePage.php:119
 #: src/Admin/Pages/SessionsPage.php:1658
 #: src/Admin/Pages/SessionsPage.php:1714
@@ -1016,108 +1005,36 @@ msgstr ""
 #: src/REST/Controllers/BookingFormController.php:136
 #: src/REST/Controllers/BookingsController.php:1717
 #: src/REST/Controllers/InstructorController.php:491
-#: src/REST/Controllers/InstructorController.php:706
-#: src/REST/Controllers/InstructorController.php:771
+#: src/REST/Controllers/InstructorController.php:579
+#: src/REST/Controllers/InstructorController.php:644
 #: src/Services/BookingService.php:621
 #: src/Services/BookingService.php:2685
+#: src/Services/DeskBooking.php:116
 #: src/Services/ParticipantMessenger.php:57
 #: src/Services/WalkInService.php:80
 #: src/Services/Zoom/ZoomHostStartLink.php:106
 msgid "Session not found."
 msgstr ""
 
-#: src/Admin/Ajax/ManualBookingAjax.php:131
-#: src/Services/BookingService.php:2691
-msgid "This session is not available for booking."
+#: src/Admin/Ajax/ManualBookingAjax.php:321
+msgid "Invalid class."
 msgstr ""
 
-#: src/Admin/Ajax/ManualBookingAjax.php:163
-msgid "This client is already booked into another session at the same time."
+#: src/Admin/Ajax/ManualBookingAjax.php:432
+#: src/REST/Controllers/InstructorController.php:565
+#: src/REST/Controllers/InstructorController.php:630
+#: src/REST/Controllers/InstructorController.php:696
+#: src/Services/DeskBooking.php:99
+msgid "Invalid session."
 msgstr ""
 
-#: src/Admin/Ajax/ManualBookingAjax.php:186
-msgid "Admin manual booking"
-msgstr ""
-
-#: src/Admin/Ajax/ManualBookingAjax.php:197
-#: src/Admin/Ajax/ManualBookingAjax.php:199
-msgid "admin booking"
-msgstr ""
-
-#: src/Admin/Ajax/ManualBookingAjax.php:216
-#: src/Admin/Ajax/ManualBookingAjax.php:217
-msgid "admin backfill"
-msgstr ""
-
-#: src/Admin/Ajax/ManualBookingAjax.php:218
-msgid "Admin manual booking (past-session backfill)"
-msgstr ""
-
-#: src/Admin/Ajax/ManualBookingAjax.php:265
-msgid "Comp packages are not available on this site."
-msgstr ""
-
-#: src/Admin/Ajax/ManualBookingAjax.php:287
-msgid "Enter the amount to debit from the client's balance."
-msgstr ""
-
-#: src/Admin/Ajax/ManualBookingAjax.php:307
-#: src/Admin/Ajax/ManualBookingAjax.php:772
+#: src/Admin/Ajax/ManualBookingAjax.php:440
+#: src/Services/DeskBooking.php:303
 #: src/Services/InvoiceService.php:171
 msgid "Invoice amount must be at least $0.50."
 msgstr ""
 
-#: src/Admin/Ajax/ManualBookingAjax.php:313
-msgid "This member has no account to invoice — invoice the household payer instead."
-msgstr ""
-
-#: src/Admin/Ajax/ManualBookingAjax.php:333
-msgid "Could not prepare booking. See logs."
-msgstr ""
-
-#: src/Admin/Ajax/ManualBookingAjax.php:367
-#: src/Services/WalkInService.php:286
-#: src/Services/WalkInService.php:346
-#: src/Services/WalkInService.php:408
-msgid "Could not create booking."
-msgstr ""
-
-#: src/Admin/Ajax/ManualBookingAjax.php:401
-msgid "The invoice could not be created — create it from the Invoices page."
-msgstr ""
-
-#: src/Admin/Ajax/ManualBookingAjax.php:405
-msgid "Invoice created but the email failed — send it from the Invoices page."
-msgstr ""
-
-#: src/Admin/Ajax/ManualBookingAjax.php:406
-msgid "Invoice emailed to the client."
-msgstr ""
-
-#. translators: %s: class name.
-#: src/Admin/Ajax/ManualBookingAjax.php:430
-#: src/Services/WalkInService.php:437
-#, php-format
-msgid "Drop-in: %s"
-msgstr ""
-
-#. translators: %s: course (class) name.
-#: src/Admin/Ajax/ManualBookingAjax.php:447
-#, php-format
-msgid "Course session: %s"
-msgstr ""
-
-#. translators: 1: course (class) name, 2: session date.
-#: src/Admin/Ajax/ManualBookingAjax.php:454
-#, php-format
-msgid "Course session: %1$s (%2$s)"
-msgstr ""
-
-#: src/Admin/Ajax/ManualBookingAjax.php:653
-msgid "Invalid class."
-msgstr ""
-
-#: src/Admin/Ajax/ManualBookingAjax.php:782
+#: src/Admin/Ajax/ManualBookingAjax.php:450
 msgid "This member has no account to invoice. Invoice the household payer instead."
 msgstr ""
 
@@ -1347,8 +1264,8 @@ msgstr ""
 #: src/Admin/MetaBoxes/ClassMetaBox.php:444
 #: src/Admin/Pages/AttendancePage.php:479
 #: src/Admin/Pages/BookingsPage.php:247
-#: src/Admin/Pages/BookingsPage.php:1915
-#: src/Admin/Pages/BookingsPage.php:2081
+#: src/Admin/Pages/BookingsPage.php:1848
+#: src/Admin/Pages/BookingsPage.php:2014
 #: src/Admin/Pages/ClientsPage.php:1996
 #: src/Admin/Pages/ClientsPage.php:2397
 #: src/Admin/Pages/ClientsPage.php:2524
@@ -1366,7 +1283,7 @@ msgstr ""
 #: src/Admin/Pages/SystemStatusPage.php:177
 #: src/Admin/Pages/WaiversPage.php:260
 #: src/Admin/Pages/WaiversPage.php:790
-#: src/Reports/Sections.php:426
+#: src/Reports/Sections.php:424
 #: src/Services/Reports/MembershipsReport.php:508
 msgid "Status"
 msgstr ""
@@ -1427,7 +1344,7 @@ msgid "Add New Category"
 msgstr ""
 
 #: src/Admin/MetaBoxes/ClassMetaBox.php:523
-#: src/Admin/Settings/GeneralSettings.php:1832
+#: src/Admin/Settings/GeneralSettings.php:1857
 #: src/Elementor/Kit/MemberSelectorControls.php:123
 #: src/Elementor/Widgets/AppointmentBookingWidget.php:592
 #: src/Elementor/Widgets/AppointmentBookingWidget.php:611
@@ -1526,7 +1443,7 @@ msgstr ""
 #: src/Admin/Pages/PromoCodesPage.php:1249
 #: src/Admin/QuickEdit/QuickEditService.php:155
 #: src/Admin/Settings/PaymentSettings.php:458
-#: src/Elementor/ElementorManager.php:1217
+#: src/Elementor/ElementorManager.php:1219
 #: src/Elementor/Widgets/ClientDashboardWidget.php:4065
 #: src/Elementor/Widgets/InstructorDashboardWidget.php:2315
 #: src/Elementor/Widgets/InstructorDashboardWidget.php:2343
@@ -1602,7 +1519,7 @@ msgstr ""
 
 #: src/Admin/MetaBoxes/ClassMetaBox.php:709
 #: src/Admin/MetaBoxes/ClassMetaBox.php:2933
-#: src/Admin/Pages/BookingsPage.php:2033
+#: src/Admin/Pages/BookingsPage.php:1966
 #: src/Admin/Pages/ClientsPage.php:1020
 #: src/Admin/Pages/ClientsPage.php:1529
 #: src/Admin/Pages/ClosuresPage.php:632
@@ -1610,9 +1527,10 @@ msgstr ""
 #: src/Admin/Pages/DashboardPage.php:94
 #: src/Admin/Pages/SessionsPage.php:226
 #: src/Admin/Pages/SessionsPage.php:1523
-#: src/Admin/Settings/GeneralSettings.php:711
+#: src/Admin/Settings/GeneralSettings.php:719
 #: src/Admin/StarterPageImporter.php:1268
 #: src/Admin/StarterPageImporter.php:1504
+#: src/Capabilities.php:375
 #: src/Elementor/Widgets/ClassCardWidget.php:453
 #: src/Elementor/Widgets/ScheduleWidget.php:616
 #: src/Elementor/Widgets/ScheduleWidget.php:961
@@ -1637,7 +1555,7 @@ msgstr ""
 #: src/Admin/MetaBoxes/ClassMetaBox.php:2809
 #: src/Admin/MetaBoxes/ClassMetaBox.php:2944
 #: src/Admin/MetaBoxes/ServiceMetaBox.php:375
-#: src/Admin/Pages/BookingsPage.php:2034
+#: src/Admin/Pages/BookingsPage.php:1967
 #: src/Admin/Pages/ClosuresPage.php:633
 #: src/Admin/Pages/ClosuresPage.php:1137
 #: src/Admin/Pages/ClosuresPage.php:1177
@@ -1977,7 +1895,7 @@ msgstr ""
 #: src/Admin/MetaBoxes/ServiceMetaBox.php:279
 #: src/Admin/MetaBoxes/ServiceMetaBox.php:297
 #: src/Admin/Settings/BookingSettings.php:358
-#: src/Admin/Settings/GeneralSettings.php:1310
+#: src/Admin/Settings/GeneralSettings.php:1334
 msgid "days"
 msgstr ""
 
@@ -2106,7 +2024,7 @@ msgstr ""
 
 #: src/Admin/MetaBoxes/ClassMetaBox.php:2322
 #: src/Admin/Pages/ClientsPage.php:3929
-#: src/Admin/Settings/GeneralSettings.php:1020
+#: src/Admin/Settings/GeneralSettings.php:1028
 msgid "Off"
 msgstr ""
 
@@ -3034,7 +2952,7 @@ msgstr ""
 #: src/Admin/MetaBoxes/ServiceMetaBox.php:397
 #: src/Admin/Pages/InvoicesPage.php:455
 #: src/Admin/Settings/BookingSettings.php:243
-#: src/Admin/Settings/GeneralSettings.php:1203
+#: src/Admin/Settings/GeneralSettings.php:1227
 msgid "— None —"
 msgstr ""
 
@@ -3080,7 +2998,7 @@ msgid "Override how this specific service is referred to (e.g. \"Massage\", \"Le
 msgstr ""
 
 #: src/Admin/MetaBoxes/ServiceMetaBox.php:499
-#: src/Admin/Settings/GeneralSettings.php:399
+#: src/Admin/Settings/GeneralSettings.php:407
 #: src/Elementor/Widgets/AppointmentBookingWidget.php:1138
 msgid "Cancellation Policy"
 msgstr ""
@@ -3193,7 +3111,7 @@ msgstr ""
 #: src/Admin/Pages/ClientsPage.php:2147
 #: src/Admin/Pages/ClientsPage.php:2855
 #: src/Admin/Pages/SessionsPage.php:1501
-#: src/Reports/Sections.php:420
+#: src/Reports/Sections.php:418
 #: templates/appointment-confirmed.php:80
 #: templates/booking-approval-request.php:75
 #: templates/booking-cancelled.php:82
@@ -3454,7 +3372,7 @@ msgid "Save studio basics"
 msgstr ""
 
 #: src/Admin/Notices/OnboardingNotice.php:202
-#: src/Elementor/ElementorManager.php:973
+#: src/Elementor/ElementorManager.php:975
 msgid "Saving…"
 msgstr ""
 
@@ -3867,8 +3785,8 @@ msgstr ""
 
 #: src/Admin/Pages/AttendancePage.php:312
 #: src/Admin/Pages/AttendancePage.php:477
-#: src/Admin/Pages/BookingsPage.php:2059
-#: src/Admin/Pages/BookingsPage.php:2065
+#: src/Admin/Pages/BookingsPage.php:1992
+#: src/Admin/Pages/BookingsPage.php:1998
 #: src/Admin/Pages/ClientsPage.php:994
 #: src/Admin/Pages/ClientsPage.php:1208
 #: src/Admin/Pages/ClientsPage.php:3524
@@ -3889,26 +3807,26 @@ msgstr ""
 
 #: src/Admin/Pages/AttendancePage.php:313
 #: src/Admin/Pages/AttendancePage.php:478
-#: src/Admin/Pages/BookingsPage.php:2060
-#: src/Admin/Pages/BookingsPage.php:2066
+#: src/Admin/Pages/BookingsPage.php:1993
+#: src/Admin/Pages/BookingsPage.php:1999
 #: src/Admin/Pages/ClientsPage.php:995
 #: src/Admin/Pages/ClientsPage.php:1209
 #: src/Admin/Pages/ClientsPage.php:1573
 #: src/Admin/Pages/ClientsPage.php:3425
 #: src/Admin/Pages/WaiversPage.php:630
 #: src/Admin/Pages/WaiversPage.php:789
-#: src/Elementor/ElementorManager.php:1054
+#: src/Elementor/ElementorManager.php:1056
 #: src/Elementor/Widgets/ClientDashboardWidget.php:1644
 #: src/Elementor/Widgets/ClientDashboardWidget.php:2408
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2888
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2938
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2827
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2877
 #: src/Elementor/Widgets/LoginWidget.php:372
 #: src/Elementor/Widgets/LoginWidget.php:1870
 #: src/Elementor/Widgets/LoginWidget.php:1932
 #: src/Elementor/Widgets/PasswordResetWidget.php:123
 #: src/Elementor/Widgets/PasswordResetWidget.php:610
 #: src/Frontend/WaiverSignAheadShortcode.php:329
-#: src/Reports/Sections.php:422
+#: src/Reports/Sections.php:420
 #: src/Services/ClientChannels.php:239
 #: src/Services/Reports/MembershipsReport.php:505
 msgid "Email"
@@ -3924,18 +3842,18 @@ msgstr ""
 #: src/Admin/Pages/ClientsPage.php:4427
 #: src/Admin/Pages/PromoCodesPage.php:380
 #: src/Admin/Pages/SystemStatusPage.php:233
-#: src/Admin/Settings/GeneralSettings.php:1650
+#: src/Admin/Settings/GeneralSettings.php:1675
 #: src/Elementor/Widgets/DiscoveryWidget.php:1078
 #: src/Elementor/Widgets/ScheduleWidget.php:4706
 #: src/Elementor/Widgets/ScheduleWidget.php:5076
 #: src/Reports/Sections.php:117
-#: src/Reports/Sections.php:424
+#: src/Reports/Sections.php:422
 msgid "Type"
 msgstr ""
 
 #: src/Admin/Pages/AttendancePage.php:315
 #: src/Admin/Pages/BookingsPage.php:243
-#: src/Admin/Pages/BookingsPage.php:2201
+#: src/Admin/Pages/BookingsPage.php:2134
 #: src/Admin/Pages/ClientsPage.php:2396
 msgid "Payment"
 msgstr ""
@@ -3966,13 +3884,13 @@ msgstr ""
 #: src/Admin/Pages/ClientsPage.php:1012
 #: src/Admin/Pages/ClientsPage.php:1484
 #: src/Admin/Pages/DashboardPage.php:177
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2705
 #: src/Frontend/InstructorClassesTab.php:275
+#: src/Services/DeskRoster.php:88
 msgid "Guest"
 msgstr ""
 
 #: src/Admin/Pages/AttendancePage.php:425
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2754
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2693
 msgid "Owes a waiver"
 msgstr ""
 
@@ -4021,7 +3939,7 @@ msgstr ""
 
 #: src/Admin/Pages/AttendancePage.php:609
 #: src/Admin/Pages/BookingsPage.php:1271
-#: src/Admin/Pages/BookingsPage.php:1383
+#: src/Admin/Pages/BookingsPage.php:1316
 #: src/Services/ApprovalService.php:53
 #: src/Services/ApprovalService.php:200
 msgid "Invalid booking ID."
@@ -4035,14 +3953,14 @@ msgstr ""
 #: src/Admin/Pages/AttendancePage.php:630
 #: src/Admin/Pages/AttendancePage.php:811
 #: src/Admin/Pages/AttendancePage.php:988
-#: src/Admin/Pages/BookingsPage.php:1283
-#: src/Admin/Pages/BookingsPage.php:1459
-#: src/Admin/Pages/BookingsPage.php:1802
+#: src/Admin/Pages/BookingsPage.php:1392
+#: src/Admin/Pages/BookingsPage.php:1735
 #: src/REST/Controllers/BookingsController.php:1543
 #: src/Services/AddSeats.php:147
 #: src/Services/AppointmentReschedule.php:111
 #: src/Services/ApprovalService.php:58
 #: src/Services/ApprovalService.php:205
+#: src/Services/PayAtDoor.php:263
 msgid "Booking not found."
 msgstr ""
 
@@ -4088,7 +4006,7 @@ msgid "e.g. Duplicate booking, studio closure, no-show"
 msgstr ""
 
 #: src/Admin/Pages/AttendancePage.php:970
-#: src/Admin/Pages/BookingsPage.php:1432
+#: src/Admin/Pages/BookingsPage.php:1365
 msgid "Invalid booking."
 msgstr ""
 
@@ -4122,7 +4040,7 @@ msgstr ""
 
 #: src/Admin/Pages/BookingsPage.php:154
 #: src/Admin/Pages/ClientsPage.php:1990
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2730
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2669
 #: src/Frontend/InstructorClassesTab.php:185
 msgid "No bookings yet."
 msgstr ""
@@ -4166,15 +4084,15 @@ msgstr ""
 #: src/Admin/Pages/InvoicesPage.php:440
 #: src/Admin/Pages/InvoicesPage.php:541
 #: src/Admin/Pages/PromoCodesPage.php:793
-#: src/Elementor/ElementorManager.php:1174
-#: src/Reports/Sections.php:425
+#: src/Elementor/ElementorManager.php:1176
+#: src/Reports/Sections.php:423
 #: src/Services/AccountNotice.php:564
 #: src/Services/Reports/MembershipsReport.php:511
 msgid "Amount"
 msgstr ""
 
 #: src/Admin/Pages/BookingsPage.php:251
-#: src/Admin/Pages/BookingsPage.php:2014
+#: src/Admin/Pages/BookingsPage.php:1947
 msgid "Date Booked"
 msgstr ""
 
@@ -4223,12 +4141,12 @@ msgstr ""
 
 #: src/Admin/Pages/BookingsPage.php:312
 #: src/Admin/Pages/BookingsPage.php:961
-#: src/Admin/Pages/BookingsPage.php:2111
+#: src/Admin/Pages/BookingsPage.php:2044
 #: src/Elementor/Widgets/ClientDashboardWidget.php:2284
 #: src/Elementor/Widgets/InstructorDashboardWidget.php:909
 #: src/Elementor/Widgets/InstructorDashboardWidget.php:2221
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2783
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2967
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2722
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2906
 msgid "Attended"
 msgstr ""
 
@@ -4360,12 +4278,12 @@ msgid "Completed"
 msgstr ""
 
 #: src/Admin/Pages/BookingsPage.php:959
-#: src/Admin/Pages/BookingsPage.php:2112
+#: src/Admin/Pages/BookingsPage.php:2045
 msgid "No Show"
 msgstr ""
 
 #: src/Admin/Pages/BookingsPage.php:960
-#: src/Admin/Pages/BookingsPage.php:2113
+#: src/Admin/Pages/BookingsPage.php:2046
 #: src/Elementor/Widgets/InstructorDashboardWidget.php:931
 msgid "Late Cancel"
 msgstr ""
@@ -4379,11 +4297,11 @@ msgstr ""
 
 #: src/Admin/Pages/BookingsPage.php:966
 #: src/Admin/Pages/BookingsPage.php:967
-#: src/Admin/Pages/BookingsPage.php:1353
+#: src/Admin/Pages/BookingsPage.php:1286
 #: src/Admin/Pages/InvoicesPage.php:601
 #: src/Elementor/Widgets/InstructorDashboardWidget.php:2202
 #: src/Models/Invoice.php:450
-#: src/Services/PayAtDoor.php:171
+#: src/Services/PayAtDoor.php:183
 #: src/Utilities/BookingAmountDisplay.php:349
 msgid "Paid"
 msgstr ""
@@ -4391,7 +4309,7 @@ msgstr ""
 #: src/Admin/Pages/BookingsPage.php:968
 #: src/Admin/Pages/BookingsPage.php:982
 #: src/Elementor/DynamicTags/ServicePriceTag.php:54
-#: src/Elementor/ElementorManager.php:1170
+#: src/Elementor/ElementorManager.php:1172
 #: src/Elementor/Widgets/AppointmentBookingWidget.php:1809
 #: src/Elementor/Widgets/AppointmentBookingWidget.php:1846
 #: src/Elementor/Widgets/AppointmentBookingWidget.php:2093
@@ -4410,7 +4328,7 @@ msgid "Pending"
 msgstr ""
 
 #: src/Admin/Pages/BookingsPage.php:970
-#: src/Admin/Pages/BookingsPage.php:2010
+#: src/Admin/Pages/BookingsPage.php:1943
 #: src/Admin/Pages/ClientsPage.php:2465
 #: src/Services/Reports/MembershipsReport.php:485
 #: src/Services/TransactionService.php:565
@@ -4463,6 +4381,7 @@ msgstr ""
 #: src/Elementor/Widgets/SessionsListWidget.php:244
 #: src/Elementor/Widgets/SessionsListWidget.php:871
 #: src/Frontend/AltPaymentChoice.php:57
+#: src/Services/DeskRoster.php:129
 msgid "Card"
 msgstr ""
 
@@ -4472,7 +4391,7 @@ msgstr ""
 #: src/Admin/Pages/ClientsPage.php:2517
 #: src/Admin/Pages/ClientsPage.php:2684
 #: src/Admin/Pages/InvoicesPage.php:456
-#: src/Reports/Sections.php:423
+#: src/Reports/Sections.php:421
 msgid "Package"
 msgstr ""
 
@@ -4487,114 +4406,102 @@ msgstr ""
 msgid "Drop-in"
 msgstr ""
 
-#: src/Admin/Pages/BookingsPage.php:1287
-msgid "This booking has no outstanding balance."
-msgstr ""
-
-#: src/Admin/Pages/BookingsPage.php:1295
-msgid "No balance owed on this booking."
-msgstr ""
-
-#: src/Admin/Pages/BookingsPage.php:1325
-msgid "Could not settle balance."
-msgstr ""
-
-#: src/Admin/Pages/BookingsPage.php:1351
+#: src/Admin/Pages/BookingsPage.php:1284
 msgid "Marked paid."
 msgstr ""
 
-#: src/Admin/Pages/BookingsPage.php:1352
+#: src/Admin/Pages/BookingsPage.php:1285
 msgid "Balance marked settled."
 msgstr ""
 
-#: src/Admin/Pages/BookingsPage.php:1391
+#: src/Admin/Pages/BookingsPage.php:1324
 msgid "Booking cancelled successfully."
 msgstr ""
 
-#: src/Admin/Pages/BookingsPage.php:1396
+#: src/Admin/Pages/BookingsPage.php:1329
 msgid "Could not cancel booking. It may already be cancelled."
 msgstr ""
 
-#: src/Admin/Pages/BookingsPage.php:1463
+#: src/Admin/Pages/BookingsPage.php:1396
 msgid "This booking has already been refunded."
 msgstr ""
 
 #. translators: %s: class name
-#: src/Admin/Pages/BookingsPage.php:1573
+#: src/Admin/Pages/BookingsPage.php:1506
 #, php-format
 msgid "Refund credit (split payment): %s"
 msgstr ""
 
 #. translators: %s: class name
-#: src/Admin/Pages/BookingsPage.php:1594
-#: src/Admin/Pages/BookingsPage.php:1621
+#: src/Admin/Pages/BookingsPage.php:1527
+#: src/Admin/Pages/BookingsPage.php:1554
 #, php-format
 msgid "Refund credit: %s"
 msgstr ""
 
-#: src/Admin/Pages/BookingsPage.php:1600
+#: src/Admin/Pages/BookingsPage.php:1533
 msgid "This booking's studio credit has already been returned (it was given back when the booking was cancelled)."
 msgstr ""
 
-#: src/Admin/Pages/BookingsPage.php:1613
+#: src/Admin/Pages/BookingsPage.php:1546
 msgid "Cannot refund to balance: this booking has no linked client account."
 msgstr ""
 
-#: src/Admin/Pages/BookingsPage.php:1627
+#: src/Admin/Pages/BookingsPage.php:1560
 msgid "Could not credit balance."
 msgstr ""
 
-#: src/Admin/Pages/BookingsPage.php:1656
+#: src/Admin/Pages/BookingsPage.php:1589
 msgid "Nothing was refunded: this booking has no card charge, balance debit or pack credit to return."
 msgstr ""
 
 #. translators: %s: class name
 #. translators: %s: package name
-#: src/Admin/Pages/BookingsPage.php:1694
+#: src/Admin/Pages/BookingsPage.php:1627
 #: src/Admin/Pages/ClientsPage.php:3154
 #, php-format
 msgid "Refund: %s"
 msgstr ""
 
-#: src/Admin/Pages/BookingsPage.php:1711
+#: src/Admin/Pages/BookingsPage.php:1644
 msgid "Cancelled as part of refund."
 msgstr ""
 
 #. translators: 1: card refund amount, 2: balance credit amount
-#: src/Admin/Pages/BookingsPage.php:1754
+#: src/Admin/Pages/BookingsPage.php:1687
 #, php-format
 msgid "Refunded $%1$s to card and credited $%2$s to account balance."
 msgstr ""
 
-#: src/Admin/Pages/BookingsPage.php:1759
+#: src/Admin/Pages/BookingsPage.php:1692
 msgid "Client removed from class."
 msgstr ""
 
 #. translators: %s: refund amount
-#: src/Admin/Pages/BookingsPage.php:1765
+#: src/Admin/Pages/BookingsPage.php:1698
 #, php-format
 msgid "Refund of $%s processed. Client removed from class."
 msgstr ""
 
 #. translators: %s: refund amount
-#: src/Admin/Pages/BookingsPage.php:1770
+#: src/Admin/Pages/BookingsPage.php:1703
 #, php-format
 msgid "Refund of $%s processed successfully."
 msgstr ""
 
-#: src/Admin/Pages/BookingsPage.php:1801
+#: src/Admin/Pages/BookingsPage.php:1734
 msgid "Booking Detail"
 msgstr ""
 
-#: src/Admin/Pages/BookingsPage.php:1801
-#: src/Admin/Pages/BookingsPage.php:1893
+#: src/Admin/Pages/BookingsPage.php:1734
+#: src/Admin/Pages/BookingsPage.php:1826
 msgid "Back to Bookings"
 msgstr ""
 
 #. translators: %d: booking ID
 #. translators: %d: booking ID number
 #. translators: %d: booking reference number
-#: src/Admin/Pages/BookingsPage.php:1890
+#: src/Admin/Pages/BookingsPage.php:1823
 #: src/Admin/Pages/InvoicesPage.php:335
 #: src/Admin/Pages/InvoicesPage.php:558
 #: src/Notifications/BookingConfirmedEmail.php:199
@@ -4606,66 +4513,66 @@ msgstr ""
 msgid "Booking #%d"
 msgstr ""
 
-#: src/Admin/Pages/BookingsPage.php:1900
+#: src/Admin/Pages/BookingsPage.php:1833
 msgid "Move to another time"
 msgstr ""
 
-#: src/Admin/Pages/BookingsPage.php:1910
+#: src/Admin/Pages/BookingsPage.php:1843
 msgid "Booking Details"
 msgstr ""
 
-#: src/Admin/Pages/BookingsPage.php:1913
+#: src/Admin/Pages/BookingsPage.php:1846
 msgid "Booking ID"
 msgstr ""
 
-#: src/Admin/Pages/BookingsPage.php:1919
+#: src/Admin/Pages/BookingsPage.php:1852
 msgid "Booking Type"
 msgstr ""
 
-#: src/Admin/Pages/BookingsPage.php:1929
+#: src/Admin/Pages/BookingsPage.php:1862
 #: src/Admin/Pages/DashboardPage.php:95
 #: templates/session-cancelled.php:112
 msgid "Seats"
 msgstr ""
 
 #. translators: %d: number of seats this booking covers
-#: src/Admin/Pages/BookingsPage.php:1932
+#: src/Admin/Pages/BookingsPage.php:1865
 #, php-format
 msgid "%d seat in one booking"
 msgid_plural "%d seats in one booking"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/Admin/Pages/BookingsPage.php:1948
+#: src/Admin/Pages/BookingsPage.php:1881
 #: templates/invoice.php:70
 msgid "Amount Due"
 msgstr ""
 
-#: src/Admin/Pages/BookingsPage.php:1955
-#: src/Admin/Pages/BookingsPage.php:1960
+#: src/Admin/Pages/BookingsPage.php:1888
+#: src/Admin/Pages/BookingsPage.php:1893
 msgid "Amount Paid"
 msgstr ""
 
-#: src/Admin/Pages/BookingsPage.php:1971
+#: src/Admin/Pages/BookingsPage.php:1904
 msgid "Transaction ID"
 msgstr ""
 
-#: src/Admin/Pages/BookingsPage.php:1994
-#: src/Admin/Pages/BookingsPage.php:2009
+#: src/Admin/Pages/BookingsPage.php:1927
+#: src/Admin/Pages/BookingsPage.php:1942
 #: src/Admin/Pages/ClientsPage.php:2457
 #: src/Admin/Pages/ClientsPage.php:2604
 #: src/Admin/Pages/ClientsPage.php:2969
 #: src/Admin/Pages/ClientsPage.php:2976
 #: src/Admin/Pages/ClientsPage.php:2983
-#: src/Reports/Sections.php:468
+#: src/Reports/Sections.php:466
 msgid "Refund"
 msgstr ""
 
-#: src/Admin/Pages/BookingsPage.php:2002
+#: src/Admin/Pages/BookingsPage.php:1935
 msgid "Issue Refund"
 msgstr ""
 
-#: src/Admin/Pages/BookingsPage.php:2017
+#: src/Admin/Pages/BookingsPage.php:1950
 #: src/Admin/Pages/ClientsPage.php:1753
 #: src/Admin/Pages/ClientsPage.php:1766
 #: src/Admin/Pages/ClientsPage.php:4292
@@ -4673,35 +4580,35 @@ msgstr ""
 msgid "Notes"
 msgstr ""
 
-#: src/Admin/Pages/BookingsPage.php:2021
+#: src/Admin/Pages/BookingsPage.php:1954
 msgid "Cancellation Reason"
 msgstr ""
 
-#: src/Admin/Pages/BookingsPage.php:2028
+#: src/Admin/Pages/BookingsPage.php:1961
 msgid "Session Details"
 msgstr ""
 
-#: src/Admin/Pages/BookingsPage.php:2032
+#: src/Admin/Pages/BookingsPage.php:1965
 #: src/Admin/Pages/SessionsPage.php:219
 msgid "Date & Time"
 msgstr ""
 
-#: src/Admin/Pages/BookingsPage.php:2036
+#: src/Admin/Pages/BookingsPage.php:1969
 msgid "Session Status"
 msgstr ""
 
-#: src/Admin/Pages/BookingsPage.php:2055
+#: src/Admin/Pages/BookingsPage.php:1988
 msgid "Client Details"
 msgstr ""
 
-#: src/Admin/Pages/BookingsPage.php:2062
-#: src/Admin/Pages/BookingsPage.php:2068
+#: src/Admin/Pages/BookingsPage.php:1995
+#: src/Admin/Pages/BookingsPage.php:2001
 #: src/Admin/Pages/ClientsPage.php:996
 #: src/Admin/Pages/ClientsPage.php:1210
 #: src/Admin/Pages/ClientsPage.php:1577
 #: src/Admin/Pages/ClientsPage.php:3435
 #: src/Admin/Pages/ClientsPage.php:3531
-#: src/Elementor/ElementorManager.php:1072
+#: src/Elementor/ElementorManager.php:1074
 #: src/Elementor/Widgets/AppointmentBookingWidget.php:2067
 #: src/Elementor/Widgets/BookingFormWidget.php:2114
 #: src/Elementor/Widgets/ClientDashboardWidget.php:1654
@@ -4711,44 +4618,44 @@ msgstr ""
 msgid "Phone"
 msgstr ""
 
-#: src/Admin/Pages/BookingsPage.php:2102
+#: src/Admin/Pages/BookingsPage.php:2035
 msgid "Checked In At"
 msgstr ""
 
-#: src/Admin/Pages/BookingsPage.php:2107
+#: src/Admin/Pages/BookingsPage.php:2040
 msgid "Update Status"
 msgstr ""
 
-#: src/Admin/Pages/BookingsPage.php:2110
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2975
+#: src/Admin/Pages/BookingsPage.php:2043
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2914
 msgid "Registered"
 msgstr ""
 
-#: src/Admin/Pages/BookingsPage.php:2114
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2973
+#: src/Admin/Pages/BookingsPage.php:2047
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2912
 msgid "Excused"
 msgstr ""
 
-#: src/Admin/Pages/BookingsPage.php:2128
+#: src/Admin/Pages/BookingsPage.php:2061
 msgid "Update Attendance"
 msgstr ""
 
-#: src/Admin/Pages/BookingsPage.php:2148
-#: src/Admin/Pages/BookingsPage.php:2258
+#: src/Admin/Pages/BookingsPage.php:2081
+#: src/Admin/Pages/BookingsPage.php:2191
 #: src/Elementor/Widgets/BookingFormWidget.php:2219
 #: src/Elementor/Widgets/BookingFormWidget.php:2241
 #: src/Elementor/Widgets/ClientDashboardWidget.php:4395
 msgid "Add seats"
 msgstr ""
 
-#: src/Admin/Pages/BookingsPage.php:2171
+#: src/Admin/Pages/BookingsPage.php:2104
 #: src/Elementor/Widgets/BookingFormWidget.php:2268
 #: src/Services/AddSeats.php:813
 #: src/Services/AddSeats.php:859
 msgid "The seats could not be added. Please try again."
 msgstr ""
 
-#: src/Admin/Pages/BookingsPage.php:2172
+#: src/Admin/Pages/BookingsPage.php:2105
 #: src/Elementor/Widgets/BookingFormWidget.php:2264
 #: src/Services/AddSeats.php:326
 #: src/Services/ClientService.php:2374
@@ -4756,108 +4663,108 @@ msgid "Each guest needs a name."
 msgstr ""
 
 #. translators: 1: seats on the booking, 2: seats that can still be added, 3: price of one seat
-#: src/Admin/Pages/BookingsPage.php:2177
+#: src/Admin/Pages/BookingsPage.php:2110
 #, php-format
 msgid "This booking has %1$d seat(s). Up to %2$d more can be added (capacity is never exceeded). One seat costs %3$s."
 msgstr ""
 
-#: src/Admin/Pages/BookingsPage.php:2185
+#: src/Admin/Pages/BookingsPage.php:2118
 #: src/Elementor/Widgets/BookingFormWidget.php:2235
 msgid "Who is coming?"
 msgstr ""
 
-#: src/Admin/Pages/BookingsPage.php:2186
+#: src/Admin/Pages/BookingsPage.php:2119
 #: src/Elementor/Widgets/BookingFormWidget.php:2236
 msgid "A guest"
 msgstr ""
 
-#: src/Admin/Pages/BookingsPage.php:2192
+#: src/Admin/Pages/BookingsPage.php:2125
 #: src/REST/Controllers/SeatsController.php:143
 msgid "already booked"
 msgstr ""
 
-#: src/Admin/Pages/BookingsPage.php:2196
+#: src/Admin/Pages/BookingsPage.php:2129
 #: src/Elementor/Widgets/BookingFormWidget.php:2237
 msgid "Guest name"
 msgstr ""
 
-#: src/Admin/Pages/BookingsPage.php:2197
+#: src/Admin/Pages/BookingsPage.php:2130
 #: src/Elementor/Widgets/BookingFormWidget.php:1862
 #: src/Elementor/Widgets/BookingFormWidget.php:2239
 msgid "Guest email (optional)"
 msgstr ""
 
-#: src/Admin/Pages/BookingsPage.php:2199
+#: src/Admin/Pages/BookingsPage.php:2132
 msgid "Add another seat"
 msgstr ""
 
 #. translators: 1: pack name, 2: sessions left ("unlimited" when none)
-#: src/Admin/Pages/BookingsPage.php:2208
+#: src/Admin/Pages/BookingsPage.php:2141
 #, php-format
 msgid "Use the client's %1$s (%2$s left)"
 msgstr ""
 
-#: src/Admin/Pages/BookingsPage.php:2210
+#: src/Admin/Pages/BookingsPage.php:2143
 msgid "unlimited"
 msgstr ""
 
 #. translators: %s: studio credit available
 #. translators: %s: available studio credit
-#: src/Admin/Pages/BookingsPage.php:2219
+#: src/Admin/Pages/BookingsPage.php:2152
 #: src/Elementor/Widgets/BookingFormWidget.php:2247
 #, php-format
 msgid "Studio credit (%s available)"
 msgstr ""
 
 #. translators: %d: session credits available
-#: src/Admin/Pages/BookingsPage.php:2229
+#: src/Admin/Pages/BookingsPage.php:2162
 #, php-format
 msgid "Session credit (%d available)"
 msgid_plural "Session credits (%d available)"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/Admin/Pages/BookingsPage.php:2235
+#: src/Admin/Pages/BookingsPage.php:2168
 msgid "No charge"
 msgstr ""
 
 #. translators: %s: card label, e.g. "Visa •• 4242"
-#: src/Admin/Pages/BookingsPage.php:2242
+#: src/Admin/Pages/BookingsPage.php:2175
 #, php-format
 msgid "Charge the client's card on file (%s)"
 msgstr ""
 
-#: src/Admin/Pages/BookingsPage.php:2248
+#: src/Admin/Pages/BookingsPage.php:2181
 msgid "Send the client an invoice (seats held until paid)"
 msgstr ""
 
-#: src/Admin/Pages/BookingsPage.php:2250
+#: src/Admin/Pages/BookingsPage.php:2183
 msgid "Comp (no charge)"
 msgstr ""
 
-#: src/Admin/Pages/BookingsPage.php:2251
-#: src/Services/PayAtDoor.php:162
+#: src/Admin/Pages/BookingsPage.php:2184
+#: src/Services/PayAtDoor.php:170
 msgid "Paid in cash"
 msgstr ""
 
-#: src/Admin/Pages/BookingsPage.php:2252
-#: src/Services/PayAtDoor.php:164
+#: src/Admin/Pages/BookingsPage.php:2185
+#: src/Services/PayAtDoor.php:172
 msgid "Paid by check"
 msgstr ""
 
-#: src/Admin/Pages/BookingsPage.php:2253
+#: src/Admin/Pages/BookingsPage.php:2186
 msgid "Marked paid (other)"
 msgstr ""
 
-#: src/Admin/Pages/BookingsPage.php:2256
+#: src/Admin/Pages/BookingsPage.php:2189
 msgid "Total collected"
 msgstr ""
 
-#: src/Admin/Pages/BookingsPage.php:2257
+#: src/Admin/Pages/BookingsPage.php:2190
 msgid "Email the client a \"seats added\" confirmation"
 msgstr ""
 
-#: src/Admin/Pages/BookingsPage.php:2345
+#: src/Admin/Pages/BookingsPage.php:2278
 #: src/Services/SessionService.php:97
 msgid "Cancelled by the studio"
 msgstr ""
@@ -5664,7 +5571,7 @@ msgid "Emergency Contact"
 msgstr ""
 
 #: src/Admin/Pages/ClientsPage.php:3545
-#: src/Elementor/ElementorManager.php:974
+#: src/Elementor/ElementorManager.php:976
 #: src/Elementor/Widgets/ClientDashboardWidget.php:1740
 #: src/Elementor/Widgets/ClientDashboardWidget.php:2421
 #: src/Elementor/Widgets/InstructorDashboardWidget.php:2364
@@ -5698,7 +5605,7 @@ msgid "Yes"
 msgstr ""
 
 #: src/Admin/Pages/ClientsPage.php:3781
-#: src/Admin/Settings/GeneralSettings.php:382
+#: src/Admin/Settings/GeneralSettings.php:390
 #: src/Elementor/Widgets/BookingFormWidget.php:627
 #: src/Elementor/Widgets/ClassCardWidget.php:428
 #: src/Elementor/Widgets/ClientDashboardWidget.php:751
@@ -5814,7 +5721,7 @@ msgid "Version"
 msgstr ""
 
 #: src/Admin/Pages/ClientsPage.php:4135
-#: src/Elementor/ElementorManager.php:992
+#: src/Elementor/ElementorManager.php:994
 #: src/Elementor/Widgets/ClientDashboardWidget.php:3492
 #: src/Elementor/Widgets/ClientDashboardWidget.php:3503
 #: src/Services/WaiverComplianceService.php:551
@@ -5851,8 +5758,8 @@ msgstr ""
 
 #: src/Admin/Pages/ClientsPage.php:4174
 #: src/Admin/Pages/ClientsPage.php:4201
-#: src/Admin/Settings/GeneralSettings.php:1648
-#: src/Admin/Settings/GeneralSettings.php:1829
+#: src/Admin/Settings/GeneralSettings.php:1673
+#: src/Admin/Settings/GeneralSettings.php:1854
 #: src/Elementor/Kit/MemberSelectorControls.php:108
 #: src/Elementor/Widgets/LoginWidget.php:835
 msgid "Label"
@@ -6429,7 +6336,7 @@ msgid "Overlaps the start or end of the closure window."
 msgstr ""
 
 #: src/Admin/Pages/ClosuresPage.php:651
-#: src/Admin/Settings/GeneralSettings.php:749
+#: src/Admin/Settings/GeneralSettings.php:757
 #: src/Services/Calendar/InstructorCalendarFeed.php:278
 msgid "Appointment"
 msgstr ""
@@ -6863,7 +6770,7 @@ msgid "Emailing…"
 msgstr ""
 
 #: src/Admin/Pages/ClosuresPage.php:1373
-#: src/Elementor/ElementorManager.php:1186
+#: src/Elementor/ElementorManager.php:1188
 msgid "Done"
 msgstr ""
 
@@ -6929,7 +6836,7 @@ msgstr ""
 #: src/Elementor/Widgets/BookingFormWidget.php:2003
 #: src/Elementor/Widgets/BookingFormWidget.php:3116
 #: src/Elementor/Widgets/InstructorDashboardWidget.php:331
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:3009
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2948
 #: src/Elementor/Widgets/LoginWidget.php:819
 #: src/Elementor/Widgets/LoginWidget.php:2594
 #: src/Services/RoleSwitcher.php:75
@@ -7179,14 +7086,14 @@ msgid "Notification log entries"
 msgstr ""
 
 #: src/Admin/Pages/FactoryResetPage.php:86
-#: src/Admin/Settings/GeneralSettings.php:692
+#: src/Admin/Settings/GeneralSettings.php:700
 #: src/Admin/StarterPageImporter.php:1027
 #: src/PostTypes/ClassPostType.php:428
 msgid "Classes"
 msgstr ""
 
 #: src/Admin/Pages/FactoryResetPage.php:87
-#: src/Admin/Settings/GeneralSettings.php:730
+#: src/Admin/Settings/GeneralSettings.php:738
 #: src/PostTypes/InstructorPostType.php:97
 msgid "Instructors"
 msgstr ""
@@ -7367,7 +7274,7 @@ msgid "Added seats on booking #%d"
 msgstr ""
 
 #: src/Admin/Pages/InvoicesPage.php:393
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2850
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2789
 msgid "Send"
 msgstr ""
 
@@ -7437,7 +7344,7 @@ msgid "Payment Link"
 msgstr ""
 
 #: src/Admin/Pages/InvoicesPage.php:622
-#: src/Elementor/ElementorManager.php:1184
+#: src/Elementor/ElementorManager.php:1186
 msgid "Copy"
 msgstr ""
 
@@ -7587,7 +7494,7 @@ msgid "Class packs"
 msgstr ""
 
 #: src/Admin/Pages/PromoCodesPage.php:260
-#: src/Admin/Settings/GeneralSettings.php:768
+#: src/Admin/Settings/GeneralSettings.php:776
 msgid "Appointments"
 msgstr ""
 
@@ -8513,8 +8420,8 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: src/Admin/Pages/SessionsPage.php:1969
-#: src/Elementor/ElementorManager.php:986
-#: src/REST/Controllers/InstructorController.php:827
+#: src/Elementor/ElementorManager.php:988
+#: src/REST/Controllers/InstructorController.php:700
 msgid "Subject and message are required."
 msgstr ""
 
@@ -8524,7 +8431,7 @@ msgstr ""
 
 #. translators: 1: number of recipients the message was sent to, 2: number of failed sends
 #: src/Admin/Pages/SessionsPage.php:2001
-#: src/REST/Controllers/InstructorController.php:846
+#: src/REST/Controllers/InstructorController.php:719
 #, php-format
 msgid "Message sent to %1$d participant(s). %2$d failed."
 msgstr ""
@@ -8951,7 +8858,7 @@ msgid "compiled code is cached for performance; WordPress handles invalidation d
 msgstr ""
 
 #: src/Admin/Pages/SystemStatusPage.php:156
-#: src/Admin/Settings/GeneralSettings.php:1094
+#: src/Admin/Settings/GeneralSettings.php:1118
 msgid "Disabled"
 msgstr ""
 
@@ -9148,7 +9055,7 @@ msgid "Sends a test message to your account (%s) and reports exactly how it was 
 msgstr ""
 
 #: src/Admin/Pages/SystemStatusPage.php:514
-#: src/Elementor/ElementorManager.php:985
+#: src/Elementor/ElementorManager.php:987
 msgid "Sending…"
 msgstr ""
 
@@ -9288,8 +9195,8 @@ msgid "You do not have permission to email clients."
 msgstr ""
 
 #: src/Admin/Pages/WaiversPage.php:602
-#: src/Elementor/ElementorManager.php:998
-#: src/Elementor/ElementorManager.php:1158
+#: src/Elementor/ElementorManager.php:1000
+#: src/Elementor/ElementorManager.php:1160
 msgid "Back"
 msgstr ""
 
@@ -9816,556 +9723,564 @@ msgid "Instructor Dashboard Page URL"
 msgstr ""
 
 #: src/Admin/Settings/GeneralSettings.php:192
+msgid "Front Desk Page URL"
+msgstr ""
+
+#: src/Admin/Settings/GeneralSettings.php:200
 msgid "Schedule Page URL"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:203
+#: src/Admin/Settings/GeneralSettings.php:211
 msgid "Schedule Page"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:211
+#: src/Admin/Settings/GeneralSettings.php:219
 msgid "Memberships & Packages Page"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:219
+#: src/Admin/Settings/GeneralSettings.php:227
 msgid "Google Review URL"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:227
+#: src/Admin/Settings/GeneralSettings.php:235
 #: src/Elementor/Widgets/DiscoveryWidget.php:326
 msgid "Booking Page URL"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:235
+#: src/Admin/Settings/GeneralSettings.php:243
 msgid "Login Page URL"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:243
+#: src/Admin/Settings/GeneralSettings.php:251
 msgid "Registration Page URL"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:251
+#: src/Admin/Settings/GeneralSettings.php:259
 msgid "Password Reset Page URL"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:259
+#: src/Admin/Settings/GeneralSettings.php:267
 msgid "Magic-Link Sign-In"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:267
+#: src/Admin/Settings/GeneralSettings.php:275
 msgid "Memberships Page URL"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:275
+#: src/Admin/Settings/GeneralSettings.php:283
 msgid "Services Page URL"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:283
+#: src/Admin/Settings/GeneralSettings.php:291
 msgid "Membership Suggestions"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:298
+#: src/Admin/Settings/GeneralSettings.php:306
 msgid "Custom Labels"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:305
+#: src/Admin/Settings/GeneralSettings.php:313
 msgid "Class (singular)"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:313
+#: src/Admin/Settings/GeneralSettings.php:321
 msgid "Classes (plural)"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:321
+#: src/Admin/Settings/GeneralSettings.php:329
 msgid "Instructor (singular)"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:329
+#: src/Admin/Settings/GeneralSettings.php:337
 msgid "Instructors (plural)"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:338
+#: src/Admin/Settings/GeneralSettings.php:346
 msgid "Appointment (singular)"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:346
+#: src/Admin/Settings/GeneralSettings.php:354
 msgid "Appointments (plural)"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:358
+#: src/Admin/Settings/GeneralSettings.php:366
 msgid "Custom Client Fields"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:365
+#: src/Admin/Settings/GeneralSettings.php:373
 #: src/Elementor/Widgets/BookingFormWidget.php:574
 msgid "Fields"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:375
+#: src/Admin/Settings/GeneralSettings.php:383
 msgid "Custom Client Badges"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:392
+#: src/Admin/Settings/GeneralSettings.php:400
 msgid "Legal"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:407
+#: src/Admin/Settings/GeneralSettings.php:415
 #: src/Elementor/Widgets/BookingFormWidget.php:1608
 msgid "Terms & Conditions"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:415
+#: src/Admin/Settings/GeneralSettings.php:423
 msgid "T&C Checkbox Label"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:423
+#: src/Admin/Settings/GeneralSettings.php:431
 msgid "T&C Required"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:431
+#: src/Admin/Settings/GeneralSettings.php:439
 msgid "T&C Text"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:439
+#: src/Admin/Settings/GeneralSettings.php:447
 msgid "T&C URL"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:456
+#: src/Admin/Settings/GeneralSettings.php:464
 msgid "Studio-Wide Waiver"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:464
+#: src/Admin/Settings/GeneralSettings.php:472
 msgid "Automatic Waiver Reminders"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:481
+#: src/Admin/Settings/GeneralSettings.php:489
 msgid "Default Expiry (days)"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:491
+#: src/Admin/Settings/GeneralSettings.php:499
 msgid "Accounts"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:498
+#: src/Admin/Settings/GeneralSettings.php:506
 msgid "Email Verification"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:508
-#: src/Admin/Settings/GeneralSettings.php:515
+#: src/Admin/Settings/GeneralSettings.php:516
+#: src/Admin/Settings/GeneralSettings.php:523
 #: src/Services/DemoModeBanner.php:53
 #: src/Services/DemoModeBanner.php:90
 msgid "Demo Mode"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:523
+#: src/Admin/Settings/GeneralSettings.php:531
 msgid "Nightly Cleanup"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:533
+#: src/Admin/Settings/GeneralSettings.php:541
 msgid "Danger Zone"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:540
+#: src/Admin/Settings/GeneralSettings.php:548
 msgid "Delete data on uninstall"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:569
+#: src/Admin/Settings/GeneralSettings.php:577
 msgid "Your studio name and logo live in Gather Grove → Settings → Brand."
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:571
+#: src/Admin/Settings/GeneralSettings.php:579
 msgid "Open Brand settings →"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:582
+#: src/Admin/Settings/GeneralSettings.php:590
 msgid "Override the default \"Class\" and \"Instructor\" wording with your studio's language (Gathering, Session, Workshop, Facilitator, Teacher, Coach, etc.). Leave blank to keep the defaults."
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:588
+#: src/Admin/Settings/GeneralSettings.php:596
 msgid "Where these labels apply"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:590
+#: src/Admin/Settings/GeneralSettings.php:598
 msgid "Gather Grove admin submenu labels (e.g. \"Classes\" → \"Gatherings\")"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:591
+#: src/Admin/Settings/GeneralSettings.php:599
 msgid "Frontend widget output (empty-state messages, section headings, default copy)"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:592
+#: src/Admin/Settings/GeneralSettings.php:600
 msgid "Email copy — confirmations, reminders and automated emails"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:595
+#: src/Admin/Settings/GeneralSettings.php:603
 msgid "Where they intentionally don't"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:597
+#: src/Admin/Settings/GeneralSettings.php:605
 msgid "Elementor widget control labels in the editor (e.g. \"Show Class Image\" stays \"Show Class Image\" — Elementor caches widget definitions; renaming mid-build risks orphaning saved layouts)"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:598
+#: src/Admin/Settings/GeneralSettings.php:606
 msgid "Dynamic-tag picker titles (same caching concern)"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:599
+#: src/Admin/Settings/GeneralSettings.php:607
 msgid "Admin table column headers + post-type registration labels (dev-facing; changing these trips other WP internals)"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:604
+#: src/Admin/Settings/GeneralSettings.php:612
 msgid "Per-Class-Type and per-instructor labels (so your Yoga classes can stay \"Class\" while your Sound Bath classes show as \"Gathering\") are set on each Class Type and instructor, and win over these for that class or person."
 msgstr ""
 
 #. translators: %s: URL of the Wording screen.
-#: src/Admin/Settings/GeneralSettings.php:624
+#: src/Admin/Settings/GeneralSettings.php:632
 #, php-format
 msgid "These labels are shared with every Gather Grove plugin and appear in grey on the <a href=\"%s\">Wording</a> screen. A word typed there takes precedence over the one here."
 msgstr ""
 
 #. translators: 1: the word set on the Wording screen, 2: URL of the Wording screen.
-#: src/Admin/Settings/GeneralSettings.php:653
+#: src/Admin/Settings/GeneralSettings.php:661
 #, php-format
 msgid "In use: “%1$s”, set on the <a href=\"%2$s\">Wording</a> screen. Clear it there to use this field."
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:676
+#: src/Admin/Settings/GeneralSettings.php:684
 msgid "How a single offering is named (e.g. Class, Gathering, Session, Workshop, Event)."
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:695
+#: src/Admin/Settings/GeneralSettings.php:703
 msgid "The plural form (e.g. Classes, Gatherings, Sessions, Workshops, Events)."
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:714
+#: src/Admin/Settings/GeneralSettings.php:722
 msgid "How a single person leading offerings is named (e.g. Instructor, Facilitator, Teacher, Coach, Guide)."
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:733
+#: src/Admin/Settings/GeneralSettings.php:741
 msgid "The plural form (e.g. Instructors, Facilitators, Teachers, Coaches, Guides)."
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:752
+#: src/Admin/Settings/GeneralSettings.php:760
 msgid "How you refer to a single appointment / reservation / service (e.g. Appointment, Reservation, Session, Booking, Visit)."
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:771
+#: src/Admin/Settings/GeneralSettings.php:779
 msgid "The plural form (e.g. Appointments, Reservations, Sessions, Bookings, Visits)."
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:819
+#: src/Admin/Settings/GeneralSettings.php:827
 msgid "Used for all prices shown on the frontend, in emails, and on invoices. Must match the currency configured in your Stripe account."
 msgstr ""
 
 #. translators: %s: link to WordPress General Settings
-#: src/Admin/Settings/GeneralSettings.php:837
+#: src/Admin/Settings/GeneralSettings.php:845
 #, php-format
 msgid "Inherited from your <a href=\"%s\">WordPress Site Timezone</a> (Settings &rarr; General &rarr; Timezone). All session times, bookings, transactions, and emails are displayed in this timezone. To change it, update the Site Timezone — Gather Grove will follow automatically."
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:858
+#: src/Admin/Settings/GeneralSettings.php:866
 msgid "PHP date() format string. Example: F j, Y = January 1, 2026."
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:874
+#: src/Admin/Settings/GeneralSettings.php:882
 msgid "PHP date() format string. Example: g:i a = 9:00 am."
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:886
+#: src/Admin/Settings/GeneralSettings.php:894
 msgid "Hours and minutes — 45 min, 1 hr 30 min, 7 hr"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:887
+#: src/Admin/Settings/GeneralSettings.php:895
 msgid "Minutes only — 45 min, 90 min, 420 min"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:901
+#: src/Admin/Settings/GeneralSettings.php:909
 msgid "How class and appointment lengths are shown to your clients. A Class: Duration tag with its own Format set keeps that format."
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:917
+#: src/Admin/Settings/GeneralSettings.php:925
 msgid "The page containing the Client Dashboard widget. Used for membership management links."
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:933
+#: src/Admin/Settings/GeneralSettings.php:941
 msgid "URL of the page containing the Schedule widget. Used by Class Card widgets and \"View Schedule\" links throughout the plugin."
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:949
+#: src/Admin/Settings/GeneralSettings.php:957
 msgid "URL of the page containing the Booking Form widget. Used by Schedule, Class Card, and Book Now Button widgets to generate \"Book Now\" links."
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:965
+#: src/Admin/Settings/GeneralSettings.php:973
 msgid "Create a page with the Gather Grove Login widget (or Elementor Pro's Login widget). For client self-registration, WordPress Settings → General → \"Anyone can register\" must also be checked."
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:985
+#: src/Admin/Settings/GeneralSettings.php:993
 msgid "Optional. A dedicated sign-up page (the Login widget set to its Register view). Used as the no-JavaScript fallback target for the in-place \"Sign up\" switch. Requires WordPress Settings → General → \"Anyone can register\"."
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1003
+#: src/Admin/Settings/GeneralSettings.php:1011
 msgid "URL of the page that hosts your password-reset flow. When set, the \"Forgot Password?\" links on the Login widget and any plugin-generated password-reset emails route here instead of the WordPress default. Leave blank to use WordPress's built-in /wp-login.php?action=lostpassword page."
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1018
+#: src/Admin/Settings/GeneralSettings.php:1026
 msgid "Existing members only"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1019
+#: src/Admin/Settings/GeneralSettings.php:1027
 msgid "Anyone (creates an account when the link is clicked)"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1023
+#: src/Admin/Settings/GeneralSettings.php:1031
 msgid "Passwordless sign-in: members enter their email and receive a one-click link — no password to remember. \"Existing members only\" behaves like the password-reset flow (unknown emails are quietly ignored). \"Anyone\" is an open-registration policy: an unknown email gets a link too, and the account is created only when it's clicked. The link works once, within 24 hours. Show it to visitors via the Login widget's \"Sign-in method\" control."
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1039
+#: src/Admin/Settings/GeneralSettings.php:1047
 msgid "URL of the page with the Instructor Dashboard widget. Used to route instructors to their dashboard after login, and as the destination for the Log In button on the Instructor Dashboard widget when viewed by a guest. Leave blank to fall back to the My Account page."
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1055
+#: src/Admin/Settings/GeneralSettings.php:1063
+msgid "URL of the page with the Front Desk widget or [gather_grove_front_desk] shortcode. People with the Front Desk role land here after logging in. Filled in for you the first time a published Front Desk page is opened."
+msgstr ""
+
+#: src/Admin/Settings/GeneralSettings.php:1079
 msgid "URL of the page where members can browse and purchase memberships (usually a page with the Package Shop widget). Used by the membership-required gate on restricted classes. Leave blank to hide the \"View Memberships\" button."
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1068
+#: src/Admin/Settings/GeneralSettings.php:1092
 msgid "URL of the page where visitors browse and book your appointment services (a page with the Services Showcase widget). The starter-page importer creates this at /appointments/. Leave blank if you don't offer appointment booking."
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1083
+#: src/Admin/Settings/GeneralSettings.php:1107
 msgid "Shown on the booking form below the submit button. HTML allowed."
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1095
+#: src/Admin/Settings/GeneralSettings.php:1119
 msgid "Inline Text (modal)"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1096
+#: src/Admin/Settings/GeneralSettings.php:1120
 msgid "Link to Page"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1110
+#: src/Admin/Settings/GeneralSettings.php:1134
 msgid "Controls the Terms & Conditions checkbox on the booking form. \"Disabled\" hides it entirely; \"Inline Text\" shows your T&C in a popup modal; \"Link to Page\" links out to your T&C page."
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1118
+#: src/Admin/Settings/GeneralSettings.php:1142
 #: src/Elementor/Widgets/BookingFormWidget.php:1560
 #: src/Elementor/Widgets/BookingFormWidget.php:1917
 msgid "I agree to the Terms & Conditions"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1126
+#: src/Admin/Settings/GeneralSettings.php:1150
 msgid "The label shown next to the T&C checkbox on the booking form."
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1140
+#: src/Admin/Settings/GeneralSettings.php:1164
 msgid "Require clients to accept before booking"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1143
+#: src/Admin/Settings/GeneralSettings.php:1167
 msgid "When enabled, the checkbox must be ticked before the booking form will submit."
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1158
+#: src/Admin/Settings/GeneralSettings.php:1182
 msgid "Shown in a modal popup when T&C type is \"Inline Text\"."
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1169
+#: src/Admin/Settings/GeneralSettings.php:1193
 msgid "Fallback for automation emails and the Site Schedule URL tag when no Schedule Page URL is set above."
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1176
+#: src/Admin/Settings/GeneralSettings.php:1200
 msgid "Fallback for the Site Memberships URL tag when no Memberships Page URL is set."
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1191
+#: src/Admin/Settings/GeneralSettings.php:1215
 msgid "The link the review-request automation sends. Leave empty to send members to your site instead."
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1218
+#: src/Admin/Settings/GeneralSettings.php:1242
 msgid "Link to your Terms & Conditions page when T&C type is \"Link to Page\"."
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1263
+#: src/Admin/Settings/GeneralSettings.php:1287
 msgid "No active waivers yet. Add one under Booking → Waivers."
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1281
+#: src/Admin/Settings/GeneralSettings.php:1305
 msgid "Everyone must sign these before booking anything, whatever they book. Tick more than one when a studio asks for several — a liability waiver and a photo-permission consent, say. Waivers attached to a particular class are set on that class instead."
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1300
+#: src/Admin/Settings/GeneralSettings.php:1324
 msgid "Email a signing link to people booked without a signed waiver"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1304
+#: src/Admin/Settings/GeneralSettings.php:1328
 msgid "Look ahead"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1313
+#: src/Admin/Settings/GeneralSettings.php:1337
 msgid "Once a day, anyone with a confirmed booking in the next few days who has not signed a required waiver — including people booked by staff, walk-ins, gifted seats, and everyone asked to re-sign after you revise a waiver — is emailed a link to sign. At most two reminders per person per waiver version, at least three days apart. People with no email address are listed on the Waivers screen to collect in person."
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1563
+#: src/Admin/Settings/GeneralSettings.php:1588
 msgid "Destructive actions that permanently delete studio data. Read the warnings carefully — there is no undo."
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1581
+#: src/Admin/Settings/GeneralSettings.php:1606
 msgid "When this plugin is uninstalled, permanently delete all Gather Grove data"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1585
+#: src/Admin/Settings/GeneralSettings.php:1610
 msgid "Off by default. When disabled, deleting the plugin from the Plugins screen leaves all bookings, clients, packages, transactions, classes, instructors, locations, invoices, and waivers in place — so reinstalling restores everything. When enabled, all of that data is permanently destroyed at uninstall time. Leave this off unless you specifically intend to wipe the studio when the plugin is removed."
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1596
+#: src/Admin/Settings/GeneralSettings.php:1621
 msgid "Open Factory Reset…"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1600
+#: src/Admin/Settings/GeneralSettings.php:1625
 msgid "Permanently deletes every booking, client, package, transaction, class, instructor, location, invoice, waiver, and uploaded document. The plugin stays installed — use this for a clean-slate restart on a live site. The next screen shows exactly what will be removed and requires you to type a confirmation phrase before anything is destroyed."
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1614
+#: src/Admin/Settings/GeneralSettings.php:1639
 msgid "Number of days before an invoice expires. Can be overridden per invoice."
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1621
+#: src/Admin/Settings/GeneralSettings.php:1646
 msgid "Define extra fields to capture on every client record — shoe size, allergies, household role, anything that doesn't fit the built-in profile. Fields show up on the Add Client modal and the client detail Profile tab in wp-admin. Hard-capped at 10 fields. Renaming a field's label is fine; changing its slug after data has been collected will hide the existing values (they stay in the database, they just won't render against the new slug)."
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1638
+#: src/Admin/Settings/GeneralSettings.php:1663
 #: src/Elementor/Widgets/AppointmentBookingWidget.php:1052
 msgid "Text"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1639
+#: src/Admin/Settings/GeneralSettings.php:1664
 msgid "Long text"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1640
+#: src/Admin/Settings/GeneralSettings.php:1665
 #: src/Elementor/Widgets/AppointmentBookingWidget.php:550
 msgid "Dropdown"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1641
+#: src/Admin/Settings/GeneralSettings.php:1666
 msgid "Yes / No"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1642
+#: src/Admin/Settings/GeneralSettings.php:1667
 msgid "Number"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1649
-#: src/Admin/Settings/GeneralSettings.php:1830
+#: src/Admin/Settings/GeneralSettings.php:1674
+#: src/Admin/Settings/GeneralSettings.php:1855
 msgid "Slug"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1651
+#: src/Admin/Settings/GeneralSettings.php:1676
 msgid "Options (dropdown only)"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1673
-#: src/Admin/Settings/GeneralSettings.php:1724
+#: src/Admin/Settings/GeneralSettings.php:1698
+#: src/Admin/Settings/GeneralSettings.php:1749
 msgid "e.g. Shoe size"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1680
-#: src/Admin/Settings/GeneralSettings.php:1725
-#: src/Admin/Settings/GeneralSettings.php:1856
-#: src/Admin/Settings/GeneralSettings.php:1898
+#: src/Admin/Settings/GeneralSettings.php:1705
+#: src/Admin/Settings/GeneralSettings.php:1750
+#: src/Admin/Settings/GeneralSettings.php:1881
+#: src/Admin/Settings/GeneralSettings.php:1923
 msgid "auto"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1698
-#: src/Admin/Settings/GeneralSettings.php:1733
+#: src/Admin/Settings/GeneralSettings.php:1723
+#: src/Admin/Settings/GeneralSettings.php:1758
 msgid "comma, separated"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1702
-#: src/Admin/Settings/GeneralSettings.php:1734
+#: src/Admin/Settings/GeneralSettings.php:1727
+#: src/Admin/Settings/GeneralSettings.php:1759
 msgid "Remove field"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1713
+#: src/Admin/Settings/GeneralSettings.php:1738
 msgid "+ Add Field"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1716
+#: src/Admin/Settings/GeneralSettings.php:1741
 msgid "Up to 10 fields."
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1738
+#: src/Admin/Settings/GeneralSettings.php:1763
 msgid "Maximum of 10 custom fields. Remove one before adding another."
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1810
+#: src/Admin/Settings/GeneralSettings.php:1835
 msgid "Define studio-specific badges to flag clients on their detail page — VIP, First Class, Comp, Lifetime Member, anything you want. v0.7.69 is admin-only and manual: badges show on the client detail header and are assigned via a checkbox list on the Profile tab. Membership-tied auto-assignment is on the roadmap. Hard-capped at 10 badges. Renaming a label is fine; changing a slug after assignment will leave existing assignments orphaned (they'll silently disappear from rendering)."
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1831
+#: src/Admin/Settings/GeneralSettings.php:1856
 msgid "Emoji"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1849
-#: src/Admin/Settings/GeneralSettings.php:1897
+#: src/Admin/Settings/GeneralSettings.php:1874
+#: src/Admin/Settings/GeneralSettings.php:1922
 msgid "e.g. VIP"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1875
-#: src/Admin/Settings/GeneralSettings.php:1901
+#: src/Admin/Settings/GeneralSettings.php:1900
+#: src/Admin/Settings/GeneralSettings.php:1926
 msgid "Remove badge"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1886
+#: src/Admin/Settings/GeneralSettings.php:1911
 msgid "+ Add Badge"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1889
+#: src/Admin/Settings/GeneralSettings.php:1914
 msgid "Up to 10 badges."
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1905
+#: src/Admin/Settings/GeneralSettings.php:1930
 msgid "Maximum of 10 badges. Remove one before adding another."
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1974
+#: src/Admin/Settings/GeneralSettings.php:1999
 msgid "Send a \"Verify your email\" email when a new guest account is created"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1977
+#: src/Admin/Settings/GeneralSettings.php:2002
 msgid "When enabled, every new guest account created via the booking form receives a verification email with a one-click confirmation link. Clicking the link, completing a password reset, or successfully logging in flips the account to verified. Doesn't block bookings — tracks the state so studios can spot fake-email signups in the Clients list. Pairs naturally with the booking-form honeypot."
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1994
+#: src/Admin/Settings/GeneralSettings.php:2019
 msgid "Suggest a membership in the booking form when one would cover the class"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:1997
+#: src/Admin/Settings/GeneralSettings.php:2022
 msgid "Shown only on classes that don't already require a membership, and only to viewers who don't already hold a qualifying one. Each suggested plan links to your Memberships page (set above), so this requires a Memberships Page URL."
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:2013
+#: src/Admin/Settings/GeneralSettings.php:2038
 msgid "Demo Mode is ON"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:2014
+#: src/Admin/Settings/GeneralSettings.php:2039
 msgid "Demo Mode is off"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:2017
+#: src/Admin/Settings/GeneralSettings.php:2042
 msgid "controlled by the GATHER_GROVE_DEMO_MODE constant in wp-config.php"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:2019
+#: src/Admin/Settings/GeneralSettings.php:2044
 msgid "enabled in settings below"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:2029
+#: src/Admin/Settings/GeneralSettings.php:2054
 msgid "Demo Mode turns this site into a safe sandbox. While it is on, every booking is recorded as a free comp booking that never charges a card, and no Gather Grove email is sent (your other plugins, contact forms, and WordPress emails keep working normally). Demo records are flagged and can be wiped at any time with the button below — perfect for trying the product, training staff, or running a public demo without touching your real data."
 msgstr ""
 
 #. translators: %s: number of suppressed emails
-#: src/Admin/Settings/GeneralSettings.php:2037
+#: src/Admin/Settings/GeneralSettings.php:2062
 #, php-format
 msgid "%s email would have been sent while in Demo Mode (none were actually delivered)."
 msgid_plural "%s emails would have been sent while in Demo Mode (none were actually delivered)."
@@ -10373,7 +10288,7 @@ msgstr[0] ""
 msgstr[1] ""
 
 #. translators: %s: number of bookings
-#: src/Admin/Settings/GeneralSettings.php:2049
+#: src/Admin/Settings/GeneralSettings.php:2074
 #, php-format
 msgid "%s booking"
 msgid_plural "%s bookings"
@@ -10381,7 +10296,7 @@ msgstr[0] ""
 msgstr[1] ""
 
 #. translators: %s: number of clients
-#: src/Admin/Settings/GeneralSettings.php:2051
+#: src/Admin/Settings/GeneralSettings.php:2076
 #, php-format
 msgid "%s client"
 msgid_plural "%s clients"
@@ -10389,7 +10304,7 @@ msgstr[0] ""
 msgstr[1] ""
 
 #. translators: %s: number of sessions
-#: src/Admin/Settings/GeneralSettings.php:2053
+#: src/Admin/Settings/GeneralSettings.php:2078
 #, php-format
 msgid "%s session"
 msgid_plural "%s sessions"
@@ -10397,7 +10312,7 @@ msgstr[0] ""
 msgstr[1] ""
 
 #. translators: %s: number of transactions
-#: src/Admin/Settings/GeneralSettings.php:2055
+#: src/Admin/Settings/GeneralSettings.php:2080
 #, php-format
 msgid "%s transaction"
 msgid_plural "%s transactions"
@@ -10405,7 +10320,7 @@ msgstr[0] ""
 msgstr[1] ""
 
 #. translators: %s: number of classes
-#: src/Admin/Settings/GeneralSettings.php:2057
+#: src/Admin/Settings/GeneralSettings.php:2082
 #, php-format
 msgid "%s class"
 msgid_plural "%s classes"
@@ -10413,76 +10328,76 @@ msgstr[0] ""
 msgstr[1] ""
 
 #. translators: %s: number of instructors
-#: src/Admin/Settings/GeneralSettings.php:2059
+#: src/Admin/Settings/GeneralSettings.php:2084
 #, php-format
 msgid "%s instructor"
 msgid_plural "%s instructors"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/Admin/Settings/GeneralSettings.php:2066
+#: src/Admin/Settings/GeneralSettings.php:2091
 msgid "Demo data on file:"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:2070
+#: src/Admin/Settings/GeneralSettings.php:2095
 msgid "Purge demo data"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:2072
+#: src/Admin/Settings/GeneralSettings.php:2097
 msgid "Permanently deletes every demo-flagged record (and gives any real sessions their seats back). Your real bookings, clients, and history are never touched. Available whether Demo Mode is on or off."
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:2074
+#: src/Admin/Settings/GeneralSettings.php:2099
 msgid "No demo data on file yet."
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:2079
+#: src/Admin/Settings/GeneralSettings.php:2104
 msgid "Reseed sample studio"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:2080
+#: src/Admin/Settings/GeneralSettings.php:2105
 msgid "Seed sample studio"
 msgstr ""
 
 #. translators: 1: demo login username, 2: demo login password
-#: src/Admin/Settings/GeneralSettings.php:2089
+#: src/Admin/Settings/GeneralSettings.php:2114
 #, php-format
 msgid "Builds a believable sample studio — instructors, classes, packages, clients, a few weeks of sessions, and one example of each feature — plus a demo login account (username \"%1$s\", password \"%2$s\"). Everything is flagged as demo data and removed by Purge. Reseeding wipes the current demo data first."
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:2115
+#: src/Admin/Settings/GeneralSettings.php:2140
 msgid "Turn this site into a demo sandbox"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:2119
+#: src/Admin/Settings/GeneralSettings.php:2144
 msgid "This toggle is overridden by the GATHER_GROVE_DEMO_MODE constant in wp-config.php and cannot be changed from here."
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:2124
+#: src/Admin/Settings/GeneralSettings.php:2149
 msgid "Click “Save Changes” at the bottom of the page to apply this toggle."
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:2124
+#: src/Admin/Settings/GeneralSettings.php:2149
 msgid "When you turn it off, you will be asked whether to purge the demo data you created. (The “Seed sample studio” button above takes effect immediately — no save needed.)"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:2141
+#: src/Admin/Settings/GeneralSettings.php:2166
 msgid "Off — clean up manually with the button above"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:2142
+#: src/Admin/Settings/GeneralSettings.php:2167
 msgid "Purge visitor activity nightly (keeps your content)"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:2143
+#: src/Admin/Settings/GeneralSettings.php:2168
 msgid "Full reset nightly — purge + reseed the sample studio"
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:2158
+#: src/Admin/Settings/GeneralSettings.php:2183
 msgid "Overridden by the GATHER_GROVE_DEMO_RESET_NIGHTLY constant in wp-config.php and cannot be changed from here."
 msgstr ""
 
-#: src/Admin/Settings/GeneralSettings.php:2161
+#: src/Admin/Settings/GeneralSettings.php:2186
 msgid "Runs once daily, only while Demo Mode is on. “Purge visitor activity” removes just the demo-flagged records (bookings, guests, transactions made while Demo Mode is on) and never touches your real content — ideal for a public playground built on your own catalog. “Full reset” also regenerates the built-in sample studio."
 msgstr ""
 
@@ -10716,6 +10631,7 @@ msgstr ""
 
 #: src/Admin/Settings/PaymentSettings.php:128
 #: src/Services/AltPayments.php:163
+#: src/Services/PayAtDoor.php:202
 msgid "Other"
 msgstr ""
 
@@ -11719,8 +11635,8 @@ msgstr ""
 
 #: src/Automations/MessageHandshake.php:252
 #: src/Elementor/Widgets/InstructorDashboardWidget.php:2225
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2785
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2971
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2724
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2910
 msgid "Late cancel"
 msgstr ""
 
@@ -12535,6 +12451,42 @@ msgstr ""
 msgid "Browse other sessions"
 msgstr ""
 
+#: src/Capabilities.php:370
+msgid "Front Desk"
+msgstr ""
+
+#: src/Capabilities.php:372
+msgid "Front Desk: book, check in, take payment"
+msgstr ""
+
+#: src/Capabilities.php:377
+msgid "Their own classes and rosters"
+msgstr ""
+
+#: src/Capabilities.php:380
+msgid "Manager"
+msgstr ""
+
+#: src/Capabilities.php:382
+msgid "Bookings, clients, sessions, reports"
+msgstr ""
+
+#: src/Capabilities.php:385
+msgid "Studio Director"
+msgstr ""
+
+#: src/Capabilities.php:387
+msgid "Runs the studio: classes, catalog, waivers, closures"
+msgstr ""
+
+#: src/Capabilities.php:390
+msgid "Gather Grove Admin"
+msgstr ""
+
+#: src/Capabilities.php:392
+msgid "All of Booking, incl. settings"
+msgstr ""
+
 #: src/Cron/AltPaymentReleaseJob.php:67
 msgid "Payment was not received before the class. The spot has been released."
 msgstr ""
@@ -12756,7 +12708,7 @@ msgstr ""
 
 #: src/Elementor/DynamicTags/ClassInstructorTag.php:32
 #: src/Elementor/DynamicTags/InstructorNameTag.php:31
-#: src/Elementor/ElementorManager.php:1053
+#: src/Elementor/ElementorManager.php:1055
 #: src/Elementor/Widgets/InstructorDashboardWidget.php:2293
 #: src/Elementor/Widgets/ScheduleWidget.php:4249
 #: src/Elementor/Widgets/SessionsListWidget.php:1445
@@ -13501,18 +13453,18 @@ msgstr ""
 msgid "Site: Today's Session Count"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:682
+#: src/Elementor/ElementorManager.php:684
 msgid "Login failed. Please try again."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:683
-#: src/Elementor/ElementorManager.php:748
-#: src/Elementor/ElementorManager.php:1039
-#: src/Elementor/ElementorManager.php:1061
+#: src/Elementor/ElementorManager.php:685
+#: src/Elementor/ElementorManager.php:750
+#: src/Elementor/ElementorManager.php:1041
+#: src/Elementor/ElementorManager.php:1063
 msgid "Network error. Please check your connection and try again."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:684
+#: src/Elementor/ElementorManager.php:686
 #: src/Elementor/Widgets/AppointmentBookingWidget.php:2456
 #: src/Elementor/Widgets/AppointmentBookingWidget.php:2939
 #: src/Elementor/Widgets/BookingFormWidget.php:1983
@@ -13528,240 +13480,240 @@ msgstr ""
 msgid "Log In"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:749
+#: src/Elementor/ElementorManager.php:751
 msgid "Passwords don't match. Please try again."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:750
-#: src/Elementor/ElementorManager.php:1059
+#: src/Elementor/ElementorManager.php:752
+#: src/Elementor/ElementorManager.php:1061
 #: src/REST/Controllers/AuthController.php:465
 #: src/REST/Controllers/AuthController.php:632
 #: src/Services/InstructorSetupService.php:127
 msgid "Password must be at least 8 characters."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:751
+#: src/Elementor/ElementorManager.php:753
 msgid "Success."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:951
+#: src/Elementor/ElementorManager.php:953
 msgid "Cancel this booking?"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:954
+#: src/Elementor/ElementorManager.php:956
 msgid "Remove this payment method?"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:955
+#: src/Elementor/ElementorManager.php:957
 msgid "Card payments are not available right now. Please try again later."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:958
+#: src/Elementor/ElementorManager.php:960
 msgid "Adding a bank account is not available in this browser. Please try a different one, or add a card instead."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:959
-#: src/Elementor/ElementorManager.php:962
+#: src/Elementor/ElementorManager.php:961
+#: src/Elementor/ElementorManager.php:964
 msgid "We could not save that. Please try again."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:960
+#: src/Elementor/ElementorManager.php:962
 msgid "Opening secure payment…"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:961
+#: src/Elementor/ElementorManager.php:963
 msgid "We could not start the payment. Please try again."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:963
+#: src/Elementor/ElementorManager.php:965
 msgid "Please enter an amount."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:965
+#: src/Elementor/ElementorManager.php:967
 msgid "Cancellation failed. Please try again."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:967
+#: src/Elementor/ElementorManager.php:969
 msgid "Studio credit for my next class"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:968
+#: src/Elementor/ElementorManager.php:970
 #: templates/manage-booking.php:133
 msgid "A refund to my card"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:969
+#: src/Elementor/ElementorManager.php:971
 msgid "Cancel booking"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:970
+#: src/Elementor/ElementorManager.php:972
 #: templates/manage-booking.php:137
 msgid "Keep it"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:975
+#: src/Elementor/ElementorManager.php:977
 msgid "Profile saved!"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:976
+#: src/Elementor/ElementorManager.php:978
 #: src/REST/Controllers/SeatsController.php:425
 msgid "Something went wrong."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:977
+#: src/Elementor/ElementorManager.php:979
 msgid "Photo upload failed."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:978
+#: src/Elementor/ElementorManager.php:980
 msgid "Leave the waitlist for this class?"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:979
+#: src/Elementor/ElementorManager.php:981
 msgid "Leaving…"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:980
+#: src/Elementor/ElementorManager.php:982
 msgid "Could not leave the waitlist. Please try again."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:982
+#: src/Elementor/ElementorManager.php:984
 msgid "Cancel this class? Booked clients will be notified. This cannot be undone."
-msgstr ""
-
-#: src/Elementor/ElementorManager.php:989
-#: src/Elementor/ElementorManager.php:1150
-msgid "I have read and agree to this waiver."
-msgstr ""
-
-#: src/Elementor/ElementorManager.php:990
-msgid "Agree & Sign"
 msgstr ""
 
 #: src/Elementor/ElementorManager.php:991
 #: src/Elementor/ElementorManager.php:1152
-msgid "Signing…"
+msgid "I have read and agree to this waiver."
+msgstr ""
+
+#: src/Elementor/ElementorManager.php:992
+msgid "Agree & Sign"
 msgstr ""
 
 #: src/Elementor/ElementorManager.php:993
+#: src/Elementor/ElementorManager.php:1154
+msgid "Signing…"
+msgstr ""
+
+#: src/Elementor/ElementorManager.php:995
 #: src/Elementor/Widgets/ClientDashboardWidget.php:2498
 #: src/Elementor/Widgets/ClientDashboardWidget.php:3519
 msgid "View / Re-sign"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:994
+#: src/Elementor/ElementorManager.php:996
 msgid "Could not record your signature. Please try again."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:996
-#: src/Elementor/ElementorManager.php:1156
+#: src/Elementor/ElementorManager.php:998
+#: src/Elementor/ElementorManager.php:1158
 msgid "Please complete this form. Your booking carries on as soon as you submit it."
-msgstr ""
-
-#: src/Elementor/ElementorManager.php:997
-#: src/Elementor/ElementorManager.php:1157
-msgid "Loading the form…"
 msgstr ""
 
 #: src/Elementor/ElementorManager.php:999
 #: src/Elementor/ElementorManager.php:1159
-#: src/Services/FormsBridge.php:174
-msgid "This class needs a waiver we can't show right now. Please contact the studio."
-msgstr ""
-
-#: src/Elementor/ElementorManager.php:1000
-#: src/Elementor/ElementorManager.php:1160
-msgid "We couldn't accept that form for this booking. Please go back and try again, or contact the studio."
+msgid "Loading the form…"
 msgstr ""
 
 #: src/Elementor/ElementorManager.php:1001
 #: src/Elementor/ElementorManager.php:1161
-msgid "The email on the form has to match the email you are booking with. Go back, check both, and try again."
+#: src/Services/FormsBridge.php:174
+msgid "This class needs a waiver we can't show right now. Please contact the studio."
 msgstr ""
 
 #: src/Elementor/ElementorManager.php:1002
 #: src/Elementor/ElementorManager.php:1162
-msgid "That form was filled in too long ago. Please go back and book again to fill it in fresh."
+msgid "We couldn't accept that form for this booking. Please go back and try again, or contact the studio."
 msgstr ""
 
 #: src/Elementor/ElementorManager.php:1003
 #: src/Elementor/ElementorManager.php:1163
-msgid "We couldn't find your form submission. Please go back and complete the form again."
+msgid "The email on the form has to match the email you are booking with. Go back, check both, and try again."
+msgstr ""
+
+#: src/Elementor/ElementorManager.php:1004
+#: src/Elementor/ElementorManager.php:1164
+msgid "That form was filled in too long ago. Please go back and book again to fill it in fresh."
 msgstr ""
 
 #: src/Elementor/ElementorManager.php:1005
-#: src/Elementor/ElementorManager.php:1009
-msgid "Next: read and sign the waiver. Payment comes after."
-msgstr ""
-
-#: src/Elementor/ElementorManager.php:1006
-#: src/Elementor/ElementorManager.php:1010
-msgid "Continue to waiver"
+#: src/Elementor/ElementorManager.php:1165
+msgid "We couldn't find your form submission. Please go back and complete the form again."
 msgstr ""
 
 #: src/Elementor/ElementorManager.php:1007
 #: src/Elementor/ElementorManager.php:1011
+msgid "Next: read and sign the waiver. Payment comes after."
+msgstr ""
+
+#: src/Elementor/ElementorManager.php:1008
+#: src/Elementor/ElementorManager.php:1012
+msgid "Continue to waiver"
+msgstr ""
+
+#: src/Elementor/ElementorManager.php:1009
+#: src/Elementor/ElementorManager.php:1013
 msgid "Agree & continue"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1012
+#: src/Elementor/ElementorManager.php:1014
 msgid "Thanks — your form is in."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1015
+#: src/Elementor/ElementorManager.php:1017
 msgid "Request membership"
 msgstr ""
 
 #. translators: %s: the studio with its determiner (e.g. "The studio"), or its name alone when the studio is a name (e.g. "Alana")
-#: src/Elementor/ElementorManager.php:1016
+#: src/Elementor/ElementorManager.php:1018
 #, php-format
 msgid "Request this membership. %s will review it and email you — you won’t be charged until it’s approved."
 msgstr ""
 
 #. translators: %s: the studio with its determiner (e.g. "The studio"), or its name alone when the studio is a name (e.g. "Alana")
-#: src/Elementor/ElementorManager.php:1017
+#: src/Elementor/ElementorManager.php:1019
 msgid "Sliding scale: "
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1018
+#: src/Elementor/ElementorManager.php:1020
 msgid "Leave blank to pay your agreed rate."
 msgstr ""
 
 #. translators: %s: the studio with its determiner (e.g. "the studio"), or its name alone when the studio is a name (e.g. "Alana")
-#: src/Elementor/ElementorManager.php:1019
+#: src/Elementor/ElementorManager.php:1021
 #, php-format
 msgid "Anything you’d like %s to know? (optional)"
 msgstr ""
 
 #. translators: %s: the studio with its determiner (e.g. "the studio"), or its name alone when the studio is a name (e.g. "Alana")
-#: src/Elementor/ElementorManager.php:1020
+#: src/Elementor/ElementorManager.php:1022
 msgid "Phone number"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1021
+#: src/Elementor/ElementorManager.php:1023
 msgid "Submit request"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1022
+#: src/Elementor/ElementorManager.php:1024
 msgid "Your request has been submitted."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1028
+#: src/Elementor/ElementorManager.php:1030
 msgid "Log in to continue"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1029
+#: src/Elementor/ElementorManager.php:1031
 #: src/Elementor/Widgets/LoginWidget.php:275
 #: src/Elementor/Widgets/LoginWidget.php:1754
 msgid "Username or Email"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1030
+#: src/Elementor/ElementorManager.php:1032
 #: src/Elementor/Widgets/LoginWidget.php:284
 msgid "you@example.com or your username"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1031
-#: src/Elementor/ElementorManager.php:1056
+#: src/Elementor/ElementorManager.php:1033
+#: src/Elementor/ElementorManager.php:1058
 #: src/Elementor/Widgets/LoginWidget.php:216
 #: src/Elementor/Widgets/LoginWidget.php:293
 #: src/Elementor/Widgets/LoginWidget.php:1756
@@ -13770,168 +13722,168 @@ msgstr ""
 msgid "Password"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1032
+#: src/Elementor/ElementorManager.php:1034
 #: src/Elementor/Widgets/LoginWidget.php:312
 #: src/Elementor/Widgets/LoginWidget.php:1757
 msgid "Keep me signed in"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1033
+#: src/Elementor/ElementorManager.php:1035
 #: src/Elementor/Widgets/LoginWidget.php:322
 #: src/Elementor/Widgets/LoginWidget.php:1758
 #: src/Elementor/Widgets/PasswordResetWidget.php:236
 msgid "Sign In"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1034
+#: src/Elementor/ElementorManager.php:1036
 #: src/Elementor/Widgets/LoginWidget.php:443
 #: src/Elementor/Widgets/LoginWidget.php:1759
 msgid "Forgot password?"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1038
+#: src/Elementor/ElementorManager.php:1040
 msgid "Login failed. Please check your details and try again."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1044
+#: src/Elementor/ElementorManager.php:1046
 #: src/Elementor/Widgets/LoginWidget.php:477
 #: src/Elementor/Widgets/LoginWidget.php:1760
 msgid "Don't have an account? Sign up"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1045
+#: src/Elementor/ElementorManager.php:1047
 #: src/Elementor/Widgets/LoginWidget.php:570
 #: src/Elementor/Widgets/LoginWidget.php:1936
 msgid "Already have an account? Log in"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1051
+#: src/Elementor/ElementorManager.php:1053
 #: src/Elementor/Widgets/LoginWidget.php:530
 #: src/Elementor/Widgets/LoginWidget.php:1929
 msgid "Create your account"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1052
+#: src/Elementor/ElementorManager.php:1054
 msgid "Full Name"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1055
+#: src/Elementor/ElementorManager.php:1057
 msgid "you@example.com"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1057
+#: src/Elementor/ElementorManager.php:1059
 #: src/Frontend/Frontend.php:940
 msgid "At least 8 characters."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1058
+#: src/Elementor/ElementorManager.php:1060
 #: src/Elementor/Widgets/LoginWidget.php:560
 #: src/Elementor/Widgets/LoginWidget.php:1935
 msgid "Create Account"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1060
+#: src/Elementor/ElementorManager.php:1062
 msgid "Sign-up failed. Please check your details and try again."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1073
+#: src/Elementor/ElementorManager.php:1075
 #: src/REST/Controllers/AuthController.php:476
 msgid "Please enter a phone number."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1111
+#: src/Elementor/ElementorManager.php:1113
 #: src/Elementor/Widgets/AppointmentBookingWidget.php:2300
 #: templates/appointment-confirmed.php:160
 msgid "Total"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1112
+#: src/Elementor/ElementorManager.php:1114
 msgctxt "as in \"Total: $333 for 3 sessions\""
 msgid "for"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1113
+#: src/Elementor/ElementorManager.php:1115
 msgid "session"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1114
+#: src/Elementor/ElementorManager.php:1116
 msgid "sessions"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1116
+#: src/Elementor/ElementorManager.php:1118
 msgid "Booking confirmed!"
 msgstr ""
 
 #. translators: 1: the studio's word for a class, lowercase (e.g. "class"), 2: the studio with its determiner (e.g. "the studio"), or its name alone when the studio is a name (e.g. "Alana")
-#: src/Elementor/ElementorManager.php:1122
+#: src/Elementor/ElementorManager.php:1124
 #: src/Services/BookingService.php:1405
 #, php-format
 msgid "Booking received — this %1$s requires approval from %2$s. You'll get an email as soon as it's reviewed."
 msgstr ""
 
 #. translators: 1: placeholder token {name} kept literally for the script, 2: the studio with its determiner (e.g. "the studio"), or its name alone when the studio is a name (e.g. "Alana")
-#: src/Elementor/ElementorManager.php:1128
+#: src/Elementor/ElementorManager.php:1130
 #, php-format
 msgid "%1$s has been added to your household. Because they have their own account, they choose whether you can book for them — they can turn that on from the Household section of their account, or %2$s can set it up."
 msgstr ""
 
 #. translators: %s: the studio with its determiner (e.g. "the studio"), or its name alone when the studio is a name (e.g. "Alana")
-#: src/Elementor/ElementorManager.php:1134
+#: src/Elementor/ElementorManager.php:1136
 #, php-format
 msgid "Your enrollment request has been received and is awaiting approval from %s. You'll get an email as soon as it's reviewed — if it can't be approved, any payment is refunded in full automatically."
 msgstr ""
 
 #. translators: %s: placeholder token {title} kept literally for the script
-#: src/Elementor/ElementorManager.php:1139
+#: src/Elementor/ElementorManager.php:1141
 #, php-format
 msgid "Cancel your enrollment in \"%s\"?"
 msgstr ""
 
 #. translators: %s: the studio's possessive (e.g. "the studio’s", or "Alana’s" when the studio is a name)
-#: src/Elementor/ElementorManager.php:1143
+#: src/Elementor/ElementorManager.php:1145
 #, php-format
 msgid "Your remaining sessions will be released and any refund will be issued per %s policy."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1146
+#: src/Elementor/ElementorManager.php:1148
 msgid "You've been added to the waitlist. We'll notify you if a spot opens up."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1147
+#: src/Elementor/ElementorManager.php:1149
 msgid "Taking you to your account page…"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1149
+#: src/Elementor/ElementorManager.php:1151
 #: src/Elementor/Widgets/BookingFormWidget.php:2271
 msgid "Please complete your card details."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1151
+#: src/Elementor/ElementorManager.php:1153
 msgid "Sign & Continue"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1164
+#: src/Elementor/ElementorManager.php:1166
 #: src/Elementor/Widgets/BookingFormWidget.php:1656
 #: src/Elementor/Widgets/BookingFormWidget.php:1880
 #: src/Elementor/Widgets/BookingFormWidget.php:2456
 msgid "Your Credits"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1165
+#: src/Elementor/ElementorManager.php:1167
 #: src/Elementor/Widgets/BookingFormWidget.php:1657
 msgid "Buy a Package"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1167
+#: src/Elementor/ElementorManager.php:1169
 #: src/Elementor/Widgets/BookingFormWidget.php:1658
 msgid "Subscribe"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1168
+#: src/Elementor/ElementorManager.php:1170
 msgid "Your membership is being set up. Once the first payment settles you can book this class from the schedule."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1169
+#: src/Elementor/ElementorManager.php:1171
 #: src/Elementor/Widgets/BookingFormWidget.php:1660
 #: src/Elementor/Widgets/BookingFormWidget.php:1883
 #: src/Elementor/Widgets/BookingFormWidget.php:2609
@@ -13941,179 +13893,179 @@ msgstr ""
 msgid "Pay Now"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1172
+#: src/Elementor/ElementorManager.php:1174
 msgid "One more step: send your payment"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1173
+#: src/Elementor/ElementorManager.php:1175
 msgid "Your spot is held. Please pay now so we can confirm it — the same details are in your confirmation email."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1175
+#: src/Elementor/ElementorManager.php:1177
 msgid "Send to"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1176
-msgid "Include this note"
-msgstr ""
-
-#. translators: %s: payment method name, e.g. "Venmo"
 #: src/Elementor/ElementorManager.php:1178
-#, php-format
-msgid "Open %s"
+msgid "Include this note"
 msgstr ""
 
 #. translators: %s: payment method name, e.g. "Venmo"
 #: src/Elementor/ElementorManager.php:1180
 #, php-format
+msgid "Open %s"
+msgstr ""
+
+#. translators: %s: payment method name, e.g. "Venmo"
+#: src/Elementor/ElementorManager.php:1182
+#, php-format
 msgid "Scan with your phone camera to pay with %s"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1181
+#: src/Elementor/ElementorManager.php:1183
 msgid "Or open the payment page on this device"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1182
+#: src/Elementor/ElementorManager.php:1184
 msgid "Scan in your banking app. It fills in who to pay — enter the amount yourself."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1183
+#: src/Elementor/ElementorManager.php:1185
 #: templates/booking-confirmed.php:223
 msgid "Open your banking app, choose Zelle, and send the amount above."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1185
+#: src/Elementor/ElementorManager.php:1187
 msgid "Copied"
 msgstr ""
 
 #. translators: %s: amount owed, e.g. "$40.00"
-#: src/Elementor/ElementorManager.php:1188
+#: src/Elementor/ElementorManager.php:1190
 #, php-format
 msgid "You're booked — %s due when you arrive."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1190
+#: src/Elementor/ElementorManager.php:1192
 #: src/Elementor/Widgets/BookingFormWidget.php:1663
 msgid "Credits"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1191
+#: src/Elementor/ElementorManager.php:1193
 #: src/Elementor/Widgets/BookingFormWidget.php:1664
 msgid "use on"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1192
+#: src/Elementor/ElementorManager.php:1194
 #: src/Elementor/Widgets/BookingFormWidget.php:1665
 msgid "Account Balance"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1194
+#: src/Elementor/ElementorManager.php:1196
 msgid "Use my studio credit"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1195
+#: src/Elementor/ElementorManager.php:1197
 msgid "available"
 msgstr ""
 
 #. translators: %s: credit amount applied to the first payment
-#: src/Elementor/ElementorManager.php:1197
+#: src/Elementor/ElementorManager.php:1199
 #, php-format
 msgid "Your credit covers %s of your first payment. Renewals are charged to your card."
 msgstr ""
 
 #. translators: %s: the total
-#: src/Elementor/ElementorManager.php:1199
+#: src/Elementor/ElementorManager.php:1201
 #, php-format
 msgid "Your credit covers the whole %s — no card needed."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1201
+#: src/Elementor/ElementorManager.php:1203
 msgid "The number of seats changed — apply your code again."
 msgstr ""
 
 #. translators: 1: credit applied, 2: amount charged to the card
-#: src/Elementor/ElementorManager.php:1203
+#: src/Elementor/ElementorManager.php:1205
 #, php-format
 msgid "Credit −%1$s · Card %2$s"
 msgstr ""
 
 #. translators: 1: credit applied, 2: amount still owed
-#: src/Elementor/ElementorManager.php:1206
+#: src/Elementor/ElementorManager.php:1208
 #, php-format
 msgid "Credit −%1$s · %2$s due after booking"
 msgstr ""
 
 #. translators: %s: amount owed
-#: src/Elementor/ElementorManager.php:1208
+#: src/Elementor/ElementorManager.php:1210
 #, php-format
 msgid "%s due after booking"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1210
+#: src/Elementor/ElementorManager.php:1212
 msgid "That promo code can no longer be used."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1211
+#: src/Elementor/ElementorManager.php:1213
 msgid "Nothing was charged. Remove the code to continue."
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1213
+#: src/Elementor/ElementorManager.php:1215
 msgid "Promo codes can't be used on a pay-what-you-want course — just enter the amount that works for you."
 msgstr ""
 
 #. translators: 1: promo code, 2: discount label e.g. "50% off", 3: new total
-#: src/Elementor/ElementorManager.php:1215
+#: src/Elementor/ElementorManager.php:1217
 #, php-format
 msgid "%1$s applied — %2$s. New total: %3$s"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1216
+#: src/Elementor/ElementorManager.php:1218
 msgid "Your code covers the whole course — no payment needed."
 msgstr ""
 
 #. translators: %s: price (already formatted)
-#: src/Elementor/ElementorManager.php:1219
+#: src/Elementor/ElementorManager.php:1221
 #, php-format
 msgid "Enroll — %s"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1220
+#: src/Elementor/ElementorManager.php:1222
 msgid "Enroll for Free"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1221
+#: src/Elementor/ElementorManager.php:1223
 #: src/Elementor/Widgets/BookingFormWidget.php:1666
 msgid "buy for"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1222
+#: src/Elementor/ElementorManager.php:1224
 #: src/Elementor/Widgets/BookingFormWidget.php:1667
 msgid "buy for yourself"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1224
+#: src/Elementor/ElementorManager.php:1226
 #: src/Frontend/HouseholdSelector.php:97
 #: src/Frontend/HouseholdSelector.php:152
 msgid "Myself"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1225
+#: src/Elementor/ElementorManager.php:1227
 msgid "member"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1226
+#: src/Elementor/ElementorManager.php:1228
 msgid "Bookings complete:"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1227
+#: src/Elementor/ElementorManager.php:1229
 msgid "booked"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1228
+#: src/Elementor/ElementorManager.php:1230
 msgid "waitlisted"
 msgstr ""
 
-#: src/Elementor/ElementorManager.php:1229
+#: src/Elementor/ElementorManager.php:1231
 msgid "needs a waiver — book them on their own to sign it."
 msgstr ""
 
@@ -15288,8 +15240,8 @@ msgstr ""
 #: src/Elementor/Widgets/BookingFormWidget.php:301
 #: src/Elementor/Widgets/BookingFormWidget.php:1013
 #: src/Elementor/Widgets/BookingFormWidget.php:1835
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2892
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2940
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2831
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2879
 #: src/Frontend/WaiverSignAheadShortcode.php:332
 msgid "Phone (optional)"
 msgstr ""
@@ -16589,7 +16541,7 @@ msgstr ""
 #: src/Elementor/Widgets/InstructorDashboardWidget.php:294
 #: src/Elementor/Widgets/InstructorDashboardWidget.php:1949
 #: src/Elementor/Widgets/InstructorDashboardWidget.php:2257
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:3024
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2963
 msgid "Log out"
 msgstr ""
 
@@ -17872,7 +17824,7 @@ msgstr ""
 
 #: src/Elementor/Widgets/InstructorDashboardWidget.php:823
 #: src/Elementor/Widgets/InstructorDashboardWidget.php:2178
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2724
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2663
 msgid "Roster"
 msgstr ""
 
@@ -17903,8 +17855,8 @@ msgstr ""
 
 #: src/Elementor/Widgets/InstructorDashboardWidget.php:920
 #: src/Elementor/Widgets/InstructorDashboardWidget.php:2223
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2784
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2969
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2723
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2908
 msgid "No-show"
 msgstr ""
 
@@ -18159,7 +18111,7 @@ msgid "Unpaid"
 msgstr ""
 
 #: src/Elementor/Widgets/InstructorDashboardWidget.php:2236
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2830
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2769
 msgid "Message Class"
 msgstr ""
 
@@ -18220,56 +18172,56 @@ msgstr ""
 msgid "Take this class"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2753
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2692
 msgid "Has not signed a required waiver — collect a signature at the door."
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2805
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2744
 msgid "Anyone marked \"Owes a waiver\" has not signed yet — please collect a signature at the door before class."
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2840
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2779
 msgid "Your message to everyone booked into this class…"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2844
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2783
 msgid "Send me a copy"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2870
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2925
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2809
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2864
 msgid "Add Walk-in"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2877
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2931
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2816
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2870
 msgid "First name"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2881
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2933
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2820
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2872
 msgid "Last name"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2900
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2947
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2839
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2886
 msgid "This session is full — add them anyway"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2906
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2953
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2845
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2892
 msgid "Add to Class"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2932
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2871
 msgid "Priya"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2934
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2873
 msgid "Patel"
 msgstr ""
 
-#: src/Elementor/Widgets/InstructorDashboardWidget.php:2977
+#: src/Elementor/Widgets/InstructorDashboardWidget.php:2916
 msgid "Not checked in"
 msgstr ""
 
@@ -23343,7 +23295,7 @@ msgstr ""
 
 #: src/Reports/Sections.php:132
 #: src/Reports/Sections.php:144
-#: src/Reports/Sections.php:345
+#: src/Reports/Sections.php:343
 msgid "New clients"
 msgstr ""
 
@@ -23381,12 +23333,12 @@ msgid "Reports come alive once your studio starts taking bookings, selling packa
 msgstr ""
 
 #: src/Reports/Sections.php:194
-#: src/Reports/Sections.php:300
+#: src/Reports/Sections.php:298
 msgid "Revenue"
 msgstr ""
 
 #: src/Reports/Sections.php:194
-#: src/Reports/Sections.php:303
+#: src/Reports/Sections.php:301
 msgid "Booking revenue"
 msgstr ""
 
@@ -23431,28 +23383,28 @@ msgid "No classes with a capacity in this range"
 msgstr ""
 
 #. translators: %s: comma-separated list such as "Venmo $120.00, Cash $40.00"
-#: src/Reports/Sections.php:284
+#: src/Reports/Sections.php:282
 #, php-format
 msgid "Collected off-platform in this range: %s."
 msgstr ""
 
-#: src/Reports/Sections.php:304
+#: src/Reports/Sections.php:302
 msgid "Payments tied to bookings at this location. Packages, memberships and retail are studio-wide and not counted here."
 msgstr ""
 
-#: src/Reports/Sections.php:341
+#: src/Reports/Sections.php:339
 msgid "At this location: clients whose first booking here was in this period, wherever else they have booked."
 msgstr ""
 
-#: src/Reports/Sections.php:349
+#: src/Reports/Sections.php:347
 msgid "Clients who made their first-ever booking in the selected period. The acquisition signal."
 msgstr ""
 
-#: src/Reports/Sections.php:421
+#: src/Reports/Sections.php:419
 msgid "Paid By"
 msgstr ""
 
-#: src/Reports/Sections.php:427
+#: src/Reports/Sections.php:425
 msgid "Stripe ID"
 msgstr ""
 
@@ -23972,7 +23924,7 @@ msgstr ""
 
 #. translators: %d: booking ID
 #: src/REST/Controllers/BookingsController.php:1385
-#: src/REST/Controllers/WebhookController.php:384
+#: src/REST/Controllers/WebhookController.php:392
 #, php-format
 msgid "Booking payment (#%d)"
 msgstr ""
@@ -24041,17 +23993,17 @@ msgid "Profile updated successfully."
 msgstr ""
 
 #: src/REST/Controllers/ClientsController.php:315
-#: src/REST/Controllers/InstructorController.php:863
+#: src/REST/Controllers/InstructorController.php:736
 msgid "No photo provided."
 msgstr ""
 
 #: src/REST/Controllers/ClientsController.php:328
-#: src/REST/Controllers/InstructorController.php:876
+#: src/REST/Controllers/InstructorController.php:749
 msgid "Please upload a JPG, PNG or WebP image."
 msgstr ""
 
 #: src/REST/Controllers/ClientsController.php:336
-#: src/REST/Controllers/InstructorController.php:884
+#: src/REST/Controllers/InstructorController.php:757
 msgid "Photo must be under 5MB."
 msgstr ""
 
@@ -24259,28 +24211,28 @@ msgid "Invalid session or booking."
 msgstr ""
 
 #: src/REST/Controllers/InstructorController.php:499
-#: src/REST/Controllers/InstructorController.php:669
-#: src/REST/Controllers/InstructorController.php:714
-#: src/REST/Controllers/InstructorController.php:777
-#: src/REST/Controllers/InstructorController.php:831
+#: src/REST/Controllers/InstructorController.php:542
+#: src/REST/Controllers/InstructorController.php:587
+#: src/REST/Controllers/InstructorController.php:650
+#: src/REST/Controllers/InstructorController.php:704
 msgid "You are not assigned to this session."
 msgstr ""
 
-#: src/REST/Controllers/InstructorController.php:512
-#: src/REST/Controllers/InstructorController.php:675
+#: src/REST/Controllers/InstructorController.php:548
+#: src/Services/AttendanceService.php:222
 msgid "Booking not found for this session."
 msgstr ""
 
-#: src/REST/Controllers/InstructorController.php:781
-#: src/REST/Controllers/InstructorController.php:791
+#: src/REST/Controllers/InstructorController.php:654
+#: src/REST/Controllers/InstructorController.php:664
 msgid "This session is already cancelled."
 msgstr ""
 
-#: src/REST/Controllers/InstructorController.php:793
+#: src/REST/Controllers/InstructorController.php:666
 msgid "The class could not be cancelled. Please try again."
 msgstr ""
 
-#: src/REST/Controllers/InstructorController.php:798
+#: src/REST/Controllers/InstructorController.php:671
 msgid "Class cancelled. Booked clients will be notified."
 msgstr ""
 
@@ -24414,11 +24366,11 @@ msgstr ""
 msgid "Unable to record signature. The waiver may be inactive or the version is outdated."
 msgstr ""
 
-#: src/REST/Controllers/WebhookController.php:581
+#: src/REST/Controllers/WebhookController.php:589
 msgid "Refund (issued from Stripe Dashboard)"
 msgstr ""
 
-#: src/REST/Controllers/WebhookController.php:582
+#: src/REST/Controllers/WebhookController.php:590
 msgid "Partial refund (issued from Stripe Dashboard)"
 msgstr ""
 
@@ -25317,6 +25269,11 @@ msgstr ""
 msgid "Booking #%d cancelled — returned to credit"
 msgstr ""
 
+#: src/Services/BookingService.php:2691
+#: src/Services/DeskBooking.php:119
+msgid "This session is not available for booking."
+msgstr ""
+
 #: src/Services/BookingService.php:2695
 msgid "This session has already started or passed."
 msgstr ""
@@ -25844,6 +25801,113 @@ msgstr ""
 
 #: src/Services/DemoModeBanner.php:91
 msgid "You're exploring a sandbox — bookings aren't real, no cards are charged, and no emails are sent."
+msgstr ""
+
+#: src/Services/DeskBooking.php:102
+msgid "Invalid payment method."
+msgstr ""
+
+#: src/Services/DeskBooking.php:147
+msgid "This client is already booked into another session at the same time."
+msgstr ""
+
+#: src/Services/DeskBooking.php:168
+msgid "Front desk booking"
+msgstr ""
+
+#: src/Services/DeskBooking.php:169
+msgid "Admin manual booking"
+msgstr ""
+
+#: src/Services/DeskBooking.php:179
+#: src/Services/DeskBooking.php:181
+msgid "front desk booking"
+msgstr ""
+
+#: src/Services/DeskBooking.php:179
+#: src/Services/DeskBooking.php:181
+msgid "admin booking"
+msgstr ""
+
+#: src/Services/DeskBooking.php:195
+#: src/Services/DeskBooking.php:196
+msgid "admin backfill"
+msgstr ""
+
+#: src/Services/DeskBooking.php:197
+msgid "Admin manual booking (past-session backfill)"
+msgstr ""
+
+#: src/Services/DeskBooking.php:244
+msgid "Comp packages are not available on this site."
+msgstr ""
+
+#: src/Services/DeskBooking.php:267
+msgid "Enter the amount to debit from the client's balance."
+msgstr ""
+
+#: src/Services/DeskBooking.php:283
+msgid "Card on file is not available on this site."
+msgstr ""
+
+#: src/Services/DeskBooking.php:292
+msgid "Packs are not available on this site."
+msgstr ""
+
+#: src/Services/DeskBooking.php:309
+msgid "This member has no account to invoice — invoice the household payer instead."
+msgstr ""
+
+#: src/Services/DeskBooking.php:327
+msgid "Could not prepare booking. See logs."
+msgstr ""
+
+#: src/Services/DeskBooking.php:355
+#: src/Services/WalkInService.php:286
+#: src/Services/WalkInService.php:346
+#: src/Services/WalkInService.php:408
+msgid "Could not create booking."
+msgstr ""
+
+#: src/Services/DeskBooking.php:365
+msgid "Card on file, charged at the front desk"
+msgstr ""
+
+#: src/Services/DeskBooking.php:398
+msgid "The invoice could not be created — create it from the Invoices page."
+msgstr ""
+
+#: src/Services/DeskBooking.php:402
+msgid "Invoice created but the email failed — send it from the Invoices page."
+msgstr ""
+
+#: src/Services/DeskBooking.php:403
+msgid "Invoice emailed to the client."
+msgstr ""
+
+#. translators: %s: class name.
+#: src/Services/DeskBooking.php:428
+#: src/Services/WalkInService.php:437
+#, php-format
+msgid "Drop-in: %s"
+msgstr ""
+
+#. translators: %s: course (class) name.
+#: src/Services/DeskBooking.php:445
+#, php-format
+msgid "Course session: %s"
+msgstr ""
+
+#. translators: 1: course (class) name, 2: session date.
+#: src/Services/DeskBooking.php:452
+#, php-format
+msgid "Course session: %1$s (%2$s)"
+msgstr ""
+
+#: src/Services/DeskRoster.php:132
+#: templates/enrollment-cancelled.php:104
+#: templates/enrollment-confirmed.php:103
+msgid "Enrolled"
 msgstr ""
 
 #: src/Services/DocumentCipher.php:119
@@ -26684,19 +26748,19 @@ msgid "No confirmed participants for this session."
 msgstr ""
 
 #. translators: 1: amount owed, 2: payment method name, e.g. "Venmo"
-#: src/Services/PayAtDoor.php:114
+#: src/Services/PayAtDoor.php:122
 #, php-format
 msgid "%1$s due by %2$s"
 msgstr ""
 
 #. translators: %s: amount owed
-#: src/Services/PayAtDoor.php:117
+#: src/Services/PayAtDoor.php:125
 #, php-format
 msgid "%s due at the door"
 msgstr ""
 
 #. translators: 1: amount owed, 2: number of bookings
-#: src/Services/PayAtDoor.php:133
+#: src/Services/PayAtDoor.php:141
 #, php-format
 msgid "Still to collect (at the door / other ways): %1$s on %2$d booking in this range. It counts as revenue once it is marked paid."
 msgid_plural "Still to collect (at the door / other ways): %1$s across %2$d bookings in this range. It counts as revenue once it is marked paid."
@@ -26704,17 +26768,45 @@ msgstr[0] ""
 msgstr[1] ""
 
 #. translators: 1: amount owed, 2: number of bookings
-#: src/Services/PayAtDoor.php:145
+#: src/Services/PayAtDoor.php:153
 #, php-format
 msgid "Still to collect at the door: %1$s on %2$d booking in this range. It counts as revenue once it is marked paid."
 msgid_plural "Still to collect at the door: %1$s across %2$d bookings in this range. It counts as revenue once it is marked paid."
 msgstr[0] ""
 msgstr[1] ""
 
+#: src/Services/PayAtDoor.php:174
+msgid "Paid on card terminal"
+msgstr ""
+
+#: src/Services/PayAtDoor.php:176
+msgid "Paid by bank transfer"
+msgstr ""
+
 #. translators: %s: payment method name, e.g. "Venmo" or the studio's own label
-#: src/Services/PayAtDoor.php:169
+#: src/Services/PayAtDoor.php:181
 #, php-format
 msgid "Paid by %s"
+msgstr ""
+
+#: src/Services/PayAtDoor.php:197
+msgid "Card terminal"
+msgstr ""
+
+#: src/Services/PayAtDoor.php:199
+msgid "Bank transfer"
+msgstr ""
+
+#: src/Services/PayAtDoor.php:267
+msgid "This booking has no outstanding balance."
+msgstr ""
+
+#: src/Services/PayAtDoor.php:275
+msgid "No balance owed on this booking."
+msgstr ""
+
+#: src/Services/PayAtDoor.php:305
+msgid "Could not settle balance."
 msgstr ""
 
 #: src/Services/PromoCodeService.php:94
@@ -28000,11 +28092,6 @@ msgstr ""
 #: templates/enrollment-cancelled.php:70
 #, php-format
 msgid "Hi %1$s — your enrollment in %2$s has been cancelled. The dates released are listed below."
-msgstr ""
-
-#: templates/enrollment-cancelled.php:104
-#: templates/enrollment-confirmed.php:103
-msgid "Enrolled"
 msgstr ""
 
 #: templates/enrollment-cancelled.php:114

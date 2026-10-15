@@ -20,6 +20,7 @@ use GatherGrove\Booking\REST\Controllers\BookingFormController;
 use GatherGrove\Booking\REST\Controllers\BookingsController;
 use GatherGrove\Booking\REST\Controllers\EnrollmentsController;
 use GatherGrove\Booking\REST\Controllers\EnrollmentApprovalController;
+use GatherGrove\Booking\REST\Controllers\FrontDeskController;
 use GatherGrove\Booking\REST\Controllers\ClientWaiverController;
 use GatherGrove\Booking\REST\Controllers\GuestWaiverController;
 use GatherGrove\Booking\REST\Controllers\InvoicesController;
@@ -178,6 +179,9 @@ final class RestApi {
 		// from the free WordPress.org build, so its route registration is
 		// guarded. (get_or_create_client_by_email moved to ClientService so the
 		// free booking flows no longer depend on this controller.)
+		
+		
+		
 		
 		
 		// from the free WordPress.org build, so its route registration is

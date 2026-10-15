@@ -2642,75 +2642,14 @@ final class InstructorDashboardWidget extends \Elementor\Widget_Base {
 	 * to expand — JS only handles the AJAX mutation.
 	 */
 	private function render_session_roster( int $session_id, int $seats_taken = 0, int $capacity = 0, array $opts = [] ): void {
-		global $wpdb;
-
 		$show_walk_in = (bool) ( $opts['show_walk_in'] ?? true );
 		$show_contact = (bool) ( $opts['show_contact'] ?? true );
 		$show_message = (bool) ( $opts['show_message'] ?? true );
 		$show_funding = (bool) ( $opts['show_funding'] ?? false );
 
-		// package_later_count = how many further SEATS the client has taken off
-		// the SAME pack since this booking. The row's balance is then
-		// reconstructed backwards from the pack's live `sessions_remaining`,
-		// which keeps each row true for its own date instead of parroting
-		// today's number onto history.
-		//
-		// 🚨 SEATS, NOT BOOKINGS. `PackageService::deduct_session()` debits by
-		// the booking's `group_size` (rule 130) — one booking for a member plus
-		// a guest takes TWO sessions off the pack. Counting rows here instead
-		// of seats reports a rosier balance than the client actually has, and
-		// only on the group bookings, so it looks right almost everywhere.
-		//
-		// Counting BACK from the live balance rather than forward from
-		// sessions_total is the other deliberate half: `adjust_sessions()`
-		// moves `sessions_remaining` WITHOUT touching `sessions_used` or
-		// leaving a booking behind, so an admin correction desynchronises the
-		// two. Anchoring on the authoritative live figure means the most recent
-		// row always matches what the client will be told at the desk, and any
-		// divergence is pushed into the distant past rather than into the
-		// number that matters. Ordered by created_at with id as the tiebreak so
-		// two bookings made in the same second stay deterministic.
-		$rows = $wpdb->get_results(
-			$wpdb->prepare(
-				"SELECT b.id AS booking_id,
-				        b.client_id,
-				        b.guest_name,
-				        b.guest_email,
-				        b.payment_status,
-				        b.payment_method,
-				        b.client_package_id,
-				        COALESCE( u.display_name, c.name, b.guest_name, %s ) AS display_name,
-				        COALESCE( NULLIF( c.email, '' ), u.user_email, NULLIF( b.guest_email, '' ) ) AS contact_email,
-				        c.phone AS contact_phone,
-				        a.status AS attendance_status,
-				        cp.sessions_total AS package_sessions_total,
-				        cp.sessions_remaining AS package_sessions_remaining,
-				        GREATEST( 1, b.group_size ) AS package_seats,
-				        CASE WHEN b.client_package_id IS NULL OR b.client_package_id = 0 THEN NULL ELSE (
-				            SELECT COALESCE( SUM( GREATEST( 1, b2.group_size ) ), 0 )
-				              FROM %i b2
-				             WHERE b2.client_package_id = b.client_package_id
-				               AND b2.status <> 'cancelled'
-				               AND ( b2.created_at > b.created_at
-				                     OR ( b2.created_at = b.created_at AND b2.id > b.id ) )
-				        ) END AS package_later_count
-				 FROM %i b
-				 LEFT JOIN %i c ON c.id = b.client_id
-				 LEFT JOIN {$wpdb->users} u ON u.ID = c.user_id
-				 LEFT JOIN %i a ON a.booking_id = b.id
-				 LEFT JOIN %i cp ON cp.id = b.client_package_id
-				 WHERE b.session_id = %d
-				   AND b.status = 'confirmed'
-				 ORDER BY COALESCE( u.display_name, c.name, b.guest_name ) ASC",
-				__( 'Guest', 'gather-grove-booking' ),
-				DbTables::bookings(),
-				DbTables::bookings(),
-				DbTables::clients(),
-				DbTables::attendance(),
-				DbTables::client_packages(),
-				$session_id
-			)
-		);
+		// Shared with Front Desk — see DeskRoster::rows() for the pack-balance
+		// arithmetic (seats, not bookings; counted back from the live balance).
+		$rows = \GatherGrove\Booking\Services\DeskRoster::rows( $session_id );
 
 		$count   = count( $rows );
 		$is_full = $capacity > 0 && $seats_taken >= $capacity;

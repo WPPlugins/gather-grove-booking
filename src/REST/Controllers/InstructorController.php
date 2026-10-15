@@ -499,144 +499,17 @@ final class InstructorController {
 			return new \WP_Error( 'gg_forbidden', __( 'You are not assigned to this session.', 'gather-grove-booking' ), [ 'status' => 403 ] );
 		}
 
-		$booking = $wpdb->get_row(
-			$wpdb->prepare(
-				"SELECT id, session_id, client_id, status
-				 FROM %i WHERE id = %d",
-				DbTables::bookings(),
-				$booking_id
-			)
-		);
-
-		if ( ! $booking || (int) $booking->session_id !== $session_id ) {
-			return new \WP_Error( 'gg_booking_not_found', __( 'Booking not found for this session.', 'gather-grove-booking' ), [ 'status' => 404 ] );
-		}
-
-		$attendance_t  = DbTables::attendance();
-		$now           = current_time( 'mysql', true );
-		$checked_in_at = 'attended' === $status ? $now : null;
-
-		$existing = $wpdb->get_row(
-			$wpdb->prepare(
-				"SELECT id, status FROM %i WHERE booking_id = %d",
-				$attendance_t,
-				$booking_id
-			)
-		);
-		$existing_id  = $existing ? (int) $existing->id : 0;
-		$prior_status = $existing ? (string) $existing->status : '';
-
-		if ( $existing_id ) {
-			$data   = [ 'status' => $status ];
-			$format = [ '%s' ];
-			if ( null !== $checked_in_at ) {
-				$data['checked_in_at'] = $checked_in_at;
-				$format[]              = '%s';
-			}
-			$wpdb->update( $attendance_t, $data, [ 'id' => absint( $existing_id ) ], $format, [ '%d' ] );
-			$attendance_id = absint( $existing_id );
-		} else {
-			$wpdb->insert(
-				$attendance_t,
-				[
-					'session_id'    => $session_id,
-					'booking_id'    => $booking_id,
-					'client_id'     => $booking->client_id ? absint( $booking->client_id ) : null,
-					'status'        => $status,
-					'checked_in_at' => $checked_in_at,
-				],
-				[ '%d', '%d', '%d', '%s', '%s' ]
-			);
-			$attendance_id = (int) $wpdb->insert_id;
-		}
-
-		// Rule 156 — keep the booking underneath in agreement with the roster:
-		// "Late Cancel" actually retires the booking and frees the seat, and
-		// re-marking someone present undoes it.
-		// A late cancel carries the prompt's money answer (rule 187) — only
-		// honoured for a user with gg_manage_bookings; an instructor without
-		// it always gets "per refund terms".
-		\GatherGrove\Booking\Services\AttendanceService::sync_booking_lifecycle(
+		$recorded = \GatherGrove\Booking\Services\AttendanceService::record(
+			$session_id,
 			$booking_id,
 			$status,
-			get_current_user_id(),
 			[
 				'money'     => sanitize_key( (string) ( $request['late_money'] ?? '' ) ),
 				'refund_to' => sanitize_key( (string) ( $request['refund_to'] ?? '' ) ),
 			]
 		);
-
-		// Notify the automations subsystem of the attendance transition.
-		if ( in_array( $status, [ 'attended', 'no_show' ], true ) ) {
-			do_action(
-				'gather_grove_attendance_marked_' . $status,
-				$attendance_id,
-				$booking_id,
-				$session_id,
-				$booking->client_id ? absint( $booking->client_id ) : null
-			);
-		}
-
-		// Bundle-handshakes §2.3 (THE MOAT) — slash-style bridge event for
-		// Courses lesson completion. Fires only on 'attended' status.
-		// Guests + orphaned clients skipped.
-		if ( 'attended' === $status && $booking->client_id ) {
-			$user_id = (int) $wpdb->get_var( $wpdb->prepare(
-				"SELECT user_id FROM %i WHERE id = %d",
-				DbTables::clients(),
-				absint( $booking->client_id )
-			) );
-			if ( $user_id > 0 ) {
-				do_action(
-					'gather_grove/booking/attendance_recorded',
-					$session_id,
-					[ $user_id ]
-				);
-				// Bundle-handshakes §2.8 activity stream — instructor
-				// portal check-in, actor is the current instructor.
-				\GatherGrove\Booking\Services\ActivityEmitter::session_attended(
-					$user_id,
-					$session_id,
-					$booking_id,
-					get_current_user_id()
-				);
-			}
-		}
-
-		// Bundle-handshakes §2.8 activity stream — the absence is an event in
-		// its own right, not the silence left by a missing `session.attended`.
-		// Pulse's first-visit-activation and no-show-followup automations read
-		// this; without it they cannot tell "did not come" from "not marked yet".
-		if ( 'no_show' === $status && $booking->client_id ) {
-			$user_id = \GatherGrove\Booking\Services\ActivityEmitter::resolve_user_id_from_client_id( absint( $booking->client_id ) );
-			if ( $user_id > 0 ) {
-				\GatherGrove\Booking\Services\ActivityEmitter::session_no_show(
-					$user_id,
-					$session_id,
-					$booking_id,
-					get_current_user_id()
-				);
-			}
-		}
-
-		// Bundle-handshakes §2.3 companion — fires when a prior 'attended'
-		// status is flipped to anything else (no_show, registered, etc.).
-		// Courses listens here to reverse a lesson completion when
-		// `completion_source === 'live_session' && completion_session_id`
-		// matches. Guests + orphaned clients skipped.
-		if ( 'attended' === $prior_status && 'attended' !== $status && $booking->client_id ) {
-			$user_id = (int) $wpdb->get_var( $wpdb->prepare(
-				"SELECT user_id FROM %i WHERE id = %d",
-				DbTables::clients(),
-				absint( $booking->client_id )
-			) );
-			if ( $user_id > 0 ) {
-				do_action(
-					'gather_grove/booking/attendance_removed',
-					$session_id,
-					[ $user_id ]
-				);
-			}
+		if ( is_wp_error( $recorded ) ) {
+			return $recorded;
 		}
 
 		Logger::info( 'Instructor check-in recorded', [

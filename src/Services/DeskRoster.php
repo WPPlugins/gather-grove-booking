@@ -1,0 +1,173 @@
+<?php
+/**
+ * Who is booked into a session, and how each of them is covered — the roster
+ * read behind the Instructor Dashboard and Front Desk (rule 199).
+ *
+ * The query moved here from InstructorDashboardWidget::render_session_roster()
+ * unchanged apart from two added columns (total_amount, amount_paid), which
+ * Front Desk needs to say "owes €15". One query, so the instructor and the
+ * desk never disagree about who is in the room.
+ *
+ * @package GatherGrove\Booking\Services
+ */
+
+declare( strict_types=1 );
+
+namespace GatherGrove\Booking\Services;
+
+defined( 'ABSPATH' ) || exit;
+
+use GatherGrove\Booking\Models\DbTables;
+use GatherGrove\Booking\Utilities\BookingAmountDisplay;
+
+final class DeskRoster {
+
+	/**
+	 * Confirmed bookings on a session, as raw rows.
+	 *
+	 * package_later_count = how many further SEATS the client has taken off
+	 * the SAME pack since this booking. The row's balance is then
+	 * reconstructed backwards from the pack's live `sessions_remaining`, which
+	 * keeps each row true for its own date instead of parroting today's number
+	 * onto history.
+	 *
+	 * 🚨 SEATS, NOT BOOKINGS. `PackageService::deduct_session()` debits by the
+	 * booking's `group_size` (rule 130) — one booking for a member plus a guest
+	 * takes TWO sessions off the pack. Counting rows here instead of seats
+	 * reports a rosier balance than the client actually has, and only on the
+	 * group bookings, so it looks right almost everywhere.
+	 *
+	 * Counting BACK from the live balance rather than forward from
+	 * sessions_total is the other deliberate half: `adjust_sessions()` moves
+	 * `sessions_remaining` WITHOUT touching `sessions_used` or leaving a
+	 * booking behind, so an admin correction desynchronises the two. Anchoring
+	 * on the authoritative live figure means the most recent row always
+	 * matches what the client will be told at the desk. Ordered by created_at
+	 * with id as the tiebreak so two bookings made in the same second stay
+	 * deterministic.
+	 *
+	 * @return object[]
+	 */
+	public static function rows( int $session_id ): array {
+		global $wpdb;
+
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT b.id AS booking_id,
+				        b.client_id,
+				        b.guest_name,
+				        b.guest_email,
+				        b.payment_status,
+				        b.payment_method,
+				        b.client_package_id,
+				        b.total_amount,
+				        b.amount_paid,
+				        COALESCE( u.display_name, c.name, b.guest_name, %s ) AS display_name,
+				        COALESCE( NULLIF( c.email, '' ), u.user_email, NULLIF( b.guest_email, '' ) ) AS contact_email,
+				        c.phone AS contact_phone,
+				        a.status AS attendance_status,
+				        cp.sessions_total AS package_sessions_total,
+				        cp.sessions_remaining AS package_sessions_remaining,
+				        GREATEST( 1, b.group_size ) AS package_seats,
+				        CASE WHEN b.client_package_id IS NULL OR b.client_package_id = 0 THEN NULL ELSE (
+				            SELECT COALESCE( SUM( GREATEST( 1, b2.group_size ) ), 0 )
+				              FROM %i b2
+				             WHERE b2.client_package_id = b.client_package_id
+				               AND b2.status <> 'cancelled'
+				               AND ( b2.created_at > b.created_at
+				                     OR ( b2.created_at = b.created_at AND b2.id > b.id ) )
+				        ) END AS package_later_count
+				 FROM %i b
+				 LEFT JOIN %i c ON c.id = b.client_id
+				 LEFT JOIN {$wpdb->users} u ON u.ID = c.user_id
+				 LEFT JOIN %i a ON a.booking_id = b.id
+				 LEFT JOIN %i cp ON cp.id = b.client_package_id
+				 WHERE b.session_id = %d
+				   AND b.status = 'confirmed'
+				 ORDER BY COALESCE( u.display_name, c.name, b.guest_name ) ASC",
+				__( 'Guest', 'gather-grove-booking' ),
+				DbTables::bookings(),
+				DbTables::bookings(),
+				DbTables::clients(),
+				DbTables::attendance(),
+				DbTables::client_packages(),
+				$session_id
+			)
+		);
+
+		return is_array( $rows ) ? $rows : [];
+	}
+
+	/**
+	 * The roster as Front Desk shows it: one plain array per person, with how
+	 * they are covered, what they still owe, and whether they owe a waiver.
+	 *
+	 * @return list<array<string, mixed>>
+	 */
+	public static function for_desk( int $session_id ): array {
+		$rows = self::rows( $session_id );
+		if ( [] === $rows ) {
+			return [];
+		}
+
+		BookingAmountDisplay::prime_rows( $rows );
+		$owing_waiver = WaiverComplianceService::owing_client_ids(
+			array_map( static fn( object $r ): int => (int) ( $r->client_id ?? 0 ), $rows )
+		);
+
+		$out = [];
+		foreach ( $rows as $row ) {
+			$funding = BookingAmountDisplay::funding_summary( $row );
+			$owes    = self::owes( $row );
+
+			// Paid at the desk: say how — "Paid · Cash", "Paid · Card terminal".
+			$method = (string) ( $row->payment_method ?? '' );
+			if ( is_array( $funding ) && 'paid' === $funding['token'] ) {
+				if ( in_array( $method, PayAtDoor::SETTLE_METHODS, true ) ) {
+					$funding['label'] .= ' · ' . PayAtDoor::method_label( $method );
+				} elseif ( 'stripe' === $method ) {
+					$funding['label'] .= ' · ' . __( 'Card', 'gather-grove-booking' );
+				} elseif ( 'enrollment' === $method ) {
+					// A seat in a course the client enrolled in as a whole.
+					$funding = [ 'token' => 'membership', 'label' => __( 'Enrolled', 'gather-grove-booking' ), 'detail' => '' ];
+				}
+			}
+
+			$out[] = [
+				'booking_id'   => (int) $row->booking_id,
+				'client_id'    => (int) ( $row->client_id ?? 0 ),
+				'name'         => (string) $row->display_name,
+				'email'        => (string) ( $row->contact_email ?? '' ),
+				'phone'        => (string) ( $row->contact_phone ?? '' ),
+				'attendance'   => (string) ( $row->attendance_status ?? '' ),
+				'funding'      => $funding,
+				'owes'         => $owes,
+				'owes_waiver'  => isset( $owing_waiver[ (int) ( $row->client_id ?? 0 ) ] ),
+			];
+		}
+
+		return $out;
+	}
+
+	/**
+	 * What a booking still owes, or 0.0 — the same test Mark Settled uses
+	 * (BookingsPage::ajax_settle_balance): a total that exceeds what was paid.
+	 * That covers pay-at-the-door rows (#254), deposit balances and invoiced
+	 * bookings. Comps, free and refunded rows owe nothing, and neither does a
+	 * card payment still in flight (stripe + pending) — Stripe is collecting it.
+	 */
+	public static function owes( object $row ): float {
+		$status = (string) ( $row->payment_status ?? '' );
+		if ( in_array( $status, [ 'comp', 'free', 'refunded' ], true ) ) {
+			return 0.0;
+		}
+		if ( 'stripe' === (string) ( $row->payment_method ?? '' ) && 'pending' === $status ) {
+			return 0.0;
+		}
+		if ( ! isset( $row->total_amount ) || null === $row->total_amount ) {
+			return 0.0;
+		}
+
+		return round( max( 0.0, (float) $row->total_amount - (float) ( $row->amount_paid ?? 0 ) ), 2 );
+	}
+}

@@ -129,8 +129,8 @@ final class Frontend {
 	}
 
 	/**
-	 * Hides the WordPress admin bar on the frontend for Gather Grove clients and
-	 * instructors — the studio's customers, who use the frontend My Account /
+	 * Hides the WordPress admin bar on the frontend for Gather Grove clients,
+	 * instructors and Front Desk staff (rule 199) — the studio's customers, who use the frontend My Account /
 	 * Instructor dashboards, not wp-admin. The bar is noise (and a wp-admin
 	 * entry point) for them.
 	 *
@@ -152,7 +152,7 @@ final class Frontend {
 		}
 
 		$roles = (array) wp_get_current_user()->roles;
-		if ( array_intersect( [ 'gg_client', 'gg_instructor' ], $roles ) ) {
+		if ( array_intersect( [ 'gg_client', 'gg_instructor', 'gg_front_desk' ], $roles ) ) {
 			return false;
 		}
 

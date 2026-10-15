@@ -188,6 +188,14 @@ final class GeneralSettings {
 		);
 
 		add_settings_field(
+			'front_desk_page_url',
+			esc_html__( 'Front Desk Page URL', 'gather-grove-booking' ),
+			[ $this, 'render_front_desk_page_url_field' ],
+			self::PAGE_SLUG,
+			self::SECTION_ID
+		);
+
+		add_settings_field(
 			'schedule_page_url',
 			esc_html__( 'Schedule Page URL', 'gather-grove-booking' ),
 			[ $this, 'render_schedule_page_url_field' ],
@@ -1040,6 +1048,22 @@ final class GeneralSettings {
 	}
 
 	/**
+	 * Front Desk Page URL field (rule 199).
+	 */
+	public function render_front_desk_page_url_field(): void {
+		$options = $this->get_options();
+		$value   = esc_url( $options['front_desk_page_url'] ?? '' );
+
+		printf(
+			'<input type="url" id="gg_front_desk_page_url" name="%s" value="%s" class="gg-booking-setting-input gg-booking-setting-input--url" placeholder="https://" />',
+			esc_attr( self::OPTION_NAME . '[front_desk_page_url]' ),
+			esc_attr( $value )
+		);
+
+		echo '<p class="description">' . esc_html__( 'URL of the page with the Front Desk widget or [gather_grove_front_desk] shortcode. People with the Front Desk role land here after logging in. Filled in for you the first time a published Front Desk page is opened.', 'gather-grove-booking' ) . '</p>';
+	}
+
+	/**
 	 * Memberships Page URL field.
 	 */
 	public function render_memberships_page_url_field(): void {
@@ -1380,6 +1404,7 @@ final class GeneralSettings {
 			'duration_display'     => in_array( (string) ( $input['duration_display'] ?? '' ), DurationFormatter::modes(), true ) ? (string) $input['duration_display'] : DurationFormatter::MODE_AUTO,
 			'my_account_page_url'           => esc_url_raw( $input['my_account_page_url'] ?? '' ),
 			'instructor_dashboard_page_url' => esc_url_raw( $input['instructor_dashboard_page_url'] ?? '' ),
+			'front_desk_page_url'           => esc_url_raw( $input['front_desk_page_url'] ?? '' ),
 			'schedule_page_url'    => esc_url_raw( $input['schedule_page_url'] ?? '' ),
 			'booking_page_url'     => esc_url_raw( $input['booking_page_url'] ?? '' ),
 			'login_page_url'           => esc_url_raw( $input['login_page_url'] ?? '' ),

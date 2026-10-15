@@ -291,6 +291,14 @@ final class WebhookController {
 		// whose seats never landed (the 3DS resubmit never arrived) is logged
 		// for the studio, never auto-refunded here: the webhook can beat the
 		// browser's resubmit, and refunding then would strand that request.
+		// Card on file charged at the front desk (rule 199): booked and
+		// recorded in the request. Falling through would treat the booking's
+		// explicit 'paid' row as an unfinished card payment.
+		if ( 'desk_booking' === ( $metadata['gg_object_type'] ?? '' ) ) {
+			
+			return;
+		}
+
 		if ( 'add_seats' === ( $metadata['gg_object_type'] ?? '' ) ) {
 			\GatherGrove\Booking\REST\Controllers\SeatsController::reconcile_intent( $payment_intent_id, $metadata );
 			return;

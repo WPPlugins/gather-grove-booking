@@ -292,6 +292,8 @@ final class ElementorManager {
 		
 		// free build (selling is gated); redemption ships ungated elsewhere.
 		
+		
+		
 		$widgets_manager->register( new BookNowButtonWidget() );
 		$widgets_manager->register( new InstructorDashboardWidget() );
 		$widgets_manager->register( new LoginWidget() );

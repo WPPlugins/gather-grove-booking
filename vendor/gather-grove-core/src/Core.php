@@ -1097,8 +1097,21 @@ final class Core {
 	 *         the screen shows a formatted one); and a delta never draws a
 	 *         lone em-dash — nothing to compare draws no line, an unchanged
 	 *         value reads "Same as April", a zero baseline "No earlier data".
+	 * 0.77.0: Team (team-and-roles spec T1+T2). NEW `Admin\Team\`: Gather
+	 *         Grove → Team lists everyone holding a staff role, each with
+	 *         role CHECKBOXES diffed into add_role()/remove_role() (never
+	 *         set_role(); other plugins' roles shown read-only and never
+	 *         touched), plus "Add a team member" for an existing account.
+	 *         Roles come from the new `gather_grove/team/assignable_roles`
+	 *         filter; one that can administer the site is never offered. A
+	 *         site administrator's row is read-only; the last person who can
+	 *         manage the team keeps it; every change fires
+	 *         `gather_grove/activity` kind `team.role_changed` (passive). NEW
+	 *         capability `gg_manage_team` for administrator + gg_admin,
+	 *         granted once per role the first time it exists. With no Gather
+	 *         Grove parent menu (one plugin) Team sits under Users. Additive.
 	 */
-	public const VERSION = '0.76.2';
+	public const VERSION = '0.77.0';
 
 	/**
 	 * Whether boot() has already announced readiness.
