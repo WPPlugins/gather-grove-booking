@@ -347,6 +347,7 @@ final class Installer {
 				household_manager TINYINT(1) NOT NULL DEFAULT 0,
 				household_supported TINYINT(1) NOT NULL DEFAULT 0,
 				household_billed_separately TINYINT(1) NULL DEFAULT NULL,
+				member_deleted_at DATETIME NULL DEFAULT NULL,
 				is_guest TINYINT(1) NOT NULL DEFAULT 0,
 				is_demo TINYINT(1) NOT NULL DEFAULT 0,
 				guest_token VARCHAR(64) NULL,

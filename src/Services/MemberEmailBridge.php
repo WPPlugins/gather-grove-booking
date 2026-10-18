@@ -63,7 +63,8 @@ final class MemberEmailBridge {
 		global $wpdb;
 		$other = (int) $wpdb->get_var(
 			$wpdb->prepare(
-				'SELECT id FROM %i WHERE LOWER( email ) = LOWER( %s ) AND ( user_id IS NULL OR user_id <> %d ) LIMIT 1',
+				// A deleted member's sealed row (rule 216) no longer owns its address.
+				'SELECT id FROM %i WHERE LOWER( email ) = LOWER( %s ) AND ( user_id IS NULL OR user_id <> %d ) AND member_deleted_at IS NULL LIMIT 1',
 				DbTables::clients(),
 				$new_email,
 				$user_id

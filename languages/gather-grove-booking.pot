@@ -2,14 +2,14 @@
 # This file is distributed under the GPL-2.0-or-later.
 msgid ""
 msgstr ""
-"Project-Id-Version: Gather Grove Booking 1.251.0\n"
+"Project-Id-Version: Gather Grove Booking 1.252.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/gather-grove-booking\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"POT-Creation-Date: 2026-10-18T17:07:28+00:00\n"
+"POT-Creation-Date: 2026-10-18T17:53:14+00:00\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "X-Generator: WP-CLI 2.12.0\n"
 "X-Domain: gather-grove-booking\n"
@@ -79,9 +79,9 @@ msgstr ""
 #: src/Admin/BookingModule.php:162
 #: src/Admin/Pages/BookingsPage.php:152
 #: src/Admin/Pages/BookingsPage.php:197
-#: src/Admin/Pages/ClientsPage.php:1239
-#: src/Admin/Pages/ClientsPage.php:1774
-#: src/Admin/Pages/ClientsPage.php:1865
+#: src/Admin/Pages/ClientsPage.php:1260
+#: src/Admin/Pages/ClientsPage.php:1796
+#: src/Admin/Pages/ClientsPage.php:1887
 #: src/Admin/Pages/ClosuresPage.php:211
 #: src/Admin/Pages/ClosuresPage.php:557
 #: src/Admin/Pages/ClosuresPage.php:868
@@ -101,16 +101,16 @@ msgstr ""
 
 #: src/Admin/Admin.php:419
 #: src/Admin/Admin.php:420
-#: src/Admin/Pages/ClientsPage.php:1133
+#: src/Admin/Pages/ClientsPage.php:1154
 #: src/Admin/Pages/FactoryResetPage.php:74
 msgid "Clients"
 msgstr ""
 
 #: src/Admin/Admin.php:461
 #: src/Admin/Admin.php:462
-#: src/Admin/Pages/ClientsPage.php:1241
-#: src/Admin/Pages/ClientsPage.php:1775
-#: src/Admin/Pages/ClientsPage.php:2535
+#: src/Admin/Pages/ClientsPage.php:1262
+#: src/Admin/Pages/ClientsPage.php:1797
+#: src/Admin/Pages/ClientsPage.php:2557
 #: src/Admin/Pages/FactoryResetPage.php:89
 msgid "Packages"
 msgstr ""
@@ -149,8 +149,8 @@ msgstr ""
 
 #: src/Admin/Admin.php:532
 #: src/Admin/Admin.php:533
-#: src/Admin/Pages/ClientsPage.php:1778
-#: src/Admin/Pages/ClientsPage.php:3815
+#: src/Admin/Pages/ClientsPage.php:1800
+#: src/Admin/Pages/ClientsPage.php:3837
 #: src/Admin/Pages/FactoryResetPage.php:90
 #: src/Admin/Pages/InvoicesPage.php:117
 #: src/Admin/Pages/InvoicesPage.php:183
@@ -199,8 +199,8 @@ msgstr ""
 #: src/Admin/MetaBoxes/ClassMetaBox.php:1080
 #: src/Admin/MetaBoxes/ServiceMetaBox.php:577
 #: src/Admin/Pages/AttendancePage.php:877
-#: src/Admin/Pages/ClientsPage.php:1639
-#: src/Admin/Pages/ClientsPage.php:4069
+#: src/Admin/Pages/ClientsPage.php:1660
+#: src/Admin/Pages/ClientsPage.php:4091
 #: src/Admin/Pages/SessionsPage.php:1273
 #: src/Admin/Pages/SessionsPage.php:1327
 #: src/Admin/Pages/SessionsPage.php:1379
@@ -243,10 +243,10 @@ msgstr ""
 #: src/Admin/MetaBoxes/ClassMetaBox.php:1064
 #: src/Admin/MetaBoxes/ServiceMetaBox.php:588
 #: src/Admin/Pages/BookingsPage.php:856
-#: src/Admin/Pages/ClientsPage.php:1621
-#: src/Admin/Pages/ClientsPage.php:1654
-#: src/Admin/Pages/ClientsPage.php:2477
-#: src/Admin/Pages/ClientsPage.php:4090
+#: src/Admin/Pages/ClientsPage.php:1642
+#: src/Admin/Pages/ClientsPage.php:1676
+#: src/Admin/Pages/ClientsPage.php:2499
+#: src/Admin/Pages/ClientsPage.php:4112
 #: src/Admin/Pages/ClosuresPage.php:385
 #: src/Admin/Pages/ClosuresPage.php:629
 #: src/Admin/Pages/ClosuresPage.php:1041
@@ -271,7 +271,7 @@ msgstr ""
 #: src/Admin/Pages/AttendancePage.php:336
 #: src/Admin/Pages/AttendancePage.php:491
 #: src/Admin/Pages/BookingsPage.php:235
-#: src/Admin/Pages/ClientsPage.php:1038
+#: src/Admin/Pages/ClientsPage.php:1059
 #: src/Admin/Pages/DashboardPage.php:149
 #: src/Admin/Pages/InvoicesPage.php:222
 #: src/Admin/Pages/InvoicesPage.php:426
@@ -298,8 +298,8 @@ msgstr ""
 
 #: src/Admin/Admin.php:747
 #: src/Admin/Pages/BookingsPage.php:1964
-#: src/Admin/Pages/ClientsPage.php:2021
-#: src/Admin/Pages/ClientsPage.php:2420
+#: src/Admin/Pages/ClientsPage.php:2043
+#: src/Admin/Pages/ClientsPage.php:2442
 #: src/Admin/Pages/ClosuresPage.php:630
 #: src/Admin/Pages/ClosuresPage.php:1135
 #: src/Admin/Pages/ClosuresPage.php:1174
@@ -335,8 +335,8 @@ msgid "— Select a class —"
 msgstr ""
 
 #: src/Admin/Admin.php:751
-#: src/Admin/Pages/ClientsPage.php:2022
-#: src/Admin/Pages/ClientsPage.php:2421
+#: src/Admin/Pages/ClientsPage.php:2044
+#: src/Admin/Pages/ClientsPage.php:2443
 #: src/Admin/Pages/ClosuresPage.php:837
 #: src/Admin/Pages/ClosuresPage.php:868
 #: src/Admin/Pages/DashboardPage.php:151
@@ -439,7 +439,7 @@ msgstr ""
 #: src/Admin/MetaBoxes/LocationMetaBox.php:96
 #: src/Admin/MetaBoxes/RoomMetaBox.php:126
 #: src/Admin/MetaBoxes/ServiceMetaBox.php:166
-#: src/Admin/Pages/ClientsPage.php:2893
+#: src/Admin/Pages/ClientsPage.php:2915
 #: src/Admin/Pages/InvoicesPage.php:446
 #: src/Admin/Pages/InvoicesPage.php:545
 #: src/Admin/QuickEdit/QuickEditService.php:138
@@ -500,7 +500,7 @@ msgstr ""
 #: src/Admin/Pages/AttendancePage.php:1080
 #: src/Admin/Pages/BookingsPage.php:1262
 #: src/Admin/Pages/BookingsPage.php:1305
-#: src/Admin/Pages/ClientsPage.php:639
+#: src/Admin/Pages/ClientsPage.php:640
 #: src/Admin/Pages/InvoicesPage.php:757
 #: src/Admin/Pages/InvoicesPage.php:817
 #: src/Admin/Pages/InvoicesPage.php:839
@@ -543,20 +543,20 @@ msgstr ""
 #: src/Admin/Pages/BookingsPage.php:1266
 #: src/Admin/Pages/BookingsPage.php:1309
 #: src/Admin/Pages/BookingsPage.php:1348
-#: src/Admin/Pages/ClientsPage.php:76
-#: src/Admin/Pages/ClientsPage.php:189
-#: src/Admin/Pages/ClientsPage.php:238
-#: src/Admin/Pages/ClientsPage.php:275
-#: src/Admin/Pages/ClientsPage.php:454
-#: src/Admin/Pages/ClientsPage.php:515
-#: src/Admin/Pages/ClientsPage.php:593
-#: src/Admin/Pages/ClientsPage.php:643
-#: src/Admin/Pages/ClientsPage.php:673
-#: src/Admin/Pages/ClientsPage.php:812
-#: src/Admin/Pages/ClientsPage.php:3049
-#: src/Admin/Pages/ClientsPage.php:3067
-#: src/Admin/Pages/ClientsPage.php:3158
-#: src/Admin/Pages/ClientsPage.php:3196
+#: src/Admin/Pages/ClientsPage.php:77
+#: src/Admin/Pages/ClientsPage.php:190
+#: src/Admin/Pages/ClientsPage.php:239
+#: src/Admin/Pages/ClientsPage.php:276
+#: src/Admin/Pages/ClientsPage.php:455
+#: src/Admin/Pages/ClientsPage.php:516
+#: src/Admin/Pages/ClientsPage.php:594
+#: src/Admin/Pages/ClientsPage.php:644
+#: src/Admin/Pages/ClientsPage.php:674
+#: src/Admin/Pages/ClientsPage.php:815
+#: src/Admin/Pages/ClientsPage.php:3071
+#: src/Admin/Pages/ClientsPage.php:3089
+#: src/Admin/Pages/ClientsPage.php:3180
+#: src/Admin/Pages/ClientsPage.php:3218
 #: src/Admin/Pages/FactoryResetPage.php:334
 #: src/Admin/Pages/InvoicesPage.php:761
 #: src/Admin/Pages/InvoicesPage.php:821
@@ -959,8 +959,8 @@ msgstr ""
 #: src/Admin/Ajax/DocumentsAjax.php:37
 #: src/Admin/Ajax/ManualBookingAjax.php:68
 #: src/Admin/Ajax/ManualBookingAjax.php:436
-#: src/Admin/Pages/ClientsPage.php:604
-#: src/Admin/Pages/ClientsPage.php:819
+#: src/Admin/Pages/ClientsPage.php:605
+#: src/Admin/Pages/ClientsPage.php:822
 #: src/Services/DeskBooking.php:101
 msgid "Invalid client."
 msgstr ""
@@ -1163,7 +1163,7 @@ msgid "Archived"
 msgstr ""
 
 #: src/Admin/MetaBoxes/ClassMetaBox.php:310
-#: src/Admin/Pages/ClientsPage.php:2726
+#: src/Admin/Pages/ClientsPage.php:2748
 #: src/Elementor/Widgets/ClientDashboardWidget.php:3190
 #: src/Services/BillingOptions.php:228
 msgid "Weekly"
@@ -1269,12 +1269,12 @@ msgstr ""
 #: src/Admin/Pages/BookingsPage.php:247
 #: src/Admin/Pages/BookingsPage.php:1848
 #: src/Admin/Pages/BookingsPage.php:2014
-#: src/Admin/Pages/ClientsPage.php:2024
-#: src/Admin/Pages/ClientsPage.php:2425
-#: src/Admin/Pages/ClientsPage.php:2552
-#: src/Admin/Pages/ClientsPage.php:2717
-#: src/Admin/Pages/ClientsPage.php:2897
-#: src/Admin/Pages/ClientsPage.php:3827
+#: src/Admin/Pages/ClientsPage.php:2046
+#: src/Admin/Pages/ClientsPage.php:2447
+#: src/Admin/Pages/ClientsPage.php:2574
+#: src/Admin/Pages/ClientsPage.php:2739
+#: src/Admin/Pages/ClientsPage.php:2919
+#: src/Admin/Pages/ClientsPage.php:3849
 #: src/Admin/Pages/ClosuresPage.php:209
 #: src/Admin/Pages/ClosuresPage.php:868
 #: src/Admin/Pages/DashboardPage.php:96
@@ -1306,7 +1306,7 @@ msgid "Demo Mode normally makes every booking a throwaway: comped, silent, and d
 msgstr ""
 
 #: src/Admin/MetaBoxes/ClassMetaBox.php:475
-#: src/Admin/Pages/ClientsPage.php:2251
+#: src/Admin/Pages/ClientsPage.php:2273
 #: src/Elementor/Widgets/SessionsListWidget.php:132
 #: src/Taxonomies/ClassTypeTaxonomy.php:35
 msgid "Class Type"
@@ -1442,7 +1442,7 @@ msgstr ""
 #: src/Admin/MetaBoxes/RoomMetaBox.php:159
 #: src/Admin/Pages/AttendancePage.php:414
 #: src/Admin/Pages/AttendancePage.php:570
-#: src/Admin/Pages/ClientsPage.php:4347
+#: src/Admin/Pages/ClientsPage.php:4369
 #: src/Admin/Pages/PromoCodesPage.php:1089
 #: src/Admin/Pages/PromoCodesPage.php:1249
 #: src/Admin/QuickEdit/QuickEditService.php:155
@@ -1524,8 +1524,8 @@ msgstr ""
 #: src/Admin/MetaBoxes/ClassMetaBox.php:709
 #: src/Admin/MetaBoxes/ClassMetaBox.php:2933
 #: src/Admin/Pages/BookingsPage.php:1966
-#: src/Admin/Pages/ClientsPage.php:1048
-#: src/Admin/Pages/ClientsPage.php:1557
+#: src/Admin/Pages/ClientsPage.php:1069
+#: src/Admin/Pages/ClientsPage.php:1578
 #: src/Admin/Pages/ClosuresPage.php:632
 #: src/Admin/Pages/ClosuresPage.php:1176
 #: src/Admin/Pages/DashboardPage.php:94
@@ -2022,12 +2022,12 @@ msgid "Inherit"
 msgstr ""
 
 #: src/Admin/MetaBoxes/ClassMetaBox.php:2318
-#: src/Admin/Pages/ClientsPage.php:3743
+#: src/Admin/Pages/ClientsPage.php:3765
 msgid "On"
 msgstr ""
 
 #: src/Admin/MetaBoxes/ClassMetaBox.php:2322
-#: src/Admin/Pages/ClientsPage.php:3743
+#: src/Admin/Pages/ClientsPage.php:3765
 #: src/Admin/Settings/GeneralSettings.php:1036
 msgid "Off"
 msgstr ""
@@ -2508,7 +2508,7 @@ msgid "Shown on the location page template. Basic formatting (bold, lists, links
 msgstr ""
 
 #: src/Admin/MetaBoxes/LocationMetaBox.php:117
-#: src/Admin/Pages/ClientsPage.php:3289
+#: src/Admin/Pages/ClientsPage.php:3311
 msgid "Address"
 msgstr ""
 
@@ -2521,12 +2521,12 @@ msgid "Suite / Unit (optional)"
 msgstr ""
 
 #: src/Admin/MetaBoxes/LocationMetaBox.php:128
-#: src/Admin/Pages/ClientsPage.php:3306
+#: src/Admin/Pages/ClientsPage.php:3328
 msgid "City"
 msgstr ""
 
 #: src/Admin/MetaBoxes/LocationMetaBox.php:132
-#: src/Admin/Pages/ClientsPage.php:3313
+#: src/Admin/Pages/ClientsPage.php:3335
 msgid "State"
 msgstr ""
 
@@ -2535,7 +2535,7 @@ msgid "ZIP Code"
 msgstr ""
 
 #: src/Admin/MetaBoxes/LocationMetaBox.php:140
-#: src/Admin/Pages/ClientsPage.php:3327
+#: src/Admin/Pages/ClientsPage.php:3349
 msgid "Country"
 msgstr ""
 
@@ -2731,7 +2731,7 @@ msgstr ""
 
 #: src/Admin/MetaBoxes/ServiceMetaBox.php:185
 #: src/Admin/MetaBoxes/ServiceMetaBox.php:820
-#: src/Admin/Pages/ClientsPage.php:2549
+#: src/Admin/Pages/ClientsPage.php:2571
 #: src/Elementor/Widgets/AppointmentBookingWidget.php:624
 #: src/Elementor/Widgets/ClassCardWidget.php:460
 #: src/Elementor/Widgets/ScheduleWidget.php:647
@@ -3112,8 +3112,8 @@ msgid "Close a single day, or open different hours on it. A date listed here rep
 msgstr ""
 
 #: src/Admin/MetaBoxes/ServiceMetaBox.php:749
-#: src/Admin/Pages/ClientsPage.php:2175
-#: src/Admin/Pages/ClientsPage.php:2892
+#: src/Admin/Pages/ClientsPage.php:2197
+#: src/Admin/Pages/ClientsPage.php:2914
 #: src/Admin/Pages/SessionsPage.php:1501
 #: src/Reports/Sections.php:418
 #: templates/appointment-confirmed.php:80
@@ -3777,7 +3777,7 @@ msgstr[1] ""
 
 #: src/Admin/Pages/AttendancePage.php:81
 #: src/Admin/Pages/BookingsPage.php:91
-#: src/Admin/Pages/ClientsPage.php:928
+#: src/Admin/Pages/ClientsPage.php:949
 #: src/Admin/Pages/ClosuresPage.php:126
 #: src/Admin/Pages/DashboardPage.php:48
 #: src/Admin/Pages/FactoryResetPage.php:43
@@ -3839,11 +3839,11 @@ msgstr ""
 #: src/Admin/Pages/AttendancePage.php:477
 #: src/Admin/Pages/BookingsPage.php:1992
 #: src/Admin/Pages/BookingsPage.php:1998
-#: src/Admin/Pages/ClientsPage.php:1022
-#: src/Admin/Pages/ClientsPage.php:1236
-#: src/Admin/Pages/ClientsPage.php:3338
-#: src/Admin/Pages/ClientsPage.php:4249
-#: src/Admin/Pages/ClientsPage.php:4373
+#: src/Admin/Pages/ClientsPage.php:1043
+#: src/Admin/Pages/ClientsPage.php:1257
+#: src/Admin/Pages/ClientsPage.php:3360
+#: src/Admin/Pages/ClientsPage.php:4271
+#: src/Admin/Pages/ClientsPage.php:4395
 #: src/Admin/Pages/WaiversPage.php:629
 #: src/Admin/Pages/WaiversPage.php:788
 #: src/Elementor/Widgets/ClientDashboardWidget.php:4207
@@ -3861,10 +3861,10 @@ msgstr ""
 #: src/Admin/Pages/AttendancePage.php:478
 #: src/Admin/Pages/BookingsPage.php:1993
 #: src/Admin/Pages/BookingsPage.php:1999
-#: src/Admin/Pages/ClientsPage.php:1023
-#: src/Admin/Pages/ClientsPage.php:1237
-#: src/Admin/Pages/ClientsPage.php:1601
-#: src/Admin/Pages/ClientsPage.php:3239
+#: src/Admin/Pages/ClientsPage.php:1044
+#: src/Admin/Pages/ClientsPage.php:1258
+#: src/Admin/Pages/ClientsPage.php:1622
+#: src/Admin/Pages/ClientsPage.php:3261
 #: src/Admin/Pages/WaiversPage.php:630
 #: src/Admin/Pages/WaiversPage.php:789
 #: src/Elementor/ElementorManager.php:1056
@@ -3886,12 +3886,12 @@ msgstr ""
 
 #: src/Admin/Pages/AttendancePage.php:314
 #: src/Admin/Pages/BookingsPage.php:237
-#: src/Admin/Pages/ClientsPage.php:1025
-#: src/Admin/Pages/ClientsPage.php:2422
-#: src/Admin/Pages/ClientsPage.php:2546
-#: src/Admin/Pages/ClientsPage.php:2895
-#: src/Admin/Pages/ClientsPage.php:4017
-#: src/Admin/Pages/ClientsPage.php:4250
+#: src/Admin/Pages/ClientsPage.php:1046
+#: src/Admin/Pages/ClientsPage.php:2444
+#: src/Admin/Pages/ClientsPage.php:2568
+#: src/Admin/Pages/ClientsPage.php:2917
+#: src/Admin/Pages/ClientsPage.php:4039
+#: src/Admin/Pages/ClientsPage.php:4272
 #: src/Admin/Pages/PromoCodesPage.php:380
 #: src/Admin/Pages/SystemStatusPage.php:233
 #: src/Admin/Settings/GeneralSettings.php:1711
@@ -3906,7 +3906,7 @@ msgstr ""
 #: src/Admin/Pages/AttendancePage.php:315
 #: src/Admin/Pages/BookingsPage.php:243
 #: src/Admin/Pages/BookingsPage.php:2134
-#: src/Admin/Pages/ClientsPage.php:2424
+#: src/Admin/Pages/ClientsPage.php:2446
 msgid "Payment"
 msgstr ""
 
@@ -3917,12 +3917,12 @@ msgstr ""
 #: src/Admin/Pages/AttendancePage.php:318
 #: src/Admin/Pages/AttendancePage.php:483
 #: src/Admin/Pages/BookingsPage.php:254
-#: src/Admin/Pages/ClientsPage.php:2427
-#: src/Admin/Pages/ClientsPage.php:2553
-#: src/Admin/Pages/ClientsPage.php:2722
-#: src/Admin/Pages/ClientsPage.php:2898
-#: src/Admin/Pages/ClientsPage.php:3829
-#: src/Admin/Pages/ClientsPage.php:4021
+#: src/Admin/Pages/ClientsPage.php:2449
+#: src/Admin/Pages/ClientsPage.php:2575
+#: src/Admin/Pages/ClientsPage.php:2744
+#: src/Admin/Pages/ClientsPage.php:2920
+#: src/Admin/Pages/ClientsPage.php:3851
+#: src/Admin/Pages/ClientsPage.php:4043
 #: src/Admin/Pages/InvoicesPage.php:633
 #: src/Admin/Pages/SessionsPage.php:238
 #: src/Admin/Pages/WaiversPage.php:264
@@ -3933,8 +3933,8 @@ msgstr ""
 #: src/Admin/Pages/AttendancePage.php:492
 #: src/Admin/Pages/BookingsPage.php:653
 #: src/Admin/Pages/BookingsPage.php:990
-#: src/Admin/Pages/ClientsPage.php:1040
-#: src/Admin/Pages/ClientsPage.php:1512
+#: src/Admin/Pages/ClientsPage.php:1061
+#: src/Admin/Pages/ClientsPage.php:1533
 #: src/Admin/Pages/DashboardPage.php:177
 #: src/Frontend/InstructorClassesTab.php:275
 #: src/Services/DeskRoster.php:89
@@ -4091,7 +4091,7 @@ msgid "Waitlist entry removed."
 msgstr ""
 
 #: src/Admin/Pages/BookingsPage.php:154
-#: src/Admin/Pages/ClientsPage.php:2018
+#: src/Admin/Pages/ClientsPage.php:2040
 #: src/Elementor/Widgets/InstructorDashboardWidget.php:2669
 #: src/Frontend/InstructorClassesTab.php:185
 msgid "No bookings yet."
@@ -4126,11 +4126,11 @@ msgid "Class & Session"
 msgstr ""
 
 #: src/Admin/Pages/BookingsPage.php:239
-#: src/Admin/Pages/ClientsPage.php:2023
-#: src/Admin/Pages/ClientsPage.php:2177
-#: src/Admin/Pages/ClientsPage.php:2423
-#: src/Admin/Pages/ClientsPage.php:2896
-#: src/Admin/Pages/ClientsPage.php:3826
+#: src/Admin/Pages/ClientsPage.php:2045
+#: src/Admin/Pages/ClientsPage.php:2199
+#: src/Admin/Pages/ClientsPage.php:2445
+#: src/Admin/Pages/ClientsPage.php:2918
+#: src/Admin/Pages/ClientsPage.php:3848
 #: src/Admin/Pages/DashboardPage.php:152
 #: src/Admin/Pages/InvoicesPage.php:223
 #: src/Admin/Pages/InvoicesPage.php:440
@@ -4252,7 +4252,7 @@ msgid "Search by client name or email…"
 msgstr ""
 
 #: src/Admin/Pages/BookingsPage.php:355
-#: src/Admin/Pages/ClientsPage.php:1224
+#: src/Admin/Pages/ClientsPage.php:1245
 #: src/Admin/Pages/SessionsPage.php:690
 #: src/Admin/Pages/WaiversPage.php:227
 #: src/Elementor/Widgets/DiscoveryWidget.php:750
@@ -4310,9 +4310,9 @@ msgid "%1$s due (of %2$s)"
 msgstr ""
 
 #: src/Admin/Pages/BookingsPage.php:839
-#: src/Admin/Pages/ClientsPage.php:1284
-#: src/Admin/Pages/ClientsPage.php:3871
-#: src/Admin/Pages/ClientsPage.php:4048
+#: src/Admin/Pages/ClientsPage.php:1305
+#: src/Admin/Pages/ClientsPage.php:3893
+#: src/Admin/Pages/ClientsPage.php:4070
 #: src/Admin/Pages/DashboardPage.php:421
 #: src/Admin/Pages/InvoicesPage.php:389
 msgid "View"
@@ -4386,7 +4386,7 @@ msgstr ""
 
 #: src/Admin/Pages/BookingsPage.php:970
 #: src/Admin/Pages/BookingsPage.php:1943
-#: src/Admin/Pages/ClientsPage.php:2493
+#: src/Admin/Pages/ClientsPage.php:2515
 #: src/Services/Reports/MembershipsReport.php:485
 #: src/Services/TransactionService.php:617
 #: src/Utilities/BookingAmountDisplay.php:351
@@ -4424,8 +4424,8 @@ msgid "Membership"
 msgstr ""
 
 #: src/Admin/Pages/BookingsPage.php:977
-#: src/Admin/Pages/ClientsPage.php:1242
-#: src/Admin/Pages/ClientsPage.php:2198
+#: src/Admin/Pages/ClientsPage.php:1263
+#: src/Admin/Pages/ClientsPage.php:2220
 #: src/Elementor/Widgets/InstructorDashboardWidget.php:2205
 #: src/Utilities/BookingAmountDisplay.php:348
 msgid "Credit"
@@ -4445,9 +4445,9 @@ msgstr ""
 
 #: src/Admin/Pages/BookingsPage.php:981
 #: src/Admin/Pages/BookingsPage.php:989
-#: src/Admin/Pages/ClientsPage.php:2066
-#: src/Admin/Pages/ClientsPage.php:2545
-#: src/Admin/Pages/ClientsPage.php:2716
+#: src/Admin/Pages/ClientsPage.php:2088
+#: src/Admin/Pages/ClientsPage.php:2567
+#: src/Admin/Pages/ClientsPage.php:2738
 #: src/Admin/Pages/InvoicesPage.php:456
 #: src/Reports/Sections.php:421
 msgid "Package"
@@ -4617,11 +4617,11 @@ msgstr ""
 
 #: src/Admin/Pages/BookingsPage.php:1927
 #: src/Admin/Pages/BookingsPage.php:1942
-#: src/Admin/Pages/ClientsPage.php:2485
-#: src/Admin/Pages/ClientsPage.php:2636
-#: src/Admin/Pages/ClientsPage.php:3006
-#: src/Admin/Pages/ClientsPage.php:3013
-#: src/Admin/Pages/ClientsPage.php:3020
+#: src/Admin/Pages/ClientsPage.php:2507
+#: src/Admin/Pages/ClientsPage.php:2658
+#: src/Admin/Pages/ClientsPage.php:3028
+#: src/Admin/Pages/ClientsPage.php:3035
+#: src/Admin/Pages/ClientsPage.php:3042
 #: src/Reports/Sections.php:466
 #: src/Services/RefundRecorder.php:210
 msgid "Refund"
@@ -4632,9 +4632,9 @@ msgid "Issue Refund"
 msgstr ""
 
 #: src/Admin/Pages/BookingsPage.php:1950
-#: src/Admin/Pages/ClientsPage.php:1781
-#: src/Admin/Pages/ClientsPage.php:1794
-#: src/Admin/Pages/ClientsPage.php:4106
+#: src/Admin/Pages/ClientsPage.php:1803
+#: src/Admin/Pages/ClientsPage.php:1816
+#: src/Admin/Pages/ClientsPage.php:4128
 msgid "Notes"
 msgstr ""
 
@@ -4661,11 +4661,11 @@ msgstr ""
 
 #: src/Admin/Pages/BookingsPage.php:1995
 #: src/Admin/Pages/BookingsPage.php:2001
-#: src/Admin/Pages/ClientsPage.php:1024
-#: src/Admin/Pages/ClientsPage.php:1238
-#: src/Admin/Pages/ClientsPage.php:1605
-#: src/Admin/Pages/ClientsPage.php:3249
-#: src/Admin/Pages/ClientsPage.php:3345
+#: src/Admin/Pages/ClientsPage.php:1045
+#: src/Admin/Pages/ClientsPage.php:1259
+#: src/Admin/Pages/ClientsPage.php:1626
+#: src/Admin/Pages/ClientsPage.php:3271
+#: src/Admin/Pages/ClientsPage.php:3367
 #: src/Elementor/ElementorManager.php:1074
 #: src/Elementor/Widgets/AppointmentBookingWidget.php:2067
 #: src/Elementor/Widgets/BookingFormWidget.php:2114
@@ -4716,7 +4716,7 @@ msgstr ""
 #: src/Admin/Pages/BookingsPage.php:2105
 #: src/Elementor/Widgets/BookingFormWidget.php:2264
 #: src/Services/AddSeats.php:326
-#: src/Services/ClientService.php:2376
+#: src/Services/ClientService.php:2378
 msgid "Each guest needs a name."
 msgstr ""
 
@@ -4827,261 +4827,265 @@ msgstr ""
 msgid "Cancelled by the studio"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:106
-#: src/Admin/Pages/ClientsPage.php:827
-#: src/Admin/Pages/ClientsPage.php:848
-#: src/Admin/Pages/ClientsPage.php:1672
+#: src/Admin/Pages/ClientsPage.php:107
+#: src/Admin/Pages/ClientsPage.php:830
+#: src/Admin/Pages/ClientsPage.php:851
+#: src/Admin/Pages/ClientsPage.php:1694
 #: src/Services/BalanceService.php:507
 #: src/Services/InvoiceService.php:177
 #: src/Services/InvoiceService.php:396
 msgid "Client not found."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:164
+#: src/Admin/Pages/ClientsPage.php:165
 msgid "Profile saved."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:195
+#: src/Admin/Pages/ClientsPage.php:196
 msgid "Enter a gift card code."
 msgstr ""
 
 #. translators: 1: gift card amount, 2: new credit balance
-#: src/Admin/Pages/ClientsPage.php:207
+#: src/Admin/Pages/ClientsPage.php:208
 #, php-format
 msgid "%1$s added. New studio credit: %2$s."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:244
-#: src/Admin/Pages/ClientsPage.php:464
-#: src/Admin/Pages/ClientsPage.php:524
+#: src/Admin/Pages/ClientsPage.php:245
+#: src/Admin/Pages/ClientsPage.php:465
+#: src/Admin/Pages/ClientsPage.php:525
 #: src/Services/BalanceService.php:486
 msgid "Invalid client ID."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:249
+#: src/Admin/Pages/ClientsPage.php:250
 msgid "That client's email is already verified."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:257
+#: src/Admin/Pages/ClientsPage.php:258
 msgid "Verification email re-sent."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:282
-#: src/Admin/Pages/ClientsPage.php:4164
-#: src/Services/ClientService.php:3913
+#: src/Admin/Pages/ClientsPage.php:283
+#: src/Admin/Pages/ClientsPage.php:4186
+#: src/Services/ClientService.php:3915
 msgid "Family & Household Accounts is not enabled on this site."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:289
+#: src/Admin/Pages/ClientsPage.php:290
 msgid "Invalid payer."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:322
+#: src/Admin/Pages/ClientsPage.php:323
 msgid "Household member added."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:346
+#: src/Admin/Pages/ClientsPage.php:347
 msgid "Member linked to the household."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:363
+#: src/Admin/Pages/ClientsPage.php:364
 msgid "Member removed from the household."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:399
+#: src/Admin/Pages/ClientsPage.php:400
 msgid "The household can now book for this person."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:400
+#: src/Admin/Pages/ClientsPage.php:401
 msgid "The household can no longer book for this person."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:428
+#: src/Admin/Pages/ClientsPage.php:429
 msgid "Billing emails and reminders now go to this person."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:429
+#: src/Admin/Pages/ClientsPage.php:430
 msgid "Billing emails and reminders now go to the household payer."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:467
+#: src/Admin/Pages/ClientsPage.php:468
 #: src/Admin/Pages/PromoCodesPage.php:1333
 msgid "Amount must be greater than zero."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:527
+#: src/Admin/Pages/ClientsPage.php:528
 msgid "Please choose a class type."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:530
+#: src/Admin/Pages/ClientsPage.php:531
 msgid "Count must be at least 1."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:538
+#: src/Admin/Pages/ClientsPage.php:539
 msgid "Invalid expiry date."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:557
+#: src/Admin/Pages/ClientsPage.php:558
 msgid "Could not grant session credits."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:579
+#: src/Admin/Pages/ClientsPage.php:580
 msgid "Session credits granted."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:630
+#: src/Admin/Pages/ClientsPage.php:631
 msgid "Notes saved."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:648
-#: src/Admin/Pages/ClientsPage.php:3201
+#: src/Admin/Pages/ClientsPage.php:649
+#: src/Admin/Pages/ClientsPage.php:3223
 msgid "Invalid membership."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:654
+#: src/Admin/Pages/ClientsPage.php:655
 msgid "Memberships are not available on this site."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:685
+#: src/Admin/Pages/ClientsPage.php:686
 msgid "First name and last name are required."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:692
+#: src/Admin/Pages/ClientsPage.php:693
 #: src/Services/WaiverSignAhead.php:122
 msgid "Please enter a valid email address."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:788
+#: src/Admin/Pages/ClientsPage.php:789
 msgid "Client created."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:834
+#: src/Admin/Pages/ClientsPage.php:837
 msgid "Administrator accounts cannot be deleted."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:877
+#: src/Admin/Pages/ClientsPage.php:871
 msgid "This client has a membership or payment plan that is still charging their card. Cancel it on their Memberships tab first, then delete the client."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:902
+#: src/Admin/Pages/ClientsPage.php:893
 msgid "Client record removed. The WordPress account was kept because it also has a WordPress role; delete it from Users if that is what you want."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:919
+#: src/Admin/Pages/ClientsPage.php:915
+msgid "Deleting this client also does the following. Delete anyway?"
+msgstr ""
+
+#: src/Admin/Pages/ClientsPage.php:940
 msgid "Client deleted."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:1026
-#: src/Admin/Pages/ClientsPage.php:1867
-#: src/Admin/Pages/ClientsPage.php:2060
+#: src/Admin/Pages/ClientsPage.php:1047
+#: src/Admin/Pages/ClientsPage.php:1889
+#: src/Admin/Pages/ClientsPage.php:2082
 #: src/Elementor/Widgets/ClientDashboardWidget.php:2292
 #: src/Elementor/Widgets/ClientDashboardWidget.php:2894
 msgid "Active Packages"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:1027
+#: src/Admin/Pages/ClientsPage.php:1048
 msgid "Studio Credit"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:1028
-#: src/Admin/Pages/ClientsPage.php:4122
+#: src/Admin/Pages/ClientsPage.php:1049
+#: src/Admin/Pages/ClientsPage.php:4144
 msgid "Tags"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:1029
+#: src/Admin/Pages/ClientsPage.php:1050
 msgid "Joined"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:1046
-#: src/Admin/Pages/ClientsPage.php:1552
+#: src/Admin/Pages/ClientsPage.php:1067
+#: src/Admin/Pages/ClientsPage.php:1573
 msgid "Admin"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:1134
-#: src/Admin/Pages/ClientsPage.php:1620
+#: src/Admin/Pages/ClientsPage.php:1155
+#: src/Admin/Pages/ClientsPage.php:1641
 msgid "Add Client"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:1136
+#: src/Admin/Pages/ClientsPage.php:1157
 msgid "Everyone with a client record — created automatically by a booking or purchase, or added here by hand."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:1143
+#: src/Admin/Pages/ClientsPage.php:1164
 msgid "No clients yet."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:1144
+#: src/Admin/Pages/ClientsPage.php:1165
 msgid "Clients are created automatically when someone books a class. You can also add one manually to get started."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:1145
+#: src/Admin/Pages/ClientsPage.php:1166
 msgid "Add Your First Client"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:1189
+#: src/Admin/Pages/ClientsPage.php:1210
 #: src/Admin/Pages/WaiversPage.php:243
 msgid "Export CSV"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:1192
+#: src/Admin/Pages/ClientsPage.php:1213
 msgid "All Clients"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:1193
+#: src/Admin/Pages/ClientsPage.php:1214
 msgid "Has Active Package"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:1194
+#: src/Admin/Pages/ClientsPage.php:1215
 msgid "Has Credit Balance"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:1195
+#: src/Admin/Pages/ClientsPage.php:1216
 msgid "Guests Only"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:1196
+#: src/Admin/Pages/ClientsPage.php:1217
 msgid "Hide Staff"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:1199
+#: src/Admin/Pages/ClientsPage.php:1220
 msgid "Household: birthday missing"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:1202
+#: src/Admin/Pages/ClientsPage.php:1223
 #: src/Admin/Pages/PromoCodesPage.php:399
 msgid "All clients"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:1210
+#: src/Admin/Pages/ClientsPage.php:1231
 msgid "Search Clients"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:1212
+#: src/Admin/Pages/ClientsPage.php:1233
 msgid "Search by name or email"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:1214
+#: src/Admin/Pages/ClientsPage.php:1235
 msgid "Filter clients"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:1229
+#: src/Admin/Pages/ClientsPage.php:1250
 msgid "Clear"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:1240
+#: src/Admin/Pages/ClientsPage.php:1261
 msgid "Last Booking"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:1243
-#: src/Admin/Pages/ClientsPage.php:1868
+#: src/Admin/Pages/ClientsPage.php:1264
+#: src/Admin/Pages/ClientsPage.php:1890
 msgid "Member Since"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:1251
+#: src/Admin/Pages/ClientsPage.php:1272
 msgid "No clients match this search or filter."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:1286
+#: src/Admin/Pages/ClientsPage.php:1307
 #: src/Admin/Pages/DashboardPage.php:420
 #: src/Admin/Pages/PromoCodesPage.php:169
 #: src/Admin/Pages/PromoCodesPage.php:589
@@ -5090,35 +5094,35 @@ msgstr ""
 msgid "Edit"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:1288
+#: src/Admin/Pages/ClientsPage.php:1309
 msgid "this client"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:1290
-#: src/Admin/Pages/ClientsPage.php:4050
+#: src/Admin/Pages/ClientsPage.php:1311
+#: src/Admin/Pages/ClientsPage.php:4072
 #: src/Admin/Pages/PromoCodesPage.php:172
 msgid "Delete"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:1508
+#: src/Admin/Pages/ClientsPage.php:1529
 msgid "(no name)"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:1531
-#: src/Admin/Pages/ClientsPage.php:1842
+#: src/Admin/Pages/ClientsPage.php:1552
+#: src/Admin/Pages/ClientsPage.php:1864
 msgid "Unverified"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:1533
+#: src/Admin/Pages/ClientsPage.php:1554
 msgid "This client's email address has not been verified."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:1587
+#: src/Admin/Pages/ClientsPage.php:1608
 msgid "Add New Client"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:1593
-#: src/Admin/Pages/ClientsPage.php:3225
+#: src/Admin/Pages/ClientsPage.php:1614
+#: src/Admin/Pages/ClientsPage.php:3247
 #: src/Elementor/Widgets/BookingFormWidget.php:274
 #: src/Elementor/Widgets/BookingFormWidget.php:1010
 #: src/Elementor/Widgets/BookingFormWidget.php:1814
@@ -5131,8 +5135,8 @@ msgstr ""
 msgid "First Name"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:1597
-#: src/Admin/Pages/ClientsPage.php:3232
+#: src/Admin/Pages/ClientsPage.php:1618
+#: src/Admin/Pages/ClientsPage.php:3254
 #: src/Elementor/Widgets/BookingFormWidget.php:283
 #: src/Elementor/Widgets/BookingFormWidget.php:1011
 #: src/Elementor/Widgets/BookingFormWidget.php:1815
@@ -5145,23 +5149,27 @@ msgstr ""
 msgid "Last Name"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:1638
-#: src/Admin/Pages/ClientsPage.php:1653
+#: src/Admin/Pages/ClientsPage.php:1659
+#: src/Admin/Pages/ClientsPage.php:1675
 msgid "Delete Client"
 msgstr ""
 
 #. translators: %s: client name, wrapped in <strong>
-#: src/Admin/Pages/ClientsPage.php:1646
+#: src/Admin/Pages/ClientsPage.php:1667
 #, php-format
 msgid "Are you sure you want to delete %s? This permanently removes their login. Their bookings, purchases and payments are kept under their name and email."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:1773
+#: src/Admin/Pages/ClientsPage.php:1675
+msgid "Delete anyway"
+msgstr ""
+
+#: src/Admin/Pages/ClientsPage.php:1795
 msgid "Overview"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:1776
-#: src/Admin/Pages/ClientsPage.php:2706
+#: src/Admin/Pages/ClientsPage.php:1798
+#: src/Admin/Pages/ClientsPage.php:2728
 #: src/Admin/Pages/PromoCodesPage.php:259
 #: src/Admin/Pages/PromoCodesPage.php:828
 #: src/Admin/StarterPageImporter.php:1029
@@ -5169,87 +5177,87 @@ msgstr ""
 msgid "Memberships"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:1777
+#: src/Admin/Pages/ClientsPage.php:1799
 msgid "Purchases"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:1779
+#: src/Admin/Pages/ClientsPage.php:1801
 #: src/Elementor/Widgets/ClientDashboardWidget.php:1501
 #: src/Elementor/Widgets/ClientDashboardWidget.php:1832
 msgid "Documents"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:1780
-#: src/Admin/Pages/ClientsPage.php:3217
+#: src/Admin/Pages/ClientsPage.php:1802
+#: src/Admin/Pages/ClientsPage.php:3239
 msgid "Profile"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:1796
+#: src/Admin/Pages/ClientsPage.php:1818
 #: src/Elementor/Widgets/ClientDashboardWidget.php:442
 #: src/Elementor/Widgets/ClientDashboardWidget.php:1497
 #: src/Elementor/Widgets/ClientDashboardWidget.php:3696
 msgid "Household"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:1805
+#: src/Admin/Pages/ClientsPage.php:1827
 msgid "Back to Clients"
 msgstr ""
 
 #. translators: %s: ISO timestamp when email was verified
-#: src/Admin/Pages/ClientsPage.php:1836
+#: src/Admin/Pages/ClientsPage.php:1858
 #, php-format
 msgid "Verified on %s"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:1840
+#: src/Admin/Pages/ClientsPage.php:1862
 #: src/REST/Controllers/AuthController.php:1019
 #: src/REST/Controllers/AuthController.php:1025
 msgid "Verified"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:1849
+#: src/Admin/Pages/ClientsPage.php:1871
 msgid "Resend verification email"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:1866
+#: src/Admin/Pages/ClientsPage.php:1888
 msgid "Lifetime Spend"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2009
+#: src/Admin/Pages/ClientsPage.php:2031
 msgid "View all bookings →"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2015
+#: src/Admin/Pages/ClientsPage.php:2037
 #: src/Admin/Pages/DashboardPage.php:139
 msgid "Recent Bookings"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2057
+#: src/Admin/Pages/ClientsPage.php:2079
 msgid "View all packages →"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2063
+#: src/Admin/Pages/ClientsPage.php:2085
 msgid "No active packages."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2067
-#: src/Admin/Pages/ClientsPage.php:2547
-#: src/Admin/Pages/ClientsPage.php:2720
+#: src/Admin/Pages/ClientsPage.php:2089
+#: src/Admin/Pages/ClientsPage.php:2569
+#: src/Admin/Pages/ClientsPage.php:2742
 msgid "Sessions Remaining"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2068
-#: src/Admin/Pages/ClientsPage.php:2254
-#: src/Admin/Pages/ClientsPage.php:2551
+#: src/Admin/Pages/ClientsPage.php:2090
+#: src/Admin/Pages/ClientsPage.php:2276
+#: src/Admin/Pages/ClientsPage.php:2573
 #: src/Admin/Pages/InvoicesPage.php:606
 #: src/Admin/Pages/PromoCodesPage.php:133
 #: src/Admin/Pages/PromoCodesPage.php:1056
 msgid "Expires"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2073
-#: src/Admin/Pages/ClientsPage.php:2560
-#: src/Admin/Pages/ClientsPage.php:2740
+#: src/Admin/Pages/ClientsPage.php:2095
+#: src/Admin/Pages/ClientsPage.php:2582
+#: src/Admin/Pages/ClientsPage.php:2762
 #: src/Admin/Pages/PromoSeatsNotice.php:279
 #: src/Admin/Pages/SessionsPage.php:897
 #: src/Elementor/Widgets/BookingFormWidget.php:2464
@@ -5257,55 +5265,55 @@ msgstr ""
 msgid "Unlimited"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2076
-#: src/Admin/Pages/ClientsPage.php:2563
+#: src/Admin/Pages/ClientsPage.php:2098
+#: src/Admin/Pages/ClientsPage.php:2585
 msgid "No expiry"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2134
+#: src/Admin/Pages/ClientsPage.php:2156
 msgid "Adjust Balance"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2138
+#: src/Admin/Pages/ClientsPage.php:2160
 msgid "Negative balance — the client owes the studio (book-now-pay-later style)."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2140
+#: src/Admin/Pages/ClientsPage.php:2162
 msgid "Credit on file. It applies automatically at checkout — classes, packs, memberships, courses and appointments."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2142
+#: src/Admin/Pages/ClientsPage.php:2164
 msgid "No credit balance."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2145
+#: src/Admin/Pages/ClientsPage.php:2167
 msgid "Studio Credit Balance"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2166
+#: src/Admin/Pages/ClientsPage.php:2188
 msgid "Redeem a gift card code"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2167
+#: src/Admin/Pages/ClientsPage.php:2189
 #: src/Elementor/Widgets/ClientDashboardWidget.php:4258
 #: src/Elementor/Widgets/ClientDashboardWidget.php:4289
 #: src/REST/Controllers/GiftCardRedeemController.php:281
 msgid "Gift card code"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2168
+#: src/Admin/Pages/ClientsPage.php:2190
 msgid "Add to credit"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2172
+#: src/Admin/Pages/ClientsPage.php:2194
 msgid "Recent balance activity"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2176
+#: src/Admin/Pages/ClientsPage.php:2198
 msgid "Direction"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2178
+#: src/Admin/Pages/ClientsPage.php:2200
 #: src/Services/AccountNotice.php:421
 #: src/Services/AccountNotice.php:528
 #: templates/dispute-opened.php:34
@@ -5314,93 +5322,93 @@ msgstr ""
 msgid "Reason"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2198
+#: src/Admin/Pages/ClientsPage.php:2220
 msgid "Debit"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2241
+#: src/Admin/Pages/ClientsPage.php:2263
 msgid "Session Credits"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2242
+#: src/Admin/Pages/ClientsPage.php:2264
 msgid "Per-class-type bookable session entitlements. A valid credit is consumed automatically when the client books a matching class type."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2248
+#: src/Admin/Pages/ClientsPage.php:2270
 msgid "No session credits on file."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2252
+#: src/Admin/Pages/ClientsPage.php:2274
 msgid "Remaining"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2253
+#: src/Admin/Pages/ClientsPage.php:2275
 msgid "Granted"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2255
+#: src/Admin/Pages/ClientsPage.php:2277
 #: src/Elementor/DynamicTags/ClassDescriptionTag.php:47
 #: src/Elementor/DynamicTags/ServiceDescriptionTag.php:41
 msgid "Source"
 msgstr ""
 
 #. translators: %d: term id
-#: src/Admin/Pages/ClientsPage.php:2260
+#: src/Admin/Pages/ClientsPage.php:2282
 #, php-format
 msgid "Type #%d"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2262
+#: src/Admin/Pages/ClientsPage.php:2284
 msgid "Never"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2292
+#: src/Admin/Pages/ClientsPage.php:2314
 msgid "Class type"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2300
+#: src/Admin/Pages/ClientsPage.php:2322
 #: src/Admin/Pages/FactoryResetPage.php:71
 msgid "Count"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2304
+#: src/Admin/Pages/ClientsPage.php:2326
 msgid "Expires (optional)"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2309
-#: src/Admin/Pages/ClientsPage.php:2649
+#: src/Admin/Pages/ClientsPage.php:2331
+#: src/Admin/Pages/ClientsPage.php:2671
 msgid "Don't email the client"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2312
+#: src/Admin/Pages/ClientsPage.php:2334
 msgid "Grant credits"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2344
+#: src/Admin/Pages/ClientsPage.php:2366
 msgid "Granted."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2347
+#: src/Admin/Pages/ClientsPage.php:2369
 msgid "Error."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2352
+#: src/Admin/Pages/ClientsPage.php:2374
 msgid "Request failed."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2403
+#: src/Admin/Pages/ClientsPage.php:2425
 msgid "+ Book Session"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2410
+#: src/Admin/Pages/ClientsPage.php:2432
 msgid "Booking History"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2413
+#: src/Admin/Pages/ClientsPage.php:2435
 msgid "No bookings found for this client."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2426
+#: src/Admin/Pages/ClientsPage.php:2448
 #: src/Admin/Pages/ClosuresPage.php:634
 #: src/Admin/Pages/ClosuresPage.php:1178
 #: src/Automations/Senders/PreClassRosterSender.php:261
@@ -5409,45 +5417,45 @@ msgstr ""
 msgid "Booked"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2538
+#: src/Admin/Pages/ClientsPage.php:2560
 msgid "No packages purchased yet."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2548
+#: src/Admin/Pages/ClientsPage.php:2570
 msgid "Sessions Used"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2550
-#: src/Admin/Pages/ClientsPage.php:2721
+#: src/Admin/Pages/ClientsPage.php:2572
+#: src/Admin/Pages/ClientsPage.php:2743
 msgid "Purchased"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2599
+#: src/Admin/Pages/ClientsPage.php:2621
 msgid "(show usage history)"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2628
+#: src/Admin/Pages/ClientsPage.php:2650
 msgid "Adjust"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2644
+#: src/Admin/Pages/ClientsPage.php:2666
 msgid "Expire"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2709
+#: src/Admin/Pages/ClientsPage.php:2731
 msgid "No memberships found."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2718
-#: src/Admin/Pages/ClientsPage.php:4402
+#: src/Admin/Pages/ClientsPage.php:2740
+#: src/Admin/Pages/ClientsPage.php:4424
 msgid "Billing"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2719
+#: src/Admin/Pages/ClientsPage.php:2741
 msgid "Next Billing"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2727
+#: src/Admin/Pages/ClientsPage.php:2749
 #: src/Elementor/Widgets/ClientDashboardWidget.php:2326
 #: src/Elementor/Widgets/ClientDashboardWidget.php:2337
 #: src/Elementor/Widgets/ClientDashboardWidget.php:3191
@@ -5455,140 +5463,140 @@ msgstr ""
 msgid "Monthly"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2728
+#: src/Admin/Pages/ClientsPage.php:2750
 #: src/Elementor/Widgets/ClientDashboardWidget.php:3192
 msgid "Annual"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2765
+#: src/Admin/Pages/ClientsPage.php:2787
 #: src/Elementor/Widgets/ClientDashboardWidget.php:3284
 msgid "Billing paused in Stripe"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2768
+#: src/Admin/Pages/ClientsPage.php:2790
 #: src/Elementor/Widgets/ClientDashboardWidget.php:2338
 #: src/Elementor/Widgets/ClientDashboardWidget.php:3276
 msgid "Cancels at period end"
 msgstr ""
 
 #. translators: %s: date
-#: src/Admin/Pages/ClientsPage.php:2772
+#: src/Admin/Pages/ClientsPage.php:2794
 #, php-format
 msgid "Access until %s"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2792
+#: src/Admin/Pages/ClientsPage.php:2814
 msgid "Adjust Sessions"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2800
+#: src/Admin/Pages/ClientsPage.php:2822
 msgid "Cancel Now"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2808
+#: src/Admin/Pages/ClientsPage.php:2830
 msgid "Refund Last Charge"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2882
+#: src/Admin/Pages/ClientsPage.php:2904
 msgid "All Purchases & Transactions"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2885
+#: src/Admin/Pages/ClientsPage.php:2907
 msgid "No transactions found for this client."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2894
+#: src/Admin/Pages/ClientsPage.php:2916
 #: src/Services/Reports/MembershipsReport.php:504
 msgid "Member"
 msgstr ""
 
 #. translators: 1: terms version, 2: date agreed
-#: src/Admin/Pages/ClientsPage.php:2928
+#: src/Admin/Pages/ClientsPage.php:2950
 #, php-format
 msgid "Terms v%1$s agreed %2$s"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:2979
+#: src/Admin/Pages/ClientsPage.php:3001
 msgid "household member"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:3074
-#: src/Admin/Pages/ClientsPage.php:3168
+#: src/Admin/Pages/ClientsPage.php:3096
+#: src/Admin/Pages/ClientsPage.php:3190
 #: src/Services/PurchaseRefund.php:144
 msgid "Invalid package."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:3090
+#: src/Admin/Pages/ClientsPage.php:3112
 msgid "This membership is billed through Stripe. Use Cancel on the client's Memberships tab so their card stops being charged."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:3118
+#: src/Admin/Pages/ClientsPage.php:3140
 msgid "Could not expire package."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:3144
+#: src/Admin/Pages/ClientsPage.php:3166
 msgid "Package expired."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:3171
+#: src/Admin/Pages/ClientsPage.php:3193
 msgid "Adjustment amount must be non-zero."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:3174
+#: src/Admin/Pages/ClientsPage.php:3196
 msgid "Adjustment must be between -999 and +999."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:3180
+#: src/Admin/Pages/ClientsPage.php:3202
 msgid "Packages are not available on this site."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:3244
+#: src/Admin/Pages/ClientsPage.php:3266
 msgid "Email is managed via WordPress user settings."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:3256
+#: src/Admin/Pages/ClientsPage.php:3278
 #: src/Elementor/Widgets/ClientDashboardWidget.php:1668
 msgid "Birthday"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:3269
+#: src/Admin/Pages/ClientsPage.php:3291
 #: src/Elementor/Widgets/ClientDashboardWidget.php:4526
 msgid "Birthday month"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:3272
+#: src/Admin/Pages/ClientsPage.php:3294
 #: src/Admin/Pages/WaiversPage.php:421
 #: src/Elementor/Widgets/ClientDashboardWidget.php:4528
 msgid "—"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:3277
+#: src/Admin/Pages/ClientsPage.php:3299
 msgid "For when you only know the month. A full birthday above, when filled in, sets the month for you."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:3282
+#: src/Admin/Pages/ClientsPage.php:3304
 #: src/Elementor/Widgets/InstructorProfileWidget.php:708
 msgid "Bio"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:3292
+#: src/Admin/Pages/ClientsPage.php:3314
 msgid "Address Line 1"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:3299
+#: src/Admin/Pages/ClientsPage.php:3321
 msgid "Address Line 2"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:3320
+#: src/Admin/Pages/ClientsPage.php:3342
 msgid "ZIP"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:3335
+#: src/Admin/Pages/ClientsPage.php:3357
 #: src/Elementor/Widgets/ClientDashboardWidget.php:1708
 msgid "Emergency Contact"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:3359
+#: src/Admin/Pages/ClientsPage.php:3381
 #: src/Elementor/ElementorManager.php:976
 #: src/Elementor/Widgets/ClientDashboardWidget.php:1740
 #: src/Elementor/Widgets/ClientDashboardWidget.php:2421
@@ -5597,18 +5605,18 @@ msgstr ""
 msgid "Save Profile"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:3381
+#: src/Admin/Pages/ClientsPage.php:3403
 msgid "Custom Fields"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:3428
+#: src/Admin/Pages/ClientsPage.php:3450
 #: src/Elementor/Widgets/AppointmentBookingWidget.php:1450
 #: src/Elementor/Widgets/AppointmentBookingWidget.php:2679
 msgid "— Select —"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:3437
-#: src/Admin/Pages/ClientsPage.php:4318
+#: src/Admin/Pages/ClientsPage.php:3459
+#: src/Admin/Pages/ClientsPage.php:4340
 #: src/Admin/Pages/SystemStatusPage.php:364
 #: src/Elementor/Kit/EditorHintControls.php:53
 #: src/Elementor/Widgets/BookNowButtonWidget.php:155
@@ -5622,7 +5630,7 @@ msgstr ""
 msgid "Yes"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:3595
+#: src/Admin/Pages/ClientsPage.php:3617
 #: src/Admin/Settings/GeneralSettings.php:398
 #: src/Elementor/Widgets/BookingFormWidget.php:627
 #: src/Elementor/Widgets/ClassCardWidget.php:428
@@ -5637,15 +5645,15 @@ msgstr ""
 msgid "Badges"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:3598
+#: src/Admin/Pages/ClientsPage.php:3620
 msgid "Assigned"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:3723
+#: src/Admin/Pages/ClientsPage.php:3745
 msgid "Notification Preferences"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:3728
+#: src/Admin/Pages/ClientsPage.php:3750
 #: src/Admin/Pages/PromoCodesPage.php:381
 #: src/Admin/Settings/NotificationSettings.php:186
 #: src/Elementor/Widgets/DiscoveryWidget.php:1084
@@ -5654,48 +5662,48 @@ msgstr ""
 msgid "Category"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:3732
+#: src/Admin/Pages/ClientsPage.php:3754
 msgid "Set differently"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:3746
+#: src/Admin/Pages/ClientsPage.php:3768
 msgid "(locked by the studio)"
 msgstr ""
 
 #. translators: 1: message name, 2: channel name, 3: On or Off
-#: src/Admin/Pages/ClientsPage.php:3760
+#: src/Admin/Pages/ClientsPage.php:3782
 #, php-format
 msgid "%1$s — %2$s %3$s"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:3763
+#: src/Admin/Pages/ClientsPage.php:3785
 msgid "on"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:3763
+#: src/Admin/Pages/ClientsPage.php:3785
 msgid "off"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:3780
+#: src/Admin/Pages/ClientsPage.php:3802
 msgid "News & offers by email is the client's marketing sign-up. Receipts, confirmations and sign-in links are always emailed. Clients change these on their account page."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:3812
+#: src/Admin/Pages/ClientsPage.php:3834
 #: src/Admin/Pages/InvoicesPage.php:103
 #: src/Admin/Pages/InvoicesPage.php:420
 msgid "Create Invoice"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:3818
+#: src/Admin/Pages/ClientsPage.php:3840
 msgid "No invoices for this client."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:3825
+#: src/Admin/Pages/ClientsPage.php:3847
 #: src/Admin/Pages/InvoicesPage.php:221
 msgid "Invoice #"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:3828
+#: src/Admin/Pages/ClientsPage.php:3850
 #: src/Admin/Pages/DashboardPage.php:416
 #: src/Admin/Pages/InvoicesPage.php:227
 #: src/Admin/Pages/InvoicesPage.php:590
@@ -5703,29 +5711,29 @@ msgstr ""
 msgid "Created"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:3877
+#: src/Admin/Pages/ClientsPage.php:3899
 #: src/Admin/Pages/InvoicesPage.php:400
 msgid "Copy URL"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:3900
+#: src/Admin/Pages/ClientsPage.php:3922
 msgid "No client record found."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:3937
+#: src/Admin/Pages/ClientsPage.php:3959
 msgid "Mark as Manually Signed"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:3940
+#: src/Admin/Pages/ClientsPage.php:3962
 msgid "Signed Waivers"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:3943
+#: src/Admin/Pages/ClientsPage.php:3965
 msgid "No waivers signed yet."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:3947
-#: src/Admin/Pages/ClientsPage.php:4075
+#: src/Admin/Pages/ClientsPage.php:3969
+#: src/Admin/Pages/ClientsPage.php:4097
 #: src/Admin/Pages/WaiversPage.php:189
 #: src/PostTypes/WaiverPostType.php:130
 #: src/REST/Controllers/ClientWaiverController.php:326
@@ -5733,12 +5741,12 @@ msgstr ""
 msgid "Waiver"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:3948
+#: src/Admin/Pages/ClientsPage.php:3970
 #: src/PostTypes/WaiverPostType.php:185
 msgid "Version"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:3949
+#: src/Admin/Pages/ClientsPage.php:3971
 #: src/Elementor/ElementorManager.php:994
 #: src/Elementor/Widgets/ClientDashboardWidget.php:3500
 #: src/Elementor/Widgets/ClientDashboardWidget.php:3511
@@ -5746,20 +5754,20 @@ msgstr ""
 msgid "Signed"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:3950
+#: src/Admin/Pages/ClientsPage.php:3972
 #: src/Admin/Pages/WaiversPage.php:794
 msgid "Method"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:3951
+#: src/Admin/Pages/ClientsPage.php:3973
 msgid "IP"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:3970
+#: src/Admin/Pages/ClientsPage.php:3992
 msgid "Manual"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:3972
+#: src/Admin/Pages/ClientsPage.php:3994
 #: src/Automations/Senders/PreClassPrepSender.php:186
 #: src/Elementor/DynamicTags/ClassIsVirtualTag.php:33
 #: src/Elementor/DynamicTags/ClassIsVirtualTag.php:42
@@ -5770,12 +5778,12 @@ msgstr ""
 msgid "Online"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:3985
+#: src/Admin/Pages/ClientsPage.php:4007
 msgid "Files"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:3988
-#: src/Admin/Pages/ClientsPage.php:4015
+#: src/Admin/Pages/ClientsPage.php:4010
+#: src/Admin/Pages/ClientsPage.php:4037
 #: src/Admin/Settings/GeneralSettings.php:1709
 #: src/Admin/Settings/GeneralSettings.php:1890
 #: src/Elementor/Kit/MemberSelectorControls.php:108
@@ -5783,210 +5791,210 @@ msgstr ""
 msgid "Label"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:3989
+#: src/Admin/Pages/ClientsPage.php:4011
 msgid "Label (e.g. Liability Waiver 2025)"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:3992
+#: src/Admin/Pages/ClientsPage.php:4014
 msgid "Upload File"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:4003
+#: src/Admin/Pages/ClientsPage.php:4025
 msgid "No files uploaded yet."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:4016
+#: src/Admin/Pages/ClientsPage.php:4038
 msgid "Filename"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:4018
+#: src/Admin/Pages/ClientsPage.php:4040
 msgid "Size"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:4019
+#: src/Admin/Pages/ClientsPage.php:4041
 msgid "Uploaded"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:4020
+#: src/Admin/Pages/ClientsPage.php:4042
 msgid "By"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:4068
+#: src/Admin/Pages/ClientsPage.php:4090
 msgid "Record Manual Signature"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:4072
+#: src/Admin/Pages/ClientsPage.php:4094
 msgid "Use this to record a paper waiver signed in person."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:4077
+#: src/Admin/Pages/ClientsPage.php:4099
 msgid "— Select a waiver —"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:4093
+#: src/Admin/Pages/ClientsPage.php:4115
 msgid "Record Signature"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:4107
+#: src/Admin/Pages/ClientsPage.php:4129
 msgid "Internal notes — only visible to studio staff."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:4113
+#: src/Admin/Pages/ClientsPage.php:4135
 msgid "Desk notes"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:4116
+#: src/Admin/Pages/ClientsPage.php:4138
 msgid "Shared with Front Desk: anyone working the desk sees these on the client card and can edit them. Use the notes below for anything that should stay with managers."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:4124
+#: src/Admin/Pages/ClientsPage.php:4146
 msgid "e.g. VIP, Injured, New Student"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:4129
+#: src/Admin/Pages/ClientsPage.php:4151
 msgid "Manager notes"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:4138
+#: src/Admin/Pages/ClientsPage.php:4160
 msgid "Save Notes"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:4171
+#: src/Admin/Pages/ClientsPage.php:4193
 msgid "This client has no account record yet. Household management becomes available once their client record exists."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:4184
+#: src/Admin/Pages/ClientsPage.php:4206
 msgid "the household payer"
 msgstr ""
 
 #. translators: %s: the household payer's name
-#: src/Admin/Pages/ClientsPage.php:4187
+#: src/Admin/Pages/ClientsPage.php:4209
 #, php-format
 msgid "This person gets their own billing emails and reminders instead of %s, and pays for memberships started for them from now on."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:4216
-#: src/Admin/Pages/ClientsPage.php:4276
+#: src/Admin/Pages/ClientsPage.php:4238
+#: src/Admin/Pages/ClientsPage.php:4298
 msgid "(unnamed)"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:4223
+#: src/Admin/Pages/ClientsPage.php:4245
 msgid "Open their household"
 msgstr ""
 
 #. translators: %s: payer name.
-#: src/Admin/Pages/ClientsPage.php:4230
+#: src/Admin/Pages/ClientsPage.php:4252
 #, php-format
 msgid "This client is a household member managed by %s."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:4241
+#: src/Admin/Pages/ClientsPage.php:4263
 msgid "Household members"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:4242
+#: src/Admin/Pages/ClientsPage.php:4264
 msgid "People this client books for. Dependents have no login of their own; linked adults keep their own account, and book for themselves unless \"Booked for by household\" is ticked. Tick it for a supported adult — someone with their own account who has agreed that the household books on their behalf. They can turn it off themselves at any time."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:4251
+#: src/Admin/Pages/ClientsPage.php:4273
 msgid "Date of birth"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:4252
+#: src/Admin/Pages/ClientsPage.php:4274
 msgid "Booked for by household"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:4253
-#: src/Admin/Pages/ClientsPage.php:4335
-#: src/Admin/Pages/ClientsPage.php:4381
-#: src/Admin/Pages/ClientsPage.php:4405
+#: src/Admin/Pages/ClientsPage.php:4275
+#: src/Admin/Pages/ClientsPage.php:4357
+#: src/Admin/Pages/ClientsPage.php:4403
+#: src/Admin/Pages/ClientsPage.php:4427
 #: src/Elementor/Widgets/ClientDashboardWidget.php:4088
 msgid "Billed separately"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:4262
+#: src/Admin/Pages/ClientsPage.php:4284
 msgid "No household members yet. Add a dependent or link an adult below."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:4282
+#: src/Admin/Pages/ClientsPage.php:4304
 #: src/Admin/Pages/WaiversPage.php:796
 #: src/Elementor/Widgets/ClientDashboardWidget.php:3996
 msgid "Dependent"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:4284
+#: src/Admin/Pages/ClientsPage.php:4306
 msgid "Linked adult"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:4295
+#: src/Admin/Pages/ClientsPage.php:4317
 msgid "Birthday missing — affects billing and booking"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:4297
+#: src/Admin/Pages/ClientsPage.php:4319
 msgid "Add a date of birth on this person's client page. Under 18, the household payer can then book and pay for them; 18 or over, they book and pay for themselves. Or tick Billed separately."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:4309
+#: src/Admin/Pages/ClientsPage.php:4331
 msgid "Always — no login"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:4311
+#: src/Admin/Pages/ClientsPage.php:4333
 msgid "Manages others"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:4339
+#: src/Admin/Pages/ClientsPage.php:4361
 msgid "From date of birth — not set yet"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:4360
+#: src/Admin/Pages/ClientsPage.php:4382
 msgid "\"Billed separately\" changes who receives billing emails, payment reminders and payment events, and whose account pays for memberships started from now on. Memberships already running keep billing the account they are on."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:4368
+#: src/Admin/Pages/ClientsPage.php:4390
 msgid "Add a dependent"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:4369
+#: src/Admin/Pages/ClientsPage.php:4391
 msgid "For a child or anyone without their own login."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:4377
+#: src/Admin/Pages/ClientsPage.php:4399
 #: src/Elementor/Widgets/ClientDashboardWidget.php:4212
 #: src/Frontend/HouseholdSelector.php:213
 msgid "Date of birth (optional)"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:4386
+#: src/Admin/Pages/ClientsPage.php:4408
 msgid "Add dependent"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:4393
+#: src/Admin/Pages/ClientsPage.php:4415
 msgid "Link an existing adult"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:4394
+#: src/Admin/Pages/ClientsPage.php:4416
 msgid "For a partner or family member who already has their own account. Enter the email on their account."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:4398
+#: src/Admin/Pages/ClientsPage.php:4420
 msgid "Account email"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:4404
+#: src/Admin/Pages/ClientsPage.php:4426
 msgid "Automatic — adults pay for themselves"
 msgstr ""
 
 #. translators: %s: the household payer's name
-#: src/Admin/Pages/ClientsPage.php:4409
+#: src/Admin/Pages/ClientsPage.php:4431
 #, php-format
 msgid "Billed to %s"
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:4413
+#: src/Admin/Pages/ClientsPage.php:4435
 msgid "Automatic: someone 18 or over, or with no date of birth on file, is billed separately; someone under 18 follows the site setting under Settings → Payments."
 msgstr ""
 
-#: src/Admin/Pages/ClientsPage.php:4417
+#: src/Admin/Pages/ClientsPage.php:4439
 msgid "Link member"
 msgstr ""
 
@@ -25714,197 +25722,197 @@ msgstr ""
 msgid "Always emailed"
 msgstr ""
 
-#: src/Services/ClientService.php:341
+#: src/Services/ClientService.php:343
 msgid "An account already exists for that email address. Please log in to continue."
 msgstr ""
 
-#: src/Services/ClientService.php:468
+#: src/Services/ClientService.php:470
 msgid "An account already exists for that email address. Please log in instead."
 msgstr ""
 
-#: src/Services/ClientService.php:537
+#: src/Services/ClientService.php:539
 msgid "An account already exists for that email address."
 msgstr ""
 
-#: src/Services/ClientService.php:2257
+#: src/Services/ClientService.php:2259
 msgid "A household member needs a name and a valid payer."
 msgstr ""
 
-#: src/Services/ClientService.php:2266
-#: src/Services/ClientService.php:2484
-#: src/Services/ClientService.php:3485
+#: src/Services/ClientService.php:2268
+#: src/Services/ClientService.php:2486
+#: src/Services/ClientService.php:3487
 msgid "The household payer could not be found."
 msgstr ""
 
-#: src/Services/ClientService.php:2274
+#: src/Services/ClientService.php:2276
 msgid "A household member cannot manage their own members."
 msgstr ""
 
-#: src/Services/ClientService.php:2330
+#: src/Services/ClientService.php:2332
 msgid "The household member could not be created. Please try again."
 msgstr ""
 
-#: src/Services/ClientService.php:2429
+#: src/Services/ClientService.php:2431
 msgid "The guest could not be added. Please try again."
 msgstr ""
 
-#: src/Services/ClientService.php:2475
+#: src/Services/ClientService.php:2477
 msgid "A valid payer and the member’s email are required."
 msgstr ""
 
-#: src/Services/ClientService.php:2491
+#: src/Services/ClientService.php:2493
 msgid "A household member cannot manage other members."
 msgstr ""
 
-#: src/Services/ClientService.php:2501
+#: src/Services/ClientService.php:2503
 msgid "No account exists for that email yet. Send them an invitation instead — they can create an account and join your household from the link in the email."
 msgstr ""
 
-#: src/Services/ClientService.php:2510
+#: src/Services/ClientService.php:2512
 msgid "That account could not be linked. Please try again."
 msgstr ""
 
-#: src/Services/ClientService.php:2538
+#: src/Services/ClientService.php:2540
 msgid "You cannot add yourself as a household member."
 msgstr ""
 
-#: src/Services/ClientService.php:2555
-#: src/Services/ClientService.php:3530
+#: src/Services/ClientService.php:2557
+#: src/Services/ClientService.php:3532
 msgid "That person already belongs to another household."
 msgstr ""
 
-#: src/Services/ClientService.php:2569
+#: src/Services/ClientService.php:2571
 msgid "That person manages their own household and cannot be linked as a member."
 msgstr ""
 
-#: src/Services/ClientService.php:2608
+#: src/Services/ClientService.php:2610
 msgid "Linking the member failed. Please try again."
 msgstr ""
 
-#: src/Services/ClientService.php:2697
+#: src/Services/ClientService.php:2699
 msgid "this person"
 msgstr ""
 
 #. translators: 1: household member's name, 2: the studio with its determiner (e.g. "the studio")
-#: src/Services/ClientService.php:2701
+#: src/Services/ClientService.php:2703
 #, php-format
 msgid "Add %1$s's birthday so you can book and pay for them. Ask %2$s to add it: %1$s has their own login, so only %2$s can change their details."
 msgstr ""
 
-#: src/Services/ClientService.php:2769
-#: src/Services/ClientService.php:2839
-#: src/Services/ClientService.php:2858
-#: src/Services/ClientService.php:2976
-#: src/Services/ClientService.php:3121
-#: src/Services/ClientService.php:3187
-#: src/Services/ClientService.php:3301
+#: src/Services/ClientService.php:2771
+#: src/Services/ClientService.php:2841
+#: src/Services/ClientService.php:2860
+#: src/Services/ClientService.php:2978
+#: src/Services/ClientService.php:3123
+#: src/Services/ClientService.php:3189
+#: src/Services/ClientService.php:3303
 msgid "That person is not a member of this household."
 msgstr ""
 
-#: src/Services/ClientService.php:2797
+#: src/Services/ClientService.php:2799
 msgid "Removing the member failed. Please try again."
 msgstr ""
 
-#: src/Services/ClientService.php:2866
+#: src/Services/ClientService.php:2868
 msgid "Only a household member with their own login can manage others. Invite them to create an account first."
 msgstr ""
 
-#: src/Services/ClientService.php:2881
+#: src/Services/ClientService.php:2883
 msgid "This person is set up as someone the household books for. Turn that off first if they should manage others instead."
 msgstr ""
 
-#: src/Services/ClientService.php:2896
-#: src/Services/ClientService.php:3035
-#: src/Services/ClientService.php:3136
+#: src/Services/ClientService.php:2898
+#: src/Services/ClientService.php:3037
+#: src/Services/ClientService.php:3138
 msgid "That change could not be saved. Please try again."
 msgstr ""
 
 #. translators: %s: the studio with its determiner (e.g. "the studio"), or its name alone when the studio is a name (e.g. "Alana")
-#: src/Services/ClientService.php:2987
+#: src/Services/ClientService.php:2989
 #, php-format
 msgid "Only this person or %s can change who books for them."
 msgstr ""
 
-#: src/Services/ClientService.php:3003
+#: src/Services/ClientService.php:3005
 msgid "You need to be part of a household before someone can book for you."
 msgstr ""
 
-#: src/Services/ClientService.php:3011
+#: src/Services/ClientService.php:3013
 msgid "This person has no login of their own, so the household already books for them."
 msgstr ""
 
-#: src/Services/ClientService.php:3020
+#: src/Services/ClientService.php:3022
 msgid "This person manages others in the household. Remove that first if the household should book for them instead."
 msgstr ""
 
-#: src/Services/ClientService.php:3179
-#: src/Services/ClientService.php:3333
+#: src/Services/ClientService.php:3181
+#: src/Services/ClientService.php:3335
 msgid "A name is required."
 msgstr ""
 
-#: src/Services/ClientService.php:3197
+#: src/Services/ClientService.php:3199
 msgid "This member has their own account and manages their own name."
 msgstr ""
 
-#: src/Services/ClientService.php:3214
+#: src/Services/ClientService.php:3216
 msgid "Renaming the member failed. Please try again."
 msgstr ""
 
-#: src/Services/ClientService.php:3311
+#: src/Services/ClientService.php:3313
 msgid "This member has their own account and manages their own details."
 msgstr ""
 
-#: src/Services/ClientService.php:3351
+#: src/Services/ClientService.php:3353
 msgid "Please enter the date of birth as YYYY-MM-DD."
 msgstr ""
 
-#: src/Services/ClientService.php:3360
+#: src/Services/ClientService.php:3362
 msgid "That date is in the future — please check it."
 msgstr ""
 
-#: src/Services/ClientService.php:3385
+#: src/Services/ClientService.php:3387
 msgid "No details were supplied to change."
 msgstr ""
 
-#: src/Services/ClientService.php:3403
+#: src/Services/ClientService.php:3405
 msgid "Saving those details failed. Please try again."
 msgstr ""
 
-#: src/Services/ClientService.php:3476
+#: src/Services/ClientService.php:3478
 msgid "A valid payer and the adult’s email are required."
 msgstr ""
 
-#: src/Services/ClientService.php:3493
+#: src/Services/ClientService.php:3495
 msgid "A household member cannot invite other members."
 msgstr ""
 
-#: src/Services/ClientService.php:3501
-#: src/Services/ClientService.php:3515
+#: src/Services/ClientService.php:3503
+#: src/Services/ClientService.php:3517
 msgid "You cannot invite yourself to your own household."
 msgstr ""
 
-#: src/Services/ClientService.php:3523
+#: src/Services/ClientService.php:3525
 msgid "That person is already a member of your household."
 msgstr ""
 
-#: src/Services/ClientService.php:3542
+#: src/Services/ClientService.php:3544
 msgid "That person manages their own household and cannot be invited as a member."
 msgstr ""
 
-#: src/Services/ClientService.php:3582
+#: src/Services/ClientService.php:3584
 msgid "The invitation could not be created. Please try again."
 msgstr ""
 
-#: src/Services/ClientService.php:3761
-#: src/Services/ClientService.php:3792
+#: src/Services/ClientService.php:3763
+#: src/Services/ClientService.php:3794
 msgid "That invitation could not be found."
 msgstr ""
 
-#: src/Services/ClientService.php:3768
+#: src/Services/ClientService.php:3770
 msgid "That invitation can no longer be cancelled."
 msgstr ""
 
-#: src/Services/ClientService.php:3799
+#: src/Services/ClientService.php:3801
 msgid "That invitation is no longer active. Send a new one instead."
 msgstr ""
 
@@ -26829,7 +26837,29 @@ msgstr ""
 msgid "Marked late cancel — nothing was refunded."
 msgstr ""
 
-#: src/Services/MemberEmailBridge.php:74
+#. translators: %s: list of memberships, e.g. "Monthly Unlimited (Sam)"
+#: src/Services/MemberDeletionGuard.php:126
+#, php-format
+msgid "Still paying for %s through Stripe. Cancel it in Stripe first — deleting the account would not stop the charges."
+msgstr ""
+
+#. translators: %s: amount of studio credit
+#: src/Services/MemberDeletionGuard.php:140
+#, php-format
+msgid "Has %s of studio credit. It stays on their client record, but nobody can sign in to use it."
+msgstr ""
+
+#: src/Services/MemberDeletionGuard.php:313
+msgid "A membership"
+msgstr ""
+
+#. translators: 1: membership title, 2: household member's name
+#: src/Services/MemberDeletionGuard.php:320
+#, php-format
+msgid "%1$s (%2$s)"
+msgstr ""
+
+#: src/Services/MemberEmailBridge.php:75
 msgid "Another client already uses that email address."
 msgstr ""
 
@@ -28207,12 +28237,12 @@ msgid "How the class runs — Group Class, Workshop, Private Session, Open Studi
 msgstr ""
 
 #. translators: %s: package title
-#: src/Upgrader.php:3642
+#: src/Upgrader.php:3664
 #, php-format
 msgid "Backfilled: %s"
 msgstr ""
 
-#: src/Upgrader.php:3660
+#: src/Upgrader.php:3682
 msgid "Backfilled cancellation"
 msgstr ""
 

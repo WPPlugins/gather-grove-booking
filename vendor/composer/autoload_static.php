@@ -481,6 +481,7 @@ class ComposerStaticInitd9bf211f75ff5f9551424b5f78bae3db
         'GatherGrove\\Booking\\Services\\LowSignups' => __DIR__ . '/../..' . '/src/Services/LowSignups.php',
         'GatherGrove\\Booking\\Services\\ManageLink' => __DIR__ . '/../..' . '/src/Services/ManageLink.php',
         'GatherGrove\\Booking\\Services\\MarketingConsent' => __DIR__ . '/../..' . '/src/Services/MarketingConsent.php',
+        'GatherGrove\\Booking\\Services\\MemberDeletionGuard' => __DIR__ . '/../..' . '/src/Services/MemberDeletionGuard.php',
         'GatherGrove\\Booking\\Services\\MemberEmailBridge' => __DIR__ . '/../..' . '/src/Services/MemberEmailBridge.php',
         'GatherGrove\\Booking\\Services\\MemberEmailChanged' => __DIR__ . '/../..' . '/src/Services/MemberEmailChanged.php',
         'GatherGrove\\Booking\\Services\\MemberMergeFootprint' => __DIR__ . '/../..' . '/src/Services/MemberMergeFootprint.php',

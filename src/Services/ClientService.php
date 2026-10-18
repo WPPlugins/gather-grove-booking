@@ -140,13 +140,15 @@ final class ClientService {
 			return 0;
 		}
 
-		// Reclaim an orphan row left behind when the previous WP user was
-		// deleted (Plugin::boot_user_deletion_cleanup nulls gg_clients.user_id
-		// on `deleted_user`). Matching by email preserves the client's
-		// booking / transaction history instead of creating a duplicate.
+		// Reclaim an orphan row with this email — a guest's, or one left
+		// unlinked before 1.252.0 — so their booking / transaction history
+		// follows them instead of a duplicate being made. NOT a deleted
+		// member's sealed row (member_deleted_at, rule 216): a new sign-up
+		// with that address may be someone else, and silently inheriting the
+		// old notes, credit and household is audit ID-8. It starts fresh.
 		$orphan_id = $wpdb->get_var(
 			$wpdb->prepare(
-				"SELECT id FROM %i WHERE user_id IS NULL AND email = %s LIMIT 1",
+				"SELECT id FROM %i WHERE user_id IS NULL AND member_deleted_at IS NULL AND email = %s LIMIT 1",
 				DbTables::clients(),
 				$user->user_email
 			)

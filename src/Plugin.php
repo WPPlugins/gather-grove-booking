@@ -437,6 +437,10 @@ final class Plugin {
 		// member's own booking/waitlist rows, pending invites and course
 		// claims, promo redemptions recorded by the old address.
 		\GatherGrove\Booking\Services\MemberEmailChanged::register();
+		// Core 0.82.0 member deletion (rule 216): what deleting a member
+		// would end, their consent refusals kept on the client row, and the
+		// row sealed so a re-signup with the same email starts fresh.
+		\GatherGrove\Booking\Services\MemberDeletionGuard::register();
 		// Rule 197 — answers the suite's member-merge footprint contract.
 		$this->get( \GatherGrove\Booking\Services\MemberMergeFootprint::class )->register_hooks();
 

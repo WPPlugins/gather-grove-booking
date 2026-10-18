@@ -1009,6 +1009,18 @@ final class Upgrader {
 			}
 		}
 
+		// Member deletion (1.252.0, rule 216): a client row whose member was
+		// deleted is sealed — `member_deleted_at` set — so a later sign-up
+		// with the same email starts a fresh row instead of silently
+		// inheriting the old notes, credit and household (audit ID-8).
+		// Nothing to backfill: rows orphaned before this release can't be
+		// told apart from guest rows, and keep today's behaviour.
+		if ( ! get_option( 'gather_grove_migration_client_member_deleted_v1' ) ) {
+			if ( self::add_client_member_deleted_column() ) {
+				update_option( 'gather_grove_migration_client_member_deleted_v1', '1' );
+			}
+		}
+
 		// Role definitions (rule 169): Studio Director + the catalog / waiver
 		// caps on administrator, gg_admin and gg_studio_director. Keyed on
 		// Capabilities::ROLES_VERSION, so a role change reaches sites that
@@ -1854,6 +1866,16 @@ final class Upgrader {
 		return self::apply_column_migration( DbTables::clients(), [
 			'household_billed_separately' => 'TINYINT(1) NULL DEFAULT NULL',
 		], 'Household billed separately' );
+	}
+
+	/**
+	 * Adds `member_deleted_at` to gg_clients (1.252.0, rule 216): when the
+	 * member's WordPress account was deleted. NULL on every existing row.
+	 */
+	private static function add_client_member_deleted_column(): bool {
+		return self::apply_column_migration( DbTables::clients(), [
+			'member_deleted_at' => 'DATETIME NULL DEFAULT NULL',
+		], 'Client member_deleted_at' );
 	}
 
 	/**

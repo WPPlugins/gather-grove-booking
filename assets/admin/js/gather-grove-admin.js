@@ -3983,9 +3983,43 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 	var nameEl     = document.getElementById( 'gg-booking-delete-client-name' );
 	var confirmBtn = document.getElementById( 'gg-booking-delete-client-confirm' );
 	var dismissBtn = document.getElementById( 'gg-booking-delete-client-dismiss' );
+	var warnBox    = document.getElementById( 'gg-booking-delete-client-warnings' );
 
 	if ( ! modal ) {
 		return;
+	}
+
+	// Core's "before you delete" check (rule 216): the first click may come
+	// back with warnings (a live membership the deletion cancels). They are
+	// shown here and the second click confirms.
+	var confirmed    = false;
+	var defaultLabel = confirmBtn ? confirmBtn.textContent : '';
+
+	function resetWarnings() {
+		confirmed = false;
+		if ( warnBox ) {
+			warnBox.innerHTML     = '';
+			warnBox.style.display = 'none';
+		}
+		if ( confirmBtn ) { confirmBtn.textContent = defaultLabel; }
+	}
+
+	function showWarnings( lead, warnings ) {
+		if ( ! warnBox ) { return; }
+		warnBox.innerHTML = '';
+		var p = document.createElement( 'p' );
+		p.textContent = lead;
+		warnBox.appendChild( p );
+		var ul = document.createElement( 'ul' );
+		ul.style.listStyle  = 'disc';
+		ul.style.marginLeft = '20px';
+		( warnings || [] ).forEach( function ( w ) {
+			var li = document.createElement( 'li' );
+			li.textContent = w;
+			ul.appendChild( li );
+		} );
+		warnBox.appendChild( ul );
+		warnBox.style.display = 'block';
 	}
 
 	// Local helpers — IIFE scope isolation requires duplication from the main IIFE.
@@ -4022,6 +4056,7 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 		modal.style.display = 'none';
 		currentUserId = 0;
 		currentNonce  = '';
+		resetWarnings();
 	}
 
 	// Delegated — handles dynamically inserted rows if table ever refreshes.
@@ -4057,10 +4092,19 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 			setButtonState( confirmBtn, true, originalText );
 
 			ajaxPost( 'gather_grove_admin_delete_client', {
-				nonce:   currentNonce,
-				user_id: currentUserId,
+				nonce:     currentNonce,
+				user_id:   currentUserId,
+				confirmed: confirmed ? 1 : 0,
 			} ).then( function ( response ) {
 				setButtonState( confirmBtn, false, originalText );
+
+				if ( ! response.success && response.data && response.data.needs_confirm ) {
+					showWarnings( response.data.message, response.data.warnings );
+					confirmed = true;
+					confirmBtn.textContent = confirmBtn.dataset.confirmLabel || originalText;
+					return;
+				}
+
 				closeModal();
 
 				if ( response.success ) {

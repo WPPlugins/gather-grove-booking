@@ -293,6 +293,17 @@ if ( function_exists( 'add_action' ) ) {
 	\GatherGrove\Core\Identity\EmailChange::register_hooks();
 
 	/*
+	 * Member deletion (0.82.0, member lifecycle spec §3.2): turns WordPress's
+	 * delete_user / wpmu_delete_user / deleted_user into
+	 * `gather_grove/member/deleting` (the account still readable) and
+	 * `gather_grove/member/deleted` (with a snapshot), and prints every
+	 * plugin's "before you delete" message on wp-admin's
+	 * delete-confirmation screen. Wired from the winning copy only, so each
+	 * deletion fires once however many plugins vendor core.
+	 */
+	\GatherGrove\Core\Identity\MemberDeletion::register_hooks();
+
+	/*
 	 * Interactive widgets (0.72.0, courses-interactive spec Part 1): the
 	 * registry plugins fill on `gather_grove/interactive/register`, the
 	 * `[gather_grove_interactive]` shortcode, the per-member progress route

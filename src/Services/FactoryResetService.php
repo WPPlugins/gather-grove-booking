@@ -388,7 +388,9 @@ final class FactoryResetService {
 		// Reassigns any authored content to the acting admin so deletion
 		// never destroys posts/comments outside the plugin.
 		if ( $delete_plugin_users ) {
-			$manifest['users_deleted'] = self::delete_plugin_users();
+			// Booking's tables are gone by now: its member-deletion
+			// subscribers (rule 216) must not run against them.
+			$manifest['users_deleted'] = MemberDeletionGuard::quietly( static fn(): int => self::delete_plugin_users() );
 		}
 
 		// 9. Roles + caps -------------------------------------------------

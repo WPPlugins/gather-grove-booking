@@ -4,7 +4,7 @@ Tags: class booking, yoga, studio, appointments, elementor
 Requires at least: 6.9
 Tested up to: 7.1
 Requires PHP: 8.2
-Stable tag: 1.251.0
+Stable tag: 1.252.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -145,6 +145,11 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 6. Settings — currency, timezone, formats and page URLs, plus the Booking, Notifications, Brand, Email, Payments and Integrations tabs.
 
 == Changelog ==
+
+= 1.252.0 =
+* New: before you delete a client, Booking tells you what deleting will end, such as a membership that is still charging or studio credit on their record. WordPress's own delete screen shows the same list.
+* Fixed: a deleted client's choice not to get marketing email or texts now stays on their client record.
+* Fixed: when someone signs up with the email of a client you deleted, they get a new client record. Before, they silently took over the old one, with its notes, credit and household.
 
 = 1.251.0 =
 * Fixed: a gift card refunded in Stripe now loses its value. A full refund voids an unredeemed card and a partial refund lowers its balance. If the card was already added to someone's studio credit, Booking takes back the credit they still have, never below zero, and tells you if they had already spent some of it.
@@ -346,16 +351,6 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 * Fix: a client who buys a class pack while booking keeps the pack even when the class can't be booked (it used to be refunded and cancelled automatically). They see that the pack is ready and why the class wasn't booked.
 * Fix: a client who is already booked into a class is told so before paying for a pack-and-booking, and nothing is charged.
 * Fix: paying for a pack-and-class with studio credit left the credit's owner off the purchase record.
-
-= 1.218.0 =
-* New: promo codes work on courses and series. Enter one in the course's "Gift card or promo code" box to see the discount and the new total before paying.
-* New: "Courses & series" under a promo code's Applies To. Codes set to Everything already work on courses; codes with their own list need it ticked.
-* Fix: a promo code entered on a course used to be turned away, and the full price was charged.
-
-= 1.217.1 =
-* Changed: the WordPress Dashboard widget's styles now apply only inside the widget, and the app install prompt, push button and offline page load their scripts and styles the standard WordPress way.
-
-= 1.217.0 =
 
 Older releases are listed in changelog.txt, included with the plugin and viewable at https://plugins.svn.wordpress.org/gather-grove-booking/trunk/changelog.txt
 

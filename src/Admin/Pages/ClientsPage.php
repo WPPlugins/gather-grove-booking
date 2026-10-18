@@ -31,6 +31,7 @@ use GatherGrove\Booking\Services\SessionCreditService;
 use GatherGrove\Booking\Utilities\BookingAmountDisplay;
 use GatherGrove\Booking\Utilities\CurrencyHelper;
 use GatherGrove\Booking\Utilities\DateTimeHelper;
+use GatherGrove\Core\Identity\MemberDeletion;
 
 // =============================================================================
 // Page class
@@ -797,9 +798,11 @@ final class ClientsPage {
 	 * state UserSyncService leaves on any user deletion) and keeps it, so
 	 * bookings, packages, transactions, waivers and household links all still
 	 * point at a row with the person's name and email (rules 11, 35 — rule
-	 * 204). Then deletes the WP user when it exists only for the plugin.
-	 * Refused while a membership or payment plan still bills the card: the
-	 * subscription would keep charging an account nobody can sign in to.
+	 * 204). Then deletes the WP user when it exists only for the plugin,
+	 * after core's "before you delete" check (rule 216): a hard stop refuses,
+	 * a warning (a live membership that the deletion cancels) needs a second
+	 * click (`confirmed`). When the account is kept, a membership still
+	 * billing the card refuses instead — no deletion would cancel it.
 	 * Administrators cannot be deleted through this endpoint.
 	 */
 	public function ajax_delete_client(): void {
@@ -858,41 +861,29 @@ final class ClientsPage {
 		// deleted.
 		$delete_account = \GatherGrove\Booking\Services\PluginAccounts::is_plugin_managed( $user );
 
-		// A membership or payment plan still billing through Stripe blocks the
-		// delete — staff cancel it first (Memberships tab). One cancelled at
-		// period end (cancelled_at set) no longer renews, so it doesn't block.
-		$still_billing = (int) $wpdb->get_var(
-			$wpdb->prepare(
-				"SELECT COUNT(*) FROM %i
-				 WHERE client_id = %d
-				   AND stripe_subscription_id IS NOT NULL AND stripe_subscription_id <> ''
-				   AND status IN ( 'active', 'pending', 'past_due', 'exhausted', 'paused' )
-				   AND cancelled_at IS NULL",
-				DbTables::client_packages(),
-				$client_row_id
-			)
-		);
-		if ( $still_billing > 0 ) {
-			wp_send_json_error(
-				[ 'message' => esc_html__( 'This client has a membership or payment plan that is still charging their card. Cancel it on their Memberships tab first, then delete the client.', 'gather-grove-booking' ) ],
-				409
-			);
-		}
-
-		// Keep the client row (rule 11) and unlink it from the account. Every
-		// table keys on gg_clients.id (rule 35), so history stays attached to
-		// the person's name and email. Before 1.247.1 this nulled bookings
-		// WHERE client_id = <WP user id> — another client's bookings — and
-		// then deleted the row.
-		$wpdb->update(
-			DbTables::clients(),
-			[ 'user_id' => null ],
-			[ 'id' => $client_row_id ],
-			[ '%d' ],
-			[ '%d' ]
-		);
-
 		if ( ! $delete_account ) {
+			// The login stays, so no deletion event will cancel anything: a
+			// membership or payment plan still billing through Stripe must be
+			// cancelled first (Memberships tab), or it would keep charging an
+			// account that no longer has a client record.
+			if ( [] !== \GatherGrove\Booking\Services\MemberDeletionGuard::billing_rows( $client_row_id ) ) {
+				wp_send_json_error(
+					[ 'message' => esc_html__( 'This client has a membership or payment plan that is still charging their card. Cancel it on their Memberships tab first, then delete the client.', 'gather-grove-booking' ) ],
+					409
+				);
+			}
+
+			// Keep the client row (rule 11) and unlink it from the account.
+			// Every table keys on gg_clients.id (rule 35), so history stays
+			// attached to the person's name and email.
+			$wpdb->update(
+				DbTables::clients(),
+				[ 'user_id' => null ],
+				[ 'id' => $client_row_id ],
+				[ '%d' ],
+				[ '%d' ]
+			);
+
 			\GatherGrove\Booking\Utilities\Logger::info( 'Client record removed by admin; WordPress account kept (holds non-plugin roles)', [
 				'user_id'    => $user_id,
 				'removed_by' => get_current_user_id(),
@@ -903,12 +894,42 @@ final class ClientsPage {
 			] );
 		}
 
-		if ( ! function_exists( 'wp_delete_user' ) ) {
-			require_once ABSPATH . 'wp-admin/includes/user.php';
+		// Before you delete (core 0.82.0, rule 216): every plugin says what
+		// deleting this member ends. A hard stop refuses; a warning — a live
+		// membership that will be cancelled, studio credit — is shown in the
+		// modal and the person confirms once more.
+		$found = MemberDeletion::blockers( $user_id, [ 'surface' => 'booking.clients' ] );
+		$hard  = MemberDeletion::hard( $found );
+		if ( [] !== $hard ) {
+			wp_send_json_error(
+				[ 'message' => esc_html( implode( ' ', array_column( $hard, 'message' ) ) ) ],
+				409
+			);
 		}
-		// Reassign any authored content to the acting user rather than
-		// destroying it (a client-only account has none; this is a guard).
-		wp_delete_user( $user_id, get_current_user_id() );
+		$confirmed = ! empty( $_POST['confirmed'] );
+		if ( [] !== $found && ! $confirmed ) {
+			wp_send_json_error(
+				[
+					'needs_confirm' => true,
+					'warnings'      => array_map( 'esc_html', array_column( $found, 'message' ) ),
+					'message'       => esc_html__( 'Deleting this client also does the following. Delete anyway?', 'gather-grove-booking' ),
+				],
+				409
+			);
+		}
+
+		// The account goes; core's member/deleting runs first (memberships
+		// cancelled, consent refusals copied), then member/deleted seals the
+		// client row (unlinked, member_deleted_at) — rules 11, 35, 216: every
+		// booking, payment and household link stays on the person's name.
+		// Before 1.247.1 this nulled bookings WHERE client_id = <WP user id>
+		// — another client's bookings — and then deleted the row. Authored
+		// content is reassigned to the acting user (a client-only account has
+		// none; this is a guard).
+		MemberDeletion::delete( $user_id, [
+			'reason'      => MemberDeletion::REASON_ADMIN_DELETE,
+			'reassign_to' => get_current_user_id(),
+		] );
 
 		\GatherGrove\Booking\Utilities\Logger::info( 'Client deleted by admin', [
 			'deleted_user_id' => $user_id,
@@ -1648,9 +1669,10 @@ final class ClientsPage {
 							);
 							?>
 						</p>
+						<div id="gg-booking-delete-client-warnings" class="notice notice-warning inline" style="display:none;"></div>
 					</div>
 					<div class="gg-booking-admin-modal__footer">
-						<button type="button" class="button gg-booking-button--danger" id="gg-booking-delete-client-confirm"><?php esc_html_e( 'Delete Client', 'gather-grove-booking' ); ?></button>
+						<button type="button" class="button gg-booking-button--danger" id="gg-booking-delete-client-confirm" data-confirm-label="<?php esc_attr_e( 'Delete anyway', 'gather-grove-booking' ); ?>"><?php esc_html_e( 'Delete Client', 'gather-grove-booking' ); ?></button>
 						<button type="button" class="button" id="gg-booking-delete-client-dismiss"><?php esc_html_e( 'Cancel', 'gather-grove-booking' ); ?></button>
 					</div>
 				</div>

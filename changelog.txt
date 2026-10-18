@@ -2,6 +2,16 @@
 
 Gather Grove Booking: releases older than those listed in readme.txt.
 
+= 1.218.0 =
+* New: promo codes work on courses and series. Enter one in the course's "Gift card or promo code" box to see the discount and the new total before paying.
+* New: "Courses & series" under a promo code's Applies To. Codes set to Everything already work on courses; codes with their own list need it ticked.
+* Fix: a promo code entered on a course used to be turned away, and the full price was charged.
+
+= 1.217.1 =
+* Changed: the WordPress Dashboard widget's styles now apply only inside the widget, and the app install prompt, push button and offline page load their scripts and styles the standard WordPress way.
+
+= 1.217.0 =
+
 = 1.216.0 =
 * New: minimum notice and a booking window (days ahead, open days only, or between two dates) for each appointment service.
 * New: more than one length per service, each with its own price.
