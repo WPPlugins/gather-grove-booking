@@ -384,9 +384,27 @@ final class TransactionService {
 	];
 
 	/**
+	 * Chargebacks (access & money spec §3.5, rule 214). SIGNED rows that
+	 * every revenue figure adds as they are — unlike REVENUE_TYPES, which
+	 * count positive rows only:
+	 *
+	 *   `dispute`      − the disputed amount when Stripe withdraws it,
+	 *                  + the same amount when Stripe reinstates it (won).
+	 *   `dispute_fee`  − Stripe's dispute fee, + the fee if Stripe returns it.
+	 *
+	 * The paid row a dispute is against keeps its status (`completed`): the
+	 * negative `dispute` row is what takes the money off, so revenue drops
+	 * once, in the month the money left, and matches the Stripe payout (§9
+	 * Q6: the fee is its own line). A lost dispute writes nothing more
+	 * (Services\Disputes; RefundRecorder's `money_on_ledger`).
+	 */
+	public const DISPUTE_TYPES = [ 'dispute', 'dispute_fee' ];
+
+	/**
 	 * Calculates total revenue for a date range.
 	 *
-	 * Only counts completed revenue-generating transaction types with positive amounts.
+	 * Counts completed revenue-generating transaction types with positive
+	 * amounts, net of chargebacks (DISPUTE_TYPES, signed).
 	 *
 	 * @param string $start UTC start datetime.
 	 * @param string $end   UTC end datetime.
@@ -405,12 +423,12 @@ final class TransactionService {
 			$wpdb->prepare(
 				"SELECT COALESCE( SUM( amount ), 0 )
 				 FROM %i
-				 WHERE FIND_IN_SET( type, %s )
+				 WHERE ( ( FIND_IN_SET( type, %s ) AND amount > 0 ) OR FIND_IN_SET( type, %s ) )
 				 AND status = 'completed'
-				 AND amount > 0
 				 AND created_at BETWEEN %s AND %s AND ( %d = 1 OR is_demo = 0 )",
 				DbTables::transactions(),
 				implode( ',', self::REVENUE_TYPES ),
+				implode( ',', self::DISPUTE_TYPES ),
 				$start,
 				$end,
 				DemoFilter::flag()
@@ -572,6 +590,8 @@ final class TransactionService {
 			'late_fee'           => __( 'Late fees', 'gather-grove-booking' ),
 			'cancellation'       => __( 'Cancellations', 'gather-grove-booking' ),
 			'refund'             => __( 'Refunds', 'gather-grove-booking' ),
+			'dispute'            => __( 'Chargebacks', 'gather-grove-booking' ),
+			'dispute_fee'        => __( 'Chargeback fees', 'gather-grove-booking' ),
 			'enrollment_refund'  => __( 'Course enrollment refunds', 'gather-grove-booking' ),
 			'promo_discount'     => __( 'Promo discounts', 'gather-grove-booking' ),
 			'free'               => __( 'Free / comp', 'gather-grove-booking' ),

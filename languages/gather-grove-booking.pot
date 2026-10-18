@@ -2,22 +2,22 @@
 # This file is distributed under the GPL-2.0-or-later.
 msgid ""
 msgstr ""
-"Project-Id-Version: Gather Grove Booking 1.249.0\n"
+"Project-Id-Version: Gather Grove Booking 1.250.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/gather-grove-booking\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"POT-Creation-Date: 2026-10-18T15:11:16+00:00\n"
+"POT-Creation-Date: 2026-10-18T16:18:06+00:00\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "X-Generator: WP-CLI 2.12.0\n"
 "X-Domain: gather-grove-booking\n"
 
 #. Plugin Name of the plugin
 #: gather-grove-booking.php
-#: src/Admin/Admin.php:331
-#: src/Admin/Admin.php:332
+#: src/Admin/Admin.php:334
+#: src/Admin/Admin.php:335
 #: src/Admin/Notices/ElementorRequiredNotice.php:87
 #: src/Admin/Notices/ElementorRequiredNotice.php:114
 #: src/Elementor/ElementorManager.php:268
@@ -46,13 +46,13 @@ msgstr ""
 msgid "https://gathergrove.io"
 msgstr ""
 
-#: src/Admin/Admin.php:353
-#: src/Admin/Admin.php:354
+#: src/Admin/Admin.php:356
+#: src/Admin/Admin.php:357
 msgid "Dashboard"
 msgstr ""
 
-#: src/Admin/Admin.php:365
-#: src/Admin/Admin.php:366
+#: src/Admin/Admin.php:368
+#: src/Admin/Admin.php:369
 #: src/Admin/Pages/ClosuresPage.php:210
 #: src/Admin/Pages/ClosuresPage.php:867
 #: src/Admin/Pages/FactoryResetPage.php:76
@@ -65,15 +65,15 @@ msgstr ""
 msgid "Sessions"
 msgstr ""
 
-#: src/Admin/Admin.php:379
-#: src/Admin/Admin.php:380
+#: src/Admin/Admin.php:382
+#: src/Admin/Admin.php:383
 #: src/Admin/Pages/ClosuresPage.php:184
 msgid "Closures & Bulk Cancels"
 msgstr ""
 
 #. translators: %d: sessions unticked
-#: src/Admin/Admin.php:389
-#: src/Admin/Admin.php:390
+#: src/Admin/Admin.php:392
+#: src/Admin/Admin.php:393
 #: src/Admin/BookingModule.php:89
 #: src/Admin/BookingModule.php:121
 #: src/Admin/BookingModule.php:162
@@ -91,23 +91,23 @@ msgstr ""
 msgid "Bookings"
 msgstr ""
 
-#: src/Admin/Admin.php:406
-#: src/Admin/Admin.php:407
+#: src/Admin/Admin.php:409
+#: src/Admin/Admin.php:410
 #: src/Admin/Pages/AttendancePage.php:264
 #: src/Admin/Pages/AttendancePage.php:316
 #: src/Admin/Pages/BookingsPage.php:2011
 msgid "Attendance"
 msgstr ""
 
-#: src/Admin/Admin.php:416
-#: src/Admin/Admin.php:417
+#: src/Admin/Admin.php:419
+#: src/Admin/Admin.php:420
 #: src/Admin/Pages/ClientsPage.php:1133
 #: src/Admin/Pages/FactoryResetPage.php:74
 msgid "Clients"
 msgstr ""
 
-#: src/Admin/Admin.php:458
-#: src/Admin/Admin.php:459
+#: src/Admin/Admin.php:461
+#: src/Admin/Admin.php:462
 #: src/Admin/Pages/ClientsPage.php:1241
 #: src/Admin/Pages/ClientsPage.php:1775
 #: src/Admin/Pages/ClientsPage.php:2535
@@ -115,22 +115,22 @@ msgstr ""
 msgid "Packages"
 msgstr ""
 
-#: src/Admin/Admin.php:478
-#: src/Admin/Admin.php:479
+#: src/Admin/Admin.php:481
+#: src/Admin/Admin.php:482
 #: src/Admin/Pages/FactoryResetPage.php:88
 #: src/Admin/StarterPageImporter.php:1034
 #: src/PostTypes/LocationPostType.php:74
 msgid "Locations"
 msgstr ""
 
-#: src/Admin/Admin.php:491
-#: src/Admin/Admin.php:492
+#: src/Admin/Admin.php:494
+#: src/Admin/Admin.php:495
 #: src/PostTypes/RoomPostType.php:83
 msgid "Rooms"
 msgstr ""
 
-#: src/Admin/Admin.php:501
-#: src/Admin/Admin.php:502
+#: src/Admin/Admin.php:504
+#: src/Admin/Admin.php:505
 #: src/Admin/Notices/OnboardingNotice.php:301
 #: src/Admin/Pages/FactoryResetPage.php:91
 #: src/Admin/Settings/GeneralSettings.php:465
@@ -140,15 +140,15 @@ msgstr ""
 msgid "Waivers"
 msgstr ""
 
-#: src/Admin/Admin.php:517
-#: src/Admin/Admin.php:518
+#: src/Admin/Admin.php:520
+#: src/Admin/Admin.php:521
 #: src/Admin/Pages/WaiversPage.php:150
 #: src/Admin/Pages/WaiversPage.php:820
 msgid "Waiver Compliance"
 msgstr ""
 
-#: src/Admin/Admin.php:529
-#: src/Admin/Admin.php:530
+#: src/Admin/Admin.php:532
+#: src/Admin/Admin.php:533
 #: src/Admin/Pages/ClientsPage.php:1778
 #: src/Admin/Pages/ClientsPage.php:3810
 #: src/Admin/Pages/FactoryResetPage.php:90
@@ -159,42 +159,42 @@ msgstr ""
 msgid "Invoices"
 msgstr ""
 
-#: src/Admin/Admin.php:539
-#: src/Admin/Admin.php:540
+#: src/Admin/Admin.php:542
+#: src/Admin/Admin.php:543
 #: src/Admin/Pages/PromoCodesPage.php:94
 #: src/Admin/Pages/PromoCodesPage.php:112
 msgid "Promo Codes"
 msgstr ""
 
-#: src/Admin/Admin.php:566
-#: src/Admin/Admin.php:567
+#: src/Admin/Admin.php:569
+#: src/Admin/Admin.php:570
 #: src/Admin/Pages/ReportsPage.php:117
 msgid "Reports"
 msgstr ""
 
-#: src/Admin/Admin.php:579
+#: src/Admin/Admin.php:582
 msgid "Gather Grove Booking Settings"
 msgstr ""
 
-#: src/Admin/Admin.php:580
+#: src/Admin/Admin.php:583
 #: src/Admin/MetaBoxes/LocationMetaBox.php:153
 msgid "Settings"
 msgstr ""
 
-#: src/Admin/Admin.php:594
-#: src/Admin/Admin.php:595
+#: src/Admin/Admin.php:597
+#: src/Admin/Admin.php:598
 #: src/Admin/Pages/FactoryResetPage.php:55
 #: src/Admin/Settings/GeneralSettings.php:564
 msgid "Factory Reset"
 msgstr ""
 
-#: src/Admin/Admin.php:656
+#: src/Admin/Admin.php:659
 #: src/Admin/Pages/SessionsPage.php:1060
 msgid "Message Participants"
 msgstr ""
 
-#: src/Admin/Admin.php:657
-#: src/Admin/Admin.php:727
+#: src/Admin/Admin.php:660
+#: src/Admin/Admin.php:730
 #: src/Admin/MetaBoxes/ClassMetaBox.php:1049
 #: src/Admin/MetaBoxes/ClassMetaBox.php:1080
 #: src/Admin/MetaBoxes/ServiceMetaBox.php:577
@@ -213,33 +213,33 @@ msgstr ""
 msgid "Close"
 msgstr ""
 
-#: src/Admin/Admin.php:667
+#: src/Admin/Admin.php:670
 #: src/Admin/Settings/EmailSettings.php:1276
 #: src/Elementor/Widgets/InstructorDashboardWidget.php:2775
 #: src/Integrations/Messages/BookingMessages.php:182
 msgid "Subject"
 msgstr ""
 
-#: src/Admin/Admin.php:675
+#: src/Admin/Admin.php:678
 #: src/Elementor/Widgets/InstructorDashboardWidget.php:2779
 #: src/Integrations/Messages/BookingMessages.php:184
 msgid "Message"
 msgstr ""
 
-#: src/Admin/Admin.php:682
+#: src/Admin/Admin.php:685
 msgid "Send copy to me"
 msgstr ""
 
-#: src/Admin/Admin.php:686
+#: src/Admin/Admin.php:689
 msgid "Send a copy to my email"
 msgstr ""
 
-#: src/Admin/Admin.php:698
+#: src/Admin/Admin.php:701
 msgid "Send Message"
 msgstr ""
 
-#: src/Admin/Admin.php:701
-#: src/Admin/Admin.php:876
+#: src/Admin/Admin.php:704
+#: src/Admin/Admin.php:879
 #: src/Admin/MetaBoxes/ClassMetaBox.php:1064
 #: src/Admin/MetaBoxes/ServiceMetaBox.php:588
 #: src/Admin/Pages/BookingsPage.php:856
@@ -263,11 +263,11 @@ msgstr ""
 msgid "Cancel"
 msgstr ""
 
-#: src/Admin/Admin.php:726
+#: src/Admin/Admin.php:729
 msgid "Book a Client"
 msgstr ""
 
-#: src/Admin/Admin.php:735
+#: src/Admin/Admin.php:738
 #: src/Admin/Pages/AttendancePage.php:336
 #: src/Admin/Pages/AttendancePage.php:491
 #: src/Admin/Pages/BookingsPage.php:235
@@ -277,23 +277,25 @@ msgstr ""
 #: src/Admin/Pages/InvoicesPage.php:426
 #: src/Admin/Pages/InvoicesPage.php:531
 #: src/Admin/Pages/WaiversPage.php:259
+#: src/Admin/Settings/PaymentSettings.php:415
 #: src/Capabilities.php:395
 #: src/Frontend/InstructorClassesTab.php:233
 #: src/Reports/Sections.php:417
 #: templates/booking-approval-request.php:86
+#: templates/dispute-opened.php:31
 #: templates/instructor-booking-notification.php:105
 msgid "Client"
 msgstr ""
 
-#: src/Admin/Admin.php:736
+#: src/Admin/Admin.php:739
 msgid "Search by name or email…"
 msgstr ""
 
-#: src/Admin/Admin.php:740
+#: src/Admin/Admin.php:743
 msgid "Search clients and household members (dependents included)."
 msgstr ""
 
-#: src/Admin/Admin.php:744
+#: src/Admin/Admin.php:747
 #: src/Admin/Pages/BookingsPage.php:1964
 #: src/Admin/Pages/ClientsPage.php:2021
 #: src/Admin/Pages/ClientsPage.php:2420
@@ -325,13 +327,13 @@ msgstr ""
 msgid "Class"
 msgstr ""
 
-#: src/Admin/Admin.php:746
+#: src/Admin/Admin.php:749
 #: src/Elementor/Widgets/BookNowButtonWidget.php:528
 #: src/Elementor/Widgets/ClassCardWidget.php:943
 msgid "— Select a class —"
 msgstr ""
 
-#: src/Admin/Admin.php:748
+#: src/Admin/Admin.php:751
 #: src/Admin/Pages/ClientsPage.php:2022
 #: src/Admin/Pages/ClientsPage.php:2421
 #: src/Admin/Pages/ClosuresPage.php:837
@@ -341,19 +343,19 @@ msgstr ""
 msgid "Session"
 msgstr ""
 
-#: src/Admin/Admin.php:750
+#: src/Admin/Admin.php:753
 msgid "— Select a session —"
 msgstr ""
 
-#: src/Admin/Admin.php:755
+#: src/Admin/Admin.php:758
 msgid "Show past sessions (last 90 days) — for adding a client to a class that already happened"
 msgstr ""
 
-#: src/Admin/Admin.php:765
+#: src/Admin/Admin.php:768
 msgid "This session already happened. The client will be marked as attended on the roster, and no booking-confirmation email will be sent."
 msgstr ""
 
-#: src/Admin/Admin.php:769
+#: src/Admin/Admin.php:772
 #: src/Admin/Pages/BookingsPage.php:1899
 #: src/Elementor/Widgets/AppointmentBookingWidget.php:2089
 #: src/Elementor/Widgets/AppointmentBookingWidget.php:2905
@@ -362,76 +364,76 @@ msgstr ""
 msgid "Payment Method"
 msgstr ""
 
-#: src/Admin/Admin.php:774
+#: src/Admin/Admin.php:777
 msgid "Use Existing Package"
 msgstr ""
 
-#: src/Admin/Admin.php:776
+#: src/Admin/Admin.php:779
 msgid "— loading —"
 msgstr ""
 
-#: src/Admin/Admin.php:782
+#: src/Admin/Admin.php:785
 msgid "Single Comp (one session, no package)"
 msgstr ""
 
-#: src/Admin/Admin.php:787
+#: src/Admin/Admin.php:790
 msgid "Assign Comp Package"
 msgstr ""
 
-#: src/Admin/Admin.php:789
+#: src/Admin/Admin.php:792
 msgid "— select package —"
 msgstr ""
 
-#: src/Admin/Admin.php:793
+#: src/Admin/Admin.php:796
 msgid "Quantity"
 msgstr ""
 
-#: src/Admin/Admin.php:800
+#: src/Admin/Admin.php:803
 #: src/Admin/Pages/BookingsPage.php:983
 #: src/Services/PayAtDoor.php:193
 msgid "Cash"
 msgstr ""
 
-#: src/Admin/Admin.php:805
+#: src/Admin/Admin.php:808
 #: src/Services/PayAtDoor.php:195
 msgid "Check"
 msgstr ""
 
-#: src/Admin/Admin.php:810
+#: src/Admin/Admin.php:813
 msgid "Mark as Paid (no payment record)"
 msgstr ""
 
-#: src/Admin/Admin.php:815
+#: src/Admin/Admin.php:818
 msgid "Studio Credit Balance (debits the client's balance)"
 msgstr ""
 
-#: src/Admin/Admin.php:820
+#: src/Admin/Admin.php:823
 msgid "Book + Send Invoice (books now, emails a payment link)"
 msgstr ""
 
-#: src/Admin/Admin.php:825
+#: src/Admin/Admin.php:828
 msgid "Comp entire enrollment (whole course)"
 msgstr ""
 
-#: src/Admin/Admin.php:831
+#: src/Admin/Admin.php:834
 msgid "Book + Send Invoice for the whole course (enrolls now, emails one payment link)"
 msgstr ""
 
-#: src/Admin/Admin.php:838
-#: src/Admin/Admin.php:1515
+#: src/Admin/Admin.php:841
+#: src/Admin/Admin.php:1518
 msgid "Amount Paid ($)"
 msgstr ""
 
-#: src/Admin/Admin.php:845
+#: src/Admin/Admin.php:848
 msgid "An invoice will be created in draft status. No booking will be made. You can review and send it from the Invoices page."
 msgstr ""
 
-#: src/Admin/Admin.php:848
+#: src/Admin/Admin.php:851
 #: src/Elementor/Widgets/BookingFormWidget.php:1956
 msgid "Amount ($)"
 msgstr ""
 
-#: src/Admin/Admin.php:853
+#: src/Admin/Admin.php:856
 #: src/Admin/MetaBoxes/ClassMetaBox.php:422
 #: src/Admin/MetaBoxes/LocationMetaBox.php:96
 #: src/Admin/MetaBoxes/RoomMetaBox.php:126
@@ -456,30 +458,30 @@ msgstr ""
 msgid "Description"
 msgstr ""
 
-#: src/Admin/Admin.php:856
+#: src/Admin/Admin.php:859
 msgid "e.g. Drop-in class — May 3rd"
 msgstr ""
 
-#: src/Admin/Admin.php:863
+#: src/Admin/Admin.php:866
 msgid "Send booking confirmation email to client"
 msgstr ""
 
-#: src/Admin/Admin.php:874
-#: src/Admin/Admin.php:1496
+#: src/Admin/Admin.php:877
+#: src/Admin/Admin.php:1499
 msgid "Create Invoice Instead"
 msgstr ""
 
-#: src/Admin/Admin.php:877
-#: src/Admin/Admin.php:1492
+#: src/Admin/Admin.php:880
+#: src/Admin/Admin.php:1495
 #: src/Admin/Pages/BookingsPage.php:138
 #: src/Admin/Pages/SessionsPage.php:1042
 msgid "Book Client"
 msgstr ""
 
-#: src/Admin/Admin.php:932
-#: src/Admin/Admin.php:1568
-#: src/Admin/Admin.php:1609
-#: src/Admin/Admin.php:1615
+#: src/Admin/Admin.php:935
+#: src/Admin/Admin.php:1571
+#: src/Admin/Admin.php:1612
+#: src/Admin/Admin.php:1618
 #: src/Admin/Ajax/AdminAddSeatsAjax.php:124
 #: src/Admin/Ajax/DocumentsAjax.php:26
 #: src/Admin/Ajax/DocumentsAjax.php:69
@@ -490,7 +492,7 @@ msgstr ""
 #: src/Admin/Ajax/ManualBookingAjax.php:278
 #: src/Admin/Ajax/ManualBookingAjax.php:310
 #: src/Admin/Ajax/ManualBookingAjax.php:417
-#: src/Admin/Ajax/StripeSettingsAjax.php:38
+#: src/Admin/Ajax/StripeSettingsAjax.php:81
 #: src/Admin/Pages/AttendancePage.php:598
 #: src/Admin/Pages/AttendancePage.php:802
 #: src/Admin/Pages/AttendancePage.php:956
@@ -512,12 +514,12 @@ msgstr ""
 msgid "Security check failed."
 msgstr ""
 
-#: src/Admin/Admin.php:938
-#: src/Admin/Admin.php:1573
-#: src/Admin/Admin.php:1620
-#: src/Admin/Admin.php:1681
-#: src/Admin/Admin.php:1714
-#: src/Admin/Admin.php:1789
+#: src/Admin/Admin.php:941
+#: src/Admin/Admin.php:1576
+#: src/Admin/Admin.php:1623
+#: src/Admin/Admin.php:1684
+#: src/Admin/Admin.php:1717
+#: src/Admin/Admin.php:1792
 #: src/Admin/Ajax/AdminAddSeatsAjax.php:127
 #: src/Admin/Ajax/DocumentsAjax.php:30
 #: src/Admin/Ajax/DocumentsAjax.php:73
@@ -528,7 +530,7 @@ msgstr ""
 #: src/Admin/Ajax/ManualBookingAjax.php:282
 #: src/Admin/Ajax/ManualBookingAjax.php:314
 #: src/Admin/Ajax/ManualBookingAjax.php:421
-#: src/Admin/Ajax/StripeSettingsAjax.php:42
+#: src/Admin/Ajax/StripeSettingsAjax.php:85
 #: src/Admin/Notices/OnboardingNotice.php:412
 #: src/Admin/Notices/OnboardingTour.php:130
 #: src/Admin/Notices/OnboardingTour.php:164
@@ -574,68 +576,68 @@ msgstr ""
 msgid "Permission denied."
 msgstr ""
 
-#: src/Admin/Admin.php:945
+#: src/Admin/Admin.php:948
 msgid "Name is required."
 msgstr ""
 
-#: src/Admin/Admin.php:950
+#: src/Admin/Admin.php:953
 msgid "Invalid type."
 msgstr ""
 
-#: src/Admin/Admin.php:1005
+#: src/Admin/Admin.php:1008
 msgid "Please pick a Location on the form before adding a Room."
 msgstr ""
 
-#: src/Admin/Admin.php:1036
+#: src/Admin/Admin.php:1039
 msgid "Could not create record. It may already exist."
 msgstr ""
 
 #. translators: %s: record name
-#: src/Admin/Admin.php:1042
+#: src/Admin/Admin.php:1045
 #, php-format
 msgid "\"%s\" created successfully."
 msgstr ""
 
-#: src/Admin/Admin.php:1131
+#: src/Admin/Admin.php:1134
 #: src/Taxonomies/ClassTypeTaxonomy.php:34
 #: src/Taxonomies/ClassTypeTaxonomy.php:41
 msgid "Class Types"
 msgstr ""
 
-#: src/Admin/Admin.php:1135
+#: src/Admin/Admin.php:1138
 #: src/Taxonomies/ClassCategoryTaxonomy.php:86
 msgid "Class Categories"
 msgstr ""
 
-#: src/Admin/Admin.php:1139
+#: src/Admin/Admin.php:1142
 #: src/Taxonomies/ClassLevelTaxonomy.php:34
 #: src/Taxonomies/ClassLevelTaxonomy.php:41
 msgid "Class Levels"
 msgstr ""
 
-#: src/Admin/Admin.php:1146
+#: src/Admin/Admin.php:1149
 msgid "Manage:"
 msgstr ""
 
 #. translators: %s: the plural label of the post type, e.g. "Classes".
-#: src/Admin/Admin.php:1189
+#: src/Admin/Admin.php:1192
 #, php-format
 msgid "Back to %s"
 msgstr ""
 
-#: src/Admin/Admin.php:1364
+#: src/Admin/Admin.php:1367
 msgid "Are you sure you want to cancel this session? All confirmed clients will be notified."
 msgstr ""
 
-#: src/Admin/Admin.php:1365
+#: src/Admin/Admin.php:1368
 msgid "Mark this session as complete? All confirmed bookings will be marked as attended."
 msgstr ""
 
-#: src/Admin/Admin.php:1366
+#: src/Admin/Admin.php:1369
 msgid "Are you sure you want to cancel this booking?"
 msgstr ""
 
-#: src/Admin/Admin.php:1367
+#: src/Admin/Admin.php:1370
 #: src/Admin/Pages/BookingsPage.php:310
 #: src/Admin/Pages/BookingsPage.php:957
 #: src/Admin/Pages/ClosuresPage.php:881
@@ -666,34 +668,34 @@ msgstr ""
 #: src/Notifications/ClosureNoticeEmail.php:106
 #: src/Services/Reports/MembershipsReport.php:481
 #: src/Services/Reports/MembershipsReport.php:515
-#: src/Services/TransactionService.php:597
+#: src/Services/TransactionService.php:617
 msgid "Cancelled"
 msgstr ""
 
-#: src/Admin/Admin.php:1368
-#: src/Admin/Admin.php:1469
+#: src/Admin/Admin.php:1371
+#: src/Admin/Admin.php:1472
 #: src/Elementor/ElementorManager.php:1117
 msgid "Processing…"
 msgstr ""
 
-#: src/Admin/Admin.php:1369
-#: src/Admin/Admin.php:1471
+#: src/Admin/Admin.php:1372
+#: src/Admin/Admin.php:1474
 msgid "An error occurred. Please try again."
 msgstr ""
 
-#: src/Admin/Admin.php:1370
+#: src/Admin/Admin.php:1373
 msgid "Permanently delete all demo data? Your real bookings, clients, and history are not touched."
 msgstr ""
 
-#: src/Admin/Admin.php:1371
+#: src/Admin/Admin.php:1374
 msgid "Purging…"
 msgstr ""
 
-#: src/Admin/Admin.php:1372
+#: src/Admin/Admin.php:1375
 msgid "Could not purge demo data. Please try again."
 msgstr ""
 
-#: src/Admin/Admin.php:1373
+#: src/Admin/Admin.php:1376
 msgid ""
 "You're turning off Demo Mode and have demo data on file.\n"
 "\n"
@@ -701,7 +703,7 @@ msgid ""
 "Cancel — see another option."
 msgstr ""
 
-#: src/Admin/Admin.php:1374
+#: src/Admin/Admin.php:1377
 msgid ""
 "Keep the demo data but still turn Demo Mode off?\n"
 "\n"
@@ -709,54 +711,54 @@ msgid ""
 "Cancel — leave Demo Mode unchanged."
 msgstr ""
 
-#: src/Admin/Admin.php:1375
+#: src/Admin/Admin.php:1378
 msgid "Expand all"
 msgstr ""
 
-#: src/Admin/Admin.php:1376
+#: src/Admin/Admin.php:1379
 msgid "Collapse all"
 msgstr ""
 
-#: src/Admin/Admin.php:1417
+#: src/Admin/Admin.php:1420
 msgid "Updated"
 msgstr ""
 
-#: src/Admin/Admin.php:1418
+#: src/Admin/Admin.php:1421
 msgid "Rendering…"
 msgstr ""
 
-#: src/Admin/Admin.php:1419
+#: src/Admin/Admin.php:1422
 msgid "Preview failed to load."
 msgstr ""
 
-#: src/Admin/Admin.php:1420
+#: src/Admin/Admin.php:1423
 msgid "Reset every template back to its default subject and body? You will still need to click Save Settings to apply."
 msgstr ""
 
 #. translators: 1: sessions done, 2: total sessions
-#: src/Admin/Admin.php:1443
+#: src/Admin/Admin.php:1446
 #: src/Admin/Pages/ClosuresPage.php:766
 #, php-format
 msgid "%1$d of %2$d sessions cancelled"
 msgstr ""
 
-#: src/Admin/Admin.php:1444
+#: src/Admin/Admin.php:1447
 msgid "All sessions cancelled — sending the emails…"
 msgstr ""
 
-#: src/Admin/Admin.php:1467
+#: src/Admin/Admin.php:1470
 msgid "Send this invoice email to the client?"
 msgstr ""
 
-#: src/Admin/Admin.php:1468
+#: src/Admin/Admin.php:1471
 msgid "Are you sure you want to void this invoice?"
 msgstr ""
 
-#: src/Admin/Admin.php:1470
+#: src/Admin/Admin.php:1473
 msgid "Copied!"
 msgstr ""
 
-#: src/Admin/Admin.php:1487
+#: src/Admin/Admin.php:1490
 #: src/Admin/Pages/DashboardPage.php:415
 #: src/Elementor/ElementorManager.php:749
 #: src/Elementor/ElementorManager.php:966
@@ -764,178 +766,178 @@ msgstr ""
 msgid "Something went wrong. Please try again."
 msgstr ""
 
-#: src/Admin/Admin.php:1488
+#: src/Admin/Admin.php:1491
 msgid "Please select a client."
 msgstr ""
 
-#: src/Admin/Admin.php:1489
+#: src/Admin/Admin.php:1492
 msgid "Please select a session."
 msgstr ""
 
-#: src/Admin/Admin.php:1490
+#: src/Admin/Admin.php:1493
 #: src/Services/DeskBooking.php:224
 msgid "Please select a package."
 msgstr ""
 
-#: src/Admin/Admin.php:1491
+#: src/Admin/Admin.php:1494
 msgid "Booking…"
 msgstr ""
 
-#: src/Admin/Admin.php:1493
+#: src/Admin/Admin.php:1496
 msgid "No owned packages valid for this class."
 msgstr ""
 
-#: src/Admin/Admin.php:1494
+#: src/Admin/Admin.php:1497
 msgid "Session:"
 msgstr ""
 
-#: src/Admin/Admin.php:1495
+#: src/Admin/Admin.php:1498
 msgid "Client:"
 msgstr ""
 
-#: src/Admin/Admin.php:1497
+#: src/Admin/Admin.php:1500
 msgid "Creating…"
 msgstr ""
 
-#: src/Admin/Admin.php:1498
+#: src/Admin/Admin.php:1501
 msgid "Invoice created! Redirecting…"
 msgstr ""
 
-#: src/Admin/Admin.php:1499
+#: src/Admin/Admin.php:1502
 msgid "← Back to Booking"
 msgstr ""
 
 #. translators: %d: booking ID number.
-#: src/Admin/Admin.php:1501
+#: src/Admin/Admin.php:1504
 #, php-format
 msgid "Booking #%d."
 msgstr ""
 
-#: src/Admin/Admin.php:1502
+#: src/Admin/Admin.php:1505
 #: src/Services/DeskBooking.php:444
 msgid "Booking created successfully."
 msgstr ""
 
-#: src/Admin/Admin.php:1503
+#: src/Admin/Admin.php:1506
 msgid "Enrollment created."
 msgstr ""
 
 #. translators: %d: number of upcoming sessions in the course.
-#: src/Admin/Admin.php:1505
+#: src/Admin/Admin.php:1508
 #, php-format
 msgid "(%d upcoming sessions)"
 msgstr ""
 
-#: src/Admin/Admin.php:1506
+#: src/Admin/Admin.php:1509
 msgid "(1 upcoming session)"
 msgstr ""
 
-#: src/Admin/Admin.php:1507
+#: src/Admin/Admin.php:1510
 msgid "(no upcoming sessions)"
 msgstr ""
 
-#: src/Admin/Admin.php:1510
+#: src/Admin/Admin.php:1513
 msgid "Amount Due ($)"
 msgstr ""
 
-#: src/Admin/Admin.php:1511
+#: src/Admin/Admin.php:1514
 msgid "Amount Due for the Course ($)"
 msgstr ""
 
-#: src/Admin/Admin.php:1512
+#: src/Admin/Admin.php:1515
 msgid "Amount to Debit ($)"
 msgstr ""
 
-#: src/Admin/Admin.php:1513
-#: src/Admin/Admin.php:1514
+#: src/Admin/Admin.php:1516
+#: src/Admin/Admin.php:1517
 msgid "Amount Collected ($)"
 msgstr ""
 
-#: src/Admin/Admin.php:1581
+#: src/Admin/Admin.php:1584
 msgid "Invalid post."
 msgstr ""
 
-#: src/Admin/Admin.php:1625
+#: src/Admin/Admin.php:1628
 msgid "That account has already been removed."
 msgstr ""
 
-#: src/Admin/Admin.php:1643
+#: src/Admin/Admin.php:1646
 msgid "That account is not linked to an instructor record."
 msgstr ""
 
-#: src/Admin/Admin.php:1647
+#: src/Admin/Admin.php:1650
 msgid "This account also has a WordPress role, so it cannot be removed from here. Use the WordPress Users screen if that is really what you want."
 msgstr ""
 
-#: src/Admin/Admin.php:1656
+#: src/Admin/Admin.php:1659
 msgid "Failed to remove the account. Please try again from the Users screen."
 msgstr ""
 
 #. translators: %s: email address of the removed account
-#: src/Admin/Admin.php:1667
+#: src/Admin/Admin.php:1670
 #, php-format
 msgid "Login account for %s was removed."
 msgstr ""
 
-#: src/Admin/Admin.php:1721
+#: src/Admin/Admin.php:1724
 msgid "Your account has no valid email address to send the test to."
 msgstr ""
 
 #. translators: %s: studio name
-#: src/Admin/Admin.php:1727
+#: src/Admin/Admin.php:1730
 #, php-format
 msgid "%s — test email"
 msgstr ""
 
-#: src/Admin/Admin.php:1730
+#: src/Admin/Admin.php:1733
 msgid ""
 "This is a test email from your Gather Grove Booking plugin.\n"
 "\n"
 "If you received this, your studio can send email. Check that the sender name and address look right, and that this message landed in your inbox rather than spam."
 msgstr ""
 
-#: src/Admin/Admin.php:1748
+#: src/Admin/Admin.php:1751
 msgid "WordPress could not hand off the email. This usually means your server's mail function is disabled or your SMTP plugin settings are incorrect. Connecting an email-delivery service (SMTP) plugin will fix this."
 msgstr ""
 
 #. translators: %s: SMTP host
-#: src/Admin/Admin.php:1757
+#: src/Admin/Admin.php:1760
 #, php-format
 msgid "over SMTP (%s)"
 msgstr ""
 
-#: src/Admin/Admin.php:1758
+#: src/Admin/Admin.php:1761
 msgid "configured host"
 msgstr ""
 
-#: src/Admin/Admin.php:1761
+#: src/Admin/Admin.php:1764
 msgid "with the server's built-in PHP mailer (no SMTP service) — this is the setup most likely to land in spam"
 msgstr ""
 
 #. translators: %s: PHPMailer transport name (e.g. sendmail)
-#: src/Admin/Admin.php:1764
+#: src/Admin/Admin.php:1767
 #, php-format
 msgid "via %s"
 msgstr ""
 
 #. translators: 1: recipient email, 2: sender "Name <email>", 3: delivery-method phrase
-#: src/Admin/Admin.php:1772
+#: src/Admin/Admin.php:1775
 #, php-format
 msgid "Test email sent to %1$s. It was sent from %2$s, %3$s. Check your inbox (and spam folder) to confirm it arrived."
 msgstr ""
 
-#: src/Admin/Admin.php:1831
+#: src/Admin/Admin.php:1834
 msgid "A valid email address is required to create a login account."
 msgstr ""
 
 #. translators: %s: user login
-#: src/Admin/Admin.php:1852
+#: src/Admin/Admin.php:1855
 #, php-format
 msgid "Existing account \"%s\" linked to this instructor."
 msgstr ""
 
 #. translators: %s: email address
-#: src/Admin/Admin.php:1935
+#: src/Admin/Admin.php:1938
 #, php-format
 msgid "Account created and password-set email sent to %s."
 msgstr ""
@@ -1038,29 +1040,29 @@ msgstr ""
 msgid "This member has no account to invoice. Invoice the household payer instead."
 msgstr ""
 
-#: src/Admin/Ajax/StripeSettingsAjax.php:48
+#: src/Admin/Ajax/StripeSettingsAjax.php:91
 msgid "Stripe secret key is not configured."
 msgstr ""
 
 #. translators: %s: the webhook URL
-#: src/Admin/Ajax/StripeSettingsAjax.php:70
+#: src/Admin/Ajax/StripeSettingsAjax.php:113
 #, php-format
 msgid "Your site is not yet serving over HTTPS, but your Stripe keys are in live mode. Stripe requires a publicly accessible HTTPS URL for live mode webhooks. Your current webhook URL is: %s — switch to HTTPS or use test mode keys to auto-connect."
 msgstr ""
 
 #. translators: %d: number of Stripe event types added to the existing endpoint.
-#: src/Admin/Ajax/StripeSettingsAjax.php:169
+#: src/Admin/Ajax/StripeSettingsAjax.php:186
 #, php-format
 msgid "A webhook endpoint for this URL already existed. Added %d missing event type to it — its signing secret is unchanged and still valid."
 msgid_plural "A webhook endpoint for this URL already existed. Added %d missing event types to it — its signing secret is unchanged and still valid."
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/Admin/Ajax/StripeSettingsAjax.php:186
+#: src/Admin/Ajax/StripeSettingsAjax.php:205
 msgid "A webhook endpoint for this URL already exists in Stripe and is subscribed to every event Gather Grove needs. If payments are not being recorded, delete it in your Stripe Dashboard and click this button again to re-save the signing secret."
 msgstr ""
 
-#: src/Admin/Ajax/StripeSettingsAjax.php:211
+#: src/Admin/Ajax/StripeSettingsAjax.php:232
 msgid "Webhook configured successfully. Signing secret saved automatically."
 msgstr ""
 
@@ -1283,6 +1285,7 @@ msgstr ""
 #: src/Admin/Pages/SystemStatusPage.php:177
 #: src/Admin/Pages/WaiversPage.php:260
 #: src/Admin/Pages/WaiversPage.php:790
+#: src/Admin/Settings/PaymentSettings.php:418
 #: src/Reports/Sections.php:424
 #: src/Services/Reports/MembershipsReport.php:508
 msgid "Status"
@@ -1442,7 +1445,7 @@ msgstr ""
 #: src/Admin/Pages/PromoCodesPage.php:1089
 #: src/Admin/Pages/PromoCodesPage.php:1249
 #: src/Admin/QuickEdit/QuickEditService.php:155
-#: src/Admin/Settings/PaymentSettings.php:458
+#: src/Admin/Settings/PaymentSettings.php:518
 #: src/Elementor/ElementorManager.php:1219
 #: src/Elementor/Widgets/ClientDashboardWidget.php:4065
 #: src/Elementor/Widgets/InstructorDashboardWidget.php:2315
@@ -1979,7 +1982,7 @@ msgstr ""
 
 #: src/Admin/MetaBoxes/ClassMetaBox.php:2184
 #: src/Services/LateCancelMoney.php:62
-#: src/Services/TransactionService.php:579
+#: src/Services/TransactionService.php:599
 msgid "Studio credit"
 msgstr ""
 
@@ -3255,6 +3258,54 @@ msgstr ""
 msgid "Create Your First Package"
 msgstr ""
 
+#. translators: %d: number of open chargebacks
+#: src/Admin/Notices/DisputesNotice.php:94
+#, php-format
+msgid "%d chargeback needs your answer"
+msgid_plural "%d chargebacks need your answer"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/Admin/Notices/DisputesNotice.php:99
+msgid "A client disputed a payment with their bank. Send Stripe your evidence before the date shown — their access stays as it is unless the dispute is lost."
+msgstr ""
+
+#. translators: 1: client name, 2: amount, 3: what it paid for, 4: respond-by date
+#: src/Admin/Notices/DisputesNotice.php:109
+#, php-format
+msgid "%1$s — %2$s for %3$s. Respond by %4$s."
+msgstr ""
+
+#. translators: 1: client name, 2: amount, 3: what it paid for
+#: src/Admin/Notices/DisputesNotice.php:117
+#, php-format
+msgid "%1$s — %2$s for %3$s."
+msgstr ""
+
+#: src/Admin/Notices/DisputesNotice.php:124
+#: src/Notifications/DisputeOpenedEmail.php:88
+msgid "Respond in Stripe"
+msgstr ""
+
+#: src/Admin/Notices/DisputesNotice.php:139
+msgid "Reconnect webhooks to receive chargeback alerts"
+msgstr ""
+
+#: src/Admin/Notices/DisputesNotice.php:140
+msgid "Booking now tells you the moment a client disputes a payment, and keeps your revenue right when Stripe takes the money back. Your Stripe webhook was set up before this, so it does not send those events yet. Click Connect Webhook Automatically once — your existing webhook is updated and keeps working."
+msgstr ""
+
+#: src/Admin/Notices/DisputesNotice.php:143
+msgid "Open payment settings"
+msgstr ""
+
+#: src/Admin/Notices/DisputesNotice.php:146
+#: src/Admin/Pages/PromoCodesPage.php:598
+#: src/Admin/Pages/PromoFreeSeatsNotice.php:193
+#: src/Admin/Pages/PromoSeatsNotice.php:181
+msgid "Dismiss"
+msgstr ""
+
 #: src/Admin/Notices/ElementorRequiredNotice.php:89
 msgid "The booking form, schedule, and other client-facing pages are built with Elementor. Install and activate the free Elementor plugin to display them on your site. The admin area and booking engine work without it."
 msgstr ""
@@ -4084,10 +4135,12 @@ msgstr ""
 #: src/Admin/Pages/InvoicesPage.php:440
 #: src/Admin/Pages/InvoicesPage.php:541
 #: src/Admin/Pages/PromoCodesPage.php:793
+#: src/Admin/Settings/PaymentSettings.php:417
 #: src/Elementor/ElementorManager.php:1176
 #: src/Reports/Sections.php:423
 #: src/Services/AccountNotice.php:565
 #: src/Services/Reports/MembershipsReport.php:511
+#: templates/dispute-opened.php:32
 msgid "Amount"
 msgstr ""
 
@@ -4220,9 +4273,11 @@ msgstr ""
 
 #. translators: %d: client ID
 #. translators: %d: client id
+#. translators: %d: client record number
 #: src/Admin/Pages/BookingsPage.php:626
 #: src/Admin/Pages/DashboardPage.php:174
 #: src/Admin/Pages/WaiversPage.php:329
+#: src/Services/Disputes.php:648
 #, php-format
 msgid "Client #%d"
 msgstr ""
@@ -4273,7 +4328,7 @@ msgstr ""
 #: src/Admin/Pages/SessionsPage.php:548
 #: src/Admin/Pages/SystemStatusPage.php:191
 #: src/Frontend/InstructorClassesTab.php:320
-#: src/Services/TransactionService.php:592
+#: src/Services/TransactionService.php:612
 msgid "Completed"
 msgstr ""
 
@@ -4323,7 +4378,7 @@ msgstr ""
 
 #: src/Admin/Pages/BookingsPage.php:969
 #: src/Admin/Pages/SystemStatusPage.php:193
-#: src/Services/TransactionService.php:593
+#: src/Services/TransactionService.php:613
 msgid "Pending"
 msgstr ""
 
@@ -4331,7 +4386,7 @@ msgstr ""
 #: src/Admin/Pages/BookingsPage.php:1943
 #: src/Admin/Pages/ClientsPage.php:2493
 #: src/Services/Reports/MembershipsReport.php:485
-#: src/Services/TransactionService.php:596
+#: src/Services/TransactionService.php:616
 #: src/Utilities/BookingAmountDisplay.php:351
 #: templates/invoice-public.php:104
 msgid "Refunded"
@@ -4565,7 +4620,7 @@ msgstr ""
 #: src/Admin/Pages/ClientsPage.php:3008
 #: src/Admin/Pages/ClientsPage.php:3015
 #: src/Reports/Sections.php:466
-#: src/Services/RefundRecorder.php:165
+#: src/Services/RefundRecorder.php:184
 msgid "Refund"
 msgstr ""
 
@@ -5107,7 +5162,7 @@ msgstr ""
 #: src/Admin/Pages/PromoCodesPage.php:259
 #: src/Admin/Pages/PromoCodesPage.php:828
 #: src/Admin/StarterPageImporter.php:1029
-#: src/Services/TransactionService.php:546
+#: src/Services/TransactionService.php:564
 msgid "Memberships"
 msgstr ""
 
@@ -5250,6 +5305,7 @@ msgstr ""
 #: src/Admin/Pages/ClientsPage.php:2178
 #: src/Services/AccountNotice.php:421
 #: src/Services/AccountNotice.php:528
+#: templates/dispute-opened.php:34
 #: templates/session-cancelled-digest.php:93
 #: templates/session-cancelled.php:157
 msgid "Reason"
@@ -7584,12 +7640,6 @@ msgstr ""
 
 #: src/Admin/Pages/PromoCodesPage.php:587
 msgid "Make this code work on everything"
-msgstr ""
-
-#: src/Admin/Pages/PromoCodesPage.php:598
-#: src/Admin/Pages/PromoFreeSeatsNotice.php:193
-#: src/Admin/Pages/PromoSeatsNotice.php:181
-msgid "Dismiss"
 msgstr ""
 
 #. translators: %s: promo code.
@@ -10584,7 +10634,7 @@ msgid "Comma-separated email addresses that receive staff approval requests (boo
 msgstr ""
 
 #: src/Admin/Settings/PaymentSettings.php:57
-#: src/Admin/Settings/PaymentSettings.php:210
+#: src/Admin/Settings/PaymentSettings.php:219
 msgid "Stripe"
 msgstr ""
 
@@ -10609,223 +10659,283 @@ msgid "Bank Payments (ACH)"
 msgstr ""
 
 #: src/Admin/Settings/PaymentSettings.php:105
+#: src/Services/TransactionService.php:593
+msgid "Chargebacks"
+msgstr ""
+
+#: src/Admin/Settings/PaymentSettings.php:114
 #: src/Frontend/AltPaymentChoice.php:63
 msgid "Other ways to pay"
 msgstr ""
 
-#: src/Admin/Settings/PaymentSettings.php:112
+#: src/Admin/Settings/PaymentSettings.php:121
 #: src/Services/AltPayments.php:158
 msgid "Venmo"
 msgstr ""
 
-#: src/Admin/Settings/PaymentSettings.php:120
+#: src/Admin/Settings/PaymentSettings.php:129
 #: src/Services/AltPayments.php:160
 msgid "Zelle"
 msgstr ""
 
-#: src/Admin/Settings/PaymentSettings.php:128
+#: src/Admin/Settings/PaymentSettings.php:137
 #: src/Services/AltPayments.php:163
 #: src/Services/PayAtDoor.php:202
 msgid "Other"
 msgstr ""
 
-#: src/Admin/Settings/PaymentSettings.php:136
-#: src/Admin/Settings/PaymentSettings.php:410
+#: src/Admin/Settings/PaymentSettings.php:145
+#: src/Admin/Settings/PaymentSettings.php:470
 #: src/Frontend/AltPaymentChoice.php:59
 #: src/Services/AltPayments.php:144
 msgid "Pay in person"
 msgstr ""
 
-#: src/Admin/Settings/PaymentSettings.php:144
+#: src/Admin/Settings/PaymentSettings.php:153
 msgid "Unpaid seats"
 msgstr ""
 
-#: src/Admin/Settings/PaymentSettings.php:171
+#: src/Admin/Settings/PaymentSettings.php:180
 msgid "Stripe is connected and ready to accept payments."
 msgstr ""
 
-#: src/Admin/Settings/PaymentSettings.php:172
+#: src/Admin/Settings/PaymentSettings.php:181
 msgid "Stripe is not configured. Booking payments are disabled until keys are saved."
 msgstr ""
 
 #. translators: %s: Stripe dashboard URL
-#: src/Admin/Settings/PaymentSettings.php:190
+#: src/Admin/Settings/PaymentSettings.php:199
 #, php-format
 msgid "Find your API keys in the <a href=\"%s\" target=\"_blank\" rel=\"noopener\">Stripe Dashboard &rarr; Developers &rarr; API keys</a>."
 msgstr ""
 
-#: src/Admin/Settings/PaymentSettings.php:241
+#: src/Admin/Settings/PaymentSettings.php:250
 msgid "Your Stripe publishable key (pk_test_... or pk_live_...)."
 msgstr ""
 
-#: src/Admin/Settings/PaymentSettings.php:247
+#: src/Admin/Settings/PaymentSettings.php:256
 msgid "TEST MODE — switch to live keys before going live"
 msgstr ""
 
-#: src/Admin/Settings/PaymentSettings.php:255
+#: src/Admin/Settings/PaymentSettings.php:264
 msgid "Save your keys first — the auto-connect button will appear after saving."
 msgstr ""
 
-#: src/Admin/Settings/PaymentSettings.php:277
+#: src/Admin/Settings/PaymentSettings.php:286
 msgid "•••••••• saved — enter a new key to replace it"
 msgstr ""
 
-#: src/Admin/Settings/PaymentSettings.php:281
+#: src/Admin/Settings/PaymentSettings.php:290
 msgid "Your Stripe secret key. Never share this."
 msgstr ""
 
-#: src/Admin/Settings/PaymentSettings.php:306
+#: src/Admin/Settings/PaymentSettings.php:315
 msgid "Let members save a bank account for automatic payments"
 msgstr ""
 
-#: src/Admin/Settings/PaymentSettings.php:310
+#: src/Admin/Settings/PaymentSettings.php:319
 msgid "Turn this on only after enabling ACH Direct Debit in your Stripe dashboard — Stripe will refuse to save a bank account otherwise. Bank transfers cost far less than cards on larger amounts, so members who switch save you money on every payment."
 msgstr ""
 
-#: src/Admin/Settings/PaymentSettings.php:314
+#: src/Admin/Settings/PaymentSettings.php:323
 msgid "Members who connect through their online banking are ready immediately. Members who type their account numbers by hand are verified by two small deposits, which take one to two business days — Stripe emails them directly to finish that."
 msgstr ""
 
-#: src/Admin/Settings/PaymentSettings.php:325
+#: src/Admin/Settings/PaymentSettings.php:334
 msgid "•••••••• saved — enter a new secret to replace it"
 msgstr ""
 
-#: src/Admin/Settings/PaymentSettings.php:329
+#: src/Admin/Settings/PaymentSettings.php:338
 msgid "Your Stripe webhook signing secret (whsec_...)."
 msgstr ""
 
 #. translators: %s: webhook endpoint URL
-#: src/Admin/Settings/PaymentSettings.php:335
+#: src/Admin/Settings/PaymentSettings.php:344
 #, php-format
 msgid "Webhook endpoint URL: %s"
 msgstr ""
 
-#: src/Admin/Settings/PaymentSettings.php:351
+#: src/Admin/Settings/PaymentSettings.php:360
 msgid "Connect Webhook Automatically"
 msgstr ""
 
-#: src/Admin/Settings/PaymentSettings.php:367
+#: src/Admin/Settings/PaymentSettings.php:376
 msgid "Webhook connected."
 msgstr ""
 
-#: src/Admin/Settings/PaymentSettings.php:370
+#: src/Admin/Settings/PaymentSettings.php:379
 msgid "Endpoint:"
 msgstr ""
 
-#: src/Admin/Settings/PaymentSettings.php:389
-msgid "Let people book a paid drop-in class and pay you another way instead of by card — even when Stripe is connected. They see how to pay right after booking (a Venmo button on a phone, a QR code on a computer) and in their confirmation email. The booking shows as owed until you mark it paid on the Bookings list or the attendance roster."
-msgstr ""
-
-#: src/Admin/Settings/PaymentSettings.php:392
-msgid "Nothing checks that the money arrived — these apps do not tell your website. Match each payment to its booking by the note and mark it paid."
-msgstr ""
-
-#: src/Admin/Settings/PaymentSettings.php:395
-msgid "Payment notes look like \"Sewing 101 · Oct 9 · #1234\": the class, the date and the booking number — never the person's name or email, because Venmo shows notes publicly by default."
+#: src/Admin/Settings/PaymentSettings.php:397
+msgid "No chargebacks. If a client disputes a payment with their bank, it shows here and you get an email with the date to respond by."
 msgstr ""
 
 #: src/Admin/Settings/PaymentSettings.php:402
-msgid "Let people choose to pay when they arrive"
+msgid "Inquiry — needs your answer"
+msgstr ""
+
+#: src/Admin/Settings/PaymentSettings.php:403
+msgid "Inquiry — under review"
+msgstr ""
+
+#: src/Admin/Settings/PaymentSettings.php:404
+msgid "Inquiry closed"
+msgstr ""
+
+#: src/Admin/Settings/PaymentSettings.php:405
+msgid "Needs your answer"
 msgstr ""
 
 #: src/Admin/Settings/PaymentSettings.php:406
-#: src/Admin/Settings/PaymentSettings.php:473
-msgid "What it is called"
+msgid "Under review"
 msgstr ""
 
-#: src/Admin/Settings/PaymentSettings.php:414
-msgid "Offered beside the card even when Stripe is connected. The booking is held as owed, the person is told the amount is due when they arrive, and you mark it paid in cash or by check. These seats are never released automatically."
+#: src/Admin/Settings/PaymentSettings.php:407
+msgid "Won"
 msgstr ""
 
-#: src/Admin/Settings/PaymentSettings.php:421
-msgid "Accept Venmo"
+#: src/Admin/Settings/PaymentSettings.php:408
+msgid "Lost"
 msgstr ""
 
-#: src/Admin/Settings/PaymentSettings.php:425
-msgid "Venmo username"
+#: src/Admin/Settings/PaymentSettings.php:409
+msgid "Prevented"
 msgstr ""
 
-#: src/Admin/Settings/PaymentSettings.php:431
-msgid "Venmo keeps personal profiles for personal payments. Use a Venmo Business profile for your classes — it has its own @username and works the same way here."
+#: src/Admin/Settings/PaymentSettings.php:416
+#: src/Automations/Senders/AutomationSender.php:417
+#: src/Services/AccountNotice.php:358
+#: src/Services/AccountNotice.php:569
+#: templates/dispute-opened.php:33
+#: templates/invoice.php:87
+#: templates/purchase-receipt.php:80
+msgid "For"
 msgstr ""
 
-#: src/Admin/Settings/PaymentSettings.php:438
-msgid "Accept Zelle"
+#: src/Admin/Settings/PaymentSettings.php:419
+#: templates/dispute-opened.php:35
+msgid "Respond by"
 msgstr ""
 
-#: src/Admin/Settings/PaymentSettings.php:442
-msgid "Email or US phone number your Zelle is enrolled with"
+#: src/Admin/Settings/PaymentSettings.php:432
+msgid "Open in Stripe"
 msgstr ""
 
-#: src/Admin/Settings/PaymentSettings.php:450
-msgid "Zelle QR code (optional)"
+#: src/Admin/Settings/PaymentSettings.php:449
+msgid "Let people book a paid drop-in class and pay you another way instead of by card — even when Stripe is connected. They see how to pay right after booking (a Venmo button on a phone, a QR code on a computer) and in their confirmation email. The booking shows as owed until you mark it paid on the Bookings list or the attendance roster."
 msgstr ""
 
-#: src/Admin/Settings/PaymentSettings.php:456
-msgid "Replace QR code"
+#: src/Admin/Settings/PaymentSettings.php:452
+msgid "Nothing checks that the money arrived — these apps do not tell your website. Match each payment to its booking by the note and mark it paid."
 msgstr ""
 
-#: src/Admin/Settings/PaymentSettings.php:456
-msgid "Upload QR code"
+#: src/Admin/Settings/PaymentSettings.php:455
+msgid "Payment notes look like \"Sewing 101 · Oct 9 · #1234\": the class, the date and the booking number — never the person's name or email, because Venmo shows notes publicly by default."
 msgstr ""
 
 #: src/Admin/Settings/PaymentSettings.php:462
+msgid "Let people choose to pay when they arrive"
+msgstr ""
+
+#: src/Admin/Settings/PaymentSettings.php:466
+#: src/Admin/Settings/PaymentSettings.php:533
+msgid "What it is called"
+msgstr ""
+
+#: src/Admin/Settings/PaymentSettings.php:474
+msgid "Offered beside the card even when Stripe is connected. The booking is held as owed, the person is told the amount is due when they arrive, and you mark it paid in cash or by check. These seats are never released automatically."
+msgstr ""
+
+#: src/Admin/Settings/PaymentSettings.php:481
+msgid "Accept Venmo"
+msgstr ""
+
+#: src/Admin/Settings/PaymentSettings.php:485
+msgid "Venmo username"
+msgstr ""
+
+#: src/Admin/Settings/PaymentSettings.php:491
+msgid "Venmo keeps personal profiles for personal payments. Use a Venmo Business profile for your classes — it has its own @username and works the same way here."
+msgstr ""
+
+#: src/Admin/Settings/PaymentSettings.php:498
+msgid "Accept Zelle"
+msgstr ""
+
+#: src/Admin/Settings/PaymentSettings.php:502
+msgid "Email or US phone number your Zelle is enrolled with"
+msgstr ""
+
+#: src/Admin/Settings/PaymentSettings.php:510
+msgid "Zelle QR code (optional)"
+msgstr ""
+
+#: src/Admin/Settings/PaymentSettings.php:516
+msgid "Replace QR code"
+msgstr ""
+
+#: src/Admin/Settings/PaymentSettings.php:516
+msgid "Upload QR code"
+msgstr ""
+
+#: src/Admin/Settings/PaymentSettings.php:522
 msgid "Your bank app can show a Zelle QR code for your account — save it as an image and upload it here. It fills in who to pay, not the amount, so people still type the amount themselves. Zelle has no payment link, so there is no one-tap button."
 msgstr ""
 
-#: src/Admin/Settings/PaymentSettings.php:469
+#: src/Admin/Settings/PaymentSettings.php:529
 msgid "Accept another way"
 msgstr ""
 
-#: src/Admin/Settings/PaymentSettings.php:477
+#: src/Admin/Settings/PaymentSettings.php:537
 msgid "Cash App"
 msgstr ""
 
-#: src/Admin/Settings/PaymentSettings.php:482
+#: src/Admin/Settings/PaymentSettings.php:542
 msgid "Instructions"
 msgstr ""
 
-#: src/Admin/Settings/PaymentSettings.php:490
+#: src/Admin/Settings/PaymentSettings.php:550
 msgid "Payment link (optional)"
 msgstr ""
 
-#: src/Admin/Settings/PaymentSettings.php:496
+#: src/Admin/Settings/PaymentSettings.php:556
 msgid "Must start with https://. {amount} is replaced with the price and {note} with the class name and booking number — for example https://cash.app/$yourstudio/{amount} or https://paypal.me/yourstudio/{amount}."
 msgstr ""
 
-#: src/Admin/Settings/PaymentSettings.php:507
+#: src/Admin/Settings/PaymentSettings.php:567
 msgid "Release Venmo / Zelle / Other seats that are still unpaid"
 msgstr ""
 
-#: src/Admin/Settings/PaymentSettings.php:515
+#: src/Admin/Settings/PaymentSettings.php:575
 msgid "hours before the class starts"
 msgstr ""
 
-#: src/Admin/Settings/PaymentSettings.php:519
+#: src/Admin/Settings/PaymentSettings.php:579
 msgid "Off by default: the seat is held until you mark it paid or cancel it. When on, a Venmo / Zelle / Other booking still unpaid at that point is cancelled, the person is emailed, and the seat goes to the waitlist. Pay-in-person and pay-at-the-door bookings are never released."
 msgstr ""
 
-#: src/Admin/Settings/PaymentSettings.php:614
+#: src/Admin/Settings/PaymentSettings.php:674
 msgid "That Venmo username doesn't look right — it should be 5–30 letters, numbers, hyphens or underscores."
 msgstr ""
 
-#: src/Admin/Settings/PaymentSettings.php:618
+#: src/Admin/Settings/PaymentSettings.php:678
 msgid "Venmo was left off: add your Venmo username to turn it on."
 msgstr ""
 
-#: src/Admin/Settings/PaymentSettings.php:621
+#: src/Admin/Settings/PaymentSettings.php:681
 msgid "Zelle needs the email address or 10-digit US phone number your Zelle is enrolled with."
 msgstr ""
 
-#: src/Admin/Settings/PaymentSettings.php:625
+#: src/Admin/Settings/PaymentSettings.php:685
 msgid "Zelle was left off: add the email or phone number your Zelle is enrolled with."
 msgstr ""
 
-#: src/Admin/Settings/PaymentSettings.php:629
+#: src/Admin/Settings/PaymentSettings.php:689
 msgid "The \"Other\" payment option was left off: give it a name, such as Cash App."
 msgstr ""
 
-#: src/Admin/Settings/PaymentSettings.php:632
+#: src/Admin/Settings/PaymentSettings.php:692
 msgid "The payment link was not saved: it must start with https:// and may only use {amount} and {note} after the website address."
 msgstr ""
 
@@ -11941,14 +12051,6 @@ msgstr ""
 
 #: src/Automations/Senders/AutomationSender.php:103
 msgid "The \"payment due soon\" email covers this one"
-msgstr ""
-
-#: src/Automations/Senders/AutomationSender.php:417
-#: src/Services/AccountNotice.php:358
-#: src/Services/AccountNotice.php:569
-#: templates/invoice.php:87
-#: templates/purchase-receipt.php:80
-msgid "For"
 msgstr ""
 
 #: src/Automations/Senders/BirthdayGreetingSender.php:79
@@ -21021,6 +21123,7 @@ msgid "Attended a class in this category before, but nothing at all in the last 
 msgstr ""
 
 #: src/Integrations/Promotable/ResultsPeople.php:156
+#: src/Services/Disputes.php:649
 msgid "Someone"
 msgstr ""
 
@@ -21428,6 +21531,23 @@ msgstr ""
 
 #: src/Notifications/ClosureSummaryEmail.php:148
 msgid "Sessions that failed to cancel"
+msgstr ""
+
+#. translators: 1: client name, 2: amount
+#: src/Notifications/DisputeOpenedEmail.php:63
+#: src/Services/Disputes.php:551
+#, php-format
+msgid "Chargeback: %1$s disputed %2$s"
+msgstr ""
+
+#. translators: %s: respond-by date
+#: src/Notifications/DisputeOpenedEmail.php:74
+#, php-format
+msgid "A client disputed a payment with their bank. Stripe has taken the money back for now. Send Stripe your evidence by %s — a booking history and your policies usually win it. Their access is unchanged unless the dispute is lost."
+msgstr ""
+
+#: src/Notifications/DisputeOpenedEmail.php:77
+msgid "A client disputed a payment with their bank. Stripe has taken the money back for now. Send Stripe your evidence — a booking history and your policies usually win it. Their access is unchanged unless the dispute is lost."
 msgstr ""
 
 #: src/Notifications/EmailNotification.php:598
@@ -22517,7 +22637,7 @@ msgstr ""
 msgid "This invoice was paid in more than one payment. Refund it from the Stripe Dashboard so each payment is returned."
 msgstr ""
 
-#: src/Payments/Gateways/StripeGateway.php:555
+#: src/Payments/Gateways/StripeGateway.php:576
 msgid "Stripe webhook secret is not configured."
 msgstr ""
 
@@ -23946,7 +24066,7 @@ msgstr ""
 
 #. translators: %d: booking ID
 #: src/REST/Controllers/BookingsController.php:1389
-#: src/REST/Controllers/WebhookController.php:393
+#: src/REST/Controllers/WebhookController.php:404
 #, php-format
 msgid "Booking payment (#%d)"
 msgstr ""
@@ -24388,13 +24508,13 @@ msgstr ""
 msgid "Unable to record signature. The waiver may be inactive or the version is outdated."
 msgstr ""
 
-#: src/REST/Controllers/WebhookController.php:590
-#: src/REST/Controllers/WebhookController.php:752
+#: src/REST/Controllers/WebhookController.php:601
+#: src/REST/Controllers/WebhookController.php:763
 msgid "Refund (issued from Stripe Dashboard)"
 msgstr ""
 
-#: src/REST/Controllers/WebhookController.php:591
-#: src/REST/Controllers/WebhookController.php:753
+#: src/REST/Controllers/WebhookController.php:602
+#: src/REST/Controllers/WebhookController.php:764
 msgid "Partial refund (issued from Stripe Dashboard)"
 msgstr ""
 
@@ -26010,6 +26130,143 @@ msgstr ""
 msgid "Enrolled"
 msgstr ""
 
+#: src/Services/Disputes.php:212
+msgid "They say they didn’t make this payment"
+msgstr ""
+
+#: src/Services/Disputes.php:213
+msgid "They don’t recognise the charge"
+msgstr ""
+
+#: src/Services/Disputes.php:214
+msgid "They say they were charged twice"
+msgstr ""
+
+#: src/Services/Disputes.php:215
+msgid "They say they cancelled"
+msgstr ""
+
+#: src/Services/Disputes.php:216
+msgid "They say they didn’t get what they paid for"
+msgstr ""
+
+#: src/Services/Disputes.php:217
+msgid "They say it wasn’t as described"
+msgstr ""
+
+#: src/Services/Disputes.php:218
+msgid "They say a refund they were promised never came"
+msgstr ""
+
+#: src/Services/Disputes.php:219
+msgid "No reason given"
+msgstr ""
+
+#. translators: %s: Stripe's dispute reason, in words
+#: src/Services/Disputes.php:338
+#, php-format
+msgid "Chargeback — %s"
+msgstr ""
+
+#: src/Services/Disputes.php:343
+msgid "Chargeback fee (Stripe)"
+msgstr ""
+
+#: src/Services/Disputes.php:351
+msgid "Chargeback won — funds returned"
+msgstr ""
+
+#: src/Services/Disputes.php:356
+msgid "Chargeback fee returned (Stripe)"
+msgstr ""
+
+#: src/Services/Disputes.php:498
+msgid "Chargeback lost"
+msgstr ""
+
+#. translators: 1: what was paid for, 2: the dispute reason, 3: respond-by date
+#: src/Services/Disputes.php:558
+#, php-format
+msgid "%1$s — %2$s. Respond in Stripe by %3$s."
+msgstr ""
+
+#. translators: 1: what was paid for, 2: the dispute reason
+#: src/Services/Disputes.php:565
+#, php-format
+msgid "%1$s — %2$s. Respond in Stripe."
+msgstr ""
+
+#. translators: 1: amount, 2: client name
+#: src/Services/Disputes.php:591
+#, php-format
+msgid "Chargeback won: %1$s from %2$s is back"
+msgstr ""
+
+#: src/Services/Disputes.php:595
+msgid "Stripe returned the money. Nothing changed for the client."
+msgstr ""
+
+#. translators: 1: amount, 2: client name
+#: src/Services/Disputes.php:599
+#, php-format
+msgid "Chargeback lost: %1$s from %2$s"
+msgstr ""
+
+#: src/Services/Disputes.php:604
+msgid "Their access to it has ended, as for a full refund."
+msgstr ""
+
+#: src/Services/Disputes.php:605
+msgid "The membership is still running. Cancel it if you mean to."
+msgstr ""
+
+#: src/Services/Disputes.php:606
+msgid "The gift card still holds its balance. Void it if you mean to."
+msgstr ""
+
+#: src/Services/Disputes.php:607
+msgid "The money is off your books."
+msgstr ""
+
+#: src/Services/Disputes.php:661
+msgid "A booking"
+msgstr ""
+
+#: src/Services/Disputes.php:665
+msgid "A class pack"
+msgstr ""
+
+#. translators: %s: membership name
+#: src/Services/Disputes.php:671
+#, php-format
+msgid "A %s membership payment"
+msgstr ""
+
+#: src/Services/Disputes.php:672
+msgid "membership"
+msgstr ""
+
+#. translators: %s: gift card code
+#: src/Services/Disputes.php:678
+#, php-format
+msgid "Gift card %s"
+msgstr ""
+
+#. translators: %s: gift card code
+#: src/Services/Disputes.php:678
+msgid "A gift card"
+msgstr ""
+
+#: src/Services/Disputes.php:682
+msgid "A payment"
+msgstr ""
+
+#. translators: %s: Stripe charge id
+#: src/Services/Disputes.php:687
+#, php-format
+msgid "A payment we can’t match to anything in Booking (charge %s)"
+msgstr ""
+
 #: src/Services/DocumentCipher.php:119
 msgid "Encryption is not available on this server."
 msgstr ""
@@ -27089,16 +27346,16 @@ msgstr ""
 msgid "Only %s is left to refund on this."
 msgstr ""
 
-#: src/Services/RefundRecorder.php:100
+#: src/Services/RefundRecorder.php:110
 msgid "No membership charge found for this refund."
 msgstr ""
 
-#: src/Services/RefundRecorder.php:113
+#: src/Services/RefundRecorder.php:123
 msgid "No purchase found for this refund."
 msgstr ""
 
 #. translators: %s: package name
-#: src/Services/RefundRecorder.php:466
+#: src/Services/RefundRecorder.php:504
 #, php-format
 msgid "Refund to credit: %s"
 msgstr ""
@@ -27472,91 +27729,95 @@ msgstr ""
 msgid "Only the instructor who asked for a sub can withdraw the request."
 msgstr ""
 
-#: src/Services/TransactionService.php:545
+#: src/Services/TransactionService.php:563
 msgid "Class pack purchases"
 msgstr ""
 
-#: src/Services/TransactionService.php:547
+#: src/Services/TransactionService.php:565
 msgid "Membership renewals"
 msgstr ""
 
-#: src/Services/TransactionService.php:548
+#: src/Services/TransactionService.php:566
 msgid "Memberships paid ahead"
 msgstr ""
 
-#: src/Services/TransactionService.php:549
+#: src/Services/TransactionService.php:567
 msgid "Payment plan installments"
 msgstr ""
 
-#: src/Services/TransactionService.php:550
+#: src/Services/TransactionService.php:568
 msgid "Drop-in payments"
 msgstr ""
 
-#: src/Services/TransactionService.php:551
+#: src/Services/TransactionService.php:569
 msgid "Invoice payments"
 msgstr ""
 
-#: src/Services/TransactionService.php:552
+#: src/Services/TransactionService.php:570
 msgid "Course enrollments"
 msgstr ""
 
-#: src/Services/TransactionService.php:553
+#: src/Services/TransactionService.php:571
 msgid "Gift card purchases"
 msgstr ""
 
-#: src/Services/TransactionService.php:554
+#: src/Services/TransactionService.php:572
 msgid "Paid at the desk"
 msgstr ""
 
-#: src/Services/TransactionService.php:558
+#: src/Services/TransactionService.php:576
 msgid "Late fee invoices paid"
 msgstr ""
 
-#: src/Services/TransactionService.php:572
+#: src/Services/TransactionService.php:590
 msgid "Late fees"
 msgstr ""
 
-#: src/Services/TransactionService.php:573
+#: src/Services/TransactionService.php:591
 msgid "Cancellations"
 msgstr ""
 
-#: src/Services/TransactionService.php:574
+#: src/Services/TransactionService.php:592
 msgid "Refunds"
 msgstr ""
 
-#: src/Services/TransactionService.php:575
-msgid "Course enrollment refunds"
-msgstr ""
-
-#: src/Services/TransactionService.php:576
-msgid "Promo discounts"
-msgstr ""
-
-#: src/Services/TransactionService.php:577
-msgid "Free / comp"
-msgstr ""
-
-#: src/Services/TransactionService.php:578
-msgid "Comped packages"
-msgstr ""
-
-#: src/Services/TransactionService.php:580
-msgid "Package adjustments"
-msgstr ""
-
-#: src/Services/TransactionService.php:581
-msgid "Imported history"
-msgstr ""
-
-#: src/Services/TransactionService.php:582
-msgid "Early-access grants"
-msgstr ""
-
 #: src/Services/TransactionService.php:594
-msgid "Waived"
+msgid "Chargeback fees"
 msgstr ""
 
 #: src/Services/TransactionService.php:595
+msgid "Course enrollment refunds"
+msgstr ""
+
+#: src/Services/TransactionService.php:596
+msgid "Promo discounts"
+msgstr ""
+
+#: src/Services/TransactionService.php:597
+msgid "Free / comp"
+msgstr ""
+
+#: src/Services/TransactionService.php:598
+msgid "Comped packages"
+msgstr ""
+
+#: src/Services/TransactionService.php:600
+msgid "Package adjustments"
+msgstr ""
+
+#: src/Services/TransactionService.php:601
+msgid "Imported history"
+msgstr ""
+
+#: src/Services/TransactionService.php:602
+msgid "Early-access grants"
+msgstr ""
+
+#: src/Services/TransactionService.php:614
+msgid "Waived"
+msgstr ""
+
+#: src/Services/TransactionService.php:615
 msgid "Failed"
 msgstr ""
 
@@ -27868,12 +28129,12 @@ msgid "How the class runs — Group Class, Workshop, Private Session, Open Studi
 msgstr ""
 
 #. translators: %s: package title
-#: src/Upgrader.php:3634
+#: src/Upgrader.php:3642
 #, php-format
 msgid "Backfilled: %s"
 msgstr ""
 
-#: src/Upgrader.php:3652
+#: src/Upgrader.php:3660
 msgid "Backfilled cancellation"
 msgstr ""
 
@@ -28293,6 +28554,12 @@ msgstr ""
 #: templates/closure-summary.php:110
 #, php-format
 msgid "Clients were told: \"%s\""
+msgstr ""
+
+#. translators: %s: studio name
+#: templates/dispute-opened.php:81
+#, php-format
+msgid "Sent by %s because you manage bookings here."
 msgstr ""
 
 #. translators: 1: client name  2: studio name

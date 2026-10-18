@@ -1192,5 +1192,47 @@ final class Installer {
 				KEY requested_by (requested_by,status)
 			) ENGINE=InnoDB {$charset_collate};"
 		);
+
+		// -----------------------------------------------------------------------
+		// {prefix}gg_disputes — chargebacks Stripe told us about (access & money
+		// spec §3.5, rule 214). One row per Stripe dispute (`du_…`), whatever
+		// it was for: a booking, a pack, a membership charge, a gift card, any
+		// other payment on the ledger, or a payment Booking can't match
+		// (`object_type` ''). `status` is Stripe's own (needs_response,
+		// under_review, won, lost, warning_*…); `outcome` is set once, by the
+		// first close, and is the claim that ends access on a lost dispute
+		// exactly once. The MONEY lives on the ledger (`dispute` /
+		// `dispute_fee` rows in gg_transactions), never here. Rows are never
+		// deleted (audit trail; Factory Reset drops the table).
+		// -----------------------------------------------------------------------
+		dbDelta(
+			"CREATE TABLE " . DbTables::disputes() . " (
+				id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+				stripe_dispute_id VARCHAR(64) NOT NULL DEFAULT '',
+				charge_id VARCHAR(64) NOT NULL DEFAULT '',
+				payment_intent_id VARCHAR(200) NOT NULL DEFAULT '',
+				amount DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+				currency CHAR(3) NOT NULL DEFAULT 'USD',
+				reason VARCHAR(50) NOT NULL DEFAULT '',
+				status VARCHAR(40) NOT NULL DEFAULT '',
+				outcome VARCHAR(10) NOT NULL DEFAULT '',
+				evidence_due_by DATETIME NULL,
+				object_type VARCHAR(20) NOT NULL DEFAULT '',
+				object_id BIGINT UNSIGNED NOT NULL DEFAULT 0,
+				client_package_id BIGINT UNSIGNED NULL,
+				booking_id BIGINT UNSIGNED NULL,
+				client_id BIGINT UNSIGNED NOT NULL DEFAULT 0,
+				livemode TINYINT(1) NOT NULL DEFAULT 0,
+				access_ended TINYINT(1) NOT NULL DEFAULT 0,
+				created_at DATETIME NOT NULL,
+				updated_at DATETIME NOT NULL,
+				closed_at DATETIME NULL,
+				PRIMARY KEY  (id),
+				UNIQUE KEY stripe_dispute_id (stripe_dispute_id),
+				KEY payment_intent_id (payment_intent_id),
+				KEY outcome_due (outcome,evidence_due_by),
+				KEY client (client_id)
+			) ENGINE=InnoDB {$charset_collate};"
+		);
 	}
 }

@@ -99,6 +99,15 @@ final class PaymentSettings {
 			self::SECTION_ID
 		);
 
+		// Chargebacks Stripe reported (rule 214): the recent ones, any status.
+		add_settings_field(
+			'stripe_disputes',
+			esc_html__( 'Chargebacks', 'gather-grove-booking' ),
+			[ $this, 'render_disputes_field' ],
+			self::PAGE_SLUG,
+			self::SECTION_ID
+		);
+
 		// Other ways to pay — Venmo, Zelle, Other (alt payment methods).
 		add_settings_section(
 			self::ALT_SECTION,
@@ -375,6 +384,57 @@ final class PaymentSettings {
 			</div>
 			<?php
 		endif;
+	}
+
+	/**
+	 * The recent chargebacks (access & money spec §3.5, rule 214): who, how
+	 * much, Stripe's status, respond-by, a link to each in Stripe. Read-only —
+	 * the answer to a dispute is given in Stripe.
+	 */
+	public function render_disputes_field(): void {
+		$rows = \GatherGrove\Booking\Services\Disputes::recent( 20 );
+		if ( [] === $rows ) {
+			echo '<p class="description">' . esc_html__( 'No chargebacks. If a client disputes a payment with their bank, it shows here and you get an email with the date to respond by.', 'gather-grove-booking' ) . '</p>';
+			return;
+		}
+
+		$statuses = [
+			'warning_needs_response' => __( 'Inquiry — needs your answer', 'gather-grove-booking' ),
+			'warning_under_review'   => __( 'Inquiry — under review', 'gather-grove-booking' ),
+			'warning_closed'         => __( 'Inquiry closed', 'gather-grove-booking' ),
+			'needs_response'         => __( 'Needs your answer', 'gather-grove-booking' ),
+			'under_review'           => __( 'Under review', 'gather-grove-booking' ),
+			'won'                    => __( 'Won', 'gather-grove-booking' ),
+			'lost'                   => __( 'Lost', 'gather-grove-booking' ),
+			'prevented'              => __( 'Prevented', 'gather-grove-booking' ),
+		];
+		?>
+		<table class="widefat striped" style="max-width:900px;">
+			<thead>
+				<tr>
+					<th><?php esc_html_e( 'Client', 'gather-grove-booking' ); ?></th>
+					<th><?php esc_html_e( 'For', 'gather-grove-booking' ); ?></th>
+					<th><?php esc_html_e( 'Amount', 'gather-grove-booking' ); ?></th>
+					<th><?php esc_html_e( 'Status', 'gather-grove-booking' ); ?></th>
+					<th><?php esc_html_e( 'Respond by', 'gather-grove-booking' ); ?></th>
+					<th></th>
+				</tr>
+			</thead>
+			<tbody>
+				<?php foreach ( $rows as $row ) : ?>
+					<?php $ctx = \GatherGrove\Booking\Services\Disputes::describe( $row ); ?>
+					<tr>
+						<td><?php echo esc_html( $ctx['who'] ); ?></td>
+						<td><?php echo esc_html( $ctx['what'] ); ?></td>
+						<td><?php echo esc_html( $ctx['amount'] ); ?></td>
+						<td><?php echo esc_html( $statuses[ (string) $row->status ] ?? ucfirst( str_replace( '_', ' ', (string) $row->status ) ) ); ?></td>
+						<td><?php echo esc_html( in_array( (string) $row->status, \GatherGrove\Booking\Services\Disputes::OPEN_STATUSES, true ) ? $ctx['due'] : '' ); ?></td>
+						<td><a href="<?php echo esc_url( \GatherGrove\Booking\Services\Disputes::dashboard_url( $row ) ); ?>" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Open in Stripe', 'gather-grove-booking' ); ?></a></td>
+					</tr>
+				<?php endforeach; ?>
+			</tbody>
+		</table>
+		<?php
 	}
 
 	// ---------------------------------------------------------------------------

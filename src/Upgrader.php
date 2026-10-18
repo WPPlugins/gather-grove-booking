@@ -969,6 +969,14 @@ final class Upgrader {
 			}
 		}
 
+		// Access & money B4 (1.250.0, rule 214): gg_disputes on existing
+		// installs — chargebacks reported by Stripe. dbDelta is idempotent;
+		// nothing to backfill (Booking heard no dispute before this release).
+		if ( ! get_option( 'gather_grove_migration_disputes_v1' ) ) {
+			Installer::install_tables();
+			update_option( 'gather_grove_migration_disputes_v1', '1' );
+		}
+
 		// Sessions the generator rolled forward for a demo class before
 		// 1.242.1 carry is_demo = 0 (rule 195). Re-flag that tail to match
 		// the class's own demo sessions. Never touches a live-flagged class

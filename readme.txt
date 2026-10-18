@@ -4,7 +4,7 @@ Tags: class booking, yoga, studio, appointments, elementor
 Requires at least: 6.9
 Tested up to: 7.1
 Requires PHP: 8.2
-Stable tag: 1.249.0
+Stable tag: 1.250.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -145,6 +145,12 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 6. Settings — currency, timezone, formats and page URLs, plus the Booking, Notifications, Brand, Email, Payments and Integrations tabs.
 
 == Changelog ==
+
+= 1.250.0 =
+* New: chargebacks. When a client disputes a payment with their bank, you get an email and a notice with who it was, what it was for, how much, their reason and the date to respond by, with a link straight to the dispute in Stripe. Their booking, pack or membership carries on while you wait.
+* New: a chargeback now comes off your revenue when Stripe takes the money, with Stripe's dispute fee as its own line, so Reports match your Stripe payout. If you win, the money comes back on its own line.
+* New: if you lose a chargeback for a class pack, the pack ends as it would after a full refund, and a drop-in booking shows as refunded. The money is never taken off twice.
+* Upgrade note: if you connected your Stripe webhook before this version, click Connect Webhook Automatically once on Settings, Payments. Booking reminds you until you do.
 
 = 1.249.0 =
 * Fixed: a full refund of a pack from the Refund button now ends the pack and any online course access it gave straight away — before, a card refund waited for Stripe to report back, so on a site whose Stripe connection had a problem a refunded client kept their courses.
@@ -346,28 +352,6 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 * Changed: the WordPress Dashboard widget's styles now apply only inside the widget, and the app install prompt, push button and offline page load their scripts and styles the standard WordPress way.
 
 = 1.217.0 =
-
-= 1.216.0 =
-* New: minimum notice and a booking window (days ahead, open days only, or between two dates) for each appointment service.
-* New: more than one length per service, each with its own price.
-* New: start times closer together than the appointment length, without double-booking.
-* New: a daily limit and a limit per person.
-* New: date-specific hours — close a day or open different hours on it.
-* New: clients can reschedule or cancel from a link in their confirmation email; staff can move appointments from Bookings.
-* New: an Appointment Booking block and [gather_grove_appointment] shortcode for pages built without Elementor's editor.
-* New: calendar invites update when an appointment moves or is cancelled.
-* Fix: appointments now show on the client dashboard (only class bookings did).
-
-= 1.215.2 =
-* Fix: a closure that closes appointments now also stops new appointments being booked inside it.
-* Fix: appointments on a service that requires approval can be booked again (they showed an error after the booking was saved).
-* Fix: the reminder email is sent at the "hours before" you set, and appointments booked the day before still get one.
-* Fix: cancelled appointments disappear from the instructor's calendar feed.
-* Fix: a time whose session was cancelled can be booked again.
-* Fix: a declined card is no longer counted as a late cancel.
-
-= 1.215.1 =
-* Fix: the Reports tabs (Classes, Clients, Instructors, Promotions, Operations) switch again, and Export CSV and the custom date range work again.
 
 Older releases are listed in changelog.txt, included with the plugin and viewable at https://plugins.svn.wordpress.org/gather-grove-booking/trunk/changelog.txt
 

@@ -486,6 +486,27 @@ final class StripeGateway implements PaymentGatewayInterface {
 	}
 
 	/**
+	 * The customer (`cus_…`) behind a PaymentIntent, or ''. A dispute names
+	 * only its charge and payment; matching it to a membership charge older
+	 * than 1.249.0 needs the customer first (rule 214). Never throws.
+	 */
+	public function customer_for_payment_intent( string $payment_intent_id ): string {
+		if ( ! $this->is_configured() || ! str_starts_with( $payment_intent_id, 'pi_' ) ) {
+			return '';
+		}
+
+		try {
+			$intent   = $this->client()->paymentIntents->retrieve( $payment_intent_id );
+			$customer = $intent->customer ?? '';
+		} catch ( \Throwable $e ) {
+			Logger::warning( 'StripeGateway: could not read the customer behind a payment', [ 'payment_intent' => $payment_intent_id, 'error' => $e->getMessage() ] );
+			return '';
+		}
+
+		return is_object( $customer ) ? (string) ( $customer->id ?? '' ) : (string) $customer;
+	}
+
+	/**
 	 * A subscription's first paid invoice id, or ''.
 	 *
 	 * @throws \Stripe\Exception\ApiErrorException Passed up to refund()'s catch.

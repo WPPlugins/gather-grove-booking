@@ -2,6 +2,28 @@
 
 Gather Grove Booking: releases older than those listed in readme.txt.
 
+= 1.216.0 =
+* New: minimum notice and a booking window (days ahead, open days only, or between two dates) for each appointment service.
+* New: more than one length per service, each with its own price.
+* New: start times closer together than the appointment length, without double-booking.
+* New: a daily limit and a limit per person.
+* New: date-specific hours — close a day or open different hours on it.
+* New: clients can reschedule or cancel from a link in their confirmation email; staff can move appointments from Bookings.
+* New: an Appointment Booking block and [gather_grove_appointment] shortcode for pages built without Elementor's editor.
+* New: calendar invites update when an appointment moves or is cancelled.
+* Fix: appointments now show on the client dashboard (only class bookings did).
+
+= 1.215.2 =
+* Fix: a closure that closes appointments now also stops new appointments being booked inside it.
+* Fix: appointments on a service that requires approval can be booked again (they showed an error after the booking was saved).
+* Fix: the reminder email is sent at the "hours before" you set, and appointments booked the day before still get one.
+* Fix: cancelled appointments disappear from the instructor's calendar feed.
+* Fix: a time whose session was cancelled can be booked again.
+* Fix: a declined card is no longer counted as a late cancel.
+
+= 1.215.1 =
+* Fix: the Reports tabs (Classes, Clients, Instructors, Promotions, Operations) switch again, and Export CSV and the custom date range work again.
+
 = 1.215.0 =
 * New: late fees for overdue memberships — set the fee, when it starts and how often it repeats; added to the member's next invoice, stopped as soon as they pay, with waive and pause for staff. Off by default.
 * New: members can pay ahead with their saved card in one tap.

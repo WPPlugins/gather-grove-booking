@@ -93,13 +93,13 @@ class Queries {
 			$wpdb->prepare(
 				"SELECT COALESCE( SUM( amount ), 0 )
 				 FROM %i
-				 WHERE FIND_IN_SET( type, %s )
+				 WHERE ( ( FIND_IN_SET( type, %s ) AND amount > 0 ) OR FIND_IN_SET( type, %s ) )
 				 AND status = 'completed'
-				 AND amount > 0
 				 AND created_at BETWEEN %s AND %s AND ( %d = 1 OR is_demo = 0 )
 				 AND booking_id IN ( SELECT lb.id FROM %i lb INNER JOIN %i ls ON ls.id = lb.session_id WHERE ls.location_id = %d )",
 				DbTables::transactions(),
 				implode( ',', TransactionService::REVENUE_TYPES ),
+				implode( ',', TransactionService::DISPUTE_TYPES ),
 				$start,
 				$end,
 				DemoFilter::flag(),
@@ -397,12 +397,13 @@ class Queries {
 					$wpdb->prepare(
 						"SELECT DATE_FORMAT( created_at, '%%Y-%%m-%%d %%H:00:00' ) AS hour, COALESCE( SUM( amount ), 0 ) AS value
 						 FROM %i
-						 WHERE FIND_IN_SET( type, %s ) AND status = 'completed' AND amount > 0
+						 WHERE ( ( FIND_IN_SET( type, %s ) AND amount > 0 ) OR FIND_IN_SET( type, %s ) ) AND status = 'completed'
 						   AND created_at BETWEEN %s AND %s AND ( %d = 1 OR is_demo = 0 )
 						   AND ( %d = 0 OR booking_id IN ( SELECT lb.id FROM %i lb INNER JOIN %i ls ON ls.id = lb.session_id WHERE ls.location_id = %d ) )
 						 GROUP BY hour",
 						DbTables::transactions(),
 						implode( ',', TransactionService::REVENUE_TYPES ),
+						implode( ',', TransactionService::DISPUTE_TYPES ),
 						$start,
 						$end,
 						DemoFilter::flag(),

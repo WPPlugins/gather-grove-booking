@@ -193,6 +193,17 @@ final class WebhookController {
 				$this->on_charge_refunded( $data );
 				break;
 
+			// Chargebacks (access & money spec §3.5, rule 214). Free: a
+			// booking charge can be disputed on any build. Each event refreshes
+			// the dispute and its ledger rows; access ends only on a loss.
+			case 'charge.dispute.created':
+			case 'charge.dispute.updated':
+			case 'charge.dispute.closed':
+			case 'charge.dispute.funds_withdrawn':
+			case 'charge.dispute.funds_reinstated':
+				$this->on_dispute( (string) $event_type, $data );
+				break;
+
 			
 			
 			// reference PackageService (stripped from the free WordPress.org
@@ -763,6 +774,120 @@ final class WebhookController {
 				'access_ended'      => $result->access_ended,
 			] );
 		}
+	}
+
+	/**
+	 * A chargeback event (rule 214): match the disputed payment to what it
+	 * paid for, then Services\Disputes keeps the record, the ledger and the
+	 * staff notice. Never throws — a dispute that cannot be handled is logged
+	 * and Stripe still gets its 200.
+	 *
+	 * @param array<string, mixed> $data Stripe Dispute object.
+	 */
+	private function on_dispute( string $event_type, array $data ): void {
+		try {
+			\GatherGrove\Booking\Services\Disputes::handle( $event_type, $data, $this->match_dispute( $data ) );
+		} catch ( \Throwable $e ) {
+			Logger::error( 'WebhookController: dispute event failed', [
+				'event_type' => $event_type,
+				'dispute'    => sanitize_text_field( (string) ( $data['id'] ?? '' ) ),
+				'error'      => $e->getMessage(),
+			] );
+		}
+	}
+
+	/**
+	 * What a disputed payment paid for — the same matching a Dashboard
+	 * refund uses (a booking by its PaymentIntent, then a pack / membership
+	 * charge through paid_row_for_payment()), then a gift card, then any
+	 * other payment on the ledger. A dispute already matched keeps its match
+	 * (no second Stripe call per event). Nothing found → object_type ''; the
+	 * dispute is still recorded and staff still hear about it.
+	 *
+	 * @param array<string, mixed> $data Stripe Dispute object.
+	 * @return array{object_type: string, object_id: int, client_package_id: int, booking_id: int, client_id: int}
+	 */
+	private function match_dispute( array $data ): array {
+		global $wpdb;
+
+		$match = [ 'object_type' => '', 'object_id' => 0, 'client_package_id' => 0, 'booking_id' => 0, 'client_id' => 0 ];
+
+		$known = $wpdb->get_row( $wpdb->prepare(
+			"SELECT object_type, object_id, client_package_id, booking_id, client_id FROM %i WHERE stripe_dispute_id = %s AND object_type <> ''",
+			DbTables::disputes(),
+			sanitize_text_field( (string) ( $data['id'] ?? '' ) )
+		) );
+		if ( $known ) {
+			return [
+				'object_type'       => (string) $known->object_type,
+				'object_id'         => (int) $known->object_id,
+				'client_package_id' => (int) $known->client_package_id,
+				'booking_id'        => (int) $known->booking_id,
+				'client_id'         => (int) $known->client_id,
+			];
+		}
+
+		$pi = $data['payment_intent'] ?? '';
+		$pi = sanitize_text_field( (string) ( is_array( $pi ) ? ( $pi['id'] ?? '' ) : $pi ) );
+		if ( ! str_starts_with( $pi, 'pi_' ) ) {
+			return $match;
+		}
+
+		$booking = $this->find_booking_by_payment_intent( $pi );
+		if ( null !== $booking ) {
+			return array_merge( $match, [ 'object_type' => 'booking', 'object_id' => (int) $booking->id, 'booking_id' => (int) $booking->id, 'client_id' => (int) ( $booking->client_id ?? 0 ) ] );
+		}
+
+		$paid = $this->paid_row_for_payment( $pi, [] );
+		if ( null === $paid && 0 < (int) $wpdb->get_var( $wpdb->prepare(
+			"SELECT COUNT(*) FROM %i WHERE stripe_subscription_id IS NOT NULL AND stripe_subscription_id <> '' LIMIT 1",
+			DbTables::client_packages()
+		) ) ) {
+			// A membership charge from before 1.249.0: its customer first.
+			$customer = ( new StripeGateway() )->customer_for_payment_intent( $pi );
+			if ( '' !== $customer ) {
+				$paid = $this->paid_row_for_payment( $pi, [ 'customer' => $customer ] );
+			}
+		}
+		if ( null !== $paid ) {
+			$is_charge = in_array( (string) $paid->type, [ 'membership', 'membership_renewal' ], true );
+			return array_merge( $match, [
+				'object_type'       => $is_charge ? 'membership_charge' : 'package',
+				'object_id'         => $is_charge ? (int) $paid->id : (int) $paid->client_package_id,
+				'client_package_id' => (int) $paid->client_package_id,
+				'client_id'         => (int) $paid->client_id,
+			] );
+		}
+
+		$card = $wpdb->get_row( $wpdb->prepare(
+			'SELECT id, purchaser_client_id FROM %i WHERE transaction_id = %s ORDER BY id ASC LIMIT 1',
+			DbTables::gift_cards(),
+			$pi
+		) );
+		if ( $card ) {
+			return array_merge( $match, [ 'object_type' => 'gift_card', 'object_id' => (int) $card->id, 'client_id' => (int) ( $card->purchaser_client_id ?? 0 ) ] );
+		}
+
+		$row = $wpdb->get_row( $wpdb->prepare(
+			"SELECT id, client_id, booking_id, client_package_id FROM %i
+			 WHERE ( stripe_id = %s OR stripe_payment_intent_id = %s )
+			   AND type NOT IN ( 'refund', 'dispute', 'dispute_fee' ) AND amount > 0
+			 ORDER BY id ASC LIMIT 1",
+			DbTables::transactions(),
+			$pi,
+			$pi
+		) );
+		if ( $row ) {
+			return array_merge( $match, [
+				'object_type'       => 'payment',
+				'object_id'         => (int) $row->id,
+				'client_package_id' => (int) ( $row->client_package_id ?? 0 ),
+				'booking_id'        => (int) ( $row->booking_id ?? 0 ),
+				'client_id'         => (int) $row->client_id,
+			] );
+		}
+
+		return $match;
 	}
 
 	/**

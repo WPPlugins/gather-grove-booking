@@ -74,6 +74,16 @@ final class RefundRecorder {
 	 *     @type string    $currency            ISO code.
 	 *     @type string    $description         The ledger row's description.
 	 *     @type array     $meta                Extra ledger meta.
+	 *     @type int       $money_on_ledger     A lost chargeback (spec §3.5, rule 214):
+	 *                                          the ledger row that already took this
+	 *                                          money off (the dispute's `dispute` row,
+	 *                                          written when Stripe withdrew the funds).
+	 *                                          No `refund` row is written — the money
+	 *                                          is never taken off twice — but the rest
+	 *                                          runs: full/part, end of access,
+	 *                                          `payment.refunded`. The caller runs it
+	 *                                          once per dispute (Disputes' outcome
+	 *                                          claim).
 	 * }
 	 */
 	public static function record( array $refund ): RefundResult {
@@ -122,22 +132,31 @@ final class RefundRecorder {
 			$currency = strtoupper( (string) SettingsManager::get( 'general.currency', 'USD' ) );
 		}
 
-		// One refund, one row — across connections: the button and the
-		// webhook it causes can arrive together.
-		$mutex    = 'gg_refund_' . md5( '' !== $pi ? $pi : ( '' !== $key ? $key : 'cp' . $cp_id . ':' . $paid_id ) );
-		$acquired = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK( %s, 5 )', $mutex ) );
 		$txn_id   = 0;
 		$recorded = false;
 
+		// A lost chargeback: the money already left the books with the
+		// dispute's own ledger row (funds_withdrawn). Nothing to write.
+		$on_ledger = (int) ( $refund['money_on_ledger'] ?? 0 );
+		if ( $on_ledger > 0 ) {
+			$txn_id   = $on_ledger;
+			$recorded = true;
+		}
+
+		// One refund, one row — across connections: the button and the
+		// webhook it causes can arrive together.
+		$mutex    = 'gg_refund_' . md5( '' !== $pi ? $pi : ( '' !== $key ? $key : 'cp' . $cp_id . ':' . $paid_id ) );
+		$acquired = $on_ledger > 0 ? 0 : (int) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK( %s, 5 )', $mutex ) );
+
 		try {
-			if ( '' !== $key ) {
+			if ( $on_ledger <= 0 && '' !== $key ) {
 				$txn_id = (int) $wpdb->get_var( $wpdb->prepare(
 					"SELECT id FROM %i WHERE type = 'refund' AND stripe_id = %s ORDER BY id ASC LIMIT 1",
 					DbTables::transactions(),
 					$key
 				) );
 			}
-			$duplicate = $txn_id > 0 || ( '' !== $pi && $amount > 0 && self::payment_fully_recorded( $pi, $amount ) );
+			$duplicate = $on_ledger > 0 || $txn_id > 0 || ( '' !== $pi && $amount > 0 && self::payment_fully_recorded( $pi, $amount ) );
 
 			if ( ! $duplicate ) {
 				if ( ! empty( $refund['settle'] ) && $paid_id > 0 ) {
@@ -177,11 +196,15 @@ final class RefundRecorder {
 		// Full or part — from what is still unrefunded, whichever side wrote
 		// the row (a part that reaches the total is the full refund).
 		if ( null !== $charge ) {
-			$is_full = 'completed' !== (string) $wpdb->get_var( $wpdb->prepare( 'SELECT status FROM %i WHERE id = %d', DbTables::transactions(), (int) $charge->id ) );
+			$is_full = ! empty( $refund['full'] ) || 'completed' !== (string) $wpdb->get_var( $wpdb->prepare( 'SELECT status FROM %i WHERE id = %d', DbTables::transactions(), (int) $charge->id ) );
 			$totals  = self::charge_totals( (int) $charge->id );
 		} else {
 			$is_full = ! empty( $refund['full'] ) || ! self::has_unrefunded_money( $cp_id );
 			$totals  = self::purchase_totals( $cp_id );
+		}
+		// A lost chargeback's money is held by its dispute row, not a refund.
+		if ( $on_ledger > 0 && '' !== $pi ) {
+			$totals['refunded'] = round( $totals['refunded'] + self::disputed_for_payment( $pi ), 2 );
 		}
 
 		// Money and access are separate decisions (spec §2): a full refund of
@@ -287,14 +310,15 @@ final class RefundRecorder {
 	 * True when recording `$amount` more against a PaymentIntent would refund
 	 * more than it paid — the refund is already on the books under another
 	 * key (the webhook's fallback key for the button's `re_…`, or the other
-	 * way round).
+	 * way round). Money a chargeback took off the payment (its net `dispute`
+	 * rows, rule 214) counts as gone too, so nothing is ever taken off twice.
 	 */
 	private static function payment_fully_recorded( string $payment_intent_id, float $amount ): bool {
 		global $wpdb;
 
 		$paid = round( (float) $wpdb->get_var( $wpdb->prepare(
 			"SELECT COALESCE( SUM( amount ), 0 ) FROM %i
-			 WHERE type <> 'refund'
+			 WHERE type NOT IN ( 'refund', 'dispute', 'dispute_fee' )
 			   AND status IN ( 'completed', 'refunded' )
 			   AND ( stripe_id = %s OR stripe_payment_intent_id = %s )",
 			DbTables::transactions(),
@@ -307,7 +331,21 @@ final class RefundRecorder {
 			return false;
 		}
 
-		return self::refunded_for_payment( $payment_intent_id ) + $amount > $paid + 0.004;
+		return self::refunded_for_payment( $payment_intent_id ) + self::disputed_for_payment( $payment_intent_id ) + $amount > $paid + 0.004;
+	}
+
+	/**
+	 * What chargebacks hold off one PaymentIntent right now: withdrawn minus
+	 * reinstated (the `dispute` rows, signed; fees aside).
+	 */
+	public static function disputed_for_payment( string $payment_intent_id ): float {
+		global $wpdb;
+
+		return round( max( 0.0, - (float) $wpdb->get_var( $wpdb->prepare(
+			"SELECT COALESCE( SUM( amount ), 0 ) FROM %i WHERE type = 'dispute' AND status = 'completed' AND stripe_payment_intent_id = %s",
+			DbTables::transactions(),
+			$payment_intent_id
+		) ) ), 2 );
 	}
 
 	/**

@@ -27,6 +27,7 @@ use GatherGrove\Booking\Admin\Notices\PrefixRenameNotice;
 use GatherGrove\Booking\Admin\Notices\InstructorNoEmailNotice;
 use GatherGrove\Booking\Admin\Notices\WaiverFormUnavailableNotice;
 use GatherGrove\Booking\Admin\Notices\HouseholdBirthdayNotice;
+use GatherGrove\Booking\Admin\Notices\DisputesNotice;
 use GatherGrove\Booking\Admin\MetaBoxes\ClassMetaBox;
 use GatherGrove\Booking\Admin\MetaBoxes\CollapseCustomFieldsBox;
 use GatherGrove\Booking\Admin\MetaBoxes\InstructorMetaBox;
@@ -207,6 +208,8 @@ final class Admin {
 		( new InstructorNoEmailNotice() )->init();
 		( new WaiverFormUnavailableNotice() )->init();
 		( new HouseholdBirthdayNotice() )->init();
+		// Chargebacks open + the one-time "reconnect webhooks" (rule 214).
+		( new DisputesNotice() )->init();
 
 		// Meta boxes — each class registers its own add_meta_boxes_{cpt}
 		// and save_post_{cpt} hooks. Save hooks must be wired during init,

@@ -22,6 +22,49 @@ use GatherGrove\Booking\Utilities\Logger;
 
 final class StripeSettingsAjax {
 
+	// Must stay in lockstep with the `case` arms of
+	// WebhookController::process_webhook_event() (WebhookEventsLockstepTest). An event the handler
+	// dispatches but this list omits is silently never delivered — the
+	// endpoint is created exactly as asked, so nothing anywhere looks
+	// broken. That is how the two async_payment events below went missing
+	// on every install that ever clicked Connect Webhooks.
+	public const REQUIRED_EVENTS = [
+		'payment_intent.succeeded',
+		'payment_intent.payment_failed',
+		'charge.refunded',
+		'checkout.session.completed',
+		// Delayed-notification methods (ACH, SEPA, Bacs, some redirects)
+		// return checkout.session.completed with payment_status='unpaid';
+		// settlement lands later on these two. Without them a bank-debit
+		// booking would wait forever for a confirmation that never comes.
+		'checkout.session.async_payment_succeeded',
+		'checkout.session.async_payment_failed',
+		'invoice.payment_succeeded',
+		'invoice.payment_failed',
+		// Tuition billing (1.236.0): `payment.invoiced` on the bus.
+		'invoice.finalized',
+		// Promo holds: an invoiced membership's first invoice voided or
+		// written off hands back the promo code held on it.
+		'invoice.voided',
+		'invoice.marked_uncollectible',
+		'customer.subscription.deleted',
+		'customer.subscription.updated',
+		// Chargebacks (access & money spec §3.5, rule 214, 1.250.0):
+		// staff hear the moment a dispute opens, the ledger follows the
+		// money, a lost dispute ends access.
+		'charge.dispute.created',
+		'charge.dispute.updated',
+		'charge.dispute.closed',
+		'charge.dispute.funds_withdrawn',
+		'charge.dispute.funds_reinstated',
+	];
+
+	/**
+	 * The event list this site's endpoint was last brought up to (set on a
+	 * successful Connect Webhook Automatically). The reconnect notice reads it.
+	 */
+	public const SYNCED_EVENTS_OPTION = 'gather_grove_stripe_webhook_events';
+
 	/**
 	 * Registers the AJAX hook for webhook auto-connect.
 	 */
@@ -98,34 +141,7 @@ final class StripeSettingsAjax {
 			}
 		}
 
-		// Must stay in lockstep with the `case` arms of
-		// WebhookController::process_webhook_event(). An event the handler
-		// dispatches but this list omits is silently never delivered — the
-		// endpoint is created exactly as asked, so nothing anywhere looks
-		// broken. That is how the two async_payment events below went missing
-		// on every install that ever clicked Connect Webhooks.
-		$required_events = [
-			'payment_intent.succeeded',
-			'payment_intent.payment_failed',
-			'charge.refunded',
-			'checkout.session.completed',
-			// Delayed-notification methods (ACH, SEPA, Bacs, some redirects)
-			// return checkout.session.completed with payment_status='unpaid';
-			// settlement lands later on these two. Without them a bank-debit
-			// booking would wait forever for a confirmation that never comes.
-			'checkout.session.async_payment_succeeded',
-			'checkout.session.async_payment_failed',
-			'invoice.payment_succeeded',
-			'invoice.payment_failed',
-			// Tuition billing (1.236.0): `payment.invoiced` on the bus.
-			'invoice.finalized',
-			// Promo holds: an invoiced membership's first invoice voided or
-			// written off hands back the promo code held on it.
-			'invoice.voided',
-			'invoice.marked_uncollectible',
-			'customer.subscription.deleted',
-			'customer.subscription.updated',
-		];
+		$required_events = self::REQUIRED_EVENTS;
 
 		try {
 			// Check for an existing endpoint with the same URL.
@@ -154,6 +170,7 @@ final class StripeSettingsAjax {
 						$existing->id,
 						[ 'enabled_events' => $required_events ]
 					);
+					update_option( self::SYNCED_EVENTS_OPTION, $required_events, false );
 
 					Logger::info( 'Stripe webhook auto-connect: synced events on existing endpoint', [
 						'url'         => $webhook_url,
@@ -177,6 +194,8 @@ final class StripeSettingsAjax {
 					] );
 				}
 
+				update_option( self::SYNCED_EVENTS_OPTION, $required_events, false );
+
 				Logger::info( 'Stripe webhook auto-connect: endpoint already exists and is current', [
 					'url' => $webhook_url,
 				] );
@@ -193,6 +212,8 @@ final class StripeSettingsAjax {
 				'enabled_events' => $required_events,
 				'description'    => 'Gather Grove — auto-configured',
 			] );
+
+			update_option( self::SYNCED_EVENTS_OPTION, $required_events, false );
 
 			// Save the signing secret.
 			$options                          = get_option( 'gather_grove_payments', [] );

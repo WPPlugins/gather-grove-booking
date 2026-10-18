@@ -232,6 +232,14 @@ final class DbTables {
 		return self::resolve( 'refund_requests' );
 	}
 
+	/**
+	 * Chargebacks Stripe reported (access & money spec §3.5; Services\Disputes).
+	 * The money is on the ledger; this holds the case. Never deleted.
+	 */
+	public static function disputes(): string {
+		return self::resolve( 'disputes' );
+	}
+
 	public static function is_renamed(): bool {
 		return '1' === (string) get_option( self::RENAME_MIGRATION_FLAG, '' );
 	}
@@ -277,6 +285,7 @@ final class DbTables {
 			'course_claims'      => self::course_claims(),
 			'billing_rehomes'    => self::billing_rehomes(),
 			'refund_requests'    => self::refund_requests(),
+			'disputes'           => self::disputes(),
 		);
 	}
 
