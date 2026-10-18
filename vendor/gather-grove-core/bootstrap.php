@@ -284,6 +284,15 @@ if ( function_exists( 'add_action' ) ) {
 	\GatherGrove\Core\Messages\WordPressMail::register_hooks();
 
 	/*
+	 * Member email change (0.79.0, docs/member-email-change-spec.md): the
+	 * bridge that turns ANY login-email change (wp-admin Users, a plugin's
+	 * own wp_update_user()) into `gather_grove/member/email_changed`, so
+	 * every plugin's copy of the address can follow it. Changes made through
+	 * Identity\EmailChange::apply() fire the event themselves.
+	 */
+	\GatherGrove\Core\Identity\EmailChange::register_hooks();
+
+	/*
 	 * Interactive widgets (0.72.0, courses-interactive spec Part 1): the
 	 * registry plugins fill on `gather_grove/interactive/register`, the
 	 * `[gather_grove_interactive]` shortcode, the per-member progress route

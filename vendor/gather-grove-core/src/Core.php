@@ -1118,8 +1118,26 @@ final class Core {
 	 *         Tabs::for_role() accept it); the nav-menu picker now merges
 	 *         every valid role, so "Front Desk" can be placed in a menu.
 	 *         Additive: nothing scopes a section to `=== member`.
+	 * 0.79.0: `Identity\EmailChange` — ONE path for a member's login-email
+	 *         change and ONE event for every plugin
+	 *         (docs/member-email-change-spec.md, phase 1). `apply( $user_id,
+	 *         $new, [actor_role, source, notify] )` validates (format, taken,
+	 *         a staff account is never changed by a member or the desk,
+	 *         filter `gather_grove/member/email_change_allowed` for a plugin's
+	 *         own records), saves the account WITHOUT WordPress's own notice,
+	 *         writes one `gg_core_email_changes` audit row (lazy table), sends
+	 *         `Identity\EmailChangeNotice` to the OLD and the NEW address
+	 *         (security mail; studio name + styles via the `gather_grove/member/email_change_studio_name` / `_styles` filters; tagged `wordpress.email_changed` /
+	 *         `wordpress.email_changed_new`, never registered, so never
+	 *         switched off; styles via `gather_grove/member/email_change_styles`),
+	 *         (`notify => EmailChange::NOTIFY_NEW_ONLY` skips the old address — a typo fix, where it may be a stranger's), then fires `gather_grove/member/email_changed` ( $user_id, $old,
+	 *         $new, $context ) once. A bridge on `profile_update` fires the same
+	 *         event for any change made another way (wp-admin, a direct
+	 *         wp_update_user()). Before this, nothing told the suite's copies
+	 *         of an address that it changed — Stripe receipts went to the old
+	 *         address (Booking 1.246.1). Additive.
 	 */
-	public const VERSION = '0.78.0';
+	public const VERSION = '0.79.0';
 
 	/**
 	 * Whether boot() has already announced readiness.

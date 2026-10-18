@@ -430,6 +430,9 @@ final class Plugin {
 		// Extracted services: login-surface URL filters + WP user lifecycle sync.
 		$this->get( LoginUrlFilters::class )->register_hooks();
 		$this->get( UserSyncService::class )->register_hooks();
+		// Core 0.79.0 member email change: Booking says who is staff, whether
+		// an address belongs to another client, and how the notices look.
+		\GatherGrove\Booking\Services\MemberEmailBridge::register();
 		// Rule 197 — answers the suite's member-merge footprint contract.
 		$this->get( \GatherGrove\Booking\Services\MemberMergeFootprint::class )->register_hooks();
 

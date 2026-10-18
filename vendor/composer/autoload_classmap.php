@@ -449,6 +449,7 @@ return array(
     'GatherGrove\\Booking\\Services\\LowSignups' => $baseDir . '/src/Services/LowSignups.php',
     'GatherGrove\\Booking\\Services\\ManageLink' => $baseDir . '/src/Services/ManageLink.php',
     'GatherGrove\\Booking\\Services\\MarketingConsent' => $baseDir . '/src/Services/MarketingConsent.php',
+    'GatherGrove\\Booking\\Services\\MemberEmailBridge' => $baseDir . '/src/Services/MemberEmailBridge.php',
     'GatherGrove\\Booking\\Services\\MemberMergeFootprint' => $baseDir . '/src/Services/MemberMergeFootprint.php',
     'GatherGrove\\Booking\\Services\\MemberValue' => $baseDir . '/src/Services/MemberValue.php',
     'GatherGrove\\Booking\\Services\\MembershipGraceInAppNotifier' => $baseDir . '/src/Services/MembershipGraceInAppNotifier.php',
