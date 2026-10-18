@@ -196,6 +196,14 @@ final class GeneralSettings {
 		);
 
 		add_settings_field(
+			'front_desk_default_view',
+			esc_html__( 'Front Desk Opens On', 'gather-grove-booking' ),
+			[ $this, 'render_front_desk_default_view_field' ],
+			self::PAGE_SLUG,
+			self::SECTION_ID
+		);
+
+		add_settings_field(
 			'schedule_page_url',
 			esc_html__( 'Schedule Page URL', 'gather-grove-booking' ),
 			[ $this, 'render_schedule_page_url_field' ],
@@ -1064,6 +1072,33 @@ final class GeneralSettings {
 	}
 
 	/**
+	 * Front Desk default view (front-desk-spec §7 Phase 3): the week calendar
+	 * or today's classes as a list. Each staff member's own last choice wins on
+	 * their device; phones open on Today unless someone chose otherwise there.
+	 */
+	public function render_front_desk_default_view_field(): void {
+		$options = $this->get_options();
+		$value   = (string) ( $options['front_desk_default_view'] ?? 'week' );
+		$choices = [
+			'week'  => __( 'Week — the calendar', 'gather-grove-booking' ),
+			'today' => __( 'Today — today’s classes as a list', 'gather-grove-booking' ),
+		];
+
+		printf( '<select id="gg_front_desk_default_view" name="%s">', esc_attr( self::OPTION_NAME . '[front_desk_default_view]' ) );
+		foreach ( $choices as $key => $label ) {
+			printf(
+				'<option value="%s"%s>%s</option>',
+				esc_attr( $key ),
+				selected( $value, $key, false ),
+				esc_html( $label )
+			);
+		}
+		echo '</select>';
+
+		echo '<p class="description">' . esc_html__( 'What Front Desk shows first. Staff can switch at any time, and their device remembers their choice. Phones open on Today.', 'gather-grove-booking' ) . '</p>';
+	}
+
+	/**
 	 * Memberships Page URL field.
 	 */
 	public function render_memberships_page_url_field(): void {
@@ -1405,6 +1440,7 @@ final class GeneralSettings {
 			'my_account_page_url'           => esc_url_raw( $input['my_account_page_url'] ?? '' ),
 			'instructor_dashboard_page_url' => esc_url_raw( $input['instructor_dashboard_page_url'] ?? '' ),
 			'front_desk_page_url'           => esc_url_raw( $input['front_desk_page_url'] ?? '' ),
+			'front_desk_default_view'       => 'today' === ( $input['front_desk_default_view'] ?? '' ) ? 'today' : 'week',
 			'schedule_page_url'    => esc_url_raw( $input['schedule_page_url'] ?? '' ),
 			'booking_page_url'     => esc_url_raw( $input['booking_page_url'] ?? '' ),
 			'login_page_url'           => esc_url_raw( $input['login_page_url'] ?? '' ),

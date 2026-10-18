@@ -49,6 +49,7 @@ final class DeskBooking {
 		'balance',
 		'invoice',
 		'saved_card',
+		'typed_card',
 		'buy_pack',
 	];
 
@@ -73,10 +74,14 @@ final class DeskBooking {
 	 *     source?: string,
 	 *     request_id?: string,
 	 *     package_id?: int,
-	 *     pay_with?: string
+	 *     pay_with?: string,
+	 *     intent_id?: string
 	 * } $args `buy_pack` sells `package_id` paid by `pay_with` (amount_paid =
 	 *         the pack price), then books this class from it. `source` labels the booking note and logs ('admin' | 'front_desk').
 	 *         `request_id` (one per press) makes a card-on-file charge idempotent.
+	 *         `intent_id` is the PaymentIntent a typed card was confirmed on
+	 *         (`typed_card`, or `buy_pack` paid with `typed_card`) — vouched
+	 *         for server-side by DeskTypedCard::claim(), never trusted.
 	 *
 	 * @return array<string, mixed>
 	 */
@@ -119,6 +124,15 @@ final class DeskBooking {
 			return self::error( __( 'This session is not available for booking.', 'gather-grove-booking' ) );
 		}
 		$is_past = strtotime( (string) $session_row->start_datetime ) <= time();
+
+		// Demo Mode (spec §6.4): Front Desk never seats a real client in a
+		// demo class, or a demo client in a real one.
+		if ( $from_desk ) {
+			$demo_refusal = DeskDemoGuard::booking_refusal( $client_id, $session_id );
+			if ( null !== $demo_refusal ) {
+				return self::error( $demo_refusal, 409 );
+			}
+		}
 
 		// Client double-booking pre-check (PR 5, v0.7.97). Soft-warn: when the
 		// client already holds an overlapping booking, return 409 with the
@@ -200,6 +214,8 @@ final class DeskBooking {
 
 		$invoice_user_id = 0;
 		$charged_intent  = '';
+		$typed_card      = false;
+		$pack_note       = '';
 
 		try {
 			switch ( $payment_method ) {
@@ -285,6 +301,17 @@ final class DeskBooking {
 					
 					break;
 
+				case 'typed_card':
+					// A card typed into Stripe's Payment Element at the desk
+					
+					// intent is verified with Stripe here and captured only
+					// once the booking exists below — a class that refuses the
+					// booking releases the hold, it never charges and refunds.
+											return self::error( __( 'Card payments at the desk are not available on this site.', 'gather-grove-booking' ) );
+					
+					
+					break;
+
 				case 'buy_pack':
 					// Sell a pack at the desk and spend its first credit here
 					
@@ -355,6 +382,12 @@ final class DeskBooking {
 			return self::error( (string) ( $result['message'] ?? __( 'Could not create booking.', 'gather-grove-booking' ) ) );
 		}
 
+		// Typed card: the booking stands, so take the money now.
+		$suffix = '' !== $pack_note ? ' ' . $pack_note : '';
+		if ( $typed_card ) {
+			
+		}
+
 		// Card on file: the Stripe payment row Reports counts.
 		if ( '' !== $charged_intent ) {
 			TransactionService::record_booking_payment(
@@ -362,7 +395,9 @@ final class DeskBooking {
 				$client_id,
 				$amount_paid,
 				$charged_intent,
-				__( 'Card on file, charged at the front desk', 'gather-grove-booking' ),
+				$typed_card
+					? __( 'Card typed in at the front desk', 'gather-grove-booking' )
+					: __( 'Card on file, charged at the front desk', 'gather-grove-booking' ),
 				(string) \GatherGrove\Booking\Admin\Settings\SettingsManager::get( 'general.currency', 'USD' )
 			);
 		}
@@ -381,7 +416,6 @@ final class DeskBooking {
 		// Invoice method: the booking is confirmed (payment pending); now
 		// create the invoice and email the payment link. A failure here never
 		// unwinds the booking — staff are told exactly what still needs doing.
-		$suffix = '';
 		if ( 'invoice' === $payment_method ) {
 			$invoice_id = InvoiceService::create_invoice(
 				$invoice_user_id,

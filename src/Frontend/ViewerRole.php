@@ -13,7 +13,7 @@ defined( 'ABSPATH' ) || exit;
 
 /**
  * Answers core's `gather_grove/portal/viewer_role` — *is this person an
- * instructor?*
+ * instructor?* — and, since core 0.78.0, *do they work the front desk?*
  *
  * 🔑 **Only Booking can answer this, which is why the seam exists.** Being an
  * instructor means holding a linked `ggrove_instructor` post
@@ -36,6 +36,8 @@ final class ViewerRole {
 	/** Core's `Contract::ROLE_*`, as literals — no load-order dependency on core. */
 	public const ROLE_MEMBER     = 'member';
 	public const ROLE_INSTRUCTOR = 'instructor';
+	/** Core 0.78.0 — staff who don't teach. An older core normalizes it to member. */
+	public const ROLE_STAFF = 'staff';
 
 	/** Core's viewer-role seam (core 0.30.0). */
 	public const FILTER = 'gather_grove/portal/viewer_role';
@@ -63,10 +65,14 @@ final class ViewerRole {
 	 */
 	public function answer( $role, $viewer_id = 0 ) {
 		$viewer_id = (int) $viewer_id;
+		if ( $viewer_id <= 0 || self::ROLE_INSTRUCTOR === $role ) {
+			return $role;
+		}
 
-		return $viewer_id > 0 && self::is_instructor( $viewer_id )
-			? self::ROLE_INSTRUCTOR
-			: $role;
+		$ours = self::for_viewer( $viewer_id );
+
+		// Only ever upgrade: another host's answer is never taken away.
+		return self::ROLE_MEMBER === $ours ? $role : $ours;
 	}
 
 	/**
@@ -107,9 +113,22 @@ final class ViewerRole {
 	 *
 	 * For Booking's own surfaces, which already know the answer is theirs to
 	 * give and would otherwise ask a filter to ask themselves.
+	 *
+	 * 🔑 One hat, most specific first (core 0.78.0): instructor, then staff —
+	 * someone who works the Front Desk (`gg_work_front_desk`) — then member.
+	 * Unlike "instructor", "staff" IS a capability question: the Front Desk
+	 * role is how a studio says "this person works the desk". That makes a
+	 * site administrator `staff` too, which is true of a studio owner and
+	 * hands them nothing an instructor section would.
 	 */
 	public static function for_viewer( int $viewer_id ): string {
-		return self::is_instructor( $viewer_id ) ? self::ROLE_INSTRUCTOR : self::ROLE_MEMBER;
+		if ( self::is_instructor( $viewer_id ) ) {
+			return self::ROLE_INSTRUCTOR;
+		}
+
+		return $viewer_id > 0 && user_can( $viewer_id, \GatherGrove\Booking\Capabilities::WORK_FRONT_DESK )
+			? self::ROLE_STAFF
+			: self::ROLE_MEMBER;
 	}
 
 	/**

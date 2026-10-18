@@ -184,6 +184,18 @@ final class DemoDataService {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
 		$deleted['clients'] += (int) $wpdb->query( $wpdb->prepare( 'DELETE FROM %i WHERE is_demo = %d', DbTables::clients(), 1 ) );
 
+		// The seeded demo Front Desk login (DemoSeeder::DESK_LOGIN) has no
+		// client row, so the sweep above never reaches it. It goes with the
+		// sandbox: only our login, carrying the seed marker, plugin-managed.
+		$desk_uid = (int) username_exists( DemoSeeder::DESK_LOGIN );
+		$desk     = $desk_uid > 0 ? get_userdata( $desk_uid ) : false;
+		if ( $desk instanceof \WP_User
+			&& '' !== (string) get_user_meta( $desk_uid, DemoMode::SEED_USER_META, true )
+			&& PluginAccounts::is_plugin_managed( $desk )
+			&& wp_delete_user( $desk_uid, get_current_user_id() ) ) {
+			$deleted['users']++;
+		}
+
 		// --- Demo sessions (seeder-created): sweep any dependents defensively,
 		// then the sessions. ---------------------------------------------------
 		$demo_session_ids = array_map(

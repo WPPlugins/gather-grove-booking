@@ -2913,6 +2913,32 @@ select.large-text {
 	padding: 0;
 }
 
+/* Refund Requests: Approve, then the decline reason + Decline, stacked so the
+   cell wraps inside the card at 1024px+ instead of overflowing it. */
+.gg-booking-refund-requests .gg-booking-table__actions {
+	white-space: normal;
+}
+.gg-booking-refund-decide {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var( --gg-space-2, 8px );
+	min-width: 0;
+}
+.gg-booking-refund-decide form {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var( --gg-space-2, 8px );
+	max-width: 100%;
+	margin: 0;
+}
+.gg-booking-refund-decide__decline input[type="text"] {
+	flex: 1 1 10em;
+	width: 12em;
+	min-width: 0;
+	max-width: 100%;
+}
+
 @media ( max-width: 782px ) {
 	.gg-booking-table th,
 	.gg-booking-table td {

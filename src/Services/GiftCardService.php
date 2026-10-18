@@ -62,7 +62,9 @@ final class GiftCardService {
 	 *   @type string $gift_message        Optional.
 	 *   @type string $transaction_id      Stripe PI id, or 'comp' for manual issuance.
 	 *   @type string $expires_at          'Y-m-d H:i:s' UTC, or omitted for no expiry.
-	 *   @type bool   $is_demo             Demo-mode flag (purgeable). Optional.
+	 *   @type bool   $is_demo             Demo-mode flag (purgeable). Optional: when
+	 *                                     given it is the answer; when absent,
+	 *                                     DemoMode::is_active() decides.
 	 *   @type string $code                Keep an existing code instead of
 	 *                                     generating one — for cards imported
 	 *                                     from a previous system, so the number
@@ -111,7 +113,10 @@ final class GiftCardService {
 			'balance'       => $value,
 			'currency'      => SettingsManager::get( 'general.currency', 'USD' ),
 			'status'        => $status,
-			'is_demo'       => ! empty( $args['is_demo'] ) || DemoMode::is_active() ? 1 : 0,
+			// A caller that knows the context passes is_demo explicitly (the
+			// front desk: a real sale on a Demo Mode site is real revenue);
+			// otherwise Demo Mode decides, as it always has.
+			'is_demo'       => ( array_key_exists( 'is_demo', $args ) ? ! empty( $args['is_demo'] ) : DemoMode::is_active() ) ? 1 : 0,
 		];
 
 		foreach ( [ 'purchaser_client_id', 'recipient_email', 'recipient_name', 'gift_message', 'transaction_id', 'expires_at' ] as $key ) {
@@ -146,10 +151,14 @@ final class GiftCardService {
 	 * pending, so a replayed webhook can't double-log revenue or re-send.
 	 *
 	 * @param int    $card_id        gg_gift_cards.id.
-	 * @param string $transaction_id Stripe PaymentIntent id (stored on the card + txn).
+	 * @param string $transaction_id Stripe PaymentIntent id (stored on the card + txn),
+	 *                               or a desk reference for a sale taken offline.
+	 * @param string $payment_method How it was paid, for the ledger row: 'stripe'
+	 *                               (default), or a desk method — cash, check,
+	 *                               card_terminal, bank_transfer (rule 198).
 	 * @return bool True when the card was activated by this call.
 	 */
-	public static function activate( int $card_id, string $transaction_id = '' ): bool {
+	public static function activate( int $card_id, string $transaction_id = '', string $payment_method = 'stripe' ): bool {
 		$card = GiftCard::find_by_id( $card_id );
 		if ( null === $card || GiftCard::STATUS_PENDING !== $card->status ) {
 			return false;
@@ -172,8 +181,8 @@ final class GiftCardService {
 			(float) $card->initial_value,
 			[
 				'currency'       => (string) $card->currency,
-				'payment_method' => 'stripe',
-				'stripe_id'      => '' !== $transaction_id ? $transaction_id : ( $card->transaction_id ?? null ),
+				'payment_method' => $payment_method,
+				'stripe_id'      => 'stripe' !== $payment_method ? null : ( '' !== $transaction_id ? $transaction_id : ( $card->transaction_id ?? null ) ),
 				'is_demo'        => ! empty( $card->is_demo ),
 				'description'    => sprintf(
 					/* translators: %s: gift card code. */

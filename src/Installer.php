@@ -340,6 +340,9 @@ final class Installer {
 				studio_credit_balance DECIMAL(10,2) NOT NULL DEFAULT 0.00,
 				internal_notes TEXT NULL,
 				internal_tags VARCHAR(500) NULL,
+				desk_notes TEXT NULL,
+				desk_notes_updated_by BIGINT UNSIGNED NULL,
+				desk_notes_updated_at DATETIME NULL,
 				household_parent_id BIGINT UNSIGNED NULL,
 				household_manager TINYINT(1) NOT NULL DEFAULT 0,
 				household_supported TINYINT(1) NOT NULL DEFAULT 0,
@@ -1141,6 +1144,49 @@ final class Installer {
 				KEY state (state),
 				KEY from_subscription (from_subscription_id),
 				KEY to_payer_state (to_payer_client_id,state)
+			) ENGINE=InnoDB {$charset_collate};"
+		);
+
+		// -----------------------------------------------------------------------
+		// {prefix}gg_refund_requests — refunds the Front Desk role ASKED for and
+		// the managers' decisions (docs/front-desk-spec.md §5.4). `kind` +
+		// `item_id` name what is refunded: a booking (bookings.id), a pack
+		// purchase (client_packages.id) or one membership charge
+		// (transactions.id). `status` runs pending → processing → approved, or
+		// declined (with `decline_reason`), or failed (`result_message`; a
+		// manager may retry). A manager's own refund at the desk is written
+		// here too, already approved, so every desk refund has one record.
+		// `open_key` = "kind:item_id" while a request is open (pending /
+		// processing / failed) and NULL once decided: its UNIQUE key is what
+		// makes "one open request per item" true when two people press at
+		// once (MySQL allows any number of NULLs in a unique index).
+		// Rows are never deleted (audit trail).
+		// -----------------------------------------------------------------------
+		dbDelta(
+			"CREATE TABLE " . DbTables::refund_requests() . " (
+				id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+				kind VARCHAR(20) NOT NULL DEFAULT '',
+				item_id BIGINT UNSIGNED NOT NULL DEFAULT 0,
+				client_id BIGINT UNSIGNED NOT NULL DEFAULT 0,
+				amount DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+				destination VARCHAR(20) NOT NULL DEFAULT 'original',
+				reason VARCHAR(30) NOT NULL DEFAULT '',
+				note TEXT NULL,
+				status VARCHAR(20) NOT NULL DEFAULT 'pending',
+				requested_by BIGINT UNSIGNED NOT NULL DEFAULT 0,
+				decided_by BIGINT UNSIGNED NOT NULL DEFAULT 0,
+				decline_reason TEXT NULL,
+				result_message TEXT NULL,
+				created_at DATETIME NOT NULL,
+				updated_at DATETIME NOT NULL,
+				decided_at DATETIME NULL,
+				open_key VARCHAR(64) NULL DEFAULT NULL,
+				PRIMARY KEY  (id),
+				UNIQUE KEY open_key (open_key),
+				KEY status (status),
+				KEY kind_item (kind,item_id,status),
+				KEY client (client_id),
+				KEY requested_by (requested_by,status)
 			) ENGINE=InnoDB {$charset_collate};"
 		);
 	}

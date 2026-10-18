@@ -2557,6 +2557,10 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 			formData.append( 'nonce', ( document.getElementById( 'gg-booking-notes-nonce' ) || {} ).value || '' );
 			formData.append( 'internal_notes', ( document.getElementById( 'gg-booking-client-notes' ) || {} ).value || '' );
 			formData.append( 'internal_tags', ( document.getElementById( 'gg-booking-client-tags' ) || {} ).value || '' );
+			var deskNotes = document.getElementById( 'gg-booking-client-desk-notes' );
+			if ( deskNotes ) {
+				formData.append( 'desk_notes', deskNotes.value );
+			}
 
 			fetch( window.ajaxurl, {
 				method: 'POST',

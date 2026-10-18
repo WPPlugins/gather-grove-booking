@@ -224,6 +224,14 @@ final class DbTables {
 		return self::resolve( 'billing_rehomes' );
 	}
 
+	/**
+	 * Refunds Front Desk asked for, and the managers' decisions
+	 * (docs/front-desk-spec.md §5.4; Services\RefundRequests). Never deleted.
+	 */
+	public static function refund_requests(): string {
+		return self::resolve( 'refund_requests' );
+	}
+
 	public static function is_renamed(): bool {
 		return '1' === (string) get_option( self::RENAME_MIGRATION_FLAG, '' );
 	}
@@ -268,6 +276,7 @@ final class DbTables {
 			'service_providers'  => self::service_providers(),
 			'course_claims'      => self::course_claims(),
 			'billing_rehomes'    => self::billing_rehomes(),
+			'refund_requests'    => self::refund_requests(),
 		);
 	}
 

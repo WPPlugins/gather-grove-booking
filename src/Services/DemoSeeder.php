@@ -50,6 +50,14 @@ final class DemoSeeder {
 	public const LOGIN_USER = 'demo';
 	public const LOGIN_PASS = 'demo';
 
+	/**
+	 * Login for the seeded demo Front Desk account (spec §6.4). Its password
+	 * is random: the studio sets one if it wants to share the demo desk. The
+	 * account carries DemoMode::SEED_USER_META, so DeskDemoGuard keeps it to
+	 * the sample studio's records while Demo Mode is on.
+	 */
+	public const DESK_LOGIN = 'ggdemo_frontdesk';
+
 	/** Email domain for all seeded accounts. */
 	private const EMAIL_DOMAIN = 'demo.gathergrove.test';
 
@@ -543,6 +551,12 @@ final class DemoSeeder {
 			$bid = $book( $comp_sid, $cc['client_id'], [ 'payment_method' => 'comp', 'payment_status' => 'comp', 'amount_paid' => 0.0, 'transaction_id' => 'comp', 'status' => 'confirmed' ] );
 			$bump( $comp_sid, 1 );
 			$txn( [ 'type' => 'comp', 'client_id' => $cc['client_id'], 'booking_id' => $bid, 'amount' => 0.0, 'payment_method' => 'comp', 'description' => 'Complimentary booking' ] );
+		}
+
+		// --- A demo Front Desk account (spec §6.4) -------------------------------
+		$desk_uid = self::make_user( self::DESK_LOGIN, 'frontdesk@' . self::EMAIL_DOMAIN, 'Demo Front Desk', 'gg_front_desk', wp_generate_password( 20 ) );
+		if ( $desk_uid > 0 ) {
+			update_user_meta( $desk_uid, DemoMode::SEED_USER_META, '1' );
 		}
 
 		Logger::info( 'Demo sample studio seeded', $counts );

@@ -65,6 +65,7 @@ final class DeskRoster {
 				        COALESCE( u.display_name, c.name, b.guest_name, %s ) AS display_name,
 				        COALESCE( NULLIF( c.email, '' ), u.user_email, NULLIF( b.guest_email, '' ) ) AS contact_email,
 				        c.phone AS contact_phone,
+				        c.desk_notes,
 				        a.status AS attendance_status,
 				        cp.sessions_total AS package_sessions_total,
 				        cp.sessions_remaining AS package_sessions_remaining,
@@ -143,6 +144,8 @@ final class DeskRoster {
 				'funding'      => $funding,
 				'owes'         => $owes,
 				'owes_waiver'  => isset( $owing_waiver[ (int) ( $row->client_id ?? 0 ) ] ),
+				// A desk note flags the row; the card shows it in full (DeskNotes).
+				'desk_note'    => trim( (string) ( $row->desk_notes ?? '' ) ),
 			];
 		}
 

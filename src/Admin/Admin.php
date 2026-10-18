@@ -46,6 +46,7 @@ use GatherGrove\Booking\Admin\Pages\InvoicesPage;
 use GatherGrove\Booking\Admin\Pages\PromoCodesPage;
 use GatherGrove\Booking\Admin\Pages\GiftCardsPage;
 use GatherGrove\Booking\Admin\Pages\MembershipRequestsPage;
+use GatherGrove\Booking\Admin\Pages\RefundRequestsPage;
 use GatherGrove\Booking\Admin\Pages\SessionsPage;
 use GatherGrove\Booking\Admin\Pages\ReportsPage;
 use GatherGrove\Booking\Admin\Pages\SettingsPage;
@@ -85,6 +86,7 @@ final class Admin {
 	private PromoCodesPage     $promo_codes_page;
 	private ?GiftCardsPage     $gift_cards_page = null;
 	private ?MembershipRequestsPage $membership_requests_page = null;
+	private ?RefundRequestsPage $refund_requests_page = null;
 	private FactoryResetPage   $factory_reset_page;
 	private ManualBookingAjax          $manual_booking_ajax;
 	private ?EmailExportAjax           $email_export_ajax = null;
@@ -549,6 +551,10 @@ final class Admin {
 		// Menu label carries a pending-count bubble so studios notice new requests.
 		// The count includes membership applications held in GG Forms that this
 		// user may review (1.177.0) — the page lists both, so the badge does too.
+		
+
+		
+		// only, with a waiting-count bubble like Membership Requests.
 		
 
 		// ── Analysis + config ───────────────────────────────────────────────

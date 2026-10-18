@@ -311,12 +311,15 @@ final class MessageHandshake {
 			'instructor_digest'            => __( 'Instructor daily digest', 'gather-grove-booking' ),
 			'monthly_instructor_report'    => __( 'Monthly instructor report', 'gather-grove-booking' ),
 			'sub_request'                  => __( 'Substitute request', 'gather-grove-booking' ),
+			// Front Desk asked for a refund; a manager decides (front-desk-spec §5.4).
+			'refund_request'               => __( 'Refund request (staff)', 'gather-grove-booking' ),
 			'substitute_assigned'          => __( 'Substitute assigned (instructor)', 'gather-grove-booking' ),
 			'substitute_cleared'           => __( 'Substitute cleared (instructor)', 'gather-grove-booking' ),
 			// Accounts, households, waivers.
 			'email_verification'           => __( 'Email verification', 'gather-grove-booking' ),
 			'magic_link'                   => __( 'Sign-in link', 'gather-grove-booking' ),
 			'password_reset'               => __( 'Password reset', 'gather-grove-booking' ),
+			'email_changed'                => __( 'Email address changed by the studio', 'gather-grove-booking' ),
 			'guest_account_welcome'        => __( 'Guest account welcome', 'gather-grove-booking' ),
 			'household_invite'             => __( 'Household invitation', 'gather-grove-booking' ),
 			'waiver_reminder'              => __( 'Waiver reminder', 'gather-grove-booking' ),

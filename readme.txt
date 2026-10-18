@@ -4,7 +4,7 @@ Tags: class booking, yoga, studio, appointments, elementor
 Requires at least: 6.9
 Tested up to: 7.1
 Requires PHP: 8.2
-Stable tag: 1.245.1
+Stable tag: 1.246.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -145,6 +145,9 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 6. Settings — currency, timezone, formats and page URLs, plus the Booking, Notifications, Brand, Email, Payments and Integrations tabs.
 
 == Changelog ==
+
+= 1.246.0 =
+* Fixed: in Demo Mode, Front Desk no longer charges a real card for a demo class, and real and sample clients are kept out of each other's classes.
 
 = 1.245.1 =
 * Fixed: client emails (confirmations, reminders, cancellations, waitlist and course emails) now show the time zone with the class time, e.g. "12:00 PM MDT", so people joining a virtual class from elsewhere read the right time.

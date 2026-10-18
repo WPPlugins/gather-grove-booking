@@ -55,6 +55,8 @@ final class SettingsManager {
 		'general.duration_display'             => 'auto',
 		'general.demo_nightly_cleanup'         => 'off',
 		'general.magic_login'                  => 'members',
+		// Front Desk Phase 3: the view the screen opens on ('week' | 'today').
+		'general.front_desk_default_view'      => 'week',
 		'booking.cancellation_window_hours'    => 24,
 		'booking.cancel_refund_to'             => 'credit',
 		// Rule 184: late cancels get nothing back unless a fee (1–99) is set.

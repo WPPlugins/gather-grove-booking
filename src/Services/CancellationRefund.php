@@ -400,6 +400,18 @@ final class CancellationRefund {
 	}
 
 	/**
+	 * Takes $amount out of one revenue row (see carve()) — for the other
+	 * refund paths that return part of a payment: a part refund of a pack or
+	 * membership charge (PurchaseRefund), money handed back at the desk
+	 * (DeskRefund).
+	 */
+	public static function carve_payment( int $txn_id, float $amount ): void {
+		if ( $txn_id > 0 && $amount > 0 ) {
+			self::carve( $txn_id, round( $amount, 2 ) );
+		}
+	}
+
+	/**
 	 * Takes $amount out of a revenue row: the whole row flips to `refunded`
 	 * (as the card path always did); a part is carved off — the row keeps
 	 * the rest and a sibling `refunded` row of the same type, date and
@@ -414,7 +426,26 @@ final class CancellationRefund {
 			return;
 		}
 
-		$reduced = $wpdb->query(
+		if ( ! self::reserve_part( $txn_id, $amount ) ) {
+			// The part is (all of) what is left — flip the row itself.
+			$wpdb->update( DbTables::transactions(), [ 'status' => 'refunded' ], [ 'id' => $txn_id ], [ '%s' ], [ '%d' ] );
+			return;
+		}
+
+		self::log_carved_part( $row, $amount );
+	}
+
+	/**
+	 * The atomic half of a carve: takes $amount off a completed revenue row
+	 * only while MORE than $amount is left on it. True = this call took it —
+	 * which makes it a claim: two refunds racing for the same money cannot
+	 * both take it (PurchaseRefund reserves BEFORE it calls Stripe, and gives
+	 * the part back with release_part() if the refund fails).
+	 */
+	public static function reserve_part( int $txn_id, float $amount ): bool {
+		global $wpdb;
+
+		return 1 === (int) $wpdb->query(
 			$wpdb->prepare(
 				"UPDATE %i SET amount = ROUND( amount - %f, 2 ) WHERE id = %d AND status = 'completed' AND amount > %f + 0.004",
 				DbTables::transactions(),
@@ -423,12 +454,29 @@ final class CancellationRefund {
 				$amount
 			)
 		);
-		if ( 1 !== (int) $reduced ) {
-			// The part is (all of) what is left — flip the row itself.
-			$wpdb->update( DbTables::transactions(), [ 'status' => 'refunded' ], [ 'id' => $txn_id ], [ '%s' ], [ '%d' ] );
-			return;
-		}
+	}
 
+	/** Undoes reserve_part() when the refund it held the money for failed. */
+	public static function release_part( int $txn_id, float $amount ): void {
+		global $wpdb;
+
+		$wpdb->query(
+			$wpdb->prepare(
+				'UPDATE %i SET amount = ROUND( amount + %f, 2 ) WHERE id = %d',
+				DbTables::transactions(),
+				$amount,
+				$txn_id
+			)
+		);
+	}
+
+	/**
+	 * The other half of a carve: the sibling `refunded` row that holds the
+	 * part, so the two rows still add up to what was collected.
+	 *
+	 * @param object $row The revenue row as it was read before the part came off.
+	 */
+	public static function log_carved_part( object $row, float $amount ): void {
 		TransactionService::log(
 			(string) $row->type,
 			(int) $row->client_id,
@@ -438,6 +486,9 @@ final class CancellationRefund {
 				'currency'       => (string) $row->currency,
 				'is_demo'        => (int) $row->is_demo,
 				'booking_id'     => null !== $row->booking_id ? (int) $row->booking_id : null,
+				// A pack or membership row keeps its link, so the part stays
+				// with what it was paid for.
+				'client_package_id' => ! empty( $row->client_package_id ) ? (int) $row->client_package_id : null,
 				'payment_method' => null !== $row->payment_method ? (string) $row->payment_method : null,
 				'stripe_id'      => null !== $row->stripe_id ? (string) $row->stripe_id : null,
 				'description'    => sprintf(
@@ -445,7 +496,7 @@ final class CancellationRefund {
 					__( '%s — part refunded', 'gather-grove-booking' ),
 					(string) $row->description
 				),
-				'meta'           => [ 'carved_from' => $txn_id ],
+				'meta'           => [ 'carved_from' => (int) $row->id ],
 				'created_at'     => (string) $row->created_at,
 			]
 		);

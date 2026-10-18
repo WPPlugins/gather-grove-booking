@@ -50,6 +50,7 @@ final class AccountNotice {
 	public const SESSIONS             = 'sessions_adjusted';
 	public const INVOICE_VOIDED       = 'invoice_voided';
 	public const MEMBERSHIP_CANCELLED = 'membership_cancelled';
+	public const EMAIL_CHANGED        = 'email_changed';
 
 	/**
 	 * The most recent notice built in this request — {id, client_id, summary,
@@ -634,6 +635,60 @@ final class AccountNotice {
 				'to_user_id'   => $user_id,
 			)
 		);
+	}
+
+	/**
+	 * Staff changed the client's email (Front Desk, DeskClientEdit). Sent to
+	 * the OLD address — the one that has been receiving password resets —
+	 * so a change the client did not ask for is seen by the person who owns
+	 * the account. Always sent: it is a security notice, never switchable.
+	 */
+	public static function email_changed( int $client_id, string $old_email, string $new_email, int $staff_id ): bool {
+		$staff = $staff_id > 0 ? get_userdata( $staff_id ) : false;
+		$rows  = array(
+			array( __( 'New email address', 'gather-grove-booking' ), '' !== $new_email ? $new_email : __( '(none)', 'gather-grove-booking' ) ),
+		);
+		if ( $staff instanceof \WP_User ) {
+			$rows[] = array( __( 'Changed by', 'gather-grove-booking' ), (string) $staff->display_name );
+		}
+
+		$told_old = self::send(
+			self::EMAIL_CHANGED,
+			$client_id,
+			array(
+				'subject'      => __( 'The studio updated your email address', 'gather-grove-booking' ),
+				'heading'      => __( 'Your email address was updated', 'gather-grove-booking' ),
+				'intro'        => sprintf(
+					/* translators: %s: the new email address */
+					__( 'the studio updated the email address on your account to %s. From now on, sign in and reset your password with the new address. If you didn’t ask for this, please contact the studio straight away.', 'gather-grove-booking' ),
+					'' !== $new_email ? $new_email : __( '(none)', 'gather-grove-booking' )
+				),
+				'rows'         => $rows,
+				'related_type' => 'client',
+				'related_id'   => $client_id,
+				'to_email'     => $old_email,
+			)
+		);
+
+		// The new address hears too, so a typo at the desk shows up at once
+		// ("I never got it") instead of at the next password reset.
+		if ( '' !== $new_email && is_email( $new_email ) ) {
+			self::send(
+				self::EMAIL_CHANGED,
+				$client_id,
+				array(
+					'subject'      => __( 'This is now the email on your account', 'gather-grove-booking' ),
+					'heading'      => __( 'Your email address was updated', 'gather-grove-booking' ),
+					'intro'        => __( 'the studio set this address as the email on your account. Sign in and reset your password with it from now on. If this isn’t you, please let the studio know.', 'gather-grove-booking' ),
+					'rows'         => $rows,
+					'related_type' => 'client',
+					'related_id'   => $client_id,
+					'to_email'     => $new_email,
+				)
+			);
+		}
+
+		return $told_old;
 	}
 
 	// ── Helpers ──────────────────────────────────────────────────────────────

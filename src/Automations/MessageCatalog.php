@@ -69,6 +69,7 @@ final class MessageCatalog {
 		'sub_request',
 		'substitute_assigned',
 		'substitute_cleared',
+		'refund_request',
 	];
 
 	/** Transactional ids with their own on/off setting (MessageHandshake::transactional_enabled()). */
@@ -149,6 +150,7 @@ final class MessageCatalog {
 		'course_balance_due'           => 'payments',
 		'course_balance_refunded'      => 'payments',
 		'refund_issued'                => 'payments',
+		'refund_request'               => 'payments',
 		'credit_adjusted'              => 'payments',
 		'invoice_voided'               => 'payments',
 		'monthly_instructor_report'    => 'payments',
@@ -171,6 +173,7 @@ final class MessageCatalog {
 		'email_verification'           => 'account',
 		'magic_link'                   => 'account',
 		'password_reset'               => 'account',
+		'email_changed'                => 'account',
 		'guest_account_welcome'        => 'account',
 		'household_invite'             => 'account',
 		'waiver_reminder'              => 'account',

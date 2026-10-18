@@ -939,6 +939,24 @@ final class Upgrader {
 			update_option( 'gather_grove_migration_billing_rehomes_v1', '1' );
 		}
 
+		// Front Desk refund requests (docs/front-desk-spec.md §5.4): creates
+		// gg_refund_requests on existing installs. dbDelta is idempotent;
+		// nothing to backfill.
+		if ( ! get_option( 'gather_grove_migration_refund_requests_v1' ) ) {
+			Installer::install_tables();
+			update_option( 'gather_grove_migration_refund_requests_v1', '1' );
+		}
+
+		// v2: the open_key column + its UNIQUE key (one open request per item,
+		// enforced by the database). dbDelta adds both; open rows are stamped
+		// so they count. A site with two open requests for one item (possible
+		// before v2) keeps the newer one stamped and the older unstamped.
+		if ( ! get_option( 'gather_grove_migration_refund_requests_v2' ) ) {
+			Installer::install_tables();
+			self::stamp_open_refund_requests();
+			update_option( 'gather_grove_migration_refund_requests_v2', '1' );
+		}
+
 		// Sessions the generator rolled forward for a demo class before
 		// 1.242.1 carry is_demo = 0 (rule 195). Re-flag that tail to match
 		// the class's own demo sessions. Never touches a live-flagged class
@@ -946,6 +964,15 @@ final class Upgrader {
 		if ( ! get_option( 'gather_grove_migration_generated_demo_sessions_v1' ) ) {
 			if ( self::reflag_generated_demo_sessions() ) {
 				update_option( 'gather_grove_migration_generated_demo_sessions_v1', '1' );
+			}
+		}
+
+		// Desk notes (Front Desk Phase 2): a note on a client that the Front
+		// Desk role and managers both read and write — unlike internal_notes,
+		// which stays manager-only. Nothing to backfill.
+		if ( ! get_option( 'gather_grove_migration_client_desk_notes_v1' ) ) {
+			if ( self::add_client_desk_notes_columns() ) {
+				update_option( 'gather_grove_migration_client_desk_notes_v1', '1' );
 			}
 		}
 
@@ -1664,6 +1691,14 @@ final class Upgrader {
 	 * Default 0.00 means existing client rows start with zero balance —
 	 * BalanceService handles the rest at first mutation.
 	 */
+	private static function add_client_desk_notes_columns(): bool {
+		return self::apply_column_migration( DbTables::clients(), [
+			'desk_notes'            => 'TEXT NULL',
+			'desk_notes_updated_by' => 'BIGINT UNSIGNED NULL',
+			'desk_notes_updated_at' => 'DATETIME NULL',
+		], 'Client desk_notes' );
+	}
+
 	private static function add_client_credit_balance_column(): bool {
 		return self::apply_column_migration( DbTables::clients(), [
 			'studio_credit_balance' => 'DECIMAL(10,2) NOT NULL DEFAULT 0.00',
@@ -3657,6 +3692,32 @@ final class Upgrader {
 					'class_id' => $class_id,
 				] );
 			}
+		}
+	}
+
+	/**
+	 * Stamps open_key on refund requests still open (refund_requests v2),
+	 * newest first, skipping an item that already has an open stamped row.
+	 */
+	private static function stamp_open_refund_requests(): void {
+		global $wpdb;
+
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT id, kind, item_id FROM %i WHERE status IN ( 'pending', 'processing', 'failed' ) AND open_key IS NULL ORDER BY id DESC",
+				DbTables::refund_requests()
+			)
+		);
+		$seen = [];
+		foreach ( (array) $rows as $row ) {
+			$key = (string) $row->kind . ':' . (int) $row->item_id;
+			if ( isset( $seen[ $key ] ) ) {
+				continue;
+			}
+			$seen[ $key ] = true;
+			$wpdb->suppress_errors( true );
+			$wpdb->update( DbTables::refund_requests(), [ 'open_key' => $key ], [ 'id' => (int) $row->id ] );
+			$wpdb->suppress_errors( false );
 		}
 	}
 }

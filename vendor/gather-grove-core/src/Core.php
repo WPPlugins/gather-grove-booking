@@ -1110,8 +1110,16 @@ final class Core {
 	 *         capability `gg_manage_team` for administrator + gg_admin,
 	 *         granted once per role the first time it exists. With no Gather
 	 *         Grove parent menu (one plugin) Team sits under Users. Additive.
+	 * 0.78.0: `Portal\Shell\Contract::ROLE_STAFF` (`staff`) — a third viewer
+	 *         hat for studio staff who do not teach (Booking's Front Desk).
+	 *         The host still answers ONE hat, most specific first: instructor
+	 *         beats staff beats member, so a teacher at the desk keeps every
+	 *         instructor section. `VALID_ROLES` gains it (Sections::role() and
+	 *         Tabs::for_role() accept it); the nav-menu picker now merges
+	 *         every valid role, so "Front Desk" can be placed in a menu.
+	 *         Additive: nothing scopes a section to `=== member`.
 	 */
-	public const VERSION = '0.77.0';
+	public const VERSION = '0.78.0';
 
 	/**
 	 * Whether boot() has already announced readiness.

@@ -119,6 +119,7 @@ final class ClientChannels {
 	private const ESSENTIAL_EMAIL = array(
 		// Sign-in and account security: the email IS the link.
 		'password_reset'             => 'security',
+		'email_changed'              => 'security',
 		'magic_link'                 => 'security',
 		'email_verification'         => 'security',
 		'guest_account_welcome'      => 'security',

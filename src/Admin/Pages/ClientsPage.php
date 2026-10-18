@@ -615,6 +615,14 @@ final class ClientsPage {
 			[ '%d' ]
 		);
 
+		// Desk notes are shared with Front Desk (DeskNotes); only written when sent.
+		if ( isset( $_POST['desk_notes'] ) ) {
+			$client_id = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM %i WHERE user_id = %d', DbTables::clients(), $user_id ) );
+			if ( $client_id > 0 ) {
+				\GatherGrove\Booking\Services\DeskNotes::save( $client_id, sanitize_textarea_field( wp_unslash( $_POST['desk_notes'] ) ) );
+			}
+		}
+
 		wp_send_json_success( [
 			'message' => __( 'Notes saved.', 'gather-grove-booking' ),
 		] );
@@ -3002,9 +3010,8 @@ final class ClientsPage {
 	}
 
 	/**
-	 * AJAX: refund a package purchase. Finds the original Stripe payment intent
-	 * from gg_transactions and issues a full refund, marking package + transaction
-	 * as refunded and logging a negative refund transaction.
+	 * AJAX: refund a package purchase — the whole purchase, through
+	 * PurchaseRefund (the one path Front Desk's approved refunds use too).
 	 */
 	public function ajax_refund_package_purchase(): void {
 		check_ajax_referer( 'gather_grove_package_action', 'nonce' );
@@ -3013,181 +3020,12 @@ final class ClientsPage {
 			wp_send_json_error( [ 'message' => __( 'Permission denied.', 'gather-grove-booking' ) ] );
 		}
 
-		global $wpdb;
-
-		$client_package_id = absint( $_POST['client_package_id'] ?? 0 );
-		if ( ! $client_package_id ) {
-			wp_send_json_error( [ 'message' => __( 'Invalid package.', 'gather-grove-booking' ) ] );
+		$result = \GatherGrove\Booking\Services\PurchaseRefund::refund_package( absint( $_POST['client_package_id'] ?? 0 ) );
+		if ( empty( $result['ok'] ) ) {
+			wp_send_json_error( [ 'message' => (string) $result['message'] ] );
 		}
 
-		$cp = $wpdb->get_row(
-			$wpdb->prepare(
-				"SELECT * FROM %i WHERE id = %d",
-				DbTables::client_packages(),
-				$client_package_id
-			)
-		);
-
-		if ( ! $cp ) {
-			wp_send_json_error( [ 'message' => __( 'Package not found.', 'gather-grove-booking' ) ] );
-		}
-
-		if ( 'refunded' === ( $cp->status ?? '' ) ) {
-			wp_send_json_error( [ 'message' => __( 'Package already refunded.', 'gather-grove-booking' ) ] );
-		}
-
-		$transaction = $wpdb->get_row(
-			$wpdb->prepare(
-				"SELECT * FROM %i
-				 WHERE client_package_id = %d
-				   AND type IN ('purchase', 'free', 'comp')
-				   AND status = 'completed'
-				 ORDER BY created_at ASC
-				 LIMIT 1",
-				DbTables::transactions(),
-				$client_package_id
-			)
-		);
-
-		if ( ! $transaction ) {
-			wp_send_json_error( [ 'message' => __( 'No refundable transaction found for this package.', 'gather-grove-booking' ) ] );
-		}
-
-		$refund_amount = (float) $transaction->amount;
-		$refund_id     = '';
-
-		if ( $refund_amount > 0 && ! empty( $transaction->stripe_id ) ) {
-			$gateway = new \GatherGrove\Booking\Payments\Gateways\StripeGateway();
-			$result  = $gateway->refund( $transaction->stripe_id, null, 'requested_by_customer' );
-
-			if ( ! $result['success'] ) {
-				wp_send_json_error( [ 'message' => $result['error'] ] );
-			}
-
-			$refund_id = $result['refund_id'];
-		}
-
-		// A course whose balance was paid by a second card (CourseBalanceDue)
-		// has that charge on its own ledger row: refund it too.
-		$balance_rows = $wpdb->get_results(
-			$wpdb->prepare(
-				"SELECT * FROM %i
-				 WHERE client_package_id = %d
-				   AND id <> %d
-				   AND type = 'purchase'
-				   AND status = 'completed'
-				   AND stripe_id <> ''
-				   AND meta LIKE %s",
-				DbTables::transactions(),
-				$client_package_id,
-				(int) $transaction->id,
-				'%' . $wpdb->esc_like( '"balance_due_for"' ) . '%'
-			)
-		);
-		foreach ( (array) $balance_rows as $balance_row ) {
-			$balance_refund = ( new \GatherGrove\Booking\Payments\Gateways\StripeGateway() )->refund( (string) $balance_row->stripe_id, null, 'requested_by_customer' );
-			if ( ! $balance_refund['success'] ) {
-				wp_send_json_error( [ 'message' => $balance_refund['error'] ] );
-			}
-			$wpdb->update( DbTables::transactions(), [ 'status' => 'refunded' ], [ 'id' => (int) $balance_row->id ], [ '%s' ], [ '%d' ] );
-			$refund_amount += (float) $balance_row->amount;
-		}
-
-		$wpdb->update(
-			DbTables::client_packages(),
-			[ 'status' => 'refunded' ],
-			[ 'id' => $client_package_id ],
-			[ '%s' ],
-			[ '%d' ]
-		);
-
-		$wpdb->update(
-			DbTables::transactions(),
-			[ 'status' => 'refunded' ],
-			[ 'id' => (int) $transaction->id ],
-			[ '%s' ],
-			[ '%d' ]
-		);
-
-		// Studio credit spent on the pack (1.182.0) goes back to the credit it
-		// came from; the ledger row above only ever held the card portion.
-		$txn_meta       = is_string( $transaction->meta ?? null ) ? json_decode( (string) $transaction->meta, true ) : null;
-		$credit_refund  = is_array( $txn_meta ) ? round( (float) ( $txn_meta['balance_applied'] ?? 0 ), 2 ) : 0.0;
-		if ( $credit_refund > 0 ) {
-			\GatherGrove\Booking\Services\BalanceService::credit(
-				(int) ( $txn_meta['balance_client_id'] ?? $cp->client_id ),
-				$credit_refund,
-				sprintf(
-					/* translators: %s: package name */
-					__( 'Refund to credit: %s', 'gather-grove-booking' ),
-					get_the_title( (int) $cp->package_id )
-				),
-				[ 'client_package_id' => $client_package_id ]
-			);
-
-			// Paid entirely with credit (e.g. the course checkout):
-			// there is no Stripe charge, so no charge.refunded webhook will
-			// ever tell Courses to take the course back. Say it here. A card
-			// refund keeps relying on that webhook, as before.
-			if ( '' === $refund_id ) {
-				\GatherGrove\Booking\Services\ProductAccess::fire_refunded(
-					\GatherGrove\Booking\Services\ProductAccess::resolve_member_id( (int) $cp->client_id ),
-					(int) $cp->package_id,
-					'membership' === (string) get_post_meta( (int) $cp->package_id, 'gg_package_type', true ) ? 'membership' : 'package',
-					[ 'refund_amount' => $credit_refund ]
-				);
-			}
-		}
-
-		\GatherGrove\Booking\Services\TransactionService::log(
-			'refund',
-			(int) $cp->client_id,
-			-$refund_amount,
-			[
-				'client_package_id' => $client_package_id,
-				'package_id'        => (int) $cp->package_id,
-				'stripe_id'         => $refund_id,
-				'payment_method'    => 'stripe',
-				'status'            => 'completed',
-				'description'       => sprintf(
-					/* translators: %s: package name */
-					__( 'Refund: %s', 'gather-grove-booking' ),
-					get_the_title( (int) $cp->package_id )
-				),
-			]
-		);
-
-		\GatherGrove\Booking\Utilities\Logger::info( 'Package purchase refunded', [
-			'client_package_id' => $client_package_id,
-			'amount'            => $refund_amount,
-		] );
-
-		// Rule 187: one refund email — card and credit parts together.
-		\GatherGrove\Booking\Services\AccountNotice::refund_issued(
-			(int) $cp->client_id,
-			[
-				'for'          => html_entity_decode( (string) get_the_title( (int) $cp->package_id ), ENT_QUOTES ),
-				'card'         => '' !== $refund_id || [] !== (array) $balance_rows ? $refund_amount : 0.0,
-				'credit'       => $credit_refund,
-				'related_type' => 'client_package',
-				'related_id'   => $client_package_id,
-			]
-		);
-
-		wp_send_json_success( [
-			'message' => $credit_refund > 0
-				? sprintf(
-					/* translators: 1: amount refunded to the card, 2: amount returned to studio credit */
-					__( 'Refund processed: %1$s to the card, %2$s back to studio credit.', 'gather-grove-booking' ),
-					\GatherGrove\Booking\Utilities\CurrencyHelper::format( $refund_amount, 'USD' ),
-					\GatherGrove\Booking\Utilities\CurrencyHelper::format( $credit_refund, 'USD' )
-				)
-				: sprintf(
-					/* translators: %s: refund amount */
-					__( 'Refund of %s processed successfully.', 'gather-grove-booking' ),
-					\GatherGrove\Booking\Utilities\CurrencyHelper::format( $refund_amount, 'USD' )
-				),
-		] );
+		wp_send_json_success( [ 'message' => (string) $result['message'] ] );
 	}
 
 	/**
@@ -3298,7 +3136,8 @@ final class ClientsPage {
 	}
 
 	/**
-	 * AJAX: refund the most recent completed membership charge.
+	 * AJAX: refund the most recent completed membership charge, through
+	 * PurchaseRefund (shared with Front Desk's approved refunds).
 	 */
 	public function ajax_refund_membership_charge(): void {
 		check_ajax_referer( 'gather_grove_refund_membership', 'nonce' );
@@ -3307,93 +3146,18 @@ final class ClientsPage {
 			wp_send_json_error( [ 'message' => __( 'Permission denied.', 'gather-grove-booking' ) ] );
 		}
 
-		global $wpdb;
-
 		$client_package_id = absint( $_POST['client_package_id'] ?? 0 );
 		if ( ! $client_package_id ) {
 			wp_send_json_error( [ 'message' => __( 'Invalid membership.', 'gather-grove-booking' ) ] );
 		}
 
-		$transaction = $wpdb->get_row(
-			$wpdb->prepare(
-				"SELECT * FROM %i
-				 WHERE client_package_id = %d
-				   AND type IN ('membership', 'membership_renewal')
-				   AND status = 'completed'
-				   AND amount > 0
-				   AND stripe_id IS NOT NULL
-				 ORDER BY created_at DESC
-				 LIMIT 1",
-				DbTables::transactions(),
-				$client_package_id
-			)
-		);
-
-		if ( ! $transaction ) {
-			wp_send_json_error( [ 'message' => __( 'No refundable membership charge found.', 'gather-grove-booking' ) ] );
+		$charge = \GatherGrove\Booking\Services\PurchaseRefund::latest_membership_charge( $client_package_id );
+		$result = \GatherGrove\Booking\Services\PurchaseRefund::refund_membership_charge( null !== $charge ? (int) $charge->id : 0 );
+		if ( empty( $result['ok'] ) ) {
+			wp_send_json_error( [ 'message' => (string) $result['message'] ] );
 		}
 
-		$refund_amount = (float) $transaction->amount;
-		$gateway       = new \GatherGrove\Booking\Payments\Gateways\StripeGateway();
-		$result        = $gateway->refund( $transaction->stripe_id, null, 'requested_by_customer' );
-
-		if ( ! $result['success'] ) {
-			wp_send_json_error( [ 'message' => $result['error'] ] );
-		}
-
-		$wpdb->update(
-			DbTables::transactions(),
-			[ 'status' => 'refunded' ],
-			[ 'id' => (int) $transaction->id ],
-			[ '%s' ],
-			[ '%d' ]
-		);
-
-		\GatherGrove\Booking\Services\TransactionService::log(
-			'refund',
-			(int) $transaction->client_id,
-			-$refund_amount,
-			[
-				'client_package_id' => $client_package_id,
-				'stripe_id'         => $result['refund_id'],
-				'payment_method'    => 'stripe',
-				'status'            => 'completed',
-				'description'       => __( 'Membership charge refunded', 'gather-grove-booking' ),
-			]
-		);
-
-		\GatherGrove\Booking\Utilities\Logger::info( 'Membership charge refunded', [
-			'client_package_id' => $client_package_id,
-			'amount'            => $refund_amount,
-		] );
-
-		// Rule 187: the client is told (one email).
-		$membership_pkg = (int) $wpdb->get_var(
-			$wpdb->prepare( 'SELECT package_id FROM %i WHERE id = %d', DbTables::client_packages(), $client_package_id )
-		);
-		\GatherGrove\Booking\Services\AccountNotice::refund_issued(
-			(int) $transaction->client_id,
-			[
-				'for'          => $membership_pkg > 0
-					? sprintf(
-						/* translators: %s: membership name */
-						__( 'your %s membership payment', 'gather-grove-booking' ),
-						html_entity_decode( (string) get_the_title( $membership_pkg ), ENT_QUOTES )
-					)
-					: __( 'your membership payment', 'gather-grove-booking' ),
-				'card'         => $refund_amount,
-				'related_type' => 'client_package',
-				'related_id'   => $client_package_id,
-			]
-		);
-
-		wp_send_json_success( [
-			'message' => sprintf(
-				/* translators: %s: refund amount */
-				__( 'Refund of %s processed.', 'gather-grove-booking' ),
-				\GatherGrove\Booking\Utilities\CurrencyHelper::format( $refund_amount, 'USD' )
-			),
-		] );
+		wp_send_json_success( [ 'message' => (string) $result['message'] ] );
 	}
 
 	/**
@@ -4296,6 +4060,15 @@ final class ClientsPage {
 		);
 		?>
 		<p>
+			<label for="gg-booking-client-desk-notes"><?php esc_html_e( 'Desk notes', 'gather-grove-booking' ); ?></label><br>
+			<textarea id="gg-booking-client-desk-notes" rows="4" class="large-text"><?php echo esc_textarea( $client_record->desk_notes ?? '' ); ?></textarea>
+			<span class="description">
+				<?php esc_html_e( 'Shared with Front Desk: anyone working the desk sees these on the client card and can edit them. Use the notes below for anything that should stay with managers.', 'gather-grove-booking' ); ?>
+				<?php echo esc_html( \GatherGrove\Booking\Services\DeskNotes::updated_label( $client_record ) ); ?>
+			</span>
+		</p>
+
+		<p>
 			<label for="gg-booking-client-tags"><?php esc_html_e( 'Tags', 'gather-grove-booking' ); ?></label><br>
 			<input type="text" id="gg-booking-client-tags" class="regular-text"
 				placeholder="<?php esc_attr_e( 'e.g. VIP, Injured, New Student', 'gather-grove-booking' ); ?>"
@@ -4303,7 +4076,7 @@ final class ClientsPage {
 		</p>
 
 		<p>
-			<label for="gg-booking-client-notes"><?php esc_html_e( 'Notes', 'gather-grove-booking' ); ?></label><br>
+			<label for="gg-booking-client-notes"><?php esc_html_e( 'Manager notes', 'gather-grove-booking' ); ?></label><br>
 			<textarea id="gg-booking-client-notes" rows="8" class="large-text"><?php echo esc_textarea( $client_record->internal_notes ?? '' ); ?></textarea>
 		</p>
 
