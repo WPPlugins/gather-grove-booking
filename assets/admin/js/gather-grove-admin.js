@@ -1738,7 +1738,7 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 	function initPackageActions() {
 		document.querySelectorAll( '.gg-booking-refund-package-btn' ).forEach( function ( btn ) {
 			btn.addEventListener( 'click', function () {
-				if ( ! window.confirm( 'Refund this package purchase? This cannot be undone.' ) ) {
+				if ( ! window.confirm( 'Refund this package purchase? Its future bookings are cancelled and any courses it gave are taken back. This cannot be undone.' ) ) {
 					return;
 				}
 
@@ -1841,7 +1841,7 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 	function initMembershipRefundButtons() {
 		document.querySelectorAll( '.gg-booking-refund-membership-btn' ).forEach( function ( btn ) {
 			btn.addEventListener( 'click', function () {
-				if ( ! window.confirm( 'Refund the most recent charge for this membership? This cannot be undone.' ) ) {
+				if ( ! window.confirm( 'Refund the most recent charge for this membership? The membership keeps running; cancel it separately if they are leaving. This cannot be undone.' ) ) {
 					return;
 				}
 

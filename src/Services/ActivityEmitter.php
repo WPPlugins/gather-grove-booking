@@ -67,6 +67,13 @@ use GatherGrove\Booking\Models\DbTables;
  *                            and each late fee. `member_id` for every
  *                            `payment.*` kind is membership_member_id(): the
  *                            holder, or the payer of a login-less dependent.
+ *   - `payment.refunded`   — every refund RefundRecorder records, full or
+ *                            part, any method (1.249.0, access & money spec
+ *                            §3.4); about the billing contact like every
+ *                            `payment.*` kind
+ *   - `membership.ended`   — ProductAccess::end_access() on a membership or
+ *                            payment plan, whatever the reason (1.249.0);
+ *                            Pulse's dunning and retention sequences exit on it
  *   - `waitlist.joined`    — fired from WaitlistService's insert, for member
  *                            rows only (a guest join has no Member to be about)
  *   - `waitlist.promoted`  — fired when a freed seat is OFFERED and held; the
@@ -454,6 +461,50 @@ final class ActivityEmitter {
 			$member_id,
 			[ 'type' => 'product', 'id' => $product_id ],
 			array_merge( [ 'product_type' => 'membership' ], $context )
+		);
+	}
+
+	/**
+	 * Emits `payment.refunded` for every refund recorded
+	 * (RefundRecorder::record(), 1.249.0, access & money spec §3.4): full or
+	 * part, card, cash, comp or credit, from any screen or the Stripe
+	 * Dashboard. Fired once per refund — a webhook replay, or the webhook that
+	 * follows Booking's own button, finds the refund already recorded and
+	 * emits nothing.
+	 *
+	 * @param int                  $member_id  See membership_member_id() — the billing contact.
+	 * @param int                  $product_id The package post id.
+	 * @param array<string, mixed> $context    { product_type, client_package_id,
+	 *        refund_id, amount_cents, refunded_total_cents, is_full, method,
+	 *        source, currency } plus payer_context().
+	 */
+	public static function payment_refunded( int $member_id, int $product_id, array $context ): void {
+		self::emit(
+			'payment.refunded',
+			$member_id,
+			[ 'type' => 'product', 'id' => $product_id ],
+			$context
+		);
+	}
+
+	/**
+	 * Emits `membership.ended` when a membership's or payment plan's access
+	 * ends — cancelled now, lapsed in Stripe, defaulted, expired, a checkout
+	 * that never paid, refunded or disputed (ProductAccess::end_access(),
+	 * 1.249.0, access & money spec §3.4). Pulse's dunning and retention
+	 * sequences exit on it ($-11). A pack ending fires no activity kind.
+	 *
+	 * @param int                  $member_id  See membership_member_id().
+	 * @param int                  $product_id The package post id.
+	 * @param array<string, mixed> $context    { product_type, client_package_id,
+	 *        reason, ended_at, source } plus payer_context().
+	 */
+	public static function membership_ended( int $member_id, int $product_id, array $context ): void {
+		self::emit(
+			'membership.ended',
+			$member_id,
+			[ 'type' => 'product', 'id' => $product_id ],
+			$context
 		);
 	}
 

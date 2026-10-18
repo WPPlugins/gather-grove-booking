@@ -957,6 +957,18 @@ final class Upgrader {
 			update_option( 'gather_grove_migration_refund_requests_v2', '1' );
 		}
 
+		// Access & money B2 (1.249.0, rule 213): the PaymentIntent behind a
+		// ledger row, so a refund made in the Stripe Dashboard finds the
+		// membership charge it came off (a membership row's stripe_id is the
+		// `sub_…` / `in_…`, never the payment). NULL on every existing row —
+		// the webhook backfills a row the first time a refund needs it. And
+		// a desk refund request's "End their access too".
+		if ( ! get_option( 'gather_grove_migration_refund_engine_v1' ) ) {
+			if ( self::add_refund_engine_columns() ) {
+				update_option( 'gather_grove_migration_refund_engine_v1', '1' );
+			}
+		}
+
 		// Sessions the generator rolled forward for a demo class before
 		// 1.242.1 carry is_demo = 0 (rule 195). Re-flag that tail to match
 		// the class's own demo sessions. Never touches a live-flagged class
@@ -1106,6 +1118,9 @@ final class Upgrader {
 				break;
 			case 'idx_payer_status|payer_client_id,status':
 				$wpdb->query( $wpdb->prepare( 'ALTER TABLE %i ADD KEY idx_payer_status (payer_client_id,status)', $table ) );
+				break;
+			case 'idx_stripe_pi|stripe_payment_intent_id':
+				$wpdb->query( $wpdb->prepare( 'ALTER TABLE %i ADD KEY idx_stripe_pi (stripe_payment_intent_id)', $table ) );
 				break;
 			default:
 				Logger::error( 'Index migration: unknown index requested', [ 'table' => $table, 'key' => $key_name ] );
@@ -2444,6 +2459,30 @@ final class Upgrader {
 			'renewal_discount_percent' => 'DECIMAL(5,2) NULL AFTER `renewal_discount`',
 			'renewal_discount_until'   => 'DATETIME NULL AFTER `renewal_discount_percent`',
 		], 'Membership renewal discount' );
+	}
+
+	/**
+	 * Adds gg_transactions.stripe_payment_intent_id (+ its key) and
+	 * gg_refund_requests.end_access (1.249.0, access & money spec §3.1).
+	 * Nothing to backfill: a NULL payment intent is looked up from Stripe the
+	 * first time a Dashboard refund needs it, and stored then.
+	 */
+	private static function add_refund_engine_columns(): bool {
+		$table = DbTables::transactions();
+
+		if ( ! self::apply_column_migration( $table, [
+			'stripe_payment_intent_id' => 'VARCHAR(200) NULL AFTER `stripe_id`',
+		], 'Refund engine' ) ) {
+			return false;
+		}
+
+		if ( ! self::ensure_index( $table, 'idx_stripe_pi', 'stripe_payment_intent_id', 'refund_engine' ) ) {
+			return false;
+		}
+
+		return self::apply_column_migration( DbTables::refund_requests(), [
+			'end_access' => "TINYINT(1) NOT NULL DEFAULT 0 AFTER `destination`",
+		], 'Refund engine' );
 	}
 
 	/**

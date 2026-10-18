@@ -117,6 +117,8 @@ final class History {
 			'session.cancelled' => __( 'Cancelled bookings: held in Booking, but not yet replayed.', 'gather-grove-booking' ),
 			'waitlist.joined'   => __( 'Waitlist joins: held in Booking, but not yet replayed.', 'gather-grove-booking' ),
 			'waitlist.promoted' => __( 'Waitlist offers: held in Booking, but not yet replayed.', 'gather-grove-booking' ),
+			'payment.refunded'  => __( 'Refunds: held in Booking, but not yet replayed.', 'gather-grove-booking' ),
+			'membership.ended'  => __( 'Ended memberships: held in Booking, but not yet replayed.', 'gather-grove-booking' ),
 		);
 	}
 

@@ -34,7 +34,7 @@ final class TransactionService {
 	 * @param float  $amount    Transaction amount.
 	 * @param array  $args      Optional overrides: currency, status, client_package_id,
 	 *                          booking_id, package_id, payment_method, stripe_id,
-	 *                          description, meta, created_at.
+	 *                          stripe_payment_intent_id, description, meta, created_at.
 	 *
 	 * @return int  The new transaction ID.
 	 */
@@ -95,6 +95,13 @@ final class TransactionService {
 
 		$id = (int) $wpdb->insert_id;
 
+		// The PaymentIntent behind the row (1.249.0, rule 213), written apart
+		// from the insert: a site whose column migration has not run yet loses
+		// only this field, never the ledger row.
+		if ( $id > 0 && '' !== (string) ( $args['stripe_payment_intent_id'] ?? '' ) ) {
+			self::set_payment_intent( $id, (string) $args['stripe_payment_intent_id'] );
+		}
+
 		Logger::info( 'Transaction logged', [
 			'id'     => $id,
 			'type'   => $type,
@@ -105,6 +112,30 @@ final class TransactionService {
 		\GatherGrove\Booking\Reports\HubBridge::dirty();
 
 		return $id;
+	}
+
+	/**
+	 * Stores the PaymentIntent (`pi_…`) that moved a ledger row's money
+	 * (1.249.0, access & money spec §3.1). A membership charge's `stripe_id`
+	 * is the subscription or invoice id; this is how a refund made in the
+	 * Stripe Dashboard — which names only the payment — finds it. Only a row
+	 * with none yet is written.
+	 */
+	public static function set_payment_intent( int $id, string $payment_intent_id ): void {
+		global $wpdb;
+
+		if ( $id <= 0 || ! str_starts_with( $payment_intent_id, 'pi_' ) ) {
+			return;
+		}
+
+		$wpdb->query(
+			$wpdb->prepare(
+				"UPDATE %i SET stripe_payment_intent_id = %s WHERE id = %d AND ( stripe_payment_intent_id IS NULL OR stripe_payment_intent_id = '' )",
+				DbTables::transactions(),
+				$payment_intent_id,
+				$id
+			)
+		);
 	}
 
 	/**

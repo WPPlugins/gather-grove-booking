@@ -4,7 +4,7 @@ Tags: class booking, yoga, studio, appointments, elementor
 Requires at least: 6.9
 Tested up to: 7.1
 Requires PHP: 8.2
-Stable tag: 1.248.2
+Stable tag: 1.249.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -145,6 +145,11 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 6. Settings — currency, timezone, formats and page URLs, plus the Booking, Notifications, Brand, Email, Payments and Integrations tabs.
 
 == Changelog ==
+
+= 1.249.0 =
+* Fixed: a full refund of a pack from the Refund button now ends the pack and any online course access it gave straight away — before, a card refund waited for Stripe to report back, so on a site whose Stripe connection had a problem a refunded client kept their courses.
+* Fixed: a refund made in the Stripe Dashboard — of a pack or of a membership payment — now shows on the client's purchases and comes off your revenue reports. A full refund of a pack from the Dashboard also ends the pack and gives back any studio credit spent on it.
+* Changed: when a refund ends a pack, the classes the client had booked with it are cancelled, and they get an email for each.
 
 = 1.248.2 =
 * Fixed: fully refunding a pack paid in cash, by check or as a comp — or expiring a pack — now also ends the online course access it gave.
@@ -363,14 +368,6 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 
 = 1.215.1 =
 * Fix: the Reports tabs (Classes, Clients, Instructors, Promotions, Operations) switch again, and Export CSV and the custom date range work again.
-
-= 1.215.0 =
-* New: late fees for overdue memberships — set the fee, when it starts and how often it repeats; added to the member's next invoice, stopped as soon as they pay, with waive and pause for staff. Off by default.
-* New: members can pay ahead with their saved card in one tap.
-* New: a month paid ahead is refunded automatically if the membership ends before it is invoiced.
-
-= 1.214.1 =
-* Fix: changing your email delivery key for the same Postmark server no longer switches your site's email off. Your Postmark Account token is no longer kept once your domain is verified, and a "Replace key" option replaces disconnecting.
 
 Older releases are listed in changelog.txt, included with the plugin and viewable at https://plugins.svn.wordpress.org/gather-grove-booking/trunk/changelog.txt
 

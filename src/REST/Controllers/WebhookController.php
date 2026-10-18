@@ -27,6 +27,7 @@ use GatherGrove\Booking\Services\ActivityEmitter;
 use GatherGrove\Booking\Services\InvoiceService;
 use GatherGrove\Booking\Services\PackageService;
 use GatherGrove\Booking\Services\PaymentPlanService;
+use GatherGrove\Booking\Services\RefundRecorder;
 use GatherGrove\Booking\Services\TransactionService;
 use GatherGrove\Booking\Utilities\Logger;
 
@@ -513,12 +514,12 @@ final class WebhookController {
 		$booking = $this->find_booking_by_payment_intent( $payment_intent_id );
 
 		if ( null === $booking ) {
-			// Not a session booking — it may still be a product purchase
-			// (package / membership / course-access package). Fire the
-			// product_refunded control-channel hook (ADR 0006 #3) so Courses'
-			// RefundListener can revoke access. Common no-op for invoice-only
-			// Payment Link charges (no matching product row).
-			$this->maybe_fire_product_refunded( $payment_intent_id, $data );
+			// Not a session booking — it may still be a product purchase (a
+			// pack, a course's second card, a membership charge). Recorded
+			// through RefundRecorder (rule 213); a full pack refund ends its
+			// access there. A no-op for charges that are no product of ours
+			// (invoice Payment Links, gift cards — spec B5).
+			$this->record_product_refund( $payment_intent_id, $data );
 			return;
 		}
 
@@ -642,63 +643,225 @@ final class WebhookController {
 	}
 
 	/**
-	 * Fire the `gather_grove/product_refunded` domain hook (ADR 0006 #3) for a
-	 * refunded charge that maps to a product purchase (package / membership /
-	 * course-access package) rather than a session booking.
+	 * Stores the PaymentIntent that paid a membership invoice on its ledger
+	 * row (1.249.0, rule 213; access & money spec §3.1). From the event's own
+	 * `payments` when Stripe included them, else one invoicePayments call
+	 * (stripe-php 21 / API 2025-03+: an invoice no longer names its charge or
+	 * payment intent). Best effort: a failure leaves the column empty and a
+	 * later refund looks it up.
 	 *
-	 * No-op when the charge doesn't match a known product row (e.g. invoice
-	 * Payment Links) or has no resolvable Member. Idempotency lives on the
-	 * consumer side (Courses' RefundListener only transitions `active` rows),
-	 * so webhook retries are safe.
+	 * @param array<string, mixed> $invoice Stripe Invoice object.
+	 */
+	private function remember_invoice_payment( int $txn_id, array $invoice ): void {
+		if ( $txn_id <= 0 || (int) ( $invoice['amount_paid'] ?? 0 ) <= 0 ) {
+			return;
+		}
+
+		$pi = '';
+		foreach ( (array) ( $invoice['payments']['data'] ?? [] ) as $payment ) {
+			$payment = (array) $payment;
+			$inner   = (array) ( $payment['payment'] ?? [] );
+			if ( 'paid' === (string) ( $payment['status'] ?? '' ) && 'payment_intent' === (string) ( $inner['type'] ?? '' ) ) {
+				$pi = (string) ( is_array( $inner['payment_intent'] ?? null ) ? ( $inner['payment_intent']['id'] ?? '' ) : ( $inner['payment_intent'] ?? '' ) );
+				break;
+			}
+		}
+		if ( '' === $pi ) {
+			$invoice_id = sanitize_text_field( (string) ( $invoice['id'] ?? '' ) );
+			$pi         = '' !== $invoice_id ? ( new StripeGateway() )->payment_intent_for_billing_ref( $invoice_id ) : '';
+		}
+
+		RefundRecorder::remember_payment_intent( $txn_id, sanitize_text_field( $pi ) );
+	}
+
+	/**
+	 * Records a refund of a product charge — a pack, a course's second card,
+	 * a membership charge — through RefundRecorder (rule 213, access & money
+	 * spec §3.1, audit L8 / $-3 / $-16). The refund is usually one made in the
+	 * Stripe Dashboard; when it is the echo of Booking's own Refund button the
+	 * recorder finds it on the books and nothing more happens.
+	 *
+	 * Matching. A pack's ledger row (and a second card's) keeps the
+	 * PaymentIntent as its `stripe_id`. A membership charge's row keeps the
+	 * `sub_…` / `in_…` — the PaymentIntent is in `stripe_payment_intent_id`
+	 * from 1.249.0, and for an older row it is looked up once
+	 * (invoicePayments → the invoice → its subscription) and stored. Gift
+	 * cards and invoice Payment Links match nothing here (gift cards: spec B5).
+	 *
+	 * Each refund on the charge is recorded once: by its `re_…` when Stripe
+	 * sent the list, otherwise as what the cumulative `amount_refunded` adds
+	 * to what the ledger already holds for the payment. A full refund of a
+	 * pack ends its access; a part only records the money (Q1); a membership
+	 * charge never ends the membership (Q2).
 	 *
 	 * @param string               $payment_intent_id The charge's payment intent.
 	 * @param array<string, mixed> $data              Stripe Charge object.
 	 */
-	private function maybe_fire_product_refunded( string $payment_intent_id, array $data ): void {
-		$resolved = \GatherGrove\Booking\Services\ProductAccess::resolve_refunded_product( $payment_intent_id );
-		if ( null === $resolved ) {
+	private function record_product_refund( string $payment_intent_id, array $data ): void {
+		$paid = $this->paid_row_for_payment( $payment_intent_id, $data );
+		if ( null === $paid ) {
 			return;
 		}
 
-		[ $member_id, $product_id, $product_type ] = $resolved;
+		$is_charge  = in_array( (string) $paid->type, [ 'membership', 'membership_renewal' ], true );
+		$charge_id  = sanitize_text_field( (string) ( $data['id'] ?? '' ) );
+		$cumulative = round( (float) ( $data['amount_refunded'] ?? 0 ) / 100, 2 );
+		$currency   = strtoupper( sanitize_text_field( (string) ( $data['currency'] ?? '' ) ) );
 
-		$refund_amount = isset( $data['amount_refunded'] )
-			? round( (float) $data['amount_refunded'] / 100, 2 )
-			: 0.00;
+		// Oldest first, so a part that brings the total to the whole is the
+		// one recorded as the full refund.
+		$refunds = [];
+		foreach ( array_reverse( (array) ( $data['refunds']['data'] ?? [] ) ) as $refund ) {
+			$refund = (array) $refund;
+			$rid    = sanitize_text_field( (string) ( $refund['id'] ?? '' ) );
+			$ramt   = round( (float) ( $refund['amount'] ?? 0 ) / 100, 2 );
+			if ( '' !== $rid && $ramt > 0 && 'failed' !== (string) ( $refund['status'] ?? '' ) ) {
+				$refunds[ $rid ] = $ramt;
+			}
+		}
+		if ( [] === $refunds ) {
+			$delta = round( $cumulative - RefundRecorder::refunded_for_payment( $payment_intent_id ), 2 );
+			if ( $delta > 0 ) {
+				$refunds[ $charge_id . ':' . (string) (int) round( $cumulative * 100 ) ] = $delta;
+			}
+		}
 
-		// Only a FULL refund ends access (audit $-4). A partial — a $20 desk
-		// refund on a $100 pack, or one from the Dashboard — leaves the pack
-		// running, so it must not take its courses away. `refunded` is
-		// Stripe's own "fully refunded" flag; amount_refunded is cumulative,
-		// so the partial that reaches the total is the full one.
 		$charged = (int) ( $data['amount'] ?? 0 );
-		$is_full = ! empty( $data['refunded'] )
-			|| ( $charged > 0 && (int) ( $data['amount_refunded'] ?? 0 ) >= $charged );
-		if ( ! $is_full ) {
-			Logger::info( 'WebhookController: partial product refund — access kept', [
-				'product_id'      => $product_id,
-				'product_type'    => $product_type,
-				'amount_refunded' => $refund_amount,
-				'amount'          => round( $charged / 100, 2 ),
+		foreach ( $refunds as $rid => $ramt ) {
+			// Never more than Stripe says has gone back off this payment.
+			$room = round( $cumulative - RefundRecorder::refunded_for_payment( $payment_intent_id ), 2 );
+			$ramt = min( $ramt, $room );
+			if ( $ramt <= 0 ) {
+				continue;
+			}
+
+			$result = RefundRecorder::record( [
+				'client_package_id'   => $is_charge ? 0 : (int) $paid->client_package_id,
+				'transaction_id'      => $is_charge ? (int) $paid->id : 0,
+				'amount'              => $ramt,
+				'stripe_refund_id'    => (string) $rid,
+				'payment_intent_id'   => $payment_intent_id,
+				'method'              => 'stripe',
+				'source'              => 'webhook',
+				'end_access'          => false,
+				'settle'              => true,
+				'paid_transaction_id' => (int) $paid->id,
+				'charge_id'           => $charge_id,
+				'currency'            => $currency,
+				'description'         => $charged > 0 && (int) round( $ramt * 100 ) >= $charged
+					? __( 'Refund (issued from Stripe Dashboard)', 'gather-grove-booking' )
+					: __( 'Partial refund (issued from Stripe Dashboard)', 'gather-grove-booking' ),
 			] );
-			return;
+
+			Logger::info( 'WebhookController: product refund synced', [
+				'transaction_id'    => (int) $paid->id,
+				'client_package_id' => (int) $paid->client_package_id,
+				'refund'            => $rid,
+				'amount'            => $ramt,
+				'recorded'          => $result->recorded,
+				'full'              => $result->is_full,
+				'access_ended'      => $result->access_ended,
+			] );
+		}
+	}
+
+	/**
+	 * The ledger row that holds the money a refunded PaymentIntent paid: a
+	 * pack's purchase row or a second card's row (`stripe_id` = the PI), a
+	 * membership charge (`stripe_payment_intent_id`, or found once through
+	 * Stripe for a row older than 1.249.0), or the purchase row of a pack
+	 * whose `transaction_id` is the PI. Null when the payment is no product
+	 * charge Booking knows.
+	 *
+	 * @param array<string, mixed> $data Stripe Charge object.
+	 */
+	private function paid_row_for_payment( string $payment_intent_id, array $data ): ?object {
+		global $wpdb;
+
+		$tx = DbTables::transactions();
+
+		// A pack's purchase row / a course's second-card row.
+		$row = $wpdb->get_row( $wpdb->prepare(
+			"SELECT * FROM %i
+			 WHERE stripe_id = %s AND client_package_id IS NOT NULL AND booking_id IS NULL
+			   AND type IN ( 'purchase', 'free', 'comp' )
+			   AND ( meta IS NULL OR JSON_EXTRACT( meta, '$.carved_from' ) IS NULL )
+			 ORDER BY id ASC LIMIT 1",
+			$tx,
+			$payment_intent_id
+		) );
+		if ( $row ) {
+			return $row;
 		}
 
-		\GatherGrove\Booking\Services\ProductAccess::fire_refunded(
-			$member_id,
-			$product_id,
-			$product_type,
-			[
-				'refund_amount' => $refund_amount,
-				'charge_id'     => sanitize_text_field( $data['id'] ?? '' ),
-			]
-		);
+		// A membership charge that already knows its payment.
+		$row = $wpdb->get_row( $wpdb->prepare(
+			"SELECT * FROM %i
+			 WHERE stripe_payment_intent_id = %s AND type IN ( 'membership', 'membership_renewal' )
+			   AND ( meta IS NULL OR JSON_EXTRACT( meta, '$.carved_from' ) IS NULL )
+			 ORDER BY id ASC LIMIT 1",
+			$tx,
+			$payment_intent_id
+		) );
+		if ( $row ) {
+			return $row;
+		}
 
-		Logger::info( 'WebhookController: product_refunded hook fired', [
-			'product_id'   => $product_id,
-			'product_type' => $product_type,
-			'amount'       => $refund_amount,
-		] );
+		// A pack whose purchase row has no Stripe id of its own.
+		$cp_id = (int) $wpdb->get_var( $wpdb->prepare(
+			'SELECT id FROM %i WHERE transaction_id = %s ORDER BY id DESC LIMIT 1',
+			DbTables::client_packages(),
+			$payment_intent_id
+		) );
+		if ( $cp_id > 0 ) {
+			$row = $wpdb->get_row( $wpdb->prepare(
+				"SELECT * FROM %i
+				 WHERE client_package_id = %d AND booking_id IS NULL AND type IN ( 'purchase', 'free', 'comp' )
+				   AND ( meta IS NULL OR JSON_EXTRACT( meta, '$.carved_from' ) IS NULL )
+				 ORDER BY id ASC LIMIT 1",
+				$tx,
+				$cp_id
+			) );
+			if ( $row ) {
+				return $row;
+			}
+		}
+
+		// A membership charge from before 1.249.0. Ask Stripe only when the
+		// charge's customer holds a subscription here — a refunded gift card
+		// or invoice Payment Link never costs a call.
+		$customer = sanitize_text_field( (string) ( $data['customer'] ?? '' ) );
+		if ( '' === $customer || 0 === (int) $wpdb->get_var( $wpdb->prepare(
+			"SELECT COUNT(*) FROM %i WHERE stripe_customer_id = %s AND stripe_subscription_id IS NOT NULL AND stripe_subscription_id <> ''",
+			DbTables::client_packages(),
+			$customer
+		) ) ) {
+			return null;
+		}
+
+		$invoice = ( new StripeGateway() )->invoice_for_payment_intent( $payment_intent_id );
+		$row     = null;
+		if ( '' !== $invoice['invoice_id'] ) {
+			$row = $wpdb->get_row( $wpdb->prepare(
+				"SELECT * FROM %i WHERE type = 'membership_renewal' AND stripe_id = %s ORDER BY id ASC LIMIT 1",
+				$tx,
+				$invoice['invoice_id']
+			) );
+		}
+		if ( ! $row && '' !== $invoice['subscription_id'] && 'subscription_create' === $invoice['billing_reason'] ) {
+			$row = $wpdb->get_row( $wpdb->prepare(
+				"SELECT * FROM %i WHERE type = 'membership' AND stripe_id = %s ORDER BY id ASC LIMIT 1",
+				$tx,
+				$invoice['subscription_id']
+			) );
+		}
+		if ( ! $row ) {
+			return null;
+		}
+
+		RefundRecorder::remember_payment_intent( (int) $row->id, $payment_intent_id );
+
+		return $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM %i WHERE id = %d', $tx, (int) $row->id ) );
 	}
 
 	// ---------------------------------------------------------------------------

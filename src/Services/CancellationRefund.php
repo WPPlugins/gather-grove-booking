@@ -491,6 +491,8 @@ final class CancellationRefund {
 				'client_package_id' => ! empty( $row->client_package_id ) ? (int) $row->client_package_id : null,
 				'payment_method' => null !== $row->payment_method ? (string) $row->payment_method : null,
 				'stripe_id'      => null !== $row->stripe_id ? (string) $row->stripe_id : null,
+				// The part stays findable by the payment it came from (rule 213).
+				'stripe_payment_intent_id' => (string) ( $row->stripe_payment_intent_id ?? '' ),
 				'description'    => sprintf(
 					/* translators: %s: the original ledger description */
 					__( '%s — part refunded', 'gather-grove-booking' ),

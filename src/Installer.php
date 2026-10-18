@@ -439,6 +439,7 @@ final class Installer {
 				is_demo TINYINT(1) NOT NULL DEFAULT 0,
 				payment_method VARCHAR(50) NULL,
 				stripe_id VARCHAR(200) NULL,
+				stripe_payment_intent_id VARCHAR(200) NULL,
 				description TEXT NULL,
 				meta JSON NULL,
 				created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -448,7 +449,8 @@ final class Installer {
 				KEY idx_client_package_id (client_package_id),
 				KEY idx_type (type),
 				KEY idx_created_at (created_at),
-				KEY idx_stripe_id (stripe_id)
+				KEY idx_stripe_id (stripe_id),
+				KEY idx_stripe_pi (stripe_payment_intent_id)
 			) ENGINE=InnoDB {$charset_collate};"
 		);
 
@@ -1170,6 +1172,7 @@ final class Installer {
 				client_id BIGINT UNSIGNED NOT NULL DEFAULT 0,
 				amount DECIMAL(10,2) NOT NULL DEFAULT 0.00,
 				destination VARCHAR(20) NOT NULL DEFAULT 'original',
+				end_access TINYINT(1) NOT NULL DEFAULT 0,
 				reason VARCHAR(30) NOT NULL DEFAULT '',
 				note TEXT NULL,
 				status VARCHAR(20) NOT NULL DEFAULT 'pending',

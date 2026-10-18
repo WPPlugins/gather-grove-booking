@@ -468,6 +468,8 @@ return array(
     'GatherGrove\\Booking\\Services\\PromoGrantService' => $baseDir . '/src/Services/PromoGrantService.php',
     'GatherGrove\\Booking\\Services\\PurchaseRefund' => $baseDir . '/src/Services/PurchaseRefund.php',
     'GatherGrove\\Booking\\Services\\RecordingEligibility' => $baseDir . '/src/Services/RecordingEligibility.php',
+    'GatherGrove\\Booking\\Services\\RefundRecorder' => $baseDir . '/src/Services/RefundRecorder.php',
+    'GatherGrove\\Booking\\Services\\RefundResult' => $baseDir . '/src/Services/RefundResult.php',
     'GatherGrove\\Booking\\Services\\RefundTerms' => $baseDir . '/src/Services/RefundTerms.php',
     'GatherGrove\\Booking\\Services\\RegistrationWindow' => $baseDir . '/src/Services/RegistrationWindow.php',
     'GatherGrove\\Booking\\Services\\Reports\\DemoFilter' => $baseDir . '/src/Services/Reports/DemoFilter.php',

@@ -1118,6 +1118,20 @@ final class Core {
 	 *         Tabs::for_role() accept it); the nav-menu picker now merges
 	 *         every valid role, so "Front Desk" can be placed in a menu.
 	 *         Additive: nothing scopes a section to `=== member`.
+	 * 0.80.0: `Identity\AccountKind` — ONE answer to "is this account staff?"
+	 *         (`of()` → member | staff | site_admin, `is_staff()`, `is_member()`,
+	 *         pure `classify()`). Folds the suite's four disagreeing rules into
+	 *         one: manage_options → site_admin; any STAFF_CAPS or STAFF_ROLES
+	 *         (every Gather Grove role but Client) → staff; any capability not
+	 *         registered through `gather_grove/member/member_capabilities` →
+	 *         staff (fail-closed); the existing `gather_grove/member/is_staff_account`
+	 *         filter can only add staff. `WpAccountDirectory::is_staff()` (the
+	 *         email-change guard) now asks it. Member lifecycle spec §3.6.
+	 *         And `Identity\Names`: `split()` a typed name (first word / the
+	 *         rest; "Last, First" with a comma), `display()` a name that is
+	 *         never an email ("New member" when there is none),
+	 *         `search_user_ids()` over first name, last name, "First Last" and
+	 *         "Last, First" (spec §3.7). Additive.
 	 * 0.79.0: `Identity\EmailChange` — ONE path for a member's login-email
 	 *         change and ONE event for every plugin
 	 *         (docs/member-email-change-spec.md, phase 1). `apply( $user_id,
@@ -1136,8 +1150,28 @@ final class Core {
 	 *         wp_update_user()). Before this, nothing told the suite's copies
 	 *         of an address that it changed — Stripe receipts went to the old
 	 *         address (Booking 1.246.1). Additive.
+	 * 0.81.0: Site identity, D1 (docs/site-identity-spec-draft.md). NEW
+	 *         `Site\KeyCanary`: one HMAC fingerprint per wp-config.php key
+	 *         and salt (never the value; wp_salt() when a constant is
+	 *         undefined), baseline on first check, checked on admin_init and
+	 *         at every cron run; a change fires `gather_grove/site/keys_changed`
+	 *         once per new set and shows a non-dismissible notice listing the
+	 *         `gather_grove/site/key_dependents` rows until the keys match
+	 *         again or "I've reconnected everything". NEW `Site\Identity`:
+	 *         the canonical address (raw `home` option, normalized), copy mode
+	 *         (a new address, or a staging/development/local environment,
+	 *         without a person's "live"; `GATHER_GROVE_SITE_LIVE` overrides),
+	 *         `gather_grove/site/copy_detected` + ONE admin email per entry,
+	 *         `gather_grove/site/url_changed` on "This is the live site now".
+	 *         NEW `Site\CronGate`: in copy mode due `gather_grove*` / `gg_*`
+	 *         cron events are dropped from `pre_get_ready_cron_jobs` (they stay
+	 *         scheduled) and claimed Action Scheduler suite actions are
+	 *         re-scheduled and cancelled before they run;
+	 *         `gather_grove/site/paused_hooks` / `always_run_hooks` adjust the
+	 *         list. `Async\JobRunner` handlers are held too
+	 *         (`JobRunner::is_registered()` is new). Additive on a live site.
 	 */
-	public const VERSION = '0.79.0';
+	public const VERSION = '0.81.0';
 
 	/**
 	 * Whether boot() has already announced readiness.

@@ -274,10 +274,13 @@ final class StripeGateway implements PaymentGatewayInterface {
 		string $reason = 'requested_by_customer'
 	): array {
 		$result = [
-			'success'   => false,
-			'refund_id' => '',
-			'amount'    => 0.0,
-			'error'     => '',
+			'success'        => false,
+			'refund_id'      => '',
+			'amount'         => 0.0,
+			'error'          => '',
+			// The PaymentIntent refunded, when the money went through one —
+			// RefundRecorder stores it on the refund row (rule 213).
+			'payment_intent' => '',
 		];
 
 		if ( empty( $stripe_id ) ) {
@@ -307,6 +310,7 @@ final class StripeGateway implements PaymentGatewayInterface {
 			}
 
 			if ( str_starts_with( $stripe_id, 'pi_' ) ) {
+				$result['payment_intent'] = $stripe_id;
 				$intent    = $this->client()->paymentIntents->retrieve( $stripe_id );
 				$charge_id = $intent->latest_charge ?? '';
 
@@ -413,6 +417,72 @@ final class StripeGateway implements PaymentGatewayInterface {
 		}
 
 		return [ 'id' => $paid[0], 'error' => '' ];
+	}
+
+	/**
+	 * The PaymentIntent that paid a membership ledger reference (`in_…` /
+	 * `sub_…`), or '' when there is none or Stripe could not be asked
+	 * (1.249.0, rule 213). What the first charge and every paid renewal store
+	 * in `gg_transactions.stripe_payment_intent_id`, so a Dashboard refund of
+	 * that charge can be matched. Never throws.
+	 */
+	public function payment_intent_for_billing_ref( string $ref ): string {
+		if ( ! $this->is_configured() || ( ! str_starts_with( $ref, 'in_' ) && ! str_starts_with( $ref, 'sub_' ) ) ) {
+			return '';
+		}
+
+		try {
+			$paid = $this->payment_for_billing_ref( $ref );
+		} catch ( \Throwable $e ) {
+			Logger::warning( 'StripeGateway: could not read the payment behind a membership charge', [ 'ref' => $ref, 'error' => $e->getMessage() ] );
+			return '';
+		}
+
+		return str_starts_with( $paid['id'], 'pi_' ) ? $paid['id'] : '';
+	}
+
+	/**
+	 * The invoice a PaymentIntent paid, for a refund the Dashboard made of a
+	 * membership charge whose ledger row predates stored payment intents
+	 * (access & money spec §3.1). invoicePayments filtered by the payment
+	 * (stripe-php 21 / API 2025-03+ shape — an invoice no longer names its
+	 * charge), then the invoice's billing reason and
+	 * `parent.subscription_details.subscription`. Empty strings when nothing
+	 * matches or Stripe could not be asked. Never throws.
+	 *
+	 * @return array{invoice_id: string, billing_reason: string, subscription_id: string}
+	 */
+	public function invoice_for_payment_intent( string $payment_intent_id ): array {
+		$none = [ 'invoice_id' => '', 'billing_reason' => '', 'subscription_id' => '' ];
+		if ( ! $this->is_configured() || ! str_starts_with( $payment_intent_id, 'pi_' ) ) {
+			return $none;
+		}
+
+		try {
+			$payments = $this->client()->invoicePayments->all( [
+				'payment' => [ 'type' => 'payment_intent', 'payment_intent' => $payment_intent_id ],
+				'limit'   => 1,
+			] );
+			$first      = $payments->data[0] ?? null;
+			$invoice_id = is_object( $first ) ? ( $first->invoice ?? '' ) : '';
+			$invoice_id = is_object( $invoice_id ) ? (string) ( $invoice_id->id ?? '' ) : (string) $invoice_id;
+			if ( '' === $invoice_id ) {
+				return $none;
+			}
+
+			$invoice = $this->client()->invoices->retrieve( $invoice_id );
+		} catch ( \Throwable $e ) {
+			Logger::warning( 'StripeGateway: could not find the invoice behind a payment', [ 'payment_intent' => $payment_intent_id, 'error' => $e->getMessage() ] );
+			return $none;
+		}
+
+		$subscription = $invoice->parent->subscription_details->subscription ?? '';
+
+		return [
+			'invoice_id'      => $invoice_id,
+			'billing_reason'  => (string) ( $invoice->billing_reason ?? '' ),
+			'subscription_id' => is_object( $subscription ) ? (string) ( $subscription->id ?? '' ) : (string) $subscription,
+		];
 	}
 
 	/**

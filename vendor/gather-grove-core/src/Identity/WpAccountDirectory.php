@@ -13,12 +13,6 @@ defined( 'ABSPATH' ) || exit;
 
 final class WpAccountDirectory implements AccountDirectory {
 
-	/**
-	 * Capabilities that make an account staff. A member or the desk changing
-	 * a staff account's login would be a takeover of the studio itself.
-	 */
-	private const STAFF_CAPS = array( 'manage_options', 'list_users', 'edit_posts', 'edit_users' );
-
 	public function get( int $user_id ): ?array {
 		$user = get_userdata( $user_id );
 		if ( ! $user instanceof \WP_User ) {
@@ -35,19 +29,9 @@ final class WpAccountDirectory implements AccountDirectory {
 	}
 
 	public function is_staff( int $user_id ): bool {
-		foreach ( self::STAFF_CAPS as $cap ) {
-			if ( user_can( $user_id, $cap ) ) {
-				return true;
-			}
-		}
-		/**
-		 * Whether an account counts as staff for email changes. A plugin with
-		 * its own staff roles (Booking's Front Desk, Manager…) answers true.
-		 *
-		 * @param bool $is_staff
-		 * @param int  $user_id
-		 */
-		return (bool) apply_filters( 'gather_grove/member/is_staff_account', false, $user_id );
+		// One rule for the suite (0.80.0) — it also applies the
+		// gather_grove/member/is_staff_account filter.
+		return AccountKind::is_staff( $user_id );
 	}
 
 	public function set_email( int $user_id, string $email ): string {

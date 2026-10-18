@@ -2,6 +2,14 @@
 
 Gather Grove Booking: releases older than those listed in readme.txt.
 
+= 1.215.0 =
+* New: late fees for overdue memberships — set the fee, when it starts and how often it repeats; added to the member's next invoice, stopped as soon as they pay, with waive and pause for staff. Off by default.
+* New: members can pay ahead with their saved card in one tap.
+* New: a month paid ahead is refunded automatically if the membership ends before it is invoiced.
+
+= 1.214.1 =
+* Fix: changing your email delivery key for the same Postmark server no longer switches your site's email off. Your Postmark Account token is no longer kept once your domain is verified, and a "Replace key" option replaces disconnecting.
+
 = 1.214.0 =
 * New: a "payment due soon" email for memberships paid by invoice on a set day — a week before each due date, with what's owed and a button to pay now. Not sent if the family has already paid. Replaces the renewal reminder for those memberships.
 

@@ -32,15 +32,45 @@ namespace GatherGrove\Booking\Services;
 
 defined( 'ABSPATH' ) || exit;
 
+use GatherGrove\Booking\Admin\Settings\SettingsManager;
 use GatherGrove\Booking\Models\DbTables;
+use GatherGrove\Booking\Utilities\Logger;
 
 final class ProductAccess {
 
 	/** Control-channel hook: a product was purchased (ADR 0006 #1). */
 	public const HOOK_PURCHASED = 'gather_grove/product_purchased';
 
-	/** Control-channel hook: a product was refunded (ADR 0006 #3). */
+	/**
+	 * Control-channel hook: a product was refunded (ADR 0006 #3).
+	 *
+	 * Deprecated in favour of {@see self::HOOK_ACCESS_ENDED} (access & money
+	 * spec §3.3), which names the purchase. Fired from {@see self::end_access()}
+	 * only — and, through the spec's B3 step, for every reason it fired before
+	 * 1.249.0 (refund, expiry, cancel, lapse, plan default), so Courses keeps
+	 * revoking until it subscribes to access_ended.
+	 */
 	public const HOOK_REFUNDED = 'gather_grove/product_refunded';
+
+	/**
+	 * Suite event: access to one purchase ended (access & money spec §3.3,
+	 * rule 213). `( int $member_id, array $access )`; listeners key on
+	 * `$access['client_package_id']`. Fired by {@see self::end_access()} and
+	 * nothing else.
+	 */
+	public const HOOK_ACCESS_ENDED = 'gather_grove/product/access_ended';
+
+	/** Why access ended — the `reason` values of end_access() (spec §3.2). */
+	public const END_REASONS = [ 'refunded', 'disputed', 'cancelled', 'lapsed', 'defaulted', 'expired', 'checkout_expired' ];
+
+	/** Statuses that mean a row's access has already ended. */
+	public const ENDED_STATUSES = [ 'cancelled', 'refunded', 'expired' ];
+
+	/**
+	 * Transient prefix that silences NotificationService's per-booking
+	 * cancellation email (the literal NotificationService reads).
+	 */
+	public const SUPPRESS_CANCEL_PREFIX = 'gather_grove_suppress_cancel_';
 
 	/** access_matrix JSON contract version (data-model.md §3.1). */
 	public const MATRIX_VERSION = 1;
@@ -105,36 +135,277 @@ final class ProductAccess {
 	}
 
 	/**
-	 * {@see self::fire_refunded()} for one `gg_client_packages` row whose
-	 * access ended with no card refund behind it — a full cash / comp / free /
-	 * credit refund, or staff's Expire (rule 212). A card refund still fires
-	 * from the charge.refunded webhook; calling this as well would end access
-	 * twice. Until the single end_access path (audit phase B2) exists.
+	 * Ends the access one purchase grants — the ONE path for every way access
+	 * ends (access & money spec §3.2, rule 213): a refund, a lost dispute, an
+	 * immediate cancel, a lapse, a defaulted plan, an expiry, a checkout that
+	 * never paid.
 	 *
-	 * `reason` ('refunded' | 'expired') and `client_package_id` ride in the
-	 * matrix filter's context only; listeners get the usual
-	 * (member, product, matrix) and Courses revokes the same way for both.
+	 * In order: writes the status (`refunded` / `cancelled` / `expired`, with
+	 * `cancelled_at` or `expires_at`, and `plan_status = defaulted` for a
+	 * plan), releases promo holds, cancels the purchase's future bookings
+	 * (not on an expiry: those were paid for with credits already used),
+	 * fires {@see self::HOOK_ACCESS_ENDED}, then the legacy hooks in the order
+	 * each path fired them before 1.249.0 (`gather_grove_membership_cancelled`
+	 * / `_checkout_expired`, `gather_grove/product_refunded`,
+	 * `gather_grove_plan_defaulted`), then `membership.ended` on the activity
+	 * stream for a membership or plan.
 	 *
-	 * @param object $cp            The row (client_id, package_id, id).
-	 * @param string $reason        'refunded' | 'expired'.
-	 * @param float  $refund_amount What went back (0 for an expiry).
+	 * Idempotent: the status write is a claim — only a row that has not ended
+	 * ({@see self::ENDED_STATUSES}) moves, and a row that has returns false
+	 * with nothing fired. An `exhausted` pack has NOT ended: a used-up pack
+	 * keeps its courses until something ends it.
+	 *
+	 * @param object               $client_package The gg_client_packages row (re-read here).
+	 * @param string               $reason         One of {@see self::END_REASONS}.
+	 * @param array<string, mixed> $context {
+	 *     @type string $source              admin|desk|portal|webhook|sweep|dispute.
+	 *     @type bool   $is_full             reason refunded: false = a part refund
+	 *                                       with staff's "End their access too"
+	 *                                       (status `cancelled`, not `refunded`).
+	 *     @type float  $refund_amount       What went back, in currency units.
+	 *     @type string $currency            ISO code of the refund.
+	 *     @type string $cancellation_reason reason cancelled: stored on the row.
+	 *     @type string $subscription_id     Rides the legacy matrix context.
+	 *     @type string $charge_id           Rides the legacy matrix context.
+	 * }
+	 * @return bool True when this call ended the access.
 	 */
-	public static function fire_refunded_for_row( object $cp, string $reason, float $refund_amount = 0.0 ): void {
-		$package_id = (int) ( $cp->package_id ?? 0 );
-		if ( $package_id <= 0 ) {
+	public static function end_access( object $client_package, string $reason, array $context = [] ): bool {
+		global $wpdb;
+
+		$id = (int) ( $client_package->id ?? 0 );
+		$cp = $id > 0
+			? $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM %i WHERE id = %d', DbTables::client_packages(), $id ) )
+			: null;
+		if ( ! $cp ) {
+			return false;
+		}
+		if ( ! in_array( $reason, self::END_REASONS, true ) ) {
+			$reason = 'cancelled';
+		}
+
+		$status = match ( $reason ) {
+			'refunded' => false === ( $context['is_full'] ?? true ) ? 'cancelled' : 'refunded',
+			'disputed' => 'refunded',
+			'expired'  => 'expired',
+			default    => 'cancelled',
+		};
+
+		// The claim: only the call that moves the row out of a live status
+		// ends anything.
+		$moved = (int) $wpdb->query( $wpdb->prepare(
+			"UPDATE %i SET status = %s WHERE id = %d AND status NOT IN ( 'cancelled', 'refunded', 'expired' )",
+			DbTables::client_packages(),
+			$status,
+			$id
+		) );
+		if ( 1 !== $moved ) {
+			return false;
+		}
+
+		$now    = current_time( 'mysql', true );
+		$update = 'expired' === $status ? [ 'expires_at' => $now ] : [ 'cancelled_at' => $now ];
+		if ( 'defaulted' === $reason ) {
+			$update['plan_status'] = 'defaulted';
+		}
+		if ( 'cancelled' === $reason && '' !== (string) ( $context['cancellation_reason'] ?? '' ) ) {
+			$update['cancellation_reason'] = (string) $context['cancellation_reason'];
+		}
+		$wpdb->update( DbTables::client_packages(), $update, [ 'id' => $id ] );
+
+		$package_id   = (int) $cp->package_id;
+		$legacy_type  = 'membership' === (string) get_post_meta( $package_id, 'gg_package_type', true ) ? 'membership' : 'package';
+		$is_plan      = '' !== (string) ( $cp->plan_status ?? '' ) && 'none' !== (string) ( $cp->plan_status ?? 'none' );
+		$product_type = $is_plan ? 'payment_plan' : $legacy_type;
+		$source       = (string) ( $context['source'] ?? '' );
+
+		// Ended before its invoice was paid: a code held on it goes back
+		// (promo holds). A no-op once the code has been redeemed.
+		PromoCodeService::release_held_for_package( $id );
+
+		// One membership, one email (rule 157's shape): a membership or plan
+		// sends its own membership-level notice, so the per-booking mails are
+		// silenced. A pack has none, so each cancelled booking says so itself.
+		//
+		// Not on an expiry: classes already booked with a pack were paid for
+		// with its credits before it closed, and stay booked — as they do
+		// when a pack runs out of time on its own.
+		if ( 'expired' !== $reason ) {
+			if ( 'package' === $product_type ) {
+				$why = __( 'Package refunded.', 'gather-grove-booking' );
+			} elseif ( 'cancelled' === $reason ) {
+				$why = (string) ( $context['cancellation_reason'] ?? '' ); // '' = "Membership cancelled."
+			} else {
+				$why = __( 'Membership ended.', 'gather-grove-booking' );
+			}
+			self::cancel_future_bookings( $id, $why, 'package' === $product_type );
+		}
+
+		$member_id = ActivityEmitter::membership_member_id( $cp );
+		$payer     = ActivityEmitter::payer_context( $cp );
+		$currency  = strtoupper( (string) ( $context['currency'] ?? '' ) );
+		if ( '' === $currency ) {
+			$currency = strtoupper( (string) ( $cp->currency ?? '' ) );
+		}
+		if ( '' === $currency ) {
+			$currency = strtoupper( (string) SettingsManager::get( 'general.currency', 'USD' ) );
+		}
+		$refund     = in_array( $reason, [ 'refunded', 'disputed' ], true ) ? (float) ( $context['refund_amount'] ?? 0 ) : 0.0;
+		$legacy_why = match ( $reason ) {
+			'cancelled'                  => 'membership_cancelled',
+			'lapsed', 'checkout_expired' => 'subscription_cancelled',
+			'defaulted'                  => 'plan_defaulted',
+			default                      => $reason,
+		};
+		$subscription = (string) ( $context['subscription_id'] ?? ( $cp->stripe_subscription_id ?? '' ) );
+		$matrix_ctx   = [
+			'reason'            => $legacy_why,
+			'client_package_id' => $id,
+		];
+		if ( in_array( $reason, [ 'refunded', 'disputed', 'expired' ], true ) ) {
+			$matrix_ctx['refund_amount'] = $refund;
+		}
+		if ( '' !== $subscription ) {
+			$matrix_ctx['subscription_id'] = $subscription;
+		}
+		if ( '' !== (string) ( $context['charge_id'] ?? '' ) ) {
+			$matrix_ctx['charge_id'] = (string) $context['charge_id'];
+		}
+		// One matrix for both hooks, assembled the way each path did before
+		// 1.249.0 (a plan default as a package, a lapse as a membership).
+		$matrix = self::assemble_matrix(
+			match ( $reason ) {
+				'defaulted'                  => 'package',
+				'lapsed', 'checkout_expired' => 'membership',
+				default                      => $legacy_type,
+			},
+			$package_id,
+			$matrix_ctx
+		);
+
+		/**
+		 * Access to one purchase ended (access & money spec §3.3).
+		 *
+		 * @param int   $member_id ActivityEmitter::membership_member_id() — the
+		 *                         holder, or the payer of a login-less
+		 *                         dependent; 0 for a legacy row with no user.
+		 * @param array $access    { client_package_id, product_id, product_type,
+		 *                         reason, member_client_id, payer_user_id,
+		 *                         refund_amount_cents, currency, matrix, source }.
+		 */
+		do_action( self::HOOK_ACCESS_ENDED, $member_id, [
+			'client_package_id'   => $id,
+			'product_id'          => $package_id,
+			'product_type'        => $product_type,
+			'reason'              => $reason,
+			'member_client_id'    => (int) $payer['member_client_id'],
+			'payer_user_id'       => (int) $payer['payer_user_id'],
+			'refund_amount_cents' => (int) round( $refund * 100 ),
+			'currency'            => $currency,
+			'matrix'              => $matrix,
+			'source'              => $source,
+		] );
+
+		// The legacy hooks, in the order each path fired them before 1.249.0.
+		// The notification listeners take a WP user id; a legacy row's
+		// client_id is a gg_clients.id, used raw only when no user resolves
+		// (lifecycle audit, Finding D).
+		$notify_user_id = ActivityEmitter::resolve_user_id_from_client_id( (int) $cp->client_id );
+		if ( $notify_user_id <= 0 ) {
+			$notify_user_id = (int) $cp->client_id;
+		}
+		if ( 'checkout_expired' === $reason ) {
+			do_action( 'gather_grove_membership_checkout_expired', $id, $notify_user_id );
+		} elseif ( in_array( $reason, [ 'cancelled', 'lapsed' ], true ) ) {
+			do_action( 'gather_grove_membership_cancelled', $id, $notify_user_id );
+		}
+
+		// Deprecated control channel (Courses' RefundListener until spec B3),
+		// with its old guard: a member id of 0 is never handed on.
+		$legacy_member = self::resolve_member_id( (int) $cp->client_id );
+		if ( $legacy_member > 0 ) {
+			do_action( self::HOOK_REFUNDED, $legacy_member, $package_id, $matrix );
+		}
+
+		if ( 'defaulted' === $reason ) {
+			do_action( 'gather_grove_plan_defaulted', $id );
+		}
+
+		if ( 'package' !== $product_type ) {
+			ActivityEmitter::membership_ended( $member_id, $package_id, array_merge( [
+				'product_type'      => $product_type,
+				'client_package_id' => $id,
+				'reason'            => $reason,
+				'ended_at'          => gmdate( 'c', (int) strtotime( $now . ' UTC' ) ),
+				'source'            => $source,
+			], $payer ) );
+		}
+
+		Logger::info( 'ProductAccess: access ended', [
+			'client_package_id' => $id,
+			'reason'            => $reason,
+			'source'            => $source,
+			'member_id'         => $member_id,
+		] );
+
+		return true;
+	}
+
+	/**
+	 * Cancels every future confirmed booking made with one purchase, each
+	 * through BookingService::cancel_booking() — the one cancellation core
+	 * (seats incl. guests, waitlist promotion, invoice void, promo return,
+	 * activity). Lives here, not in PackageService (which delegates), so
+	 *
+	 * @param int    $client_package_id Row ID in gg_client_packages.
+	 * @param string $reason            Cancellation reason.
+	 * @param bool   $notify_bookings   Send the per-booking cancellation email
+	 *                                  for each released seat (default false).
+	 */
+	public static function cancel_future_bookings( int $client_package_id, string $reason = '', bool $notify_bookings = false ): void {
+		global $wpdb;
+
+		$bookings = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT b.id, b.session_id
+				 FROM %i b
+				 INNER JOIN %i s ON b.session_id = s.id
+				 WHERE b.client_package_id = %d
+				   AND b.status = 'confirmed'
+				   AND s.start_datetime > UTC_TIMESTAMP()",
+				DbTables::bookings(),
+				DbTables::sessions(),
+				$client_package_id
+			)
+		);
+
+		if ( empty( $bookings ) ) {
 			return;
 		}
 
-		self::fire_refunded(
-			self::resolve_member_id( (int) ( $cp->client_id ?? 0 ) ),
-			$package_id,
-			'membership' === (string) get_post_meta( $package_id, 'gg_package_type', true ) ? 'membership' : 'package',
-			[
-				'refund_amount'     => $refund_amount,
-				'reason'            => $reason,
-				'client_package_id' => (int) ( $cp->id ?? 0 ),
-			]
-		);
+		$cancel_reason   = '' !== $reason ? $reason : __( 'Membership cancelled.', 'gather-grove-booking' );
+		$booking_service = new BookingService();
+
+		foreach ( $bookings as $booking ) {
+			$booking_id = (int) $booking->id;
+
+			// Rule 53: installed BEFORE the core fires
+			// gather_grove_booking_cancelled, and consumed by the handler.
+			if ( ! $notify_bookings ) {
+				set_transient( self::SUPPRESS_CANCEL_PREFIX . $booking_id, true, 60 );
+			}
+
+			$ok = $booking_service->cancel_booking( $booking_id, $cancel_reason, get_current_user_id() );
+
+			if ( ! $ok ) {
+				delete_transient( self::SUPPRESS_CANCEL_PREFIX . $booking_id );
+				Logger::error( 'Access ended: a future booking could not be cancelled', [
+					'client_package_id' => $client_package_id,
+					'booking_id'        => $booking_id,
+					'session_id'        => (int) $booking->session_id,
+				] );
+			}
+		}
 	}
 
 	/**
@@ -433,46 +704,5 @@ final class ProductAccess {
 	 */
 	public static function resolve_member_id( ?int $client_id ): int {
 		return ActivityEmitter::resolve_user_id_from_client_id( $client_id );
-	}
-
-	/**
-	 * Find the buyer Member id for a refunded charge whose product is a
-	 * package/membership (not a session booking). Looks up the
-	 * `gg_client_packages` row by Stripe payment-intent/transaction id and
-	 * returns `[ member_id, package_id, product_type ]`, or null when the
-	 * charge isn't a known product purchase.
-	 *
-	 * @return array{0:int,1:int,2:string}|null
-	 */
-	public static function resolve_refunded_product( string $payment_intent_id ): ?array {
-		if ( '' === $payment_intent_id ) {
-			return null;
-		}
-
-		global $wpdb;
-		$table = DbTables::client_packages();
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		$row = $wpdb->get_row( $wpdb->prepare(
-			"SELECT client_id, package_id FROM %i
-			 WHERE transaction_id = %s OR stripe_subscription_id = %s
-			 ORDER BY id DESC LIMIT 1",
-			$table,
-			$payment_intent_id,
-			$payment_intent_id
-		) );
-
-		if ( null === $row ) {
-			return null;
-		}
-
-		$member_id = self::resolve_member_id( (int) $row->client_id );
-		if ( $member_id <= 0 ) {
-			return null;
-		}
-
-		$pkg_type     = (string) get_post_meta( (int) $row->package_id, 'gg_package_type', true );
-		$product_type = 'membership' === $pkg_type ? 'membership' : 'package';
-
-		return [ $member_id, (int) $row->package_id, $product_type ];
 	}
 }

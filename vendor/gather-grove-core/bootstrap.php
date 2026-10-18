@@ -321,4 +321,16 @@ if ( function_exists( 'add_action' ) ) {
 	 * Reports\Hub::render() in its own. Free in every build.
 	 */
 	\GatherGrove\Core\Reports\Reports::register_hooks();
+
+	/*
+	 * Site identity (0.81.0, docs/site-identity-spec-draft.md D1). The key
+	 * canary (did wp-config.php's keys change?), copy mode (is this the live
+	 * site?) and the cron gate that holds every suite job on a suspected copy.
+	 * Wired from the winning copy only, so ONE gate and ONE notice however
+	 * many plugins vendor core — and a site is protected as soon as any one
+	 * active plugin carries this version. No plugin has to change.
+	 */
+	\GatherGrove\Core\Site\KeyCanary::register_hooks();
+	\GatherGrove\Core\Site\CronGate::register_hooks();
+	\GatherGrove\Core\Site\Notices::register_hooks();
 }

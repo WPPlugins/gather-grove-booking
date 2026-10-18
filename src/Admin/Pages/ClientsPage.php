@@ -3087,16 +3087,27 @@ final class ClientsPage {
 			);
 		}
 
-		$updated = $wpdb->update(
-			DbTables::client_packages(),
-			[
-				'status'     => 'expired',
-				'expires_at' => current_time( 'mysql', true ),
-			],
-			[ 'id' => $client_package_id ],
-			[ '%s', '%s' ],
-			[ '%d' ]
-		);
+		// Rules 212 + 213: staff ending a live pack ends the access it granted
+		// (audit $-5) through the one path, ProductAccess::end_access(): the
+		// status, its future bookings, product/access_ended and today's
+		// product_refunded (reason 'expired'). Not for one already ended, nor
+		// an exhausted pack: a used-up pack keeps its courses, and expiring it
+		// changes nothing it granted — that one only has its status written.
+		if ( $before && in_array( (string) $before->status, [ 'active', 'pending', 'paused' ], true ) ) {
+			\GatherGrove\Booking\Services\ProductAccess::end_access( (object) [ 'id' => $client_package_id ], 'expired', [ 'source' => 'admin' ] );
+			$updated = 1;
+		} else {
+			$updated = $wpdb->update(
+				DbTables::client_packages(),
+				[
+					'status'     => 'expired',
+					'expires_at' => current_time( 'mysql', true ),
+				],
+				[ 'id' => $client_package_id ],
+				[ '%s', '%s' ],
+				[ '%d' ]
+			);
+		}
 
 		if ( false === $updated ) {
 			wp_send_json_error( [ 'message' => __( 'Could not expire package.', 'gather-grove-booking' ) ] );
@@ -3106,15 +3117,6 @@ final class ClientsPage {
 			'client_package_id' => $client_package_id,
 			'expired_by'        => get_current_user_id(),
 		] );
-
-		// Rule 212: staff ending a live pack ends the access it granted
-		// (audit $-5) — today's product_refunded hook, reason 'expired'. Not
-		// for one already ended, nor an exhausted pack: a used-up pack keeps
-		// its courses, and expiring it changes nothing it granted.
-		if ( $before && in_array( (string) $before->status, [ 'active', 'pending', 'paused' ], true ) ) {
-			$before->id = $client_package_id;
-			\GatherGrove\Booking\Services\ProductAccess::fire_refunded_for_row( $before, 'expired' );
-		}
 
 		// Rule 187: the client is told the pack was closed (one email). Not
 		// for one that had already ended.
