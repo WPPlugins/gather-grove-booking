@@ -2,6 +2,13 @@
 
 Gather Grove Booking: releases older than those listed in readme.txt.
 
+= 1.214.0 =
+* New: a "payment due soon" email for memberships paid by invoice on a set day — a week before each due date, with what's owed and a button to pay now. Not sent if the family has already paid. Replaces the renewal reminder for those memberships.
+
+= 1.213.0 =
+* New: members who pay by invoice can pay from their account page — "Pay now" on an open invoice, or pay next month ahead of time. Paying ahead is held as credit and pays the invoice automatically on the due day.
+* Fix: a complimentary membership no longer says it is paid from a card; autopay no longer assumes a card.
+
 = 1.212.1 =
 * Fix: on the account page, a membership's payment line and its due day no longer run together.
 

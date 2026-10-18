@@ -666,6 +666,24 @@ final class WebhookController {
 			? round( (float) $data['amount_refunded'] / 100, 2 )
 			: 0.00;
 
+		// Only a FULL refund ends access (audit $-4). A partial — a $20 desk
+		// refund on a $100 pack, or one from the Dashboard — leaves the pack
+		// running, so it must not take its courses away. `refunded` is
+		// Stripe's own "fully refunded" flag; amount_refunded is cumulative,
+		// so the partial that reaches the total is the full one.
+		$charged = (int) ( $data['amount'] ?? 0 );
+		$is_full = ! empty( $data['refunded'] )
+			|| ( $charged > 0 && (int) ( $data['amount_refunded'] ?? 0 ) >= $charged );
+		if ( ! $is_full ) {
+			Logger::info( 'WebhookController: partial product refund — access kept', [
+				'product_id'      => $product_id,
+				'product_type'    => $product_type,
+				'amount_refunded' => $refund_amount,
+				'amount'          => round( $charged / 100, 2 ),
+			] );
+			return;
+		}
+
 		\GatherGrove\Booking\Services\ProductAccess::fire_refunded(
 			$member_id,
 			$product_id,

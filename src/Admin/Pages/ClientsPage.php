@@ -3107,6 +3107,15 @@ final class ClientsPage {
 			'expired_by'        => get_current_user_id(),
 		] );
 
+		// Rule 212: staff ending a live pack ends the access it granted
+		// (audit $-5) — today's product_refunded hook, reason 'expired'. Not
+		// for one already ended, nor an exhausted pack: a used-up pack keeps
+		// its courses, and expiring it changes nothing it granted.
+		if ( $before && in_array( (string) $before->status, [ 'active', 'pending', 'paused' ], true ) ) {
+			$before->id = $client_package_id;
+			\GatherGrove\Booking\Services\ProductAccess::fire_refunded_for_row( $before, 'expired' );
+		}
+
 		// Rule 187: the client is told the pack was closed (one email). Not
 		// for one that had already ended.
 		if ( $before && in_array( (string) $before->status, [ 'active', 'pending', 'exhausted', 'paused' ], true )

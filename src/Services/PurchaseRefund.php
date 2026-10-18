@@ -139,6 +139,11 @@ final class PurchaseRefund {
 			return self::error( __( 'Package not found.', 'gather-grove-booking' ) );
 		}
 		if ( 'refunded' === ( $cp->status ?? '' ) ) {
+			// A full refund whose second card failed (audit $-17) left that
+			// card's row completed: Refund again returns just that money.
+			if ( null === $amount && [] !== self::balance_rows( $client_package_id, 0 ) ) {
+				return self::finish_balance_refund( $cp, $meta );
+			}
 			return self::error( __( 'Package already refunded.', 'gather-grove-booking' ) );
 		}
 
@@ -179,30 +184,14 @@ final class PurchaseRefund {
 
 		// A course whose balance was paid by a second card (CourseBalanceDue)
 		// has that charge on its own ledger row: refund it too.
-		$balance_rows = $wpdb->get_results(
-			$wpdb->prepare(
-				"SELECT * FROM %i
-				 WHERE client_package_id = %d
-				   AND id <> %d
-				   AND type = 'purchase'
-				   AND status = 'completed'
-				   AND stripe_id <> ''
-				   AND meta LIKE %s",
-				DbTables::transactions(),
-				$client_package_id,
-				(int) $transaction->id,
-				'%' . $wpdb->esc_like( '"balance_due_for"' ) . '%'
-			)
-		);
-		foreach ( (array) $balance_rows as $balance_row ) {
-			$balance_refund = ( new StripeGateway() )->refund( (string) $balance_row->stripe_id, null, 'requested_by_customer' );
-			if ( ! $balance_refund['success'] ) {
-				return self::error( (string) $balance_refund['error'] );
-			}
-			$wpdb->update( DbTables::transactions(), [ 'status' => 'refunded' ], [ 'id' => (int) $balance_row->id ], [ '%s' ], [ '%d' ] );
-			$refund_amount += (float) $balance_row->amount;
-		}
+		$balance      = self::refund_balance_rows( self::balance_rows( $client_package_id, (int) $transaction->id ) );
+		$balance_rows = $balance['refunded'];
+		$refund_amount += $balance['amount'];
 
+		// Whatever happened to the second card, the first card's money has
+		// moved: the pack is refunded and the books say so (audit $-17). Only
+		// a failed second card's row stays completed — the money is still the
+		// studio's — and Refund again returns it (the guard at the top).
 		$wpdb->update( DbTables::client_packages(), [ 'status' => 'refunded' ], [ 'id' => $client_package_id ], [ '%s' ], [ '%d' ] );
 		$wpdb->update( DbTables::transactions(), [ 'status' => 'refunded' ], [ 'id' => (int) $transaction->id ], [ '%s' ], [ '%d' ] );
 
@@ -221,26 +210,26 @@ final class PurchaseRefund {
 				),
 				[ 'client_package_id' => $client_package_id ]
 			);
+		}
 
-			// Paid entirely with credit (e.g. the course checkout):
-			// there is no Stripe charge, so no charge.refunded webhook will
-			// ever tell Courses to take the course back. Say it here. A card
-			// refund keeps relying on that webhook, as before.
-			if ( '' === $refund_id ) {
-				ProductAccess::fire_refunded(
-					ProductAccess::resolve_member_id( (int) $cp->client_id ),
-					(int) $cp->package_id,
-					'membership' === (string) get_post_meta( (int) $cp->package_id, 'gg_package_type', true ) ? 'membership' : 'package',
-					[ 'refund_amount' => $credit_refund ]
-				);
-			}
+		// No card money moved back (cash, check, comp, free, or paid entirely
+		// with credit): no charge.refunded webhook will ever end the access the
+		// pack granted, so say it here (audit $-5). A card refund keeps relying
+		// on that webhook — firing here too would end access twice — until the
+		// single end_access path (core audit phase B2) exists.
+		if ( '' === $refund_id ) {
+			ProductAccess::fire_refunded_for_row( $cp, 'refunded', round( $refund_amount + $credit_refund, 2 ) );
 		}
 
 		// A pack sold at the desk for cash has no card: its refund is on the
 		// ledger with the method that took the money (rule 198).
-		$method = '' !== $refund_id || [] !== (array) $balance_rows || empty( $transaction->payment_method )
+		$method = '' !== $refund_id || [] !== $balance_rows || empty( $transaction->payment_method )
 			? 'stripe'
 			: (string) $transaction->payment_method;
+
+		if ( null !== $balance['failed'] ) {
+			$meta['second_card_refund_failed'] = round( (float) $balance['failed']->amount, 2 );
+		}
 
 		TransactionService::log(
 			'refund',
@@ -266,9 +255,11 @@ final class PurchaseRefund {
 			'amount'            => $refund_amount,
 		] );
 
-		$card = '' !== $refund_id || [] !== (array) $balance_rows ? $refund_amount : 0.0;
+		$card = '' !== $refund_id || [] !== $balance_rows ? $refund_amount : 0.0;
 
-		// Rule 187: one refund email — card and credit parts together.
+		// Rule 187: one refund email — card and credit parts together. When the
+		// second card failed, it says what actually came back; the retry sends
+		// its own for the rest.
 		AccountNotice::refund_issued(
 			(int) $cp->client_id,
 			[
@@ -279,6 +270,10 @@ final class PurchaseRefund {
 				'related_id'   => $client_package_id,
 			]
 		);
+
+		if ( null !== $balance['failed'] ) {
+			return self::second_card_failed( $refund_amount, $balance['failed'], $balance['error'] );
+		}
 
 		return [
 			'ok'      => true,
@@ -297,6 +292,155 @@ final class PurchaseRefund {
 					__( 'Refund of %s processed successfully.', 'gather-grove-booking' ),
 					CurrencyHelper::format( $refund_amount, 'USD' )
 				),
+		];
+	}
+
+	/**
+	 * The second-card rows of a pack still holding money: completed balance
+	 * payments (CourseBalanceDue) other than the purchase row itself.
+	 *
+	 * @return list<object>
+	 */
+	private static function balance_rows( int $client_package_id, int $except_txn_id ): array {
+		global $wpdb;
+
+		return array_values( (array) $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT * FROM %i
+				 WHERE client_package_id = %d
+				   AND id <> %d
+				   AND type = 'purchase'
+				   AND status = 'completed'
+				   AND stripe_id <> ''
+				   AND meta LIKE %s",
+				DbTables::transactions(),
+				$client_package_id,
+				$except_txn_id,
+				'%' . $wpdb->esc_like( '"balance_due_for"' ) . '%'
+			)
+		) );
+	}
+
+	/**
+	 * Refunds second-card rows one by one, each claimed first. Stops at the
+	 * first failure: that row is given back (still completed), the rest are
+	 * not tried.
+	 *
+	 * @param list<object> $rows
+	 *
+	 * @return array{refunded: list<object>, amount: float, refund_ids: list<string>, failed: ?object, error: string}
+	 */
+	private static function refund_balance_rows( array $rows ): array {
+		$out = [ 'refunded' => [], 'amount' => 0.0, 'refund_ids' => [], 'failed' => null, 'error' => '' ];
+
+		foreach ( $rows as $row ) {
+			if ( ! self::claim_row( (int) $row->id ) ) {
+				continue; // Another refund took this one.
+			}
+			$result = ( new StripeGateway() )->refund( (string) $row->stripe_id, null, 'requested_by_customer' );
+			if ( ! $result['success'] ) {
+				self::release_row( (int) $row->id );
+				$out['failed'] = $row;
+				$out['error']  = (string) $result['error'];
+				Logger::error( 'Second-card refund failed after the first card was refunded', [
+					'transaction_id'    => (int) $row->id,
+					'client_package_id' => (int) $row->client_package_id,
+					'amount'            => (float) $row->amount,
+					'error'             => $out['error'],
+				] );
+				break;
+			}
+			$out['refunded'][]   = $row;
+			$out['refund_ids'][] = (string) $result['refund_id'];
+			$out['amount']      += (float) $row->amount;
+		}
+
+		return $out;
+	}
+
+	/**
+	 * Refund again on a pack whose full refund stopped at the second card
+	 * (audit $-17): returns only what is still on those rows. Credit and the
+	 * access hook were settled by the first run.
+	 *
+	 * @param array<string, mixed> $meta Extra ledger meta on the refund row.
+	 *
+	 * @return array<string, mixed>
+	 */
+	private static function finish_balance_refund( object $cp, array $meta ): array {
+		$client_package_id = (int) $cp->id;
+		$balance           = self::refund_balance_rows( self::balance_rows( $client_package_id, 0 ) );
+
+		if ( $balance['amount'] > 0 ) {
+			TransactionService::log(
+				'refund',
+				(int) $cp->client_id,
+				-$balance['amount'],
+				[
+					'client_package_id' => $client_package_id,
+					'package_id'        => (int) $cp->package_id,
+					'stripe_id'         => $balance['refund_ids'][0] ?? '',
+					'payment_method'    => 'stripe',
+					'status'            => 'completed',
+					'description'       => sprintf(
+						/* translators: %s: package name */
+						__( 'Refund (second card): %s', 'gather-grove-booking' ),
+						get_the_title( (int) $cp->package_id )
+					),
+					'meta'              => [] !== $meta ? $meta : null,
+				]
+			);
+
+			AccountNotice::refund_issued(
+				(int) $cp->client_id,
+				[
+					'for'          => html_entity_decode( (string) get_the_title( (int) $cp->package_id ), ENT_QUOTES ),
+					'card'         => $balance['amount'],
+					'related_type' => 'client_package',
+					'related_id'   => $client_package_id,
+				]
+			);
+		}
+
+		if ( null !== $balance['failed'] ) {
+			return self::second_card_failed( $balance['amount'], $balance['failed'], $balance['error'] );
+		}
+
+		return [
+			'ok'      => true,
+			'amount'  => $balance['amount'],
+			'card'    => $balance['amount'],
+			'credit'  => 0.0,
+			'message' => sprintf(
+				/* translators: %s: refund amount */
+				__( 'Refund of %s processed successfully.', 'gather-grove-booking' ),
+				CurrencyHelper::format( $balance['amount'], 'USD' )
+			),
+		];
+	}
+
+	/**
+	 * Staff's error when a second card would not refund: what came back, what
+	 * is still to go, and how to finish.
+	 *
+	 * @return array{ok: false, message: string, amount: float, card: float, credit: float, outstanding: float}
+	 */
+	private static function second_card_failed( float $moved, object $failed, string $error ): array {
+		$left = round( (float) $failed->amount, 2 );
+
+		return [
+			'ok'          => false,
+			'amount'      => round( $moved, 2 ),
+			'card'        => round( $moved, 2 ),
+			'credit'      => 0.0,
+			'outstanding' => $left,
+			'message'     => sprintf(
+				/* translators: 1: amount already refunded, 2: amount on the second card still to refund, 3: Stripe's error message */
+				__( 'Refunded %1$s, but the %2$s paid by the second card could not be refunded: %3$s The pack is marked refunded. Click Refund again to retry the %2$s, or refund it in the Stripe Dashboard.', 'gather-grove-booking' ),
+				CurrencyHelper::format( $moved, 'USD' ),
+				CurrencyHelper::format( $left, 'USD' ),
+				rtrim( $error, '. ' ) . '.'
+			),
 		];
 	}
 

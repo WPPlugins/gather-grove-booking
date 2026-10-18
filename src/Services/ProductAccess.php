@@ -105,6 +105,39 @@ final class ProductAccess {
 	}
 
 	/**
+	 * {@see self::fire_refunded()} for one `gg_client_packages` row whose
+	 * access ended with no card refund behind it — a full cash / comp / free /
+	 * credit refund, or staff's Expire (rule 212). A card refund still fires
+	 * from the charge.refunded webhook; calling this as well would end access
+	 * twice. Until the single end_access path (audit phase B2) exists.
+	 *
+	 * `reason` ('refunded' | 'expired') and `client_package_id` ride in the
+	 * matrix filter's context only; listeners get the usual
+	 * (member, product, matrix) and Courses revokes the same way for both.
+	 *
+	 * @param object $cp            The row (client_id, package_id, id).
+	 * @param string $reason        'refunded' | 'expired'.
+	 * @param float  $refund_amount What went back (0 for an expiry).
+	 */
+	public static function fire_refunded_for_row( object $cp, string $reason, float $refund_amount = 0.0 ): void {
+		$package_id = (int) ( $cp->package_id ?? 0 );
+		if ( $package_id <= 0 ) {
+			return;
+		}
+
+		self::fire_refunded(
+			self::resolve_member_id( (int) ( $cp->client_id ?? 0 ) ),
+			$package_id,
+			'membership' === (string) get_post_meta( $package_id, 'gg_package_type', true ) ? 'membership' : 'package',
+			[
+				'refund_amount'     => $refund_amount,
+				'reason'            => $reason,
+				'client_package_id' => (int) ( $cp->id ?? 0 ),
+			]
+		);
+	}
+
+	/**
 	 * Assemble the frozen access_matrix (data-model.md §3.1) for a Booking
 	 * product. The `sessions` slice comes from package/membership meta; the
 	 * `courses` slice from the course-access meta (ADR 0006 #2); the `cohorts`

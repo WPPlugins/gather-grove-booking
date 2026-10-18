@@ -260,7 +260,9 @@ final class StripeGateway implements PaymentGatewayInterface {
 	/**
 	 * Issues a full or partial refund for a PaymentIntent or charge.
 	 *
-	 * @param string     $stripe_id  PaymentIntent ID (pi_xxx) or charge ID (ch_xxx).
+	 * @param string     $stripe_id  PaymentIntent ID (pi_xxx) or charge ID (ch_xxx) — or a
+	 *                               membership ledger reference: invoice (in_xxx, a renewal)
+	 *                               or subscription (sub_xxx, its first charge).
 	 * @param float|null $amount     Amount to refund in dollars. Null = full refund.
 	 * @param string     $reason     Stripe reason: duplicate | fraudulent | requested_by_customer.
 	 *
@@ -290,6 +292,19 @@ final class StripeGateway implements PaymentGatewayInterface {
 
 		try {
 			$params = [ 'reason' => $reason ];
+
+			// A membership charge's ledger row holds the subscription id
+			// (`sub_…`, the first charge) or the invoice id (`in_…`, a
+			// renewal) — not a charge (audit $-14). Find the payment that
+			// actually took the money first.
+			if ( str_starts_with( $stripe_id, 'in_' ) || str_starts_with( $stripe_id, 'sub_' ) ) {
+				$paid = $this->payment_for_billing_ref( $stripe_id );
+				if ( '' !== $paid['error'] ) {
+					$result['error'] = $paid['error'];
+					return $result;
+				}
+				$stripe_id = $paid['id'];
+			}
 
 			if ( str_starts_with( $stripe_id, 'pi_' ) ) {
 				$intent    = $this->client()->paymentIntents->retrieve( $stripe_id );
@@ -331,6 +346,105 @@ final class StripeGateway implements PaymentGatewayInterface {
 		}
 
 		return $result;
+	}
+
+	/**
+	 * The PaymentIntent (or charge) behind a membership ledger reference.
+	 *
+	 * `in_…` → that invoice's paid payment. `sub_…` → the subscription's
+	 * FIRST paid invoice (billing_reason `subscription_create`): the row that
+	 * stores a `sub_…` id is the first charge (PackageService), renewals store
+	 * their own `in_…`. The subscription's `latest_invoice` is tried first —
+	 * it is the first invoice until the first renewal — and only when it is
+	 * not does this list the subscription's paid invoices.
+	 *
+	 * stripe-php 21 / API 2025-03+: an invoice no longer carries `charge` or
+	 * `payment_intent`; its payments are read from `invoicePayments`, as
+	 * LateFees and BillingRehome do.
+	 *
+	 * @return array{id: string, error: string} `id` is a `pi_…` or `ch_…`.
+	 *
+	 * @throws \Stripe\Exception\ApiErrorException Passed up to refund()'s catch.
+	 */
+	private function payment_for_billing_ref( string $ref ): array {
+		$invoice_id = $ref;
+
+		if ( str_starts_with( $ref, 'sub_' ) ) {
+			$invoice_id = $this->first_paid_invoice( $ref );
+			if ( '' === $invoice_id ) {
+				return [
+					'id'    => '',
+					'error' => __( 'No paid first invoice was found on this subscription in Stripe, so there is nothing to refund here. Check the subscription in the Stripe Dashboard.', 'gather-grove-booking' ),
+				];
+			}
+		}
+
+		$paid     = [];
+		$payments = $this->client()->invoicePayments->all( [ 'invoice' => $invoice_id, 'limit' => 10 ] );
+		foreach ( $payments->data as $payment ) {
+			if ( 'paid' !== (string) ( $payment->status ?? '' ) ) {
+				continue;
+			}
+			$inner = $payment->payment ?? null;
+			if ( ! is_object( $inner ) ) {
+				continue;
+			}
+			$id = 'charge' === (string) ( $inner->type ?? '' ) ? ( $inner->charge ?? '' ) : ( $inner->payment_intent ?? '' );
+			$id = is_object( $id ) ? (string) ( $id->id ?? '' ) : (string) $id;
+			if ( '' !== $id ) {
+				$paid[] = $id;
+			}
+		}
+
+		if ( [] === $paid ) {
+			return [
+				'id'    => '',
+				'error' => __( 'No card payment was found on this invoice in Stripe, so there is nothing to refund here. It may have been paid outside Stripe or not paid yet.', 'gather-grove-booking' ),
+			];
+		}
+
+		// An invoice paid in parts has more than one payment. Refunding one
+		// of them would quietly return less than staff asked for.
+		if ( count( $paid ) > 1 ) {
+			return [
+				'id'    => '',
+				'error' => __( 'This invoice was paid in more than one payment. Refund it from the Stripe Dashboard so each payment is returned.', 'gather-grove-booking' ),
+			];
+		}
+
+		return [ 'id' => $paid[0], 'error' => '' ];
+	}
+
+	/**
+	 * A subscription's first paid invoice id, or ''.
+	 *
+	 * @throws \Stripe\Exception\ApiErrorException Passed up to refund()'s catch.
+	 */
+	private function first_paid_invoice( string $subscription_id ): string {
+		$subscription = $this->client()->subscriptions->retrieve( $subscription_id, [ 'expand' => [ 'latest_invoice' ] ] );
+		$latest       = $subscription->latest_invoice ?? null;
+		if ( is_object( $latest ) && self::is_first_paid( $latest ) ) {
+			return (string) $latest->id;
+		}
+
+		// Renewed since: the first invoice is the subscription_create one.
+		// Stripe lists newest first, so the last match seen is the oldest.
+		$first    = '';
+		$invoices = $this->client()->invoices->all( [ 'subscription' => $subscription_id, 'status' => 'paid', 'limit' => 100 ] );
+		foreach ( $invoices->autoPagingIterator() as $invoice ) {
+			if ( self::is_first_paid( $invoice ) ) {
+				$first = (string) $invoice->id;
+			}
+		}
+
+		return $first;
+	}
+
+	/** A paid, non-zero invoice that opened its subscription. */
+	private static function is_first_paid( object $invoice ): bool {
+		return 'subscription_create' === (string) ( $invoice->billing_reason ?? '' )
+			&& 'paid' === (string) ( $invoice->status ?? '' )
+			&& (int) ( $invoice->amount_paid ?? 0 ) > 0;
 	}
 
 	/**
