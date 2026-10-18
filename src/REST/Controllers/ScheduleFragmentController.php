@@ -350,7 +350,7 @@ final class ScheduleFragmentController {
 				$no_text = (string) ( $settings['no_classes_text'] ?? '' );
 				echo '<p class="gg-booking-schedule__empty">' . esc_html( $no_text !== '' ? $no_text : __( 'No classes scheduled. Check back soon.', 'gather-grove-booking' ) ) . '</p>';
 			} else {
-				$widget = \GatherGrove\Booking\Elementor\Widgets\ScheduleWidget::get_instance_for_fragment( $settings );
+				$widget = \GatherGrove\Booking\Render\ScheduleRenderer::get_instance_for_fragment( $settings );
 
 				// Same prime the widget's own render does — this AJAX path
 				// re-renders through the same row methods.

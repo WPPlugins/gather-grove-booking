@@ -32,6 +32,13 @@
 ( function () {
 	'use strict';
 
+	// "Close" in the site language: core's (gatherGrove) or the booking
+	// config's i18n, read when the modal is built (both localize before then).
+	function closeLabel() {
+		var g = window.gatherGrove, b = window.gatherGroveBooking;
+		return ( g && g.i18n && g.i18n.close ) || ( b && b.i18n && b.i18n.close ) || 'Close';
+	}
+
 	var FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 	var state = {
@@ -65,7 +72,7 @@
 		var handle = document.createElement( 'button' );
 		handle.type = 'button';
 		handle.className = 'gg-modal__handle';
-		handle.setAttribute( 'aria-label', 'Close' );
+		handle.setAttribute( 'aria-label', closeLabel() );
 
 		var header = document.createElement( 'div' );
 		header.className = 'gg-modal__header';
@@ -77,7 +84,7 @@
 		var close = document.createElement( 'button' );
 		close.type = 'button';
 		close.className = 'gg-modal__close';
-		close.setAttribute( 'aria-label', 'Close' );
+		close.setAttribute( 'aria-label', closeLabel() );
 		// Stroke-SVG X — the canonical GG close glyph (no font line-box
 		// whitespace, scales via the icon size, inherits currentColor).
 		close.innerHTML = '<svg class="gg-modal__close-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6 18 18M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';

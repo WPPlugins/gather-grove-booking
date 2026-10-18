@@ -21,7 +21,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-$amount_display = '$' . number_format( $invoice->gg_invoice_amount, 2 );
+$amount_display = \GatherGrove\Booking\Utilities\CurrencyHelper::format( (float) $invoice->gg_invoice_amount, '' !== (string) ( $currency ?? '' ) ? (string) $currency : \GatherGrove\Booking\Utilities\CurrencyHelper::site_currency() );
 
 wp_enqueue_style( 'gather-grove-invoice', GATHER_GROVE_PLUGIN_URL . 'assets/css/gather-grove-invoice.css', [], GATHER_GROVE_VERSION );
 ?>
@@ -88,10 +88,10 @@ wp_enqueue_style( 'gather-grove-invoice', GATHER_GROVE_PLUGIN_URL . 'assets/css/
 							$tz  = \GatherGrove\Booking\Utilities\DateTimeHelper::get_site_timezone();
 							$fmt = \GatherGrove\Booking\Admin\Settings\SettingsManager::get( 'general.date_format', 'F j, Y' );
 							echo esc_html(
-								\GatherGrove\Booking\Utilities\DateTimeHelper::to_local(
+								\GatherGrove\Booking\Utilities\DateTimeHelper::wp_format( \GatherGrove\Booking\Utilities\DateTimeHelper::to_local(
 									\GatherGrove\Booking\Utilities\DateTimeHelper::from_db( (string) $invoice->gg_invoice_expires_at ),
 									$tz
-								)->format( (string) $fmt )
+								), (string) $fmt )
 							);
 							?>
 						</span>

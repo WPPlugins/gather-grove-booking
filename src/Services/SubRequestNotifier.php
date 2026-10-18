@@ -382,10 +382,10 @@ final class SubRequestNotifier {
 
 		return array(
 			'class' => $class_id > 0 ? (string) get_the_title( $class_id ) : __( 'a class', 'gather-grove-booking' ),
-			'when'  => DateTimeHelper::to_local(
+			'when'  => DateTimeHelper::i18n_format( DateTimeHelper::to_local(
 				DateTimeHelper::from_db( (string) $s->start_datetime ),
 				DateTimeHelper::get_site_timezone()
-			)->format( 'D M j, g:ia' ),
+			), 'D M j, g:ia' ),
 			'where' => (int) $s->location_id > 0 ? (string) get_the_title( (int) $s->location_id ) : '',
 			'url'   => $class_id > 0 ? (string) get_permalink( $class_id ) : home_url( '/instructor/' ),
 		);

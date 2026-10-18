@@ -116,6 +116,14 @@ if ( is_file( $gg_core_action_scheduler ) ) {
  * at :20 arrive after the registry exists (admin-shell-contract.md §2, §7).
  */
 if ( function_exists( 'add_action' ) ) {
+	/*
+	 * Core's own translations (0.83.0) — the `gather-grove-core` domain, from
+	 * THIS (winning) copy's languages/ on init:1, unless a language pack in
+	 * wp-content/languages/plugins/ already supplies it. Before 0.83.0 nothing
+	 * loaded the domain and every core string rendered English.
+	 */
+	\GatherGrove\Core\I18n\Translations::register_hooks();
+
 	add_action(
 		'plugins_loaded',
 		array( \GatherGrove\Core\Admin\Shell\Bootstrap::class, 'boot' ),

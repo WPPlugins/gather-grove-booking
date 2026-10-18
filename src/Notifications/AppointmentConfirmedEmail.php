@@ -109,7 +109,7 @@ final class AppointmentConfirmedEmail extends EmailNotification {
 		try {
 			$tz = $this->location_timezone ?: DateTimeHelper::get_site_timezone();
 			$dt = DateTimeHelper::to_local( DateTimeHelper::from_db( $this->gc_start ), $tz );
-			$date = $dt->format( 'F j' );
+			$date = DateTimeHelper::i18n_format( $dt, 'F j' );
 		} catch ( \Throwable ) {
 			$date = $this->session_date;
 		}
@@ -419,7 +419,7 @@ final class AppointmentConfirmedEmail extends EmailNotification {
 			$start_local = DateTimeHelper::to_local( DateTimeHelper::from_db( $this->gc_start ), $tz );
 			$date_format = (string) SettingsManager::get( 'general.date_format', get_option( 'date_format', 'F j, Y' ) );
 			$time_format = (string) SettingsManager::get( 'general.time_format', get_option( 'time_format', 'g:i a' ) );
-			$this->session_date = $start_local->format( $date_format );
+			$this->session_date = DateTimeHelper::wp_format( $start_local, $date_format );
 			$this->session_time = \GatherGrove\Booking\Utilities\DateTimeHelper::with_zone( $start_local, $time_format );
 
 			// Stripe-friendly GCal timestamps in UTC YYYYMMDDTHHMMSSZ.

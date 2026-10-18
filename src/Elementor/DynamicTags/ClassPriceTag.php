@@ -63,26 +63,20 @@ final class ClassPriceTag extends \Elementor\Core\DynamicTags\Tag {
 			return;
 		}
 
-		$currency = (string) \GatherGrove\Booking\Admin\Settings\SettingsManager::get( 'general.currency', 'USD' );
-
-		$symbol = '$';
-		if ( 'EUR' === $currency ) {
-			$symbol = '€';
-		} elseif ( 'GBP' === $currency ) {
-			$symbol = '£';
-		}
+		// Money in the site's language (1.253.0): "22,00 €" on an Italian site.
+		$currency = \GatherGrove\Booking\Utilities\CurrencyHelper::site_currency();
 
 		if ( ClassPrice::is_pwyw( $post_id ) ) {
 			echo esc_html(
 				sprintf(
 					/* translators: %s: minimum/suggested price with currency symbol */
 					__( 'From %s', 'gather-grove-booking' ),
-					$symbol . number_format( ClassPrice::pwyw_floor( $post_id ), 2 )
+					\GatherGrove\Booking\Utilities\CurrencyHelper::format( (float) ClassPrice::pwyw_floor( $post_id ), $currency )
 				)
 			);
 			return;
 		}
 
-		echo esc_html( $symbol . number_format( ClassPrice::amount( $post_id ), 2 ) );
+		echo esc_html( \GatherGrove\Booking\Utilities\CurrencyHelper::format( (float) ClassPrice::amount( $post_id ), $currency ) );
 	}
 }

@@ -23,7 +23,11 @@ use GatherGrove\Booking\Utilities\BookingAmountDisplay;
 final class DeskRoster {
 
 	/**
-	 * Confirmed bookings on a session, as raw rows.
+	 * The people in a session, as raw rows: confirmed bookings, plus — once
+	 * the class has happened — bookings marked attended or no-show (1.253.1:
+	 * a past class whose bookings were marked attended, by Mark Attended or
+	 * an import, showed "No bookings yet" and "0 checked in" at the desk).
+	 * Cancelled, late-cancelled and waitlisted rows stay out.
 	 *
 	 * package_later_count = how many further SEATS the client has taken off
 	 * the SAME pack since this booking. The row's balance is then
@@ -66,7 +70,7 @@ final class DeskRoster {
 				        COALESCE( NULLIF( c.email, '' ), u.user_email, NULLIF( b.guest_email, '' ) ) AS contact_email,
 				        c.phone AS contact_phone,
 				        c.desk_notes,
-				        a.status AS attendance_status,
+				        COALESCE( a.status, CASE WHEN b.status IN ( 'attended', 'no_show' ) THEN b.status END ) AS attendance_status,
 				        cp.sessions_total AS package_sessions_total,
 				        cp.sessions_remaining AS package_sessions_remaining,
 				        GREATEST( 1, b.group_size ) AS package_seats,
@@ -84,7 +88,7 @@ final class DeskRoster {
 				 LEFT JOIN %i a ON a.booking_id = b.id
 				 LEFT JOIN %i cp ON cp.id = b.client_package_id
 				 WHERE b.session_id = %d
-				   AND b.status = 'confirmed'
+				   AND b.status IN ( 'confirmed', 'attended', 'no_show' )
 				 ORDER BY COALESCE( u.display_name, c.name, b.guest_name ) ASC",
 				__( 'Guest', 'gather-grove-booking' ),
 				DbTables::bookings(),

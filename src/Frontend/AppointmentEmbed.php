@@ -7,7 +7,7 @@
  *
  * and the "Appointment Booking" block (dynamic: the server renders it, so
  * the block editor and the front end can never disagree). Both render
- * AppointmentBookingWidget::render_standalone(), the same body the Elementor
+ * AppointmentBookingRenderer::render_standalone(), the same body the Elementor
  * widget renders.
  *
  * `service` is a slug or an id. `view` is strip (default) or calendar;
@@ -25,7 +25,7 @@ declare( strict_types=1 );
 
 namespace GatherGrove\Booking\Frontend;
 
-use GatherGrove\Booking\Elementor\Widgets\AppointmentBookingWidget;
+use GatherGrove\Booking\Render\AppointmentBookingRenderer;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -38,6 +38,52 @@ final class AppointmentEmbed {
 	public function register_hooks(): void {
 		add_shortcode( self::SHORTCODE, [ $this, 'render_shortcode' ] );
 		add_action( 'init', [ $this, 'register_block' ] );
+	}
+
+	/**
+	 * The shortcode's attribute schema (same shape as the other Booking
+	 * shortcodes — Frontend\Shortcodes\ShortcodeAttributes).
+	 *
+	 * @return array<string, array<string, mixed>>
+	 */
+	public static function attributes(): array {
+		return [
+			'service' => [
+				'type'        => 'id',
+				'default'     => '',
+				'label'       => __( 'Service', 'gather-grove-booking' ),
+				'description' => __( 'A service slug or id.', 'gather-grove-booking' ),
+				'source'      => 'ggrove_service',
+			],
+			'view'    => [
+				'type'    => 'select',
+				'default' => 'strip',
+				'label'   => __( 'Dates as', 'gather-grove-booking' ),
+				'options' => [
+					'strip'    => __( 'A row of days', 'gather-grove-booking' ),
+					'calendar' => __( 'A month calendar', 'gather-grove-booking' ),
+				],
+			],
+			'layout'  => [
+				'type'    => 'select',
+				'default' => 'split',
+				'label'   => __( 'Calendar layout', 'gather-grove-booking' ),
+				'options' => [
+					'split'   => __( 'Calendar beside times', 'gather-grove-booking' ),
+					'stacked' => __( 'Calendar above times', 'gather-grove-booking' ),
+				],
+			],
+			'days'    => [
+				'type'    => 'int',
+				'default' => 14,
+				'label'   => __( 'Days ahead', 'gather-grove-booking' ),
+			],
+			'title'   => [
+				'type'    => 'bool',
+				'default' => true,
+				'label'   => __( 'Show the service name', 'gather-grove-booking' ),
+			],
+		];
 	}
 
 	/**
@@ -115,13 +161,9 @@ final class AppointmentEmbed {
 	}
 
 	private static function render( int $service_id, string $view, string $layout, int $days, bool $show_title ): string {
-		// The form is the Elementor widget's body; with Elementor switched off
-		// (it is a required plugin, but can be deactivated) there is nothing
-		// to render.
-		if ( ! class_exists( '\\Elementor\\Widget_Base' ) ) {
-			return '';
-		}
-		return AppointmentBookingWidget::render_standalone(
+		// The form is AppointmentBookingRenderer — the Elementor widget's body,
+		// rendered without Elementor (works without Elementor, 1.252.0).
+		return AppointmentBookingRenderer::render_standalone(
 			$service_id,
 			[
 				'date_view'       => $view,

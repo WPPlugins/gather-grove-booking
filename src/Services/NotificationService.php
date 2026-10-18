@@ -595,7 +595,7 @@ final class NotificationService {
 					DateTimeHelper::from_db( (string) $invoice->gg_invoice_paid_at ),
 					DateTimeHelper::get_site_timezone()
 				);
-				$paid_on = $local->format( (string) get_option( 'date_format', 'F j, Y' ) );
+				$paid_on = DateTimeHelper::wp_format( $local, (string) get_option( 'date_format', 'F j, Y' ) );
 			} catch ( \Throwable $e ) {
 				// A receipt without a date is still a receipt.
 				$paid_on = '';
@@ -1751,10 +1751,10 @@ final class NotificationService {
 		);
 
 		$body = sprintf(
-			/* translators: 1: user name, 2: formatted amount, 3: installment number, 4: total installments, 5: package title */
-			__( "Hi %1\$s,\n\nWe've received your payment of \$%2\$s — that's payment %3\$d of %4\$d on your payment plan for %5\$s.", 'gather-grove-booking' ),
+			/* translators: 1: user name, 2: amount with currency (e.g. "$40.00"), 3: installment number, 4: total installments, 5: package title */
+			__( "Hi %1\$s,\n\nWe've received your payment of %2\$s — that's payment %3\$d of %4\$d on your payment plan for %5\$s.", 'gather-grove-booking' ),
 			$user->display_name,
-			number_format( $amount_paid, 2 ),
+			\GatherGrove\Booking\Utilities\CurrencyHelper::site( (float) $amount_paid ),
 			$paid_count,
 			$installments,
 			$package_title

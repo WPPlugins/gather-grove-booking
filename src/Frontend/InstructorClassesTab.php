@@ -313,7 +313,7 @@ final class InstructorClassesTab {
 			$facts[] = sprintf(
 				/* translators: %s: a date. */
 				__( 'Enrolled %s', 'gather-grove-booking' ),
-				DateTimeHelper::to_local( DateTimeHelper::from_db( (string) $row->enrolled_at ), DateTimeHelper::get_site_timezone() )->format( 'M j, Y' )
+				DateTimeHelper::i18n_format( DateTimeHelper::to_local( DateTimeHelper::from_db( (string) $row->enrolled_at ), DateTimeHelper::get_site_timezone() ), 'M j, Y' )
 			);
 		}
 		if ( 'completed' === (string) ( $row->status ?? '' ) ) {

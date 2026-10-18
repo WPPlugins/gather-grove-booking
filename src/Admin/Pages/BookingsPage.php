@@ -712,7 +712,7 @@ final class BookingsPage {
 					DateTimeHelper::from_db( $item->start_datetime ),
 					$this->timezone
 				);
-				$formatted = $local_dt->format( $this->date_format . ' ' . $this->time_format );
+				$formatted = DateTimeHelper::wp_format( $local_dt, $this->date_format . ' ' . $this->time_format );
 			} catch ( \Exception $e ) {
 				$formatted = (string) $item->start_datetime;
 			}
@@ -921,7 +921,7 @@ final class BookingsPage {
 				DateTimeHelper::from_db( $utc_datetime ),
 				$this->timezone
 			);
-			return $local_dt->format( $this->date_format );
+			return DateTimeHelper::wp_format( $local_dt, $this->date_format );
 		} catch ( \Exception $e ) {
 			return $utc_datetime;
 		}
@@ -1683,10 +1683,10 @@ final class BookingsPage {
 		// knows the balance portion was handled, not just the card.
 		if ( $is_split_booking && $balance_credit_amount > 0 ) {
 			$response_message = sprintf(
-				/* translators: 1: card refund amount, 2: balance credit amount */
-				__( 'Refunded $%1$s to card and credited $%2$s to account balance.', 'gather-grove-booking' ),
-				number_format( $refund_amount, 2 ),
-				number_format( $balance_credit_amount, 2 )
+				/* translators: 1: card refund amount with currency (e.g. "$40.00"), 2: balance credit amount with currency */
+				__( 'Refunded %1$s to card and credited %2$s to account balance.', 'gather-grove-booking' ),
+				CurrencyHelper::site( (float) $refund_amount ),
+				CurrencyHelper::site( (float) $balance_credit_amount )
 			);
 			if ( $also_cancelled ) {
 				$response_message .= ' ' . __( 'Client removed from class.', 'gather-grove-booking' );
@@ -1694,14 +1694,14 @@ final class BookingsPage {
 		} else {
 			$response_message = $also_cancelled
 				? sprintf(
-					/* translators: %s: refund amount */
-					__( 'Refund of $%s processed. Client removed from class.', 'gather-grove-booking' ),
-					number_format( $refund_amount, 2 )
+					/* translators: %s: refund amount with currency, e.g. "$40.00" */
+					__( 'Refund of %s processed. Client removed from class.', 'gather-grove-booking' ),
+					CurrencyHelper::site( (float) $refund_amount )
 				)
 				: sprintf(
-					/* translators: %s: refund amount */
-					__( 'Refund of $%s processed successfully.', 'gather-grove-booking' ),
-					number_format( $refund_amount, 2 )
+					/* translators: %s: refund amount with currency, e.g. "$40.00" */
+					__( 'Refund of %s processed successfully.', 'gather-grove-booking' ),
+					CurrencyHelper::site( (float) $refund_amount )
 				);
 		}
 
@@ -1792,10 +1792,10 @@ final class BookingsPage {
 		$session_display = '—';
 		if ( $session && ! empty( $session->start_datetime ) ) {
 			try {
-				$session_display = DateTimeHelper::to_local(
+				$session_display = DateTimeHelper::wp_format( DateTimeHelper::to_local(
 					DateTimeHelper::from_db( $session->start_datetime ),
 					$timezone
-				)->format( $date_format . ' ' . $time_format );
+				), $date_format . ' ' . $time_format );
 			} catch ( \Exception $e ) {
 				$session_display = (string) $session->start_datetime;
 			}
@@ -1805,10 +1805,10 @@ final class BookingsPage {
 		$created_display = '—';
 		if ( ! empty( $booking->created_at ) ) {
 			try {
-				$created_display = DateTimeHelper::to_local(
+				$created_display = DateTimeHelper::wp_format( DateTimeHelper::to_local(
 					DateTimeHelper::from_db( $booking->created_at ),
 					$timezone
-				)->format( $date_format . ' ' . $time_format );
+				), $date_format . ' ' . $time_format );
 			} catch ( \Exception $e ) {
 				$created_display = (string) $booking->created_at;
 			}
@@ -2024,10 +2024,10 @@ final class BookingsPage {
 
 		if ( $attendance && ! empty( $attendance->checked_in_at ) ) {
 			try {
-				$checkin_display = DateTimeHelper::to_local(
+				$checkin_display = DateTimeHelper::wp_format( DateTimeHelper::to_local(
 					DateTimeHelper::from_db( $attendance->checked_in_at ),
 					$timezone
-				)->format( $time_format );
+				), $time_format );
 			} catch ( \Exception $e ) {
 				$checkin_display = (string) $attendance->checked_in_at;
 			}

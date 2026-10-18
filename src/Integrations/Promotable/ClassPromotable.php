@@ -1122,7 +1122,7 @@ final class ClassPromotable implements Promotable, PromotableResults {
 			return __( 'Free', 'gather-grove-booking' );
 		}
 		$label = CurrencyHelper::format( $price, $currency );
-		return abs( $price - round( $price ) ) < 0.005 ? preg_replace( '/[.,]00$/', '', $label ) : $label;
+		return abs( $price - round( $price ) ) < 0.005 ? preg_replace( '/[.,]00(?=\D*$)/u', '', $label ) : $label;
 	}
 
 	private static function image_url( int $id ): string {

@@ -412,6 +412,19 @@ final class Plugin {
 			$this->get( Admin::class )->init();
 		}
 		$this->get( Frontend::class )->init();
+		// Front-end handles + the booking config, Elementor or not (works
+		// without Elementor, 1.252.0). The Elementor integration below reuses
+		// the same handles; the shortcodes enqueue them at render.
+		\GatherGrove\Booking\Frontend\Assets::init();
+		\GatherGrove\Booking\Frontend\Shortcodes::register_hooks();
+		// Invalidate the schedule's transient cache whenever a booking lands,
+		// and ONCE per generation run — not per generated session, which was
+		// four range-DELETEs on wp_options for every row a nightly run inserted.
+		// (Hooked here, not in ElementorManager, since 1.252.0: the shortcode
+		// schedule reads the same cache.)
+		add_action( 'gather_grove_booking_confirmed', [ \GatherGrove\Booking\Render\ScheduleRenderer::class, 'invalidate_cache' ] );
+		add_action( 'gather_grove_booking_cancelled', [ \GatherGrove\Booking\Render\ScheduleRenderer::class, 'invalidate_cache' ] );
+		add_action( 'gather_grove_sessions_generated', [ \GatherGrove\Booking\Render\ScheduleRenderer::class, 'invalidate_cache' ] );
 		$this->boot_elementor();
 		$this->get( RestApi::class )->init();
 

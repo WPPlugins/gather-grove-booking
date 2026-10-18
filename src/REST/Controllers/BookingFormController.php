@@ -33,8 +33,8 @@ namespace GatherGrove\Booking\REST\Controllers;
 
 defined( 'ABSPATH' ) || exit;
 
-use GatherGrove\Booking\Elementor\Widgets\AppointmentBookingWidget;
-use GatherGrove\Booking\Elementor\Widgets\BookingFormWidget;
+use GatherGrove\Booking\Render\AppointmentBookingRenderer;
+use GatherGrove\Booking\Render\BookingFormRenderer;
 use GatherGrove\Booking\Models\Session;
 use GatherGrove\Booking\Models\Waitlist;
 
@@ -149,7 +149,7 @@ final class BookingFormController {
 		$wl_id    = '' !== $wl_raw ? Waitlist::resolve_handle( $wl_raw ) : 0;
 		$wl_token = (string) $request->get_param( 't' );
 
-		$fragment = BookingFormWidget::render_form_fragment( $session_id, $wl_id, $wl_token, $host_post, $host_el );
+		$fragment = BookingFormRenderer::render_form_fragment( $session_id, $wl_id, $wl_token, $host_post, $host_el );
 
 		return rest_ensure_response(
 			[
@@ -187,7 +187,7 @@ final class BookingFormController {
 			);
 		}
 
-		$fragment = AppointmentBookingWidget::render_form_fragment( $service_id, $overrides, $host_post, $host_el );
+		$fragment = AppointmentBookingRenderer::render_form_fragment( $service_id, $overrides, $host_post, $host_el );
 
 		return rest_ensure_response(
 			[

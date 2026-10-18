@@ -190,7 +190,7 @@ final class AttendancePage {
 				DateTimeHelper::from_db( $session->start_datetime ),
 				$timezone
 			);
-			$session_display = $local_dt->format( $date_format . ' ' . $time_format );
+			$session_display = DateTimeHelper::wp_format( $local_dt, $date_format . ' ' . $time_format );
 		} catch ( \Exception $e ) {
 			$session_display = $session->start_datetime;
 		}
@@ -376,10 +376,10 @@ final class AttendancePage {
 
 				try {
 					$checkin_display = ! empty( $attendee->checked_in_at )
-						? DateTimeHelper::to_local(
+						? DateTimeHelper::wp_format( DateTimeHelper::to_local(
 							DateTimeHelper::from_db( $attendee->checked_in_at ),
 							$timezone
-						)->format( $time_format )
+						), $time_format )
 						: '—';
 				} catch ( \Exception $e ) {
 					$checkin_display = $attendee->checked_in_at ?? '—';
@@ -774,10 +774,10 @@ final class AttendancePage {
 
 		// Format check-in time for JS display.
 		$checkin_display = $checked_in_at
-			? DateTimeHelper::to_local(
+			? DateTimeHelper::wp_format( DateTimeHelper::to_local(
 				DateTimeHelper::from_db( $checked_in_at ),
 				DateTimeHelper::get_site_timezone()
-			)->format( SettingsManager::get( 'general.time_format', get_option( 'time_format', 'g:i a' ) ) )
+			), SettingsManager::get( 'general.time_format', get_option( 'time_format', 'g:i a' ) ) )
 			: '';
 
 		wp_send_json_success( [

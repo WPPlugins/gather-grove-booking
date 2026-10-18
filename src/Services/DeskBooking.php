@@ -465,10 +465,10 @@ final class DeskBooking {
 		}
 
 		try {
-			$when = DateTimeHelper::to_local(
+			$when = DateTimeHelper::wp_format( DateTimeHelper::to_local(
 				DateTimeHelper::from_db( $start_datetime ),
 				DateTimeHelper::get_site_timezone()
-			)->format( (string) get_option( 'date_format', 'M j, Y' ) );
+			), (string) get_option( 'date_format', 'M j, Y' ) );
 		} catch ( \Throwable $e ) {
 			$when = '';
 		}

@@ -2,6 +2,30 @@
 
 Gather Grove Booking: releases older than those listed in readme.txt.
 
+= 1.224.0 =
+* Fix: an invalid promo code is now refused on every checkout (memberships, packs, drop-ins, family orders) instead of quietly charging full price.
+* New: a promo code used on something paid later (pay at the door, book now pay later, invoiced memberships) is held while the bill is open, counts once it's paid, and is released if the bill is cancelled or voided. Promo Codes shows N used · M on hold.
+
+= 1.223.0 =
+* New: promo codes when starting a membership from the booking form, when studio credit covers the class, and with "book now, pay later" (a pay-later code's use comes back if the booking is cancelled in time).
+* Fix: a promo code is counted as used only once the payment actually goes through, so an abandoned or declined card no longer uses up a code.
+
+= 1.222.0 =
+
+= 1.221.0 =
+* New: clients can add seats (guests or family members) to a class they're already booked into, from the booking form or My Account, paying with a class pack, studio credit or card.
+* Fix: buying an appointment bundle while booking keeps the bundle even when that time can't be booked (it used to be refunded automatically); a time already taken is caught before anything is charged.
+
+= 1.220.0 =
+* New: new promo codes work on all purchase types by default, and the Promo Codes screen lists codes limited to some purchases with a one-click "Make this code work on everything".
+* Fix: Promote This early-bird codes now work on a course or series as well as drop-in sessions (codes already sent out are switched over automatically).
+* Fix: in the package shop, a code limited to a different pack no longer shows a discount the purchase then drops.
+
+= 1.219.0 =
+* Fix: a client who buys a class pack while booking keeps the pack even when the class can't be booked (it used to be refunded and cancelled automatically). They see that the pack is ready and why the class wasn't booked.
+* Fix: a client who is already booked into a class is told so before paying for a pack-and-booking, and nothing is charged.
+* Fix: paying for a pack-and-class with studio credit left the credit's owner off the purchase record.
+
 = 1.218.0 =
 * New: promo codes work on courses and series. Enter one in the course's "Gift card or promo code" box to see the discount and the new total before paying.
 * New: "Courses & series" under a promo code's Applies To. Codes set to Everything already work on courses; codes with their own list need it ticked.

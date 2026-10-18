@@ -374,7 +374,7 @@ final class BookNowButtonRenderer {
 		$date_format = (string) get_option( 'date_format', 'M j' );
 		$time_format = (string) get_option( 'time_format', 'g:i a' );
 
-		return $local->format( $date_format . ' · ' . $time_format );
+		return DateTimeHelper::wp_format( $local, $date_format . ' · ' . $time_format );
 	}
 
 	/**

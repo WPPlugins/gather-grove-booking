@@ -115,7 +115,7 @@ final class ClassViewerNextBookingDateTag extends \Elementor\Core\DynamicTags\Ta
 
 		$format = (string) ( $this->get_settings( 'date_format' ) ?: 'l, F j' );
 		$local  = DateTimeHelper::utc_to_local( (string) $start_utc, DateTimeHelper::get_site_timezone() );
-		echo esc_html( $local->format( $format ) );
+		echo esc_html( DateTimeHelper::wp_format( $local, $format ) );
 	}
 
 	private function resolve_post_id(): int {

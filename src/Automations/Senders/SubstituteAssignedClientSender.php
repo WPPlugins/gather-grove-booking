@@ -123,11 +123,9 @@ final class SubstituteAssignedClientSender extends AutomationSender {
 				DateTimeHelper::from_db( (string) $booking->start_datetime ),
 				$location_tz
 			);
-			$this->session_when = $dt->format(
-				(string) SettingsManager::get( 'general.date_format', 'F j, Y' )
+			$this->session_when = DateTimeHelper::wp_format( $dt, (string) SettingsManager::get( 'general.date_format', 'F j, Y' )
 				. ' · '
-				. (string) SettingsManager::get( 'general.time_format', 'g:i a' )
-			);
+				. (string) SettingsManager::get( 'general.time_format', 'g:i a' ) );
 		} catch ( \Throwable ) {
 			$this->session_when = '';
 		}

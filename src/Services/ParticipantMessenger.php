@@ -83,7 +83,7 @@ final class ParticipantMessenger {
 			$local        = DateTimeHelper::to_local( $dt, DateTimeHelper::get_site_timezone() );
 			$date_format  = (string) get_option( 'date_format', 'F j, Y' );
 			$time_format  = (string) get_option( 'time_format', 'g:i a' );
-			$session_date = $local->format( $date_format . ' \a\t ' . $time_format );
+			$session_date = DateTimeHelper::wp_format( $local, $date_format . ' \a\t ' . $time_format );
 		} catch ( \Throwable $e ) {
 			$session_date = '';
 		}

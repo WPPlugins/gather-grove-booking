@@ -461,10 +461,10 @@ final class WaiversPage {
 		}
 
 		try {
-			$last = DateTimeHelper::to_local(
+			$last = DateTimeHelper::i18n_format( DateTimeHelper::to_local(
 				DateTimeHelper::from_db( $history['last'] ),
 				DateTimeHelper::get_site_timezone()
-			)->format( 'M j' );
+			), 'M j' );
 		} catch ( \Throwable ) {
 			$last = substr( $history['last'], 0, 10 );
 		}

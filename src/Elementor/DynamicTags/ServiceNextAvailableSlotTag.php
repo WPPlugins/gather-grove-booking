@@ -76,6 +76,6 @@ final class ServiceNextAvailableSlotTag extends \Elementor\Core\DynamicTags\Tag 
 
 		$format = (string) ( $this->get_settings( 'datetime_format' ) ?: 'l, F j · g:i A' );
 		$local  = DateTimeHelper::utc_to_local( $start_utc, DateTimeHelper::get_site_timezone() );
-		echo esc_html( $local->format( $format ) );
+		echo esc_html( DateTimeHelper::wp_format( $local, $format ) );
 	}
 }

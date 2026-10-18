@@ -128,7 +128,7 @@ final class NotificationInboxTab {
 			}
 
 			try {
-				$when = DateTimeHelper::to_local( DateTimeHelper::from_db( (string) $row->created_at ), $timezone )->format( 'M j, g:i a' );
+				$when = DateTimeHelper::i18n_format( DateTimeHelper::to_local( DateTimeHelper::from_db( (string) $row->created_at ), $timezone ), 'M j, g:i a' );
 				$html .= '<span class="gg-booking-inbox__time">' . esc_html( $when ) . '</span>';
 			} catch ( \Throwable $e ) {
 				// A malformed timestamp costs the time line, never the row.

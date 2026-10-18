@@ -64,10 +64,10 @@ final class InvoiceEmail extends EmailNotification {
 		$expires_str = '';
 		if ( '' !== (string) $this->invoice->gg_invoice_expires_at ) {
 			try {
-				$expires_str = DateTimeHelper::to_local(
+				$expires_str = DateTimeHelper::wp_format( DateTimeHelper::to_local(
 					DateTimeHelper::from_db( (string) $this->invoice->gg_invoice_expires_at ),
 					$timezone
-				)->format( (string) $date_format );
+				), (string) $date_format );
 			} catch ( \Throwable $e ) {
 				$expires_str = (string) $this->invoice->gg_invoice_expires_at;
 			}
@@ -148,10 +148,10 @@ final class InvoiceEmail extends EmailNotification {
 		$expires_str = '';
 		if ( '' !== (string) $this->invoice->gg_invoice_expires_at ) {
 			try {
-				$expires_str = DateTimeHelper::to_local(
+				$expires_str = DateTimeHelper::wp_format( DateTimeHelper::to_local(
 					DateTimeHelper::from_db( (string) $this->invoice->gg_invoice_expires_at ),
 					$timezone
-				)->format( (string) $date_format );
+				), (string) $date_format );
 			} catch ( \Throwable $e ) {
 				$expires_str = (string) $this->invoice->gg_invoice_expires_at;
 			}

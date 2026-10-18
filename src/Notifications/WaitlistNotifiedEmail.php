@@ -194,13 +194,13 @@ final class WaitlistNotifiedEmail extends EmailNotification {
 			$tz = new \DateTimeZone( $this->location_timezone );
 			$dt = DateTimeHelper::from_db( $row->start_datetime )->setTimezone( $tz );
 
-			$this->session_date = $dt->format( 'l, F j, Y' );
+			$this->session_date = DateTimeHelper::i18n_format( $dt, 'l, F j, Y' );
 			$this->session_time = \GatherGrove\Booking\Utilities\DateTimeHelper::with_zone( $dt, 'g:i A' );
 
 			// Accept-by deadline: convert UTC → local, same format as format_datetime().
 			if ( ! empty( $row->accept_by ) ) {
 				$accept_dt              = DateTimeHelper::from_db( $row->accept_by )->setTimezone( $tz );
-				$this->accept_by_datetime = $accept_dt->format( 'l, F j, Y \a\t g:i A' );
+				$this->accept_by_datetime = DateTimeHelper::i18n_format( $accept_dt, 'l, F j, Y \a\t g:i A' );
 			}
 		} catch ( \Throwable $e ) {
 			Logger::error( 'WaitlistNotifiedEmail: date conversion failed.', [ 'error' => $e->getMessage() ] );

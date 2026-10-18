@@ -154,7 +154,7 @@ final class BookingConfirmedEmail extends EmailNotification {
 				DateTimeHelper::from_db( $this->gc_start ),
 				$tz
 			);
-			$date = $dt->format( 'F j' );
+			$date = DateTimeHelper::i18n_format( $dt, 'F j' );
 		} catch ( \Throwable ) {
 			$date = $this->session_date;
 		}
@@ -468,7 +468,7 @@ final class BookingConfirmedEmail extends EmailNotification {
 			$tz = new \DateTimeZone( $this->location_timezone );
 			$dt = DateTimeHelper::from_db( $row->start_datetime )->setTimezone( $tz );
 
-			$this->session_date = $dt->format( 'l, F j, Y' );
+			$this->session_date = DateTimeHelper::i18n_format( $dt, 'l, F j, Y' );
 			$this->session_time = \GatherGrove\Booking\Utilities\DateTimeHelper::with_zone( $dt, 'g:i A' );
 
 			// UTC compact format for Google Calendar link.

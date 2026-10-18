@@ -95,7 +95,7 @@ final class ClassNextSessionTag extends \Elementor\Core\DynamicTags\Tag {
 		try {
 			$dt = new \DateTimeImmutable( $session->start_datetime, new \DateTimeZone( 'UTC' ) );
 			$dt = $dt->setTimezone( new \DateTimeZone( $timezone ) );
-			echo esc_html( $dt->format( $format ) );
+			echo esc_html( \GatherGrove\Booking\Utilities\DateTimeHelper::wp_format( $dt, $format ) );
 		} catch ( \Exception $e ) {
 			echo esc_html( (string) $this->get_settings( 'empty_text' ) );
 		}

@@ -114,9 +114,27 @@ final class LabelHelper {
 			return;
 		}
 
+		// The bridge answers with the Custom Labels value, else Booking's
+		// default IN THE SITE LANGUAGE (1.253.0): the registry's own default
+		// is the English source string (terms register before `init`, when
+		// __() cannot run), so without this an Italian studio read
+		// "Instructor" on every filter. The Wording screen's stored word still
+		// outranks this — a studio's own wording is never overridden.
 		$bridge = static fn ( string $term ): callable => static function ( string $form ) use ( $term ): string {
 			$value = SettingsManager::get( 'general.label_' . $term . '_' . $form, '' );
-			return is_string( $value ) ? trim( $value ) : '';
+			$value = is_string( $value ) ? trim( $value ) : '';
+			if ( '' !== $value ) {
+				return $value;
+			}
+			// A custom singular with no plural: answer '' so core pluralizes
+			// the studio's singular rather than pairing it with our plural.
+			if ( 'plural' === $form ) {
+				$singular = SettingsManager::get( 'general.label_' . $term . '_singular', '' );
+				if ( is_string( $singular ) && '' !== trim( $singular ) ) {
+					return '';
+				}
+			}
+			return self::default_label( $term . '_' . $form );
 		};
 
 		// The Wording screen's "where this appears" line. A callable: terms
@@ -162,6 +180,9 @@ final class LabelHelper {
 				'studio'     => [
 					'singular' => self::DEFAULTS['studio_singular'],
 					'plural'   => self::DEFAULTS['studio_plural'],
+					// Only the translated default — Booking has no setting of
+					// its own for this noun.
+					'resolver' => static fn ( string $form ): string => self::default_label( 'studio_' . ( 'plural' === $form ? 'plural' : 'singular' ) ),
 				],
 			]
 		);
@@ -247,6 +268,58 @@ final class LabelHelper {
 
 		$phrase = $article . ' ' . $noun;
 		return $capitalize ? self::upper_first( $phrase ) : $phrase;
+	}
+
+	/**
+	 * A phrase built around a studio noun, written whole when the noun is
+	 * Booking's own default (1.253.1). "Upcoming %s" glued to a noun cannot
+	 * be translated well — Italian needs the adjective to agree with a word
+	 * it never sees, so "Upcoming %s" became "Prossime: %s" and read
+	 * "Prossime: Lezioni". With the default noun the caller's full phrase
+	 * wins ("Upcoming Classes" → "Prossime lezioni", "All instructors" →
+	 * "Tutti gli insegnanti"); a studio's own word (Wording screen / Custom
+	 * Labels) still goes through $pattern, because no translation can know
+	 * its gender.
+	 *
+	 * @param string $key            A DEFAULTS key, e.g. 'class_plural'.
+	 * @param string $default_phrase The whole phrase for the default noun (already translated).
+	 * @param string $pattern        sprintf pattern with one %s for a studio's own noun (already translated).
+	 * @param bool   $lower          Lowercase the studio's noun in $pattern (mid-sentence).
+	 */
+	public static function term_phrase( string $key, string $default_phrase, string $pattern, bool $lower = false ): string {
+		$word = self::resolve( $key );
+		if ( $word === self::default_label( $key ) ) {
+			return $default_phrase;
+		}
+		return sprintf( $pattern, $lower ? mb_strtolower( $word ) : $word );
+	}
+
+	/**
+	 * "All classes" — a filter's or a pack's "valid for everything" label,
+	 * whole in the site language for the default noun (1.253.1: was "All %s",
+	 * which Italian could only render "Tutti (lezioni)").
+	 */
+	public static function all_classes_label(): string {
+		return self::term_phrase(
+			'class_plural',
+			__( 'All classes', 'gather-grove-booking' ),
+			/* translators: %s: the studio's own plural class label, lowercase (e.g. "gatherings") */
+			__( 'All %s', 'gather-grove-booking' ),
+			true
+		);
+	}
+
+	/**
+	 * "All instructors" for filter bars, whole for the default noun (1.253.1).
+	 */
+	public static function all_instructors_label(): string {
+		return self::term_phrase(
+			'instructor_plural',
+			__( 'All instructors', 'gather-grove-booking' ),
+			/* translators: %s: the studio's own plural instructor label, lowercase (e.g. "facilitators") */
+			__( 'All %s', 'gather-grove-booking' ),
+			true
+		);
 	}
 
 	// ---------------------------------------------------------------------------
@@ -363,11 +436,11 @@ final class LabelHelper {
 	 * default when an older core without the registry won.
 	 */
 	public static function studio_singular(): string {
-		return self::vocabulary_term( 'studio', 'singular', self::DEFAULTS['studio_singular'] );
+		return self::vocabulary_term( 'studio', 'singular', self::default_label( 'studio_singular' ) );
 	}
 
 	public static function studio_plural(): string {
-		return self::vocabulary_term( 'studio', 'plural', self::DEFAULTS['studio_plural'] );
+		return self::vocabulary_term( 'studio', 'plural', self::default_label( 'studio_plural' ) );
 	}
 
 	/*
@@ -702,10 +775,48 @@ final class LabelHelper {
 	 * hardcoded default. Ignores the Wording screen.
 	 */
 	private static function custom_label( string $key ): string {
-		$default = self::DEFAULTS[ $key ] ?? '';
+		$default = self::default_label( $key );
 		$value   = SettingsManager::get( 'general.label_' . $key, $default );
 		$value   = is_string( $value ) ? trim( $value ) : '';
 		return '' !== $value ? $value : $default;
+	}
+
+	/**
+	 * Booking's default word for a label key in the SITE LANGUAGE ("Lezione",
+	 * "Insegnante" on an Italian site). Before `init` — when the vocabulary
+	 * registers and __() would load the text domain too early — it is the
+	 * English source string. The English strings stay the registry's
+	 * defaults, so nothing changes for an English site.
+	 *
+	 * @param string $key A DEFAULTS key, e.g. 'instructor_plural'.
+	 */
+	public static function default_label( string $key ): string {
+		$english = self::DEFAULTS[ $key ] ?? '';
+		if ( ! function_exists( '__' ) || ! function_exists( 'did_action' ) ) {
+			return $english;
+		}
+		if ( ! did_action( 'init' ) && ! ( function_exists( 'doing_action' ) && doing_action( 'init' ) ) ) {
+			return $english;
+		}
+		switch ( $key ) {
+			case 'class_singular':
+				return __( 'Class', 'gather-grove-booking' );
+			case 'class_plural':
+				return __( 'Classes', 'gather-grove-booking' );
+			case 'instructor_singular':
+				return __( 'Instructor', 'gather-grove-booking' );
+			case 'instructor_plural':
+				return __( 'Instructors', 'gather-grove-booking' );
+			case 'service_singular':
+				return __( 'Appointment', 'gather-grove-booking' );
+			case 'service_plural':
+				return __( 'Appointments', 'gather-grove-booking' );
+			case 'studio_singular':
+				return __( 'Studio', 'gather-grove-booking' );
+			case 'studio_plural':
+				return __( 'Studios', 'gather-grove-booking' );
+		}
+		return $english;
 	}
 
 	/**

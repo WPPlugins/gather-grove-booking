@@ -215,9 +215,24 @@ final class StarterPageImporter {
 			],
 		];
 
+		// Without Elementor (works without Elementor, 1.252.0) each page is a
+		// classic page whose content is the matching shortcode — it renders on
+		// any theme or builder (WPBakery, Gutenberg, Divi) — instead of an
+		// `_elementor_data` tree nothing would draw.
+		$classic = ! self::uses_elementor();
+
 		foreach ( $pages as $p ) {
-			$elements = self::get_page_elements( $p['key'], $p['heading'] );
-			$result   = self::create_or_get_page( $p['key'], $p['title'], $p['slug'], $p['template'], $elements, $parent_id );
+			if ( $classic ) {
+				$content = self::classic_page_content( $p['key'] );
+				if ( '' === $content ) {
+					// This build has no shortcode for the page (e.g. the shop).
+					continue;
+				}
+				$result = self::create_or_get_classic_page( $p['key'], $p['title'], $p['slug'], $content, $parent_id );
+			} else {
+				$elements = self::get_page_elements( $p['key'], $p['heading'] );
+				$result   = self::create_or_get_page( $p['key'], $p['title'], $p['slug'], $p['template'], $elements, $parent_id );
+			}
 
 			// Always write the settings URL — fills in a missing key even
 			// when the page already existed so stale/empty settings get
@@ -250,7 +265,18 @@ final class StarterPageImporter {
 		// page ONLY when no static front page is already configured — a "posts"
 		// (blog) front page is safe to take over; a configured static homepage
 		// is left untouched (decision §8.3 / P10).
-		if ( $create_home ) {
+		if ( $create_home && $classic ) {
+			// The landing page is an Elementor layout; with Elementor absent
+			// the studio's own theme / builder home page stays as it is.
+			$items[]            = [
+				'key'    => 'home',
+				'type'   => 'page',
+				'title'  => __( 'Home', 'gather-grove-booking' ),
+				'status' => 'skipped',
+				'reason' => __( 'The starter home page is built with Elementor. Your own home page is left as it is.', 'gather-grove-booking' ),
+			];
+			$skipped_messages[] = __( 'Home', 'gather-grove-booking' );
+		} elseif ( $create_home ) {
 			$home_elements = self::get_home_page_elements();
 			// Home is created at ROOT level regardless of the parent selector —
 			// it's the site's front page, so nesting it under another page (e.g.
@@ -335,7 +361,9 @@ final class StarterPageImporter {
 						'type'   => 'template',
 						'title'  => $t['title'],
 						'status' => 'skipped',
-						'reason' => __( 'Elementor Pro is required for Theme Builder templates.', 'gather-grove-booking' ),
+						'reason' => $classic
+							? __( 'Class, instructor and location pages use your theme’s layout (these templates need Elementor Pro’s Theme Builder).', 'gather-grove-booking' )
+							: __( 'Elementor Pro is required for Theme Builder templates.', 'gather-grove-booking' ),
 					];
 					$skipped_messages[] = $t['title'];
 				}
@@ -620,6 +648,68 @@ final class StarterPageImporter {
 
 		update_post_meta( $post_id, '_wp_page_template', $template );
 		self::write_elementor_data( (int) $post_id, $elements, 'wp-page' );
+
+		return [ 'id' => (int) $post_id, 'created' => true ];
+	}
+
+	/**
+	 * Whether the pages should be built with Elementor (it is active) or as
+	 * classic shortcode pages.
+	 */
+	public static function uses_elementor(): bool {
+		return (bool) did_action( 'elementor/loaded' );
+	}
+
+	/**
+	 * The classic-page body for a starter page: the shortcode(s) that draw it.
+	 * '' when this build has no shortcode for that page.
+	 */
+	public static function classic_page_content( string $key ): string {
+		$map = [
+			'schedule'             => [ 'gather_grove_schedule', '[gather_grove_schedule view="calendar" align="wide"]' ],
+			'booking'              => [ 'gather_grove_booking_form', '[gather_grove_booking_form]' ],
+			'my_account'           => [ 'gather_grove_account', '[gather_grove_account align="wide"]' ],
+			'instructor_dashboard' => [ 'gather_grove_instructor_dashboard', '[gather_grove_instructor_dashboard align="wide"]' ],
+			'memberships'          => [ 'gather_grove_package_shop', '[gather_grove_package_shop align="wide"]' ],
+			'services'             => [ 'gather_grove_services', '[gather_grove_services align="wide"]' ],
+			'login'                => [ 'gather_grove_login', '[gather_grove_login mode="inline" show_signup="yes"]' ],
+			'register'             => [ 'gather_grove_login', '[gather_grove_login mode="inline" show_signup="yes" start_on="register"]' ],
+			'password_reset'       => [ 'gather_grove_password_reset', '[gather_grove_password_reset]' ],
+		];
+		if ( ! isset( $map[ $key ] ) || ! shortcode_exists( $map[ $key ][0] ) ) {
+			return '';
+		}
+		return $map[ $key ][1];
+	}
+
+	/**
+	 * A classic (non-Elementor) starter page holding a shortcode. Finds an
+	 * existing starter page exactly as {@see create_or_get_page()} does.
+	 *
+	 * @return array{id:int, created:bool}
+	 */
+	private static function create_or_get_classic_page( string $key, string $title, string $slug, string $content, int $parent_id ): array {
+		$existing = self::find_starter_page_by_key( $key );
+		if ( $existing instanceof \WP_Post ) {
+			return [ 'id' => (int) $existing->ID, 'created' => false ];
+		}
+		$by_path = get_page_by_path( $slug, OBJECT, 'page' );
+		if ( $by_path instanceof \WP_Post ) {
+			return [ 'id' => (int) $by_path->ID, 'created' => false ];
+		}
+
+		$post_id = wp_insert_post( [
+			'post_title'   => $title,
+			'post_name'    => $slug,
+			'post_status'  => 'publish',
+			'post_type'    => 'page',
+			'post_parent'  => $parent_id,
+			'post_content' => $content,
+		] );
+
+		if ( ! $post_id || is_wp_error( $post_id ) ) {
+			return [ 'id' => 0, 'created' => false ];
+		}
 
 		return [ 'id' => (int) $post_id, 'created' => true ];
 	}

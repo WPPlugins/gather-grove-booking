@@ -119,7 +119,7 @@ final class DashboardPage {
 											<?php echo esc_html( $session->class_name ?? '—' ); ?>
 										</a>
 									</td>
-									<td><?php echo esc_html( $local_dt->format( $time_format ) ); ?></td>
+									<td><?php echo esc_html( DateTimeHelper::wp_format( $local_dt, $time_format ) ); ?></td>
 									<td><?php echo esc_html( $session->instructor_name ?? '—' ); ?></td>
 									<td><?php echo esc_html( $session->seats_taken . ' / ' . $session->capacity ); ?></td>
 									<td><?php Ui::status_badge( (string) $session->status ); ?></td>
@@ -198,7 +198,7 @@ final class DashboardPage {
 									<td><?php echo esc_html( $booking->class_name ?? '—' ); ?></td>
 									<td>
 										<?php echo $local_dt
-											? esc_html( $local_dt->format( $date_format . ' ' . $time_format ) )
+											? esc_html( DateTimeHelper::wp_format( $local_dt, $date_format . ' ' . $time_format ) )
 											: '—'; ?>
 									</td>
 									<td><?php
@@ -319,7 +319,9 @@ final class DashboardPage {
 					echo esc_html(
 						$all_present
 							? __( 'All your studio pages are in place. You can re-create any that go missing — e.g. a page you deleted, or a new one added by an update. Existing pages are left untouched.', 'gather-grove-booking' )
-							: __( 'Gather Grove will create the missing pages below, pre-built with the right Elementor widgets, and configure their URLs in Settings. Existing pages are left untouched.', 'gather-grove-booking' )
+							: ( \GatherGrove\Booking\Admin\StarterPageImporter::uses_elementor()
+								? __( 'Gather Grove will create the missing pages below, pre-built with the right Elementor widgets, and configure their URLs in Settings. Existing pages are left untouched.', 'gather-grove-booking' )
+								: __( 'Gather Grove will create the missing pages below, each holding the right shortcode (they work with any theme or page builder), and configure their URLs in Settings. Existing pages are left untouched.', 'gather-grove-booking' ) )
 					);
 					?>
 				</p>

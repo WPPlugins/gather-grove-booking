@@ -28,6 +28,21 @@
 ( function () {
 	'use strict';
 
+	// gatherGroveBooking.i18n (Frontend\\Assets) with an English fallback;
+	// ggApptH() escapes the result for an innerHTML template.
+	function ggApptT( key, fallback ) {
+		var c = window.gatherGroveBooking;
+		return ( c && c.i18n && c.i18n[ key ] ) || fallback;
+	}
+	function ggApptH( key, fallback ) {
+		return String( ggApptT( key, fallback ) ).replace( /[&<>"']/g, function ( ch ) {
+			return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ ch ];
+		} );
+	}
+	function ggApptSessions( n ) {
+		return 1 === Number( n ) ? ggApptT( 'session', 'session' ) : ggApptT( 'sessions', 'sessions' );
+	}
+
 	/**
 	 * Viewer-timezone slot labels.
 	 *
@@ -68,7 +83,10 @@
 			var d = TZ.parseUtc( utc );
 			if ( ! d || ! tz ) { return ''; }
 			try {
-				return new Intl.DateTimeFormat( undefined, {
+				// The site's language (1.253.0), not the browser's — the slot
+				// labels around it are rendered server-side in that language.
+				var siteLocale = ( window.gatherGroveBooking && window.gatherGroveBooking.locale ) || undefined;
+				return new Intl.DateTimeFormat( siteLocale, {
 					hour:     'numeric',
 					minute:   '2-digit',
 					hour12:   hour12,
@@ -167,12 +185,12 @@
 					+ '&host_post=' + encodeURIComponent( pickerHostPost );
 			}
 
-			mount.innerHTML = '<p class="gg-booking-appointment-slot-status">Loading…</p>';
+			mount.innerHTML = '<p class="gg-booking-appointment-slot-status">' + ggApptH( 'loading', 'Loading…' ) + '</p>';
 			fetch( url, { credentials: 'same-origin', headers: { 'X-WP-Nonce': nonce } } )
 				.then( function ( r ) { return r.json(); } )
 				.then( function ( data ) {
 					if ( ! data || ! data.html ) {
-						mount.innerHTML = '<p class="gg-booking-appointment-slot-status is-error">Could not load this service. Please try again.</p>';
+						mount.innerHTML = '<p class="gg-booking-appointment-slot-status is-error">' + ggApptH( 'serviceLoadError', 'Could not load this service. Please try again.' ) + '</p>';
 						return;
 					}
 					mount.innerHTML = data.html;
@@ -180,7 +198,7 @@
 					if ( root ) { pickerEl.__ggCurrent = initWidget( root ); }
 				} )
 				.catch( function () {
-					mount.innerHTML = '<p class="gg-booking-appointment-slot-status is-error">Network error. Please try again.</p>';
+					mount.innerHTML = '<p class="gg-booking-appointment-slot-status is-error">' + ggApptH( 'networkErrorRetry', 'Network error. Please try again.' ) + '</p>';
 				} );
 		} );
 	}
@@ -349,16 +367,16 @@
 
 			var txt = document.createElement( 'span' );
 			txt.textContent = state.showStudioTime
-				? 'Times shown in studio time' + ( abbr ? ' (' + abbr + ')' : '' ) + '.'
-				: 'Times shown in your timezone' + ( abbr ? ' (' + abbr + ')' : '' ) + '.';
+				? ggApptT( 'tzStudio', 'Times shown in studio time' ) + ( abbr ? ' (' + abbr + ')' : '' ) + '.'
+				: ggApptT( 'tzViewer', 'Times shown in your timezone' ) + ( abbr ? ' (' + abbr + ')' : '' ) + '.';
 			tzNote.appendChild( txt );
 
 			var toggle = document.createElement( 'button' );
 			toggle.type = 'button';
 			toggle.className = 'gg-booking-appointment-tz-toggle';
 			toggle.textContent = state.showStudioTime
-				? 'Show my time' + ( otherAbb ? ' (' + otherAbb + ')' : '' )
-				: 'Show studio time' + ( otherAbb ? ' (' + otherAbb + ')' : '' );
+				? ggApptT( 'tzShowMine', 'Show my time' ) + ( otherAbb ? ' (' + otherAbb + ')' : '' )
+				: ggApptT( 'tzShowStudio', 'Show studio time' ) + ( otherAbb ? ' (' + otherAbb + ')' : '' );
 			toggle.addEventListener( 'click', function () {
 				state.showStudioTime = ! state.showStudioTime;
 				renderSlots( state.lastSlots );
@@ -504,7 +522,7 @@
 							continue;
 						}
 						if ( ! fields[ i ].value.trim() ) {
-							showFeedback( 'Please enter your name and email to book.', true );
+							showFeedback( ggApptT( 'nameEmailToBook', 'Please enter your name and email to book.' ), true );
 							fields[ i ].focus();
 							return false;
 						}
@@ -583,7 +601,7 @@
 		}
 
 		function loadSlots( date ) {
-			showStatus( 'Loading slots…', false );
+			showStatus( ggApptT( 'loadingSlots', 'Loading slots…' ), false );
 			fetch( restUrl + 'services/' + serviceId + '/slots?date=' + encodeURIComponent( date ) + ( lengthMin > 0 ? '&duration=' + lengthMin : '' ) + ( providerId() > 0 ? '&provider=' + providerId() : '' ), {
 				credentials: 'same-origin',
 				headers: { 'X-WP-Nonce': nonce }
@@ -602,7 +620,7 @@
 						return;
 					}
 					if ( ! res.body || ! Array.isArray( res.body.slots ) ) {
-						showStatus( 'Could not load slots.', true );
+						showStatus( ggApptT( 'slotsLoadError', 'Could not load slots.' ), true );
 						return;
 					}
 					// The studio's IANA zone travels with the payload; without it we can
@@ -611,7 +629,7 @@
 					renderSlots( res.body.slots );
 				} )
 				.catch( function () {
-					showStatus( 'Network error loading slots. Please try again.', true );
+					showStatus( ggApptT( 'slotsNetworkError', 'Network error loading slots. Please try again.' ), true );
 				} );
 		}
 
@@ -621,7 +639,7 @@
 			if ( slots.length === 0 ) {
 				if ( tzNote && tzNote.parentNode ) { tzNote.parentNode.removeChild( tzNote ); }
 				tzNote = null;
-				showStatus( 'No availability on this date.', false );
+				showStatus( ggApptT( 'noAvailability', 'No availability on this date.' ), false );
 				return;
 			}
 			slots.forEach( function ( s ) {
@@ -664,7 +682,7 @@
 		function submitBooking() {
 			if ( state.busy ) { return; }
 			if ( ! state.selectedSlot ) {
-				showFeedback( 'Pick a slot first.', true );
+				showFeedback( ggApptT( 'pickSlot', 'Pick a slot first.' ), true );
 				return;
 			}
 
@@ -681,7 +699,7 @@
 			// Pre-booking intake: the step must be complete before we submit.
 			// UX only — the server enforces regardless (Step 2c-3).
 			if ( intakeEl && '' !== intakeFormUuid && ! state.intakeEntryUuid ) {
-				showFeedback( 'Please answer the questions above before booking.', true );
+				showFeedback( ggApptT( 'answerQuestionsBooking', 'Please answer the questions above before booking.' ), true );
 				intakeEl.scrollIntoView( { behavior: 'smooth', block: 'center' } );
 				return;
 			}
@@ -695,9 +713,9 @@
 			// retry landed on the waitlist. Refuse up front instead — Stripe
 			// would refuse the confirm anyway.
 			if ( ( 'stripe' === method || 'purchase_package' === method ) && state.cardElement && ! state.cardComplete ) {
-				showFeedback( 'Please complete your card details before booking.', true );
+				showFeedback( ggApptT( 'cardDetailsBeforeBooking', 'Please complete your card details before booking.' ), true );
 				if ( cardErrors && ! cardErrors.textContent ) {
-					cardErrors.textContent = 'Your card details are incomplete.';
+					cardErrors.textContent = ggApptT( 'cardIncomplete', 'Your card details are incomplete.' );
 				}
 				if ( cardWrap && typeof cardWrap.scrollIntoView === 'function' ) {
 					cardWrap.scrollIntoView( { behavior: 'smooth', block: 'center' } );
@@ -707,7 +725,7 @@
 
 			state.busy = true;
 			setBookBusy( true );
-			showFeedback( 'Processing…', false );
+			showFeedback( ggApptT( 'submitting', 'Processing…' ), false );
 
 			var hpEl = root.querySelector( '.gg-booking-appointment-hp' );
 			var tsEl = root.querySelector( '.gg-booking-appointment-ts' );
@@ -741,7 +759,7 @@
 				if ( ! gName || ! gEmail ) {
 					state.busy = false;
 					setBookBusy( false );
-					showFeedback( 'Please enter your name and email to book.', true );
+					showFeedback( ggApptT( 'nameEmailToBook', 'Please enter your name and email to book.' ), true );
 					return;
 				}
 				payload.guest_name  = gName;
@@ -757,7 +775,7 @@
 				if ( guestPhoneEl.hasAttribute( 'required' ) && ! gPhone ) {
 					state.busy = false;
 					setBookBusy( false );
-					showFeedback( 'Please enter a phone number to book.', true );
+					showFeedback( ggApptT( 'phoneToBook', 'Please enter a phone number to book.' ), true );
 					guestPhoneEl.focus();
 					return;
 				}
@@ -804,7 +822,7 @@
 				if ( ! bundleSel ) {
 					state.busy = false;
 					setBookBusy( false );
-					showFeedback( 'Please choose a session bundle.', true );
+					showFeedback( ggApptT( 'chooseBundle', 'Please choose a session bundle.' ), true );
 					return;
 				}
 				payload.purchase_package_id = bundleSel.packageId;
@@ -843,7 +861,7 @@
 			// payload after a 403 — a fresh one each time keeps the replay valid.
 			if ( 'purchase_package' === payload.payment_method && ! payload.payment_intent_id ) {
 				if ( ! state.stripe || ! state.cardElement ) {
-					handleBookingError( { message: 'Card field is not ready.' } );
+					handleBookingError( { message: ggApptT( 'cardNotReady', 'The card field is not ready yet. Please try again.' ) } );
 					return;
 				}
 				state.stripe.createPaymentMethod( { type: 'card', card: state.cardElement } )
@@ -856,7 +874,7 @@
 						return postAppointment( withCard ).then( function ( res ) { routeBookingResponse( res, payload ); } );
 					} )
 					.catch( function () {
-						handleBookingError( { message: 'Network error. Please try again.' } );
+						handleBookingError( { message: ggApptT( 'networkErrorRetry', 'Network error. Please try again.' ) } );
 					} );
 				return;
 			}
@@ -864,7 +882,7 @@
 			postAppointment( payload )
 				.then( function ( res ) { routeBookingResponse( res, payload ); } )
 				.catch( function () {
-					handleBookingError( { message: 'Network error. Please try again.' } );
+					handleBookingError( { message: ggApptT( 'networkErrorRetry', 'Network error. Please try again.' ) } );
 				} );
 		}
 
@@ -883,7 +901,7 @@
 			// against the intent's own metadata + amount before fulfilling.
 			if ( 'requires_action' === body.status && body.client_secret ) {
 				if ( ! state.stripe ) {
-					handleBookingError( { message: 'Card field is not ready.' } );
+					handleBookingError( { message: ggApptT( 'cardNotReady', 'The card field is not ready yet. Please try again.' ) } );
 					return;
 				}
 				state.stripe.handleCardAction( body.client_secret )
@@ -897,7 +915,7 @@
 						return postAppointment( resubmit ).then( function ( r2 ) { routeBookingResponse( r2, payload ); } );
 					} )
 					.catch( function () {
-						handleBookingError( { message: 'Payment confirmation was interrupted. Please try again.' } );
+						handleBookingError( { message: ggApptT( 'paymentInterrupted', 'Payment confirmation was interrupted. Please try again.' ) } );
 					} );
 				return;
 			}
@@ -932,7 +950,7 @@
 
 		function confirmStripePayment( body ) {
 			if ( ! state.stripe || ! state.cardElement ) {
-				handleBookingError( { message: 'Card field is not ready.' } );
+				handleBookingError( { message: ggApptT( 'cardNotReady', 'The card field is not ready yet. Please try again.' ) } );
 				return;
 			}
 
@@ -959,7 +977,7 @@
 				} )
 				.catch( function () {
 					fireAndForgetCancel( body.booking_uuid || body.booking_id );
-					handleBookingError( { message: 'Card payment failed.' } );
+					handleBookingError( { message: ggApptT( 'cardPaymentFailed', 'Card payment failed.' ) } );
 				} );
 		}
 
@@ -993,7 +1011,7 @@
 					+ escapeHtml( body.message || 'Your bundle is ready, but we couldn\'t book that time. Use it to book another time.' )
 					+ '</div>';
 				warn    += '<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-appointment-pick-again">'
-					+ escapeHtml( 'Choose another time' ) + '</button>';
+					+ escapeHtml( ggApptT( 'chooseAnotherTime', 'Choose another time' ) ) + '</button>';
 				warn    += '</div>';
 				root.innerHTML = warn;
 				var again = root.querySelector( '.gg-booking-appointment-pick-again' );
@@ -1015,15 +1033,15 @@
 			var reference = body.reference || ( body.booking_id ? '#' + body.booking_id : '' );
 			if ( reference ) {
 				html += '<p class="gg-booking-appointment-success-id">'
-					+ escapeHtml( 'Reference: ' + reference ) + '</p>';
+					+ escapeHtml( ggApptT( 'referenceLabel', 'Reference: %s' ).replace( '%s', reference ) ) + '</p>';
 			}
 			// Buy-a-bundle (1.151.0): what is left on the pack just bought.
 			if ( body.bundle ) {
 				var left = body.bundle.sessions_remaining;
 				html += '<p class="gg-booking-appointment-success-bundle">'
-					+ escapeHtml( 'Your bundle: ' + ( left === null || left === undefined
-						? 'unlimited sessions remaining'
-						: left + ( 1 === Number( left ) ? ' session' : ' sessions' ) + ' remaining' ) )
+					+ escapeHtml( left === null || left === undefined
+						? ggApptT( 'bundleUnlimited', 'Your bundle: unlimited sessions remaining' )
+						: ggApptT( 'bundleRemaining', 'Your bundle: %1$s %2$s remaining' ).replace( '%1$s', String( left ) ).replace( '%2$s', ggApptSessions( left ) ) )
 					+ '</p>';
 			}
 			html    += '</div>';
@@ -1147,7 +1165,7 @@
 				if ( bookPanel ) { bookPanel.style.display = 'block'; }
 				state.busy = true;
 				setBookBusy( true );
-				showFeedback( 'Processing…', false );
+				showFeedback( ggApptT( 'submitting', 'Processing…' ), false );
 				sendBooking( state.lastPayload );
 			}
 
@@ -1248,15 +1266,15 @@
 				checkbox.id        = 'gg-booking-appt-waiver-agree-' + waiver.id;
 				checkbox.className = 'gg-booking-waiver-agree-checkbox';
 				agreeLabel.appendChild( checkbox );
-				agreeLabel.appendChild( document.createTextNode( ' I have read and agree to this waiver.' ) );
+				agreeLabel.appendChild( document.createTextNode( ' ' + ggApptT( 'waiverAgree', 'I have read and agree to this waiver.' ) ) );
 
 				var waiverFeedback = document.createElement( 'div' );
 				waiverFeedback.className = 'gg-booking-field-feedback';
 
 				var signBtn = document.createElement( 'button' );
 				signBtn.type        = 'button';
-				signBtn.className   = 'gg-booking-btn gg-booking-btn-primary gg-booking-waiver-sign-btn';
-				signBtn.textContent = 'Sign & Continue';
+				signBtn.className   = 'gg-booking-btn gg-booking-btn--primary gg-booking-waiver-sign-btn';
+				signBtn.textContent = ggApptT( 'waiverSign', 'Sign & Continue' );
 				signBtn.disabled    = true;
 
 				checkbox.addEventListener( 'change', function () {
@@ -1265,7 +1283,7 @@
 
 				signBtn.addEventListener( 'click', function () {
 					signBtn.disabled    = true;
-					signBtn.textContent = 'Signing…';
+					signBtn.textContent = ggApptT( 'signing', 'Signing…' );
 					waiverFeedback.textContent = '';
 
 					signWaiver( waiver.id, waiver.version || '', signToken )
@@ -1275,13 +1293,13 @@
 								return;
 							}
 							signBtn.disabled    = false;
-							signBtn.textContent = 'Sign & Continue';
+							signBtn.textContent = ggApptT( 'waiverSign', 'Sign & Continue' );
 							waiverFeedback.textContent = ( result.body && result.body.message ) || 'Something went wrong. Please try again.';
 						} )
 						.catch( function () {
 							signBtn.disabled    = false;
-							signBtn.textContent = 'Sign & Continue';
-							waiverFeedback.textContent = 'Connection error. Please try again.';
+							signBtn.textContent = ggApptT( 'waiverSign', 'Sign & Continue' );
+							waiverFeedback.textContent = ggApptT( 'connectionError', 'Connection error. Please try again.' );
 						} );
 				} );
 
@@ -1396,6 +1414,9 @@
 		var qty      = 0;
 
 		function money( n ) {
+			if ( window.ggFormatMoney ) {
+				return window.ggFormatMoney( n, cur );
+			}
 			try {
 				return new Intl.NumberFormat( undefined, { style: 'currency', currency: cur } ).format( n );
 			} catch ( e ) {
@@ -1453,15 +1474,17 @@
 				if ( plusBtn )  { plusBtn.disabled  = qty >= sp.max; }
 				sessions = qty * sp.perUnit;
 				total    = Math.round( sp.unitPrice * qty * 100 ) / 100;
-				line     = qty + ( 1 === qty ? ' session' : ' sessions' ) + ' × ' + money( sp.unitPrice ) + ' = ' + money( total );
+				line     = qty + ' ' + ggApptSessions( qty ) + ' × ' + money( sp.unitPrice ) + ' = ' + money( total );
 			} else {
 				if ( stepper ) { stepper.style.display = 'none'; }
 				sessions = sp.fixedSessions;
 				total    = sp.fixedPrice || sp.unitPrice;
-				line     = ( sessions > 0 ? sessions + ' sessions for ' : '' ) + money( total );
+				line     = sessions > 0
+					? ggApptT( 'bundleSessionsFor', '%1$s sessions for %2$s' ).replace( '%1$s', String( sessions ) ).replace( '%2$s', money( total ) )
+					: money( total );
 			}
 			var saved = Math.max( 0, sessions - 1 );
-			line += ' · 1 used for this appointment, ' + saved + ( 1 === saved ? ' session' : ' sessions' ) + ' saved for later';
+			line += ' · ' + ggApptT( 'bundleSplit', '1 used for this appointment, %1$s %2$s saved for later' ).replace( '%1$s', String( saved ) ).replace( '%2$s', ggApptSessions( saved ) );
 			if ( summary ) { summary.textContent = line; }
 		}
 
@@ -1535,6 +1558,9 @@
 		var busy         = false;
 
 		function money( n ) {
+			if ( window.ggFormatMoney ) {
+				return window.ggFormatMoney( n, currency );
+			}
 			try {
 				return new Intl.NumberFormat( undefined, { style: 'currency', currency: currency } ).format( n );
 			} catch ( e ) {
@@ -1559,7 +1585,7 @@
 
 		function renderTotal() {
 			var finalAmount = applied ? applied.final_amount : price;
-			if ( finalEl ) { finalEl.textContent = finalAmount <= 0 ? 'Free' : money( finalAmount ); }
+			if ( finalEl ) { finalEl.textContent = finalAmount <= 0 ? ggApptT( 'free', 'Free' ) : money( finalAmount ); }
 			if ( origEl ) {
 				origEl.textContent    = applied ? money( price ) : '';
 				origEl.style.display  = applied ? '' : 'none';
@@ -1584,7 +1610,7 @@
 				if ( ! freeOpt ) {
 					freeOpt = document.createElement( 'option' );
 					freeOpt.value = 'free';
-					freeOpt.textContent = 'Free';
+					freeOpt.textContent = ggApptT( 'free', 'Free' );
 					freeOpt.setAttribute( 'data-gg-promo-free', '1' );
 					paySelect.appendChild( freeOpt );
 				}
@@ -1601,7 +1627,7 @@
 			applied        = null;
 			input.value    = '';
 			input.disabled = false;
-			applyBtn.textContent = 'Apply';
+			applyBtn.textContent = ggApptT( 'promoApply', 'Apply' );
 			say( '', false );
 			renderTotal();
 		}
@@ -1619,7 +1645,7 @@
 				opt.value = 'balance';
 				sel.insertBefore( opt, sel.firstChild );
 			}
-			opt.textContent = 'Studio credit (' + ( formatted || money( balance ) ) + ' available)';
+			opt.textContent = ggApptT( 'studioCreditAvailable', 'Studio credit (%s available)' ).replace( '%s', formatted || money( balance ) );
 			if ( balance >= ( applied ? applied.final_amount : price ) ) {
 				opt.selected = true;
 				sel.dispatchEvent( new Event( 'change', { bubbles: true } ) );
@@ -1632,7 +1658,7 @@
 
 			var code = ( input.value || '' ).trim();
 			if ( ! code ) {
-				say( 'Enter a promo code.', true );
+				say( ggApptT( 'enterPromo', 'Enter a promo code.' ), true );
 				return;
 			}
 
@@ -1649,7 +1675,7 @@
 
 			busy = true;
 			applyBtn.disabled = true;
-			say( 'Checking…', false );
+			say( ggApptT( 'checkingEmail', 'Checking…' ), false );
 
 			fetch( restUrl + 'promo/validate', {
 				method: 'POST',
@@ -1693,15 +1719,15 @@
 					// Below the Stripe minimum the server books it free.
 					if ( applied.final_amount > 0 && applied.final_amount < 0.5 ) { applied.final_amount = 0; }
 					input.disabled = true;
-					applyBtn.textContent = 'Remove';
-					say( ( applied.label ? applied.label + ' ' : '' ) + 'applied!', false );
+					applyBtn.textContent = ggApptT( 'removeCode', 'Remove' );
+					say( ( applied.label ? applied.label + ' ' : '' ) + ggApptT( 'promoApplied', 'applied!' ), false );
 					renderTotal();
 				} )
 				.catch( function () {
 					busy = false;
 					applyBtn.disabled = false;
 					applied = null;
-					say( 'Could not apply code. Please try again.', true );
+					say( ggApptT( 'promoApplyError', 'Could not apply code. Please try again.' ), true );
 					renderTotal();
 				} );
 		}
@@ -1907,12 +1933,12 @@
 				endpoint = 'household/members';
 				body     = { name: name, date_of_birth: dob };
 			} else {
-				setFeedback( 'Enter a name, or an email to link an adult.', false );
+				setFeedback( ggApptT( 'householdAddNameOrEmail', 'Enter a name, or an email to link an adult.' ), false );
 				return;
 			}
 
 			save.disabled = true;
-			setFeedback( 'Adding…', true );
+			setFeedback( ggApptT( 'adding', 'Adding…' ), true );
 
 			fetch( restUrl + endpoint, {
 				method: 'POST',
@@ -1943,7 +1969,7 @@
 				} )
 				.catch( function () {
 					save.disabled = false;
-					setFeedback( 'Connection error. Please try again.', false );
+					setFeedback( ggApptT( 'connectionError', 'Connection error. Please try again.' ), false );
 				} );
 		} );
 	}
@@ -1960,10 +1986,14 @@
 			note.setAttribute( 'role', 'status' );
 			selector.appendChild( note );
 		}
-		note.textContent = ( name ? name : 'That person' )
-			+ ' has been added to your household. Because they have their own account,'
-			+ ' they choose whether you can book for them — they can turn that on from'
-			+ ' the Household section of their account, or the studio can set it up.';
+		var linkedTpl = ggApptT( 'householdLinkedNote', '' );
+		var who       = name ? name : ggApptT( 'thatPerson', 'That person' );
+		note.textContent = linkedTpl
+			? linkedTpl.split( '{name}' ).join( who )
+			: who
+				+ ' has been added to your household. Because they have their own account,'
+				+ ' they choose whether you can book for them — they can turn that on from'
+				+ ' the Household section of their account, or the studio can set it up.';
 	}
 
 	function appendMemberOption( selector, member ) {
@@ -2148,7 +2178,7 @@
 				window.GGModal.open( {
 					width:   'narrow',
 					content: '<p class="gg-modal__error">'
-						+ 'Sorry — the booking form could not load. Please try again.'
+						+ ggApptH( 'bookingFormLoadError', 'Sorry — the booking form could not load. Please try again.' )
 						+ '</p>'
 				} );
 			} );

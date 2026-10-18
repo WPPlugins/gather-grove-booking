@@ -327,7 +327,7 @@ final class ClassCardRenderer {
 			$dt_format[] = (string) get_option( 'time_format', 'g:i a' );
 		}
 		if ( $dt_format ) {
-			$parts[] = $local->format( implode( ' · ', $dt_format ) );
+			$parts[] = DateTimeHelper::wp_format( $local, implode( ' · ', $dt_format ) );
 		}
 
 		if ( $show_duration && $duration_minutes > 0 ) {

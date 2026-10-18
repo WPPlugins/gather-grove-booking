@@ -868,7 +868,429 @@ final class EmailSettings {
 	 * @return array<string, array{label:string, subject:string, body:string, placeholders:string}>
 	 */
 	public static function get_template_keys(): array {
-		return self::TEMPLATE_KEYS;
+		// Before `init` __() would load the text domain too early (a notice
+		// since WP 6.7): the English constant is the answer then.
+		if ( ! function_exists( 'did_action' ) || ! function_exists( '__' ) || ( ! did_action( 'init' ) && ! ( function_exists( 'doing_action' ) && doing_action( 'init' ) ) ) ) {
+			return self::TEMPLATE_KEYS;
+		}
+		return array_replace_recursive( self::TEMPLATE_KEYS, self::translated_defaults() );
+	}
+
+	/**
+	 * The default wording of every template in the SITE LANGUAGE (1.253.0):
+	 * TEMPLATE_KEYS is a constant, so its English text cannot go through
+	 * __(); this mirrors each non-empty default field as an explicit __() call
+	 * (so the POT carries it) and {@see get_template_keys()} lays it over the
+	 * constant. Only DEFAULTS translate — a studio's saved subject / body /
+	 * button text lives in the `gather_grove_email` option and is never
+	 * touched. Keep in step with TEMPLATE_KEYS (EmailTemplateDefaultsI18nTest).
+	 *
+	 * @return array<string, array<string, string>>
+	 */
+	private static function translated_defaults(): array {
+		// phpcs:disable WordPress.WP.I18n.MissingTranslatorsComment
+		// class_full_alert's subject + body stay English: "{percent_full}% full"
+		// and "{threshold}% capacity" read as printf directives ("% f", "% c")
+		// to make-pot, so a translation could never pass msgfmt's format check.
+		return [
+			'booking_confirmed' => [
+				'label' => __( 'Booking Confirmed', 'gather-grove-booking' ),
+				'subject' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Your booking is confirmed — {class_name}', 'gather-grove-booking' ),
+				'heading' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'You\'re booked, {client_name}!', 'gather-grove-booking' ),
+				'body' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Your spot is confirmed. We look forward to seeing you at {class_label_singular_lower}.', 'gather-grove-booking' ),
+				'cta_label' => __( 'Add to Google Calendar', 'gather-grove-booking' ),
+			],
+			'appointment_confirmed' => [
+				'label' => __( 'Appointment Confirmed', 'gather-grove-booking' ),
+				'subject' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Your appointment is confirmed — {service_name}', 'gather-grove-booking' ),
+				'heading' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'You\'re booked, {client_name}!', 'gather-grove-booking' ),
+				'body' => __( 'Your appointment is confirmed. We look forward to seeing you.', 'gather-grove-booking' ),
+				'cta_label' => __( 'Add to Google Calendar', 'gather-grove-booking' ),
+			],
+			'appointment_rescheduled' => [
+				'label' => __( 'Appointment Rescheduled', 'gather-grove-booking' ),
+				'subject' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Your appointment has moved — {service_name}', 'gather-grove-booking' ),
+				'heading' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Your new time, {client_name}', 'gather-grove-booking' ),
+				'body' => __( 'Your appointment has moved. Here are the new details.', 'gather-grove-booking' ),
+				'cta_label' => __( 'Add to Google Calendar', 'gather-grove-booking' ),
+			],
+			'enrollment_confirmed' => [
+				'label' => __( 'Course Enrollment Confirmed', 'gather-grove-booking' ),
+				'subject' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'You\'re enrolled — {class_name}', 'gather-grove-booking' ),
+				'heading' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'You\'re enrolled, {client_name}!', 'gather-grove-booking' ),
+				'body' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Your place in the course is confirmed. All {session_count} dates are listed below.', 'gather-grove-booking' ),
+				'cta_label' => __( 'Add all dates to your calendar', 'gather-grove-booking' ),
+			],
+			'enrollment_cancelled' => [
+				'label' => __( 'Course Enrollment Cancelled', 'gather-grove-booking' ),
+				'subject' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Your enrollment has been cancelled — {class_name}', 'gather-grove-booking' ),
+				'heading' => __( 'Your enrollment has been cancelled', 'gather-grove-booking' ),
+				'body' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Your place in {class_name} has been cancelled. The {session_count} remaining dates below have been released.', 'gather-grove-booking' ),
+				'cta_label' => __( 'Browse our schedule', 'gather-grove-booking' ),
+			],
+			'booking_cancelled' => [
+				'label' => __( 'Booking Cancelled', 'gather-grove-booking' ),
+				'subject' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Your booking has been cancelled — {class_name}', 'gather-grove-booking' ),
+				'heading' => __( 'Your booking has been cancelled', 'gather-grove-booking' ),
+				'body' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Your booking for {class_name} on {session_date} has been cancelled.', 'gather-grove-booking' ),
+				'cta_label' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Book another {class_label_singular_lower}', 'gather-grove-booking' ),
+			],
+			'booking_reminder' => [
+				'label' => __( 'Booking Reminder', 'gather-grove-booking' ),
+				'subject' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Reminder: {class_name} at {session_time}', 'gather-grove-booking' ),
+				'heading' => __( 'See you soon!', 'gather-grove-booking' ),
+				'body' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'This is a friendly reminder about your upcoming {class_label_singular_lower}.', 'gather-grove-booking' ),
+				'extra_info' => __( 'Arrive a few minutes early, bring water, and wear comfortable clothing. We\'re excited to see you!', 'gather-grove-booking' ),
+				'cta_label' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Join the {class_label_singular_lower} online', 'gather-grove-booking' ),
+			],
+			'session_cancelled' => [
+				'label' => __( 'Session Cancelled', 'gather-grove-booking' ),
+				'subject' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( '{class_label_singular} cancelled — {class_name} on {session_date}', 'gather-grove-booking' ),
+				'heading' => __( 'A class on your schedule was cancelled', 'gather-grove-booking' ),
+				'body' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'We\'re sorry to inform you that your upcoming {class_label_singular_lower} has been cancelled.', 'gather-grove-booking' ),
+				'signoff' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'We hope to see you at another {class_label_singular_lower} soon. Thank you for your understanding.', 'gather-grove-booking' ),
+				'cta_label' => __( 'View our schedule', 'gather-grove-booking' ),
+			],
+			'instructor_session_cancelled' => [
+				'label' => __( 'Instructor — Session Cancelled', 'gather-grove-booking' ),
+				'subject' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Cancelled: {class_name} on {session_date}', 'gather-grove-booking' ),
+				'heading' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Hi {instructor_name},', 'gather-grove-booking' ),
+				'body' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'The {class_label_singular_lower} below has been cancelled. Booked clients have been told, and whatever they paid has been returned.', 'gather-grove-booking' ),
+				'cta_label' => __( 'View your schedule', 'gather-grove-booking' ),
+			],
+			'waitlist_session_cancelled' => [
+				'label' => __( 'Waitlist — Session Cancelled', 'gather-grove-booking' ),
+				'subject' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( '{class_name} on {session_date} has been cancelled', 'gather-grove-booking' ),
+				'heading' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'A {class_label_singular_lower} you were waiting for was cancelled', 'gather-grove-booking' ),
+				'body' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'You were on the waitlist for the {class_label_singular_lower} below. It has been cancelled, so your place on the waitlist is closed — there\'s nothing you need to do.', 'gather-grove-booking' ),
+				'cta_label' => __( 'Browse our schedule', 'gather-grove-booking' ),
+			],
+			'closure_notice' => [
+				'label' => __( 'Studio Closure — Clients', 'gather-grove-booking' ),
+				'subject' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Studio closed {closure_dates} — {closure_title}', 'gather-grove-booking' ),
+				'heading' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Hi {client_name},', 'gather-grove-booking' ),
+				'body' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'The studio is closed {closure_dates}, so the bookings below will not go ahead. Here is what happens to each one — there is nothing you need to do.', 'gather-grove-booking' ),
+				'cta_label' => __( 'View your bookings', 'gather-grove-booking' ),
+			],
+			'closure_notice_waitlist' => [
+				'label' => __( 'Studio Closure — Waitlist', 'gather-grove-booking' ),
+				'subject' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Studio closed {closure_dates} — {closure_title}', 'gather-grove-booking' ),
+				'heading' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Hi {client_name},', 'gather-grove-booking' ),
+				'body' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'You were on the waitlist for the {class_label_plural_lower} below. The studio is closed {closure_dates}, so they will not run and your waitlist places are closed. There is nothing you need to do.', 'gather-grove-booking' ),
+				'cta_label' => __( 'View your bookings', 'gather-grove-booking' ),
+			],
+			'closure_notice_instructor' => [
+				'label' => __( 'Studio Closure — Instructors', 'gather-grove-booking' ),
+				'subject' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Studio closed {closure_dates} — your {class_label_plural_lower} are cancelled', 'gather-grove-booking' ),
+				'heading' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Hi {instructor_name},', 'gather-grove-booking' ),
+				'body' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'The studio is closed {closure_dates}. The {class_label_plural_lower} below are cancelled. Booked clients have been told, and whatever they paid has been returned.', 'gather-grove-booking' ),
+				'cta_label' => __( 'View your schedule', 'gather-grove-booking' ),
+			],
+			'closure_reminder' => [
+				'label' => __( 'Studio Closure — Day-Before Reminder', 'gather-grove-booking' ),
+				'subject' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'No {class_label_singular_lower} tomorrow — studio closed: {closure_title}', 'gather-grove-booking' ),
+				'heading' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Hi {client_name},', 'gather-grove-booking' ),
+				'body' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'A reminder that the studio is closed tomorrow ({closure_title}), so there is no {class_label_singular_lower} for you. Your booking has already been taken care of — there is nothing you need to do.', 'gather-grove-booking' ),
+				'cta_label' => __( 'View your bookings', 'gather-grove-booking' ),
+			],
+			'closure_summary' => [
+				'label' => __( 'Studio Closure — Staff Summary', 'gather-grove-booking' ),
+				'subject' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Closure done: {closure_title} ({closure_dates})', 'gather-grove-booking' ),
+				'heading' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( '{closure_title}', 'gather-grove-booking' ),
+				'body' => __( 'The studio closure has finished running. Everyone affected has been emailed once, and the money below has been returned.', 'gather-grove-booking' ),
+				'cta_label' => __( 'View the closure', 'gather-grove-booking' ),
+			],
+			'closure_reopened' => [
+				'label' => __( 'Closure — Back On (Clients)', 'gather-grove-booking' ),
+				'subject' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Good news: your {class_label_singular_lower} is back on', 'gather-grove-booking' ),
+				'heading' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Hi {client_name},', 'gather-grove-booking' ),
+				'body' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Good news — the {class_label_plural_lower} below were cancelled ({closure_title}), but they are going ahead after all. Here is where you stand for each one.', 'gather-grove-booking' ),
+				'cta_label' => __( 'Book again', 'gather-grove-booking' ),
+			],
+			'closure_reopened_instructor' => [
+				'label' => __( 'Closure — Back On (Instructors)', 'gather-grove-booking' ),
+				'subject' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Good news: your {class_label_singular_lower} is back on', 'gather-grove-booking' ),
+				'heading' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Hi {instructor_name},', 'gather-grove-booking' ),
+				'body' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Good news — the {class_label_plural_lower} below were cancelled ({closure_title}), but they are going ahead after all, so they are back on your schedule. Clients can book again now. If you had asked for a sub, that request was withdrawn — ask again if you still need one.', 'gather-grove-booking' ),
+				'cta_label' => __( 'View your schedule', 'gather-grove-booking' ),
+			],
+			'waitlist_joined' => [
+				'label' => __( 'Waitlist — Joined', 'gather-grove-booking' ),
+				'subject' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'You\'re on the waitlist for {class_name}', 'gather-grove-booking' ),
+				'heading' => __( 'You\'re on the waitlist', 'gather-grove-booking' ),
+				'body' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'This {class_label_singular_lower} is currently full but we have you on the waitlist for {class_name} on {session_date}. We\'ll let you know if a spot opens.', 'gather-grove-booking' ),
+				'extra_info' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'If a seat opens, you\'ll receive an email with a link to claim it. You\'ll have {accept_window_hours} hours to respond before the spot is offered to the next person on the waitlist.', 'gather-grove-booking' ),
+				'cta_label' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Browse Other {class_label_plural}', 'gather-grove-booking' ),
+			],
+			'waitlist_notified' => [
+				'label' => __( 'Waitlist — Spot Available', 'gather-grove-booking' ),
+				'subject' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'A spot opened up — {class_name}', 'gather-grove-booking' ),
+				'heading' => __( 'Good news — a spot opened up!', 'gather-grove-booking' ),
+				'body' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Good news — a spot has opened in {class_name} on {session_date}. Book now before it fills up.', 'gather-grove-booking' ),
+				'signoff' => __( 'This spot cannot be held without completing the booking.', 'gather-grove-booking' ),
+				'cta_label' => __( 'Claim Your Spot', 'gather-grove-booking' ),
+			],
+			'instructor_booking' => [
+				'label' => __( 'Instructor Booking Notification', 'gather-grove-booking' ),
+				'subject' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'New booking: {class_name} on {session_date}', 'gather-grove-booking' ),
+				'heading' => __( 'A new booking just came in', 'gather-grove-booking' ),
+				'body' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'You have a new booking for one of your {class_label_plural_lower}.', 'gather-grove-booking' ),
+				'cta_label' => __( 'View Attendance List', 'gather-grove-booking' ),
+			],
+			'instructor_enrollment' => [
+				'label' => __( 'Instructor Course Enrollment Notification', 'gather-grove-booking' ),
+				'subject' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'New enrollment: {client_name} joined {class_name}', 'gather-grove-booking' ),
+				'heading' => __( 'A new enrollment just came in', 'gather-grove-booking' ),
+				'body' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( '{client_name} has enrolled in {class_name}, and is now on your roster for all {session_count} sessions below.', 'gather-grove-booking' ),
+				'cta_label' => __( 'View Course Roster', 'gather-grove-booking' ),
+			],
+			'substitute_assigned' => [
+				'label' => __( 'Substitute Assigned', 'gather-grove-booking' ),
+				'subject' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'You\'re covering {class_name} on {session_date}', 'gather-grove-booking' ),
+				'heading' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'You\'re covering {class_label_with_article}', 'gather-grove-booking' ),
+				'body' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'You have been assigned to cover {class_label_with_article}.', 'gather-grove-booking' ),
+				'cta_label' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'View {class_label_singular} Roster', 'gather-grove-booking' ),
+			],
+			'substitute_cleared' => [
+				'label' => __( 'Substitute Cleared', 'gather-grove-booking' ),
+				'subject' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'You\'re back on the roster for {class_name}', 'gather-grove-booking' ),
+				'heading' => __( 'You\'re back on the roster', 'gather-grove-booking' ),
+				'body' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'You\'re back on the roster for the following {class_label_singular_lower}.', 'gather-grove-booking' ),
+				'cta_label' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'View {class_label_singular} Roster', 'gather-grove-booking' ),
+			],
+			'invoice' => [
+				'label' => __( 'Invoice', 'gather-grove-booking' ),
+				'subject' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Invoice {invoice_number} from {studio_name}', 'gather-grove-booking' ),
+				'heading' => __( 'You have a new invoice', 'gather-grove-booking' ),
+				'body' => __( 'You have a new invoice. Please review the details below and click the button to complete your payment.', 'gather-grove-booking' ),
+				'signoff' => __( 'Thank you.', 'gather-grove-booking' ),
+				'cta_label' => __( 'Pay Now', 'gather-grove-booking' ),
+			],
+			'email_verification' => [
+				'label' => __( 'Email Verification', 'gather-grove-booking' ),
+				'subject' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Confirm your email — {studio_name}', 'gather-grove-booking' ),
+				'heading' => __( 'One quick step', 'gather-grove-booking' ),
+				'body' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Hi {client_name} — thanks for signing up at {studio_name}. Please confirm your email address by clicking the button below.', 'gather-grove-booking' ),
+				'cta_label' => __( 'Verify Email', 'gather-grove-booking' ),
+			],
+			'household_invite' => [
+				'label' => __( 'Household Invitation', 'gather-grove-booking' ),
+				'subject' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( '{payer_name} invited you to their household', 'gather-grove-booking' ),
+				'heading' => __( 'You\'ve been invited to a household', 'gather-grove-booking' ),
+				'body' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Hi {invited_name} — {payer_name} would like to add you to their household at {studio_name}. To accept, sign in (or create an account) using this email address.', 'gather-grove-booking' ),
+				'cta_label' => __( 'Accept invitation', 'gather-grove-booking' ),
+			],
+			'guest_account_welcome' => [
+				'label' => __( 'Guest Account Welcome', 'gather-grove-booking' ),
+				'subject' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Welcome to {studio_name} — your account is ready', 'gather-grove-booking' ),
+				'heading' => __( 'Your account is ready', 'gather-grove-booking' ),
+				'body' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Hi {client_name} — thanks for signing up with {studio_name}! We\'ve set up a free account for you so you can manage your bookings and packages, see your booking history, and book again with one click next time.', 'gather-grove-booking' ),
+				'cta_label' => __( 'Set Your Password', 'gather-grove-booking' ),
+			],
+			'waiver_reminder' => [
+				'label' => __( 'Waiver Reminder', 'gather-grove-booking' ),
+				'subject' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'We still need your signed waiver for {studio_name}', 'gather-grove-booking' ),
+				'heading' => __( 'A quick signature, please', 'gather-grove-booking' ),
+				'cta_label' => __( 'Review and sign', 'gather-grove-booking' ),
+			],
+			'post_class_followup' => [
+				'label' => __( 'Post-Class Follow-Up', 'gather-grove-booking' ),
+				'subject' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Thanks for joining {class_name}!', 'gather-grove-booking' ),
+				'heading' => __( 'Thanks for coming!', 'gather-grove-booking' ),
+				'body' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Hi {client_name}, thanks for taking {class_name} today. We hope you enjoyed it — see you again soon.', 'gather-grove-booking' ),
+				'cta_label' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Browse upcoming {class_label_plural_lower}', 'gather-grove-booking' ),
+			],
+			'first_class_followup' => [
+				'label' => __( 'First-Class Follow-Up', 'gather-grove-booking' ),
+				'subject' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Welcome to {studio_name} — what comes next', 'gather-grove-booking' ),
+				'heading' => __( 'Welcome to the community!', 'gather-grove-booking' ),
+				'body' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Hi {client_name}, congratulations on completing your first {class_label_singular_lower} with us! Here\'s how to keep the momentum going.', 'gather-grove-booking' ),
+				'cta_label' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'See upcoming {class_label_plural_lower}', 'gather-grove-booking' ),
+			],
+			'inactivity_winback' => [
+				'label' => __( 'Inactivity Win-Back', 'gather-grove-booking' ),
+				'subject' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'We miss you at {studio_name}', 'gather-grove-booking' ),
+				'heading' => __( 'We miss you', 'gather-grove-booking' ),
+				'body' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Hi {client_name}, it\'s been a while — we\'d love to see you back on the mat soon.', 'gather-grove-booking' ),
+				'cta_label' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Find your next {class_label_singular_lower}', 'gather-grove-booking' ),
+			],
+			'package_expiring_soon' => [
+				'label' => __( 'Package Expiring Soon', 'gather-grove-booking' ),
+				'subject' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Your {package_name} expires {expires_date}', 'gather-grove-booking' ),
+				'heading' => __( 'Use it before it expires', 'gather-grove-booking' ),
+				'body' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Hi {client_name}, you still have {sessions_remaining} session(s) left on your {package_name} — and it expires {expires_date}. Book {class_label_with_article} before it\'s gone.', 'gather-grove-booking' ),
+				'cta_label' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Book {class_label_with_article}', 'gather-grove-booking' ),
+			],
+			'membership_renewal_reminder' => [
+				'label' => __( 'Membership Renewal Reminder', 'gather-grove-booking' ),
+				'subject' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Your {package_name} renews {renews_date}', 'gather-grove-booking' ),
+				'heading' => __( 'Heads-up: your membership renews soon', 'gather-grove-booking' ),
+				'body' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Hi {client_name}, just a heads up — your {package_name} will renew on {renews_date}.', 'gather-grove-booking' ),
+				'signoff' => __( 'No action needed if you want to keep going. Reach out if you have any questions.', 'gather-grove-booking' ),
+			],
+			'package_completed' => [
+				'label' => __( 'Package Completed', 'gather-grove-booking' ),
+				'subject' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'You finished your {package_name} — what\'s next?', 'gather-grove-booking' ),
+				'heading' => __( 'You did it!', 'gather-grove-booking' ),
+				'body' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Hi {client_name}, you finished your {package_name}! Ready to keep the practice going?', 'gather-grove-booking' ),
+				'cta_label' => __( 'Renew your package', 'gather-grove-booking' ),
+			],
+			'session_changed' => [
+				'label' => __( 'Session Changed', 'gather-grove-booking' ),
+				'subject' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Update: your {class_name} booking has changed', 'gather-grove-booking' ),
+				'heading' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Your {class_label_singular_lower} has been updated', 'gather-grove-booking' ),
+				'body' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Hi {client_name}, {class_label_with_article} you\'re booked for has been updated. Here\'s what changed.', 'gather-grove-booking' ),
+				'signoff' => __( 'Your spot is still saved. Reach out if the new details do not work for you.', 'gather-grove-booking' ),
+			],
+			'substitute_assigned_client' => [
+				'label' => __( 'Substitute Assigned (Client)', 'gather-grove-booking' ),
+				'subject' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Heads-up: {instructor_name} is covering your {class_name} {class_label_singular_lower}', 'gather-grove-booking' ),
+				'heading' => __( 'A change behind the scenes', 'gather-grove-booking' ),
+				'body' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Hi {client_name}, quick heads-up — {instructor_name} will be covering for {original_instructor_name} in your upcoming {class_name} {class_label_singular_lower}.', 'gather-grove-booking' ),
+				'signoff' => __( 'Your spot is still saved. See you in class.', 'gather-grove-booking' ),
+			],
+			'pre_class_roster' => [
+				'label' => __( 'Pre-Class Roster (Instructor)', 'gather-grove-booking' ),
+				'subject' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Roster for {class_name} on {session_when}', 'gather-grove-booking' ),
+				'heading' => __( 'Your roster for today', 'gather-grove-booking' ),
+				'body' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Hi {instructor_name}, here\'s who\'s signed up for {class_name}.', 'gather-grove-booking' ),
+				'signoff' => __( '★ marks first-time attendees — say hi.', 'gather-grove-booking' ),
+			],
+			'class_full_alert' => [
+				'label' => __( 'Class Full Alert (Admin)', 'gather-grove-booking' ),
+				'heading' => __( 'A class is filling up fast', 'gather-grove-booking' ),
+			],
+			'class_under_enrolled_alert' => [
+				'label' => __( 'Low Sign-ups Alert (Instructor + Admin)', 'gather-grove-booking' ),
+				'subject' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Low sign-ups: {class_name}, {session_date} ({booked} of {threshold} minimum)', 'gather-grove-booking' ),
+				'heading' => __( 'Sign-ups are low', 'gather-grove-booking' ),
+				'body' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( '{class_name} on {session_when} has {booked} signed up so far. It needs at least {threshold} to run.', 'gather-grove-booking' ),
+				'signoff' => __( 'A reminder to past students or a quick share can help. If it stays short, decide together whether to run, reschedule or cancel it.', 'gather-grove-booking' ),
+				'cta_label' => __( 'See who’s signed up', 'gather-grove-booking' ),
+			],
+			'birthday_greeting' => [
+				'label' => __( 'Birthday Greeting', 'gather-grove-booking' ),
+				'subject' => __( 'Happy birthday from all of us!', 'gather-grove-booking' ),
+				'heading' => __( 'Happy birthday!', 'gather-grove-booking' ),
+				'body' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Hi {client_name} — happy birthday from everyone at {studio_name}!', 'gather-grove-booking' ),
+			],
+			'booking_anniversary' => [
+				'label' => __( 'Booking Anniversary', 'gather-grove-booking' ),
+				'subject' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'It\'s been {years} year(s) — thank you for practicing with us', 'gather-grove-booking' ),
+				'heading' => __( 'Cheers to you', 'gather-grove-booking' ),
+				'body' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Hi {client_name} — {years} year(s) ago today you walked in for your first {class_label_singular_lower} at {studio_name}.', 'gather-grove-booking' ),
+			],
+			'comeback_welcome' => [
+				'label' => __( 'Comeback Welcome', 'gather-grove-booking' ),
+				'subject' => __( 'Welcome back!', 'gather-grove-booking' ),
+				'heading' => __( 'Welcome back', 'gather-grove-booking' ),
+				'body' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Hi {client_name} — so glad to see you back after {days_away} days. We\'ve got you on the schedule.', 'gather-grove-booking' ),
+			],
+			'first_class_in_type' => [
+				'label' => __( 'First Class in Type', 'gather-grove-booking' ),
+				'subject' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Excited for your first {type_name} {class_label_singular_lower}!', 'gather-grove-booking' ),
+				'heading' => __( 'Trying something new', 'gather-grove-booking' ),
+				'body' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Hi {client_name} — looking forward to having you in {class_name}. It\'s your first {type_name} {class_label_singular_lower} with us.', 'gather-grove-booking' ),
+			],
+			'milestone_class_count' => [
+				'label' => __( 'Class Count Milestone', 'gather-grove-booking' ),
+				'subject' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( '{milestone} {class_label_plural_lower} — that\'s something to celebrate!', 'gather-grove-booking' ),
+				'heading' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( '{milestone} {class_label_plural_lower} strong', 'gather-grove-booking' ),
+				'body' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Hi {client_name}, you just hit {milestone} attended {class_label_plural_lower} with us. Keep it up!', 'gather-grove-booking' ),
+			],
+			'no_show_followup' => [
+				'label' => __( 'No-Show Follow-Up', 'gather-grove-booking' ),
+				'subject' => __( 'We missed you yesterday', 'gather-grove-booking' ),
+				'heading' => __( 'We missed you', 'gather-grove-booking' ),
+				'body' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Hi {client_name}, we noticed you didn\'t make it to {class_name}. No worries at all — we hope everything is okay.', 'gather-grove-booking' ),
+				'cta_label' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Browse upcoming {class_label_plural_lower}', 'gather-grove-booking' ),
+			],
+			'pre_class_prep' => [
+				'label' => __( 'Pre-Class Prep (Client)', 'gather-grove-booking' ),
+				'subject' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Getting ready for {class_name}', 'gather-grove-booking' ),
+				'heading' => __( 'See you soon!', 'gather-grove-booking' ),
+				'body' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Hi {client_name} — looking forward to seeing you at {class_name}. Just a quick reminder of the details.', 'gather-grove-booking' ),
+			],
+			'review_request' => [
+				'label' => __( 'Review Request', 'gather-grove-booking' ),
+				'subject' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Mind sharing how it\'s going at {studio_name}?', 'gather-grove-booking' ),
+				'heading' => __( 'Got 30 seconds?', 'gather-grove-booking' ),
+				'body' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Hi {client_name} — we\'ve loved having you in class. If you\'ve got a moment, would you share a quick review?', 'gather-grove-booking' ),
+				'signoff' => __( 'Thank you — it really does mean a lot.', 'gather-grove-booking' ),
+				'cta_label' => __( 'Leave a review', 'gather-grove-booking' ),
+			],
+			'waitlist_expiry_reminder' => [
+				'label' => __( 'Waitlist Expiry Reminder', 'gather-grove-booking' ),
+				'subject' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( '{class_name} is approaching — still waiting?', 'gather-grove-booking' ),
+				'heading' => __( 'Still on the waitlist', 'gather-grove-booking' ),
+				'body' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Hi {client_name} — {class_name} on {session_when} is coming up and you\'re still on the waitlist. We\'ll let you know if a spot opens.', 'gather-grove-booking' ),
+				'cta_label' => __( 'Browse other sessions', 'gather-grove-booking' ),
+			],
+			'new_class_announcement' => [
+				'label' => __( 'New Class Announcement', 'gather-grove-booking' ),
+				'subject' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'We just added a new {class_label_singular_lower}: {class_name}', 'gather-grove-booking' ),
+				'heading' => __( 'Something new on the schedule', 'gather-grove-booking' ),
+				'body' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Hi {client_name} — we just added {class_name} to the schedule. Spots are filling up.', 'gather-grove-booking' ),
+				'cta_label' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'See the {class_label_singular_lower}', 'gather-grove-booking' ),
+			],
+			'membership_grace_ending' => [
+				'label' => __( 'Membership Grace Ending Soon', 'gather-grove-booking' ),
+				'subject' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'A quick heads-up about your {package_name} payment', 'gather-grove-booking' ),
+				'heading' => __( 'Still time to sort this out', 'gather-grove-booking' ),
+				'body' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Hi {client_name}, your {package_name} payment still hasn\'t gone through — almost always a bank-side thing. Your booking access continues until {grace_date}; updating your card before then keeps everything seamless.', 'gather-grove-booking' ),
+				'signoff' => __( 'If anything\'s tricky right now, just reach out — we\'ll sort something out together.', 'gather-grove-booking' ),
+				'cta_label' => __( 'Update payment method', 'gather-grove-booking' ),
+			],
+			'membership_grace_expired' => [
+				'label' => __( 'Membership Grace Expired', 'gather-grove-booking' ),
+				'subject' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Your {package_name} booking access is paused', 'gather-grove-booking' ),
+				'heading' => __( 'Let\'s get you back in', 'gather-grove-booking' ),
+				'body' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Hi {client_name}, we couldn\'t collect your {package_name} payment, so your booking access is paused for now. The moment the payment goes through, everything comes straight back — no re-enrolling, nothing lost.', 'gather-grove-booking' ),
+				'signoff' => __( 'If money is the tricky part, talk to us — there\'s always an arrangement to be made.', 'gather-grove-booking' ),
+				'cta_label' => __( 'Update payment method', 'gather-grove-booking' ),
+			],
+			'membership_tuition_ready' => [
+				'label' => __( 'Membership Payment Due Soon', 'gather-grove-booking' ),
+				'subject' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( '{member_name} — {month} membership, {amount_due} due {due_date}', 'gather-grove-booking' ),
+				'heading' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( '{month} is ready to pay', 'gather-grove-booking' ),
+				'body' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Hi {client_name}, {whose} {month} membership is {amount_due}, due on {due_date}. You can pay it now from your account — it only takes a minute, and there will be nothing to do on the day.', 'gather-grove-booking' ),
+				'signoff' => __( 'Paying another way, or already sorted it with us? Just reply and let us know.', 'gather-grove-booking' ),
+				'cta_label' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Pay {month} now', 'gather-grove-booking' ),
+			],
+			'membership_invoice_due_soon' => [
+				'label' => __( 'Membership Payment Reminder', 'gather-grove-booking' ),
+				'subject' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Reminder: {member_name} — {month} membership due {due_date}', 'gather-grove-booking' ),
+				'heading' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Due {due_date}', 'gather-grove-booking' ),
+				'body' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Hi {client_name}, a quick reminder that {whose} {month} membership ({amount_due}) is due on {due_date}. If you pay now from your account, there is nothing more to do.', 'gather-grove-booking' ),
+				'signoff' => __( 'Already paid, or paying another way? Just reply and let us know.', 'gather-grove-booking' ),
+				'cta_label' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Pay {month} now', 'gather-grove-booking' ),
+			],
+			'membership_late_fee_warning' => [
+				'label' => __( 'Late Fee Warning', 'gather-grove-booking' ),
+				'subject' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Pay today to avoid a late fee — {member_name}, {month}', 'gather-grove-booking' ),
+				'heading' => __( 'Pay today to avoid a late fee', 'gather-grove-booking' ),
+				'body' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Hi {client_name}, {whose} {month} membership ({amount_due}) was due on {due_date} and is still unpaid. A {late_fee_amount} late fee will be added on {next_fee_date} — pay before then and it won\'t be.', 'gather-grove-booking' ),
+				'signoff' => __( 'Already paid, or made an arrangement with us? Just reply and let us know.', 'gather-grove-booking' ),
+				'cta_label' => __( 'Pay now', 'gather-grove-booking' ),
+			],
+			'membership_late_fee_applied' => [
+				'label' => __( 'Late Fee Added', 'gather-grove-booking' ),
+				'subject' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'A late fee was added — {member_name}, {month}', 'gather-grove-booking' ),
+				'heading' => __( 'A late fee was added', 'gather-grove-booking' ),
+				'body' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Hi {client_name}, {whose} {month} membership, due on {due_date}, is still unpaid, so a {late_fee_amount} late fee has been added. Late fees so far: {fees_total}.', 'gather-grove-booking' ),
+				'signoff' => __( 'Already paid, or made an arrangement with us? Just reply and let us know.', 'gather-grove-booking' ),
+				'cta_label' => __( 'Pay now', 'gather-grove-booking' ),
+			],
+			'membership_rate_check_in' => [
+				'label' => __( 'Sliding-Scale Rate Check-In', 'gather-grove-booking' ),
+				'subject' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'A gentle check-in about your {package_name} rate', 'gather-grove-booking' ),
+				'heading' => __( 'How does your rate feel these days?', 'gather-grove-booking' ),
+				'body' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'Hi {client_name}, every few months we check in about your {package_name} rate — currently {current_rate}, within a range of {band}. If your situation has shifted either way, you can change it yourself any time. If it still fits, do nothing: your rate simply continues.', 'gather-grove-booking' ),
+				'signoff' => __( 'We\'ll never ask you to explain your number.', 'gather-grove-booking' ),
+				'cta_label' => __( 'Review your rate', 'gather-grove-booking' ),
+			],
+		];
+		// phpcs:enable WordPress.WP.I18n.MissingTranslatorsComment
 	}
 
 	/**
@@ -1261,7 +1683,7 @@ final class EmailSettings {
 			return;
 		}
 
-		$info    = self::TEMPLATE_KEYS[ $template_key ];
+		$info    = self::get_template_keys()[ $template_key ];
 		$options = $this->get_options();
 		$stored  = $options['templates'][ $template_key ] ?? [];
 		$subject = (string) ( $stored['subject'] ?? '' );

@@ -105,8 +105,8 @@ final class PostClassFollowupSender extends AutomationSender {
 				$tz = $meta;
 			}
 			$dt                 = DateTimeHelper::to_local( DateTimeHelper::from_db( (string) $row->start_datetime ), $tz );
-			$this->session_date = $dt->format( (string) SettingsManager::get( 'general.date_format', 'F j, Y' ) );
-			$this->session_time = $dt->format( (string) SettingsManager::get( 'general.time_format', 'g:i a' ) );
+			$this->session_date = DateTimeHelper::wp_format( $dt, (string) SettingsManager::get( 'general.date_format', 'F j, Y' ) );
+			$this->session_time = DateTimeHelper::wp_format( $dt, (string) SettingsManager::get( 'general.time_format', 'g:i a' ) );
 		} catch ( \Throwable ) {
 			// Leave date/time blank — template hides empty rows.
 		}

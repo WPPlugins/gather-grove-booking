@@ -272,10 +272,10 @@ final class InstructorEnrollmentEmail extends EmailNotification {
 
 			$date = (string) $row->start_datetime;
 			try {
-				$date = DateTimeHelper::to_local(
+				$date = DateTimeHelper::i18n_format( DateTimeHelper::to_local(
 					DateTimeHelper::from_db( (string) $row->start_datetime ),
 					$timezone
-				)->format( 'l, F j \a\t g:i A' );
+				), 'l, F j \a\t g:i A' );
 			} catch ( \Throwable $e ) {
 				Logger::error(
 					'InstructorEnrollmentEmail: date conversion failed.',

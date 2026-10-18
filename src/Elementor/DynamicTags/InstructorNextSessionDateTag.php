@@ -99,6 +99,6 @@ final class InstructorNextSessionDateTag extends \Elementor\Core\DynamicTags\Tag
 
 		$format = sanitize_text_field( $this->get_settings( 'date_format' ) ) ?: 'l, F j \a\t g:i A';
 
-		echo esc_html( $dt->format( $format ) );
+		echo esc_html( DateTimeHelper::wp_format( $dt, $format ) );
 	}
 }

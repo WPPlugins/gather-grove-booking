@@ -863,15 +863,24 @@ final class GeneralSettings {
 	 */
 	public function render_date_format_field(): void {
 		$options = $this->get_options();
-		$value   = sanitize_text_field( $options['date_format'] ?? 'F j, Y' );
+		$value   = sanitize_text_field( (string) ( $options['date_format'] ?? '' ) );
+		$wp      = (string) get_option( 'date_format', 'F j, Y' );
 
 		printf(
-			'<input type="text" id="gg_date_format" name="%s" value="%s" class="small-text" />',
+			'<input type="text" id="gg_date_format" name="%s" value="%s" placeholder="%s" class="small-text" />',
 			esc_attr( self::OPTION_NAME . '[date_format]' ),
-			esc_attr( $value )
+			esc_attr( $value ),
+			esc_attr( $wp )
 		);
 
-		echo '<p class="description">' . esc_html__( 'PHP date() format string. Example: F j, Y = January 1, 2026.', 'gather-grove-booking' ) . '</p>';
+		echo '<p class="description">' . esc_html(
+			sprintf(
+				/* translators: 1: WordPress's date format (e.g. "F j, Y"), 2: today's date in that format */
+				__( 'PHP date() format string. Leave blank to use your WordPress date format (%1$s = %2$s).', 'gather-grove-booking' ),
+				$wp,
+				wp_date( $wp )
+			)
+		) . '</p>';
 	}
 
 	/**
@@ -879,15 +888,24 @@ final class GeneralSettings {
 	 */
 	public function render_time_format_field(): void {
 		$options = $this->get_options();
-		$value   = sanitize_text_field( $options['time_format'] ?? 'g:i a' );
+		$value   = sanitize_text_field( (string) ( $options['time_format'] ?? '' ) );
+		$wp      = (string) get_option( 'time_format', 'g:i a' );
 
 		printf(
-			'<input type="text" id="gg_time_format" name="%s" value="%s" class="small-text" />',
+			'<input type="text" id="gg_time_format" name="%s" value="%s" placeholder="%s" class="small-text" />',
 			esc_attr( self::OPTION_NAME . '[time_format]' ),
-			esc_attr( $value )
+			esc_attr( $value ),
+			esc_attr( $wp )
 		);
 
-		echo '<p class="description">' . esc_html__( 'PHP date() format string. Example: g:i a = 9:00 am.', 'gather-grove-booking' ) . '</p>';
+		echo '<p class="description">' . esc_html(
+			sprintf(
+				/* translators: 1: WordPress's time format (e.g. "g:i a"), 2: the current time in that format */
+				__( 'PHP date() format string. Leave blank to use your WordPress time format (%1$s = %2$s).', 'gather-grove-booking' ),
+				$wp,
+				wp_date( $wp )
+			)
+		) . '</p>';
 	}
 
 	/**
@@ -1434,8 +1452,9 @@ final class GeneralSettings {
 			'label_service_singular'    => sanitize_text_field( $input['label_service_singular'] ?? '' ),
 			'label_service_plural'      => sanitize_text_field( $input['label_service_plural'] ?? '' ),
 			'currency'             => in_array( $currency, $allowed_currencies, true ) ? $currency : 'USD',
-			'date_format'          => sanitize_text_field( $input['date_format'] ?? 'F j, Y' ),
-			'time_format'          => sanitize_text_field( $input['time_format'] ?? 'g:i a' ),
+			// Blank = follow WordPress's own format (1.253.0, CS-12).
+			'date_format'          => trim( sanitize_text_field( (string) ( $input['date_format'] ?? '' ) ) ),
+			'time_format'          => trim( sanitize_text_field( (string) ( $input['time_format'] ?? '' ) ) ),
 			'duration_display'     => in_array( (string) ( $input['duration_display'] ?? '' ), DurationFormatter::modes(), true ) ? (string) $input['duration_display'] : DurationFormatter::MODE_AUTO,
 			'my_account_page_url'           => esc_url_raw( $input['my_account_page_url'] ?? '' ),
 			'instructor_dashboard_page_url' => esc_url_raw( $input['instructor_dashboard_page_url'] ?? '' ),

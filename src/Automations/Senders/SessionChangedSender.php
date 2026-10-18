@@ -192,7 +192,7 @@ final class SessionChangedSender extends AutomationSender {
 		}
 		try {
 			$dt = DateTimeHelper::to_local( DateTimeHelper::from_db( $utc ), $tz );
-			return $dt->format( $fmt );
+			return DateTimeHelper::wp_format( $dt, $fmt );
 		} catch ( \Throwable ) {
 			return '';
 		}

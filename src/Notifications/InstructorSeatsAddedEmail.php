@@ -179,10 +179,10 @@ final class InstructorSeatsAddedEmail extends EmailNotification {
 		);
 
 		try {
-			$this->session_date = DateTimeHelper::to_local(
+			$this->session_date = DateTimeHelper::i18n_format( DateTimeHelper::to_local(
 				DateTimeHelper::from_db( (string) $session->start_datetime ),
 				DateTimeHelper::get_site_timezone()
-			)->format( 'l, F j \a\t g:i A' );
+			), 'l, F j \a\t g:i A' );
 		} catch ( \Throwable ) {
 			$this->session_date = (string) $session->start_datetime;
 		}

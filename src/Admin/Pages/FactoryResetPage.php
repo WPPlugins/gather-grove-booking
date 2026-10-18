@@ -100,7 +100,7 @@ final class FactoryResetPage {
 					<tr class="gg-booking-table__total">
 						<td><strong><?php esc_html_e( 'Total revenue logged in transactions', 'gather-grove-booking' ); ?></strong></td>
 						<td class="gg-booking-table__num">
-							<strong>$<?php echo esc_html( (string) ( $inventory['transactions_total'] ?? '0.00' ) ); ?></strong>
+							<strong><?php echo esc_html( \GatherGrove\Booking\Utilities\CurrencyHelper::site( (float) str_replace( ',', '', (string) ( $inventory['transactions_total'] ?? '0.00' ) ) ) ); ?></strong>
 						</td>
 					</tr>
 			<?php

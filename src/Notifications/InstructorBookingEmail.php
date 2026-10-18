@@ -281,7 +281,7 @@ final class InstructorBookingEmail extends EmailNotification {
 				DateTimeHelper::from_db( $session->start_datetime ),
 				$timezone
 			);
-			$this->formatted_date = $dt->format( 'l, F j \a\t g:i A' );
+			$this->formatted_date = DateTimeHelper::i18n_format( $dt, 'l, F j \a\t g:i A' );
 		} catch ( \Throwable ) {
 			$this->formatted_date = $session->start_datetime;
 		}

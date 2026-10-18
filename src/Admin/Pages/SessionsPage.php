@@ -924,7 +924,7 @@ final class SessionsPage {
 		}
 		try {
 			$local = DateTimeHelper::to_local( DateTimeHelper::from_db( $utc_datetime ), $this->timezone );
-			return $local->format( $this->date_format . ' ' . $this->time_format );
+			return DateTimeHelper::wp_format( $local, $this->date_format . ' ' . $this->time_format );
 		} catch ( \Exception $e ) {
 			return $utc_datetime;
 		}

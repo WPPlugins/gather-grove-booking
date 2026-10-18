@@ -109,11 +109,9 @@ final class ClassFullAlertSender extends AutomationSender {
 				}
 			}
 			$dt = DateTimeHelper::to_local( DateTimeHelper::from_db( (string) $session->start_datetime ), $tz );
-			$this->session_when = $dt->format(
-				(string) SettingsManager::get( 'general.date_format', 'F j, Y' )
+			$this->session_when = DateTimeHelper::wp_format( $dt, (string) SettingsManager::get( 'general.date_format', 'F j, Y' )
 				. ' · '
-				. (string) SettingsManager::get( 'general.time_format', 'g:i a' )
-			);
+				. (string) SettingsManager::get( 'general.time_format', 'g:i a' ) );
 		} catch ( \Throwable ) {
 			$this->session_when = '';
 		}

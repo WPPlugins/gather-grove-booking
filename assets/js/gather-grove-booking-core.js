@@ -18,6 +18,18 @@
 ( function () {
 	'use strict';
 
+	// gatherGrove.i18n (Frontend\\Assets::localize_core_config) with an
+	// English fallback; ggCoreH() is the same, HTML-escaped for templates.
+	function ggCoreT( key, fallback ) {
+		var c = window.gatherGrove;
+		return ( c && c.i18n && c.i18n[ key ] ) || fallback;
+	}
+	function ggCoreH( key, fallback ) {
+		return String( ggCoreT( key, fallback ) ).replace( /[&<>"']/g, function ( ch ) {
+			return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ ch ];
+		} );
+	}
+
 	if ( typeof window.gatherGrove === 'undefined' ) {
 		return;
 	}
@@ -194,7 +206,7 @@
 				}
 				if ( data.seats_available <= 0 ) {
 					capacityEl.classList.add( 'gg-booking-schedule-card__capacity--full' );
-					capacityEl.textContent = 'Full';
+					capacityEl.textContent = ggCoreT( 'full', 'Full' );
 				} else {
 					capacityEl.setAttribute( 'data-seats-remaining', String( data.seats_available ) );
 					capacityEl.textContent =
@@ -1308,12 +1320,12 @@
 					return;
 				}
 				box.checked = !! ( res.body && res.body.billed_separately );
-				say( 'Saved.' );
+				say( ggCoreT( 'saved', 'Saved.' ) );
 			} )
 			.catch( function () {
 				box.disabled = false;
 				box.checked = ! asked;
-				say( 'Connection error. Please try again.' );
+				say( ggCoreT( 'connectionError', 'Connection error. Please try again.' ) );
 			} );
 	}
 
@@ -1365,12 +1377,12 @@
 				body     = { name: name, date_of_birth: dob };
 				isInvite = false;
 			} else {
-				setFeedback( 'Enter a name to add a dependent, or an email to invite an adult.', false );
+				setFeedback( ggCoreT( 'householdAddNeedsNameOrEmail', 'Enter a name to add a dependent, or an email to invite an adult.' ), false );
 				return;
 			}
 
 			save.disabled = true;
-			setFeedback( isInvite ? 'Sending invitation…' : 'Adding…', true );
+			setFeedback( isInvite ? ggCoreT( 'sendingInvitation', 'Sending invitation…' ) : ggCoreT( 'adding', 'Adding…' ), true );
 
 			fetch( config.restUrl + endpoint, {
 				method: 'POST',
@@ -1390,7 +1402,7 @@
 						appendPendingInvite( panel, res.body );
 						if ( emailEl ) { emailEl.value = ''; }
 						if ( nameEl ) { nameEl.value = ''; }
-						setFeedback( 'Invitation sent to ' + ( res.body.email || email ) + '.', true );
+						setFeedback( ggCoreT( 'invitationSentTo', 'Invitation sent to %s.' ).replace( '%s', res.body.email || email ), true );
 						form.setAttribute( 'hidden', '' );
 						toggle.setAttribute( 'aria-expanded', 'false' );
 						return;
@@ -1410,7 +1422,7 @@
 				} )
 				.catch( function () {
 					save.disabled = false;
-					setFeedback( 'Connection error. Please try again.', false );
+					setFeedback( ggCoreT( 'connectionError', 'Connection error. Please try again.' ), false );
 				} );
 		} );
 	}
@@ -1443,11 +1455,11 @@
 			'<div class="gg-booking-household__invite-id">' +
 				'<strong class="gg-booking-household__invite-name"></strong>' +
 				( name && name !== email ? '<span class="gg-booking-household__invite-email"></span>' : '' ) +
-				'<span class="gg-badge gg-booking-household__invite-badge">Invited</span>' +
+				'<span class="gg-badge gg-booking-household__invite-badge">' + ggCoreH( 'invited', 'Invited' ) + '</span>' +
 			'</div>' +
 			'<div class="gg-booking-household__invite-actions">' +
-				'<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-household__invite-resend" data-invite-id="' + id + '">Resend</button>' +
-				'<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-household__invite-cancel" data-invite-id="' + id + '">Cancel</button>' +
+				'<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-household__invite-resend" data-invite-id="' + id + '">' + ggCoreH( 'resend', 'Resend' ) + '</button>' +
+				'<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-household__invite-cancel" data-invite-id="' + id + '">' + ggCoreH( 'cancel', 'Cancel' ) + '</button>' +
 				'<span class="gg-booking-household__invite-feedback" role="alert" aria-live="polite"></span>' +
 			'</div>';
 
@@ -1469,7 +1481,7 @@
 		var row = btn.closest( '.gg-booking-household__invite' );
 		if ( ! row ) { return; }
 		var id = parseInt( btn.dataset.inviteId, 10 );
-		if ( ! window.confirm( 'Cancel this invitation?' ) ) { return; }
+		if ( ! window.confirm( ggCoreT( 'cancelInvitationConfirm', 'Cancel this invitation?' ) ) ) { return; }
 
 		btn.disabled = true;
 		fetch( config.restUrl + 'household/invites/' + id + '/cancel', {
@@ -1493,7 +1505,7 @@
 			} )
 			.catch( function () {
 				btn.disabled = false;
-				householdInviteFeedback( row, 'Connection error. Please try again.', false );
+				householdInviteFeedback( row, ggCoreT( 'connectionError', 'Connection error. Please try again.' ), false );
 			} );
 	}
 
@@ -1503,7 +1515,7 @@
 		var id = parseInt( btn.dataset.inviteId, 10 );
 
 		btn.disabled = true;
-		householdInviteFeedback( row, 'Re-sending…', true );
+		householdInviteFeedback( row, ggCoreT( 'resending', 'Re-sending…' ), true );
 		fetch( config.restUrl + 'household/invites/' + id + '/resend', {
 			method: 'POST',
 			credentials: 'same-origin',
@@ -1512,11 +1524,11 @@
 			.then( function ( r ) { return r.json().then( function ( b ) { return { ok: r.ok, body: b }; } ); } )
 			.then( function ( res ) {
 				btn.disabled = false;
-				householdInviteFeedback( row, res.ok ? 'Invitation re-sent.' : ( ( res.body && res.body.message ) || 'Could not re-send.' ), res.ok );
+				householdInviteFeedback( row, res.ok ? ggCoreT( 'invitationResent', 'Invitation re-sent.' ) : ( ( res.body && res.body.message ) || ggCoreT( 'couldNotResend', 'Could not re-send.' ) ), res.ok );
 			} )
 			.catch( function () {
 				btn.disabled = false;
-				householdInviteFeedback( row, 'Connection error. Please try again.', false );
+				householdInviteFeedback( row, ggCoreT( 'connectionError', 'Connection error. Please try again.' ), false );
 			} );
 	}
 
@@ -1536,7 +1548,7 @@
 
 		var name = member.name || '';
 		var renameBtn = isDep
-			? '<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-household__rename" data-member-id="' + parseInt( member.client_id, 10 ) + '">Rename</button>'
+			? '<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-household__rename" data-member-id="' + parseInt( member.client_id, 10 ) + '">' + ggCoreH( 'rename', 'Rename' ) + '</button>'
 			: '';
 
 		// A member added without leaving the page must get the same actions the
@@ -1547,7 +1559,7 @@
 		var dobRaw   = String( member.date_of_birth || '' );
 		var dobValue = /^\d{4}-\d{2}-\d{2}$/.test( dobRaw ) ? dobRaw : '';
 		var dobBtn   = isDep
-			? '<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-household__dob" data-member-id="' + parseInt( member.client_id, 10 ) + '" data-dob="' + dobValue + '">' + ( dobValue ? 'Born ' + dobValue : 'Add date of birth' ) + '</button>'
+			? '<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-household__dob" data-member-id="' + parseInt( member.client_id, 10 ) + '" data-dob="' + dobValue + '">' + ( dobValue ? ggCoreH( 'bornOn', 'Born %s' ).replace( '%s', dobValue ) : ggCoreH( 'addDob', 'Add date of birth' ) ) + '</button>'
 			: '';
 
 		// Co-Parent Flow: same reasoning as the DOB button above — emit the
@@ -1556,23 +1568,23 @@
 		// writes the flag off), so this always starts in the grant state.
 		var managerBtn = isDep
 			? ''
-			: '<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-household__manager" data-member-id="' + parseInt( member.client_id, 10 ) + '" data-member-name="" data-can-manage="0" aria-pressed="false">Let them manage children</button>';
+			: '<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-household__manager" data-member-id="' + parseInt( member.client_id, 10 ) + '" data-member-name="" data-can-manage="0" aria-pressed="false">' + ggCoreH( 'letManageChildren', 'Let them manage children' ) + '</button>';
 
 		card.innerHTML =
 			'<div class="gg-booking-household__member-head">' +
 				'<div class="gg-booking-household__member-id">' +
 					'<strong class="gg-booking-household__member-name"></strong>' +
-					'<span class="gg-badge gg-booking-household__member-type">' + ( isDep ? 'Dependent' : 'Linked account' ) + '</span>' +
+					'<span class="gg-badge gg-booking-household__member-type">' + ( isDep ? ggCoreH( 'dependent', 'Dependent' ) : ggCoreH( 'linkedAccount', 'Linked account' ) ) + '</span>' +
 				'</div>' +
 				'<div class="gg-booking-household__member-actions">' +
 					renameBtn +
 					dobBtn +
 					managerBtn +
-					'<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-household__remove" data-member-id="' + parseInt( member.client_id, 10 ) + '" data-member-name="">Remove</button>' +
+					'<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-household__remove" data-member-id="' + parseInt( member.client_id, 10 ) + '" data-member-name="">' + ggCoreH( 'remove', 'Remove' ) + '</button>' +
 				'</div>' +
 			'</div>' +
 			'<div class="gg-booking-household__member-bookings">' +
-				'<p class="gg-booking-household__member-empty">No upcoming bookings.</p>' +
+				'<p class="gg-booking-household__member-empty">' + ggCoreH( 'noUpcomingBookings', 'No upcoming bookings.' ) + '</p>' +
 			'</div>';
 
 		// Set name + the remove button's data-member-name via textContent/attr so
@@ -1597,7 +1609,7 @@
 		var nameEl   = card.querySelector( '.gg-booking-household__member-name' );
 		var current  = nameEl ? nameEl.textContent : '';
 
-		var next = window.prompt( 'New name for this member:', current );
+		var next = window.prompt( ggCoreT( 'renamePrompt', 'New name for this member:' ), current );
 		if ( next === null ) {
 			return;
 		}
@@ -1630,7 +1642,7 @@
 			} )
 			.catch( function () {
 				btn.disabled = false;
-				window.alert( 'Connection error. Please try again.' );
+				window.alert( ggCoreT( 'connectionError', 'Connection error. Please try again.' ) );
 			} );
 	}
 
@@ -1650,7 +1662,7 @@
 		var memberId = parseInt( btn.dataset.memberId, 10 );
 		var current  = btn.dataset.dob || '';
 
-		var next = window.prompt( 'Date of birth (YYYY-MM-DD). Leave blank to clear:', current );
+		var next = window.prompt( ggCoreT( 'dobPrompt', 'Date of birth (YYYY-MM-DD). Leave blank to clear:' ), current );
 		if ( next === null ) {
 			return;
 		}
@@ -1662,7 +1674,7 @@
 		// Caught here so an obvious typo does not cost a round-trip; the server
 		// validates the same thing and stays authoritative.
 		if ( next !== '' && ! /^\d{4}-\d{2}-\d{2}$/.test( next ) ) {
-			window.alert( 'Please use the format YYYY-MM-DD, for example 2018-04-09.' );
+			window.alert( ggCoreT( 'dobFormat', 'Please use the format YYYY-MM-DD, for example 2018-04-09.' ) );
 			return;
 		}
 
@@ -1684,11 +1696,11 @@
 				// response is the record of what was actually stored.
 				var saved = ( res.body && res.body.date_of_birth ) || '';
 				btn.dataset.dob   = saved;
-				btn.textContent   = saved ? 'Born ' + saved : 'Add date of birth';
+				btn.textContent   = saved ? ggCoreT( 'bornOn', 'Born %s' ).replace( '%s', saved ) : ggCoreT( 'addDob', 'Add date of birth' );
 			} )
 			.catch( function () {
 				btn.disabled = false;
-				window.alert( 'Connection error. Please try again.' );
+				window.alert( ggCoreT( 'connectionError', 'Connection error. Please try again.' ) );
 			} );
 	}
 
@@ -1708,12 +1720,11 @@
 		}
 
 		var memberId = parseInt( btn.dataset.memberId, 10 );
-		var name     = btn.dataset.memberName || 'this person';
+		var name     = btn.dataset.memberName || ggCoreT( 'thisPerson', 'this person' );
 		var granting = btn.dataset.canManage !== '1';
 
 		if ( granting && ! window.confirm(
-			'Let ' + name + ' book, cancel and sign for the children in your household? '
-			+ 'They will not see or change what you pay.'
+			ggCoreT( 'grantManagerConfirm', 'Let %s book, cancel and sign for the children in your household? They will not see or change what you pay.' ).replace( '%s', name )
 		) ) {
 			return;
 		}
@@ -1741,13 +1752,13 @@
 				var now = !! ( res.body && res.body.can_manage );
 				btn.dataset.canManage = now ? '1' : '0';
 				btn.setAttribute( 'aria-pressed', now ? 'true' : 'false' );
-				btn.textContent = now ? 'Remove child access' : 'Let them manage children';
+				btn.textContent = now ? ggCoreT( 'removeChildAccess', 'Remove child access' ) : ggCoreT( 'letManageChildren', 'Let them manage children' );
 
 				var badge = card.querySelector( '.gg-booking-household__member-manager' );
 				if ( now && ! badge ) {
 					badge = document.createElement( 'span' );
 					badge.className = 'gg-badge gg-badge--success gg-booking-household__member-manager';
-					badge.textContent = 'Can manage children';
+					badge.textContent = ggCoreT( 'canManageChildren', 'Can manage children' );
 					var idBlock = card.querySelector( '.gg-booking-household__member-id' );
 					if ( idBlock ) {
 						idBlock.appendChild( badge );
@@ -1758,7 +1769,7 @@
 			} )
 			.catch( function () {
 				btn.disabled = false;
-				window.alert( 'Connection error. Please try again.' );
+				window.alert( ggCoreT( 'connectionError', 'Connection error. Please try again.' ) );
 			} );
 	}
 
@@ -1780,8 +1791,7 @@
 		var granting = btn.dataset.supported !== '1';
 
 		if ( granting && ! window.confirm(
-			'Let the adults in your household book classes and appointments for you? '
-			+ 'You can turn this off again at any time.'
+			ggCoreT( 'supportConfirm', 'Let the adults in your household book classes and appointments for you? You can turn this off again at any time.' )
 		) ) {
 			return;
 		}
@@ -1815,27 +1825,27 @@
 				var now = !! ( res.body && res.body.supported );
 				btn.dataset.supported = now ? '1' : '0';
 				btn.setAttribute( 'aria-pressed', now ? 'true' : 'false' );
-				btn.textContent = now ? 'Stop letting them book for me' : 'Let my household book for me';
+				btn.textContent = now ? ggCoreT( 'supportStop', 'Stop letting them book for me' ) : ggCoreT( 'supportStart', 'Let my household book for me' );
 
 				if ( wrap ) {
 					wrap.dataset.supported = now ? '1' : '0';
 					var state = wrap.querySelector( '.gg-booking-household__support-state' );
 					if ( state ) {
 						state.textContent = now
-							? 'The adults in your household can book classes and appointments for you.'
-							: 'Right now you book for yourself. If you would like the adults in your household to be able to book for you, you can turn that on here — and turn it off again whenever you want.';
+							? ggCoreT( 'supportOn', 'The adults in your household can book classes and appointments for you.' )
+							: ggCoreT( 'supportOff', 'Right now you book for yourself. If you would like the adults in your household to be able to book for you, you can turn that on here — and turn it off again whenever you want.' );
 					}
 				}
 				if ( feedback ) {
-					feedback.textContent = now ? 'Saved.' : 'Turned off.';
+					feedback.textContent = now ? ggCoreT( 'saved', 'Saved.' ) : ggCoreT( 'turnedOff', 'Turned off.' );
 				}
 			} )
 			.catch( function () {
 				btn.disabled = false;
 				if ( feedback ) {
-					feedback.textContent = 'Connection error. Please try again.';
+					feedback.textContent = ggCoreT( 'connectionError', 'Connection error. Please try again.' );
 				} else {
-					window.alert( 'Connection error. Please try again.' );
+					window.alert( ggCoreT( 'connectionError', 'Connection error. Please try again.' ) );
 				}
 			} );
 	}
@@ -1846,9 +1856,9 @@
 			return;
 		}
 		var memberId = parseInt( btn.dataset.memberId, 10 );
-		var name     = btn.dataset.memberName || 'this member';
+		var name     = btn.dataset.memberName || ggCoreT( 'thisMember', 'this member' );
 
-		if ( ! window.confirm( 'Remove ' + name + ' from your household? Their booking history is kept.' ) ) {
+		if ( ! window.confirm( ggCoreT( 'removeMemberConfirm', 'Remove %s from your household? Their booking history is kept.' ).replace( '%s', name ) ) ) {
 			return;
 		}
 
@@ -1869,7 +1879,7 @@
 			} )
 			.catch( function () {
 				btn.disabled = false;
-				window.alert( 'Connection error. Please try again.' );
+				window.alert( ggCoreT( 'connectionError', 'Connection error. Please try again.' ) );
 			} );
 	}
 
@@ -2261,10 +2271,10 @@
 	// -----------------------------------------------------------------------
 
 	var ATTENDANCE_LABELS = {
-		'attended':    'Attended',
-		'no_show':     'No-show',
-		'late_cancel': 'Late cancel',
-		'':            'Not checked in'
+		'attended':    ggCoreT( 'attended', 'Attended' ),
+		'no_show':     ggCoreT( 'noShow', 'No-show' ),
+		'late_cancel': ggCoreT( 'lateCancel', 'Late cancel' ),
+		'':            ggCoreT( 'notCheckedIn', 'Not checked in' )
 	};
 
 	function applyAttendanceStatus( row, status ) {
@@ -2438,7 +2448,7 @@
 						}
 					} )
 					.catch( function () {
-						window.alert( 'The class could not be cancelled.' );
+						window.alert( ggCoreT( 'classCancelFailed', 'The class could not be cancelled.' ) );
 						btn.disabled    = false;
 						btn.textContent = originalLabel;
 					} );
@@ -2522,7 +2532,7 @@
 			.catch( function () {
 				btn.disabled    = false;
 				btn.textContent = original;
-				showFeedback( feedback, 'Network error. Please try again.', 'error' );
+				showFeedback( feedback, ggCoreT( 'networkErrorRetry', 'Network error. Please try again.' ), 'error' );
 			} );
 	}
 
@@ -2567,7 +2577,7 @@
 			.catch( function () {
 				btn.disabled    = false;
 				btn.textContent = original;
-				showFeedback( feedback, 'Network error. Please try again.', 'error' );
+				showFeedback( feedback, ggCoreT( 'networkErrorRetry', 'Network error. Please try again.' ), 'error' );
 			} );
 	}
 
@@ -2653,14 +2663,14 @@
 				};
 
 				if ( ! payload.first_name || ! payload.email ) {
-					showFeedback( feedback, 'First name and email are required.', 'error' );
+					showFeedback( feedback, ggCoreT( 'nameEmailRequired', 'First name and email are required.' ), 'error' );
 					return;
 				}
 
 				// If the override checkbox is present but unchecked, require
 				// an explicit confirmation before submitting.
 				if ( overrideEl && ! overrideEl.checked ) {
-					showFeedback( feedback, 'Session is full. Check the override box to proceed.', 'error' );
+					showFeedback( feedback, ggCoreT( 'sessionFullOverride', 'Session is full. Check the override box to proceed.' ), 'error' );
 					return;
 				}
 
@@ -2690,11 +2700,11 @@
 						resetWalkInForm( walkin );
 					} )
 					.catch( function () {
-						showFeedback( feedback, 'Request failed. Please try again.', 'error' );
+						showFeedback( feedback, ggCoreT( 'requestFailed', 'Request failed. Please try again.' ), 'error' );
 					} )
 					.then( function () {
 						submit.disabled = false;
-						submit.textContent = 'Add to Class';
+						submit.textContent = ggCoreT( 'addToClass', 'Add to Class' );
 					} );
 			} );
 		} );
@@ -2775,7 +2785,7 @@
 						}
 					} )
 					.catch( function () {
-						showFeedback( feedback, 'Request failed. Please try again.', 'error' );
+						showFeedback( feedback, ggCoreT( 'requestFailed', 'Request failed. Please try again.' ), 'error' );
 					} )
 					.then( function () {
 						send.disabled    = false;
@@ -3521,7 +3531,7 @@
 				window.GGModal.open( {
 					width:   'narrow',
 					content: '<p class="gg-modal__error">'
-						+ 'Sorry — the booking form could not load. Please try again.'
+						+ String( ( window.gatherGrove && window.gatherGrove.i18n && window.gatherGrove.i18n.bookingFormLoadError ) || 'Sorry — the booking form could not load. Please try again.' ).replace( /[&<>]/g, function ( ch ) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;' }[ ch ]; } )
 						+ '</p>'
 				} );
 			} );

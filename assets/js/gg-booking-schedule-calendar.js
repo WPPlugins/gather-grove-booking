@@ -97,6 +97,11 @@
 		const calendar = new FullCalendar.Calendar( el, {
 			initialView: pickInitialView( config ),
 			timeZone: config.timezone,
+			// Site language + week start from WordPress (1.253.0). The locale
+			// bundle (fullcalendar-locales) is loaded only for non-English
+			// sites; FullCalendar falls back to English when it is absent.
+			locale: config.locale || 'en',
+			firstDay: ( typeof config.firstDay === 'number' ) ? config.firstDay : 0,
 			// Space-separated (NOT comma) so FullCalendar renders each button
 			// standalone instead of welding prev/next + the view switcher into
 			// .fc-button-group segments (shared borders / touching). Standalone

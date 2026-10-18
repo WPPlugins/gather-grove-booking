@@ -1,0 +1,3569 @@
+<?php
+/**
+ * ClientDashboardRenderer — the Elementor-free body of ClientDashboardWidget (works without
+ * Elementor, 1.252.0).
+ *
+ * Moved verbatim out of ClientDashboardWidget::render() and its helpers. It renders from
+ * a plain settings array, so three callers share ONE body: the Elementor widget
+ * (passing get_settings_for_display()), the shortcode (passing its attributes
+ * over {@see self::defaults()}), and the REST fragment endpoints.
+ *
+ * Original widget notes:
+ * Elementor widget — logged-in client dashboard.
+ *
+ * Shows the current user's upcoming bookings, past bookings, and active
+ * packages. Cancel actions go through the REST API; this widget never
+ * mutates state itself.
+ */
+
+declare( strict_types=1 );
+
+namespace GatherGrove\Booking\Render;
+
+defined( 'ABSPATH' ) || exit;
+
+use GatherGrove\Core\REST\Nonce;
+use GatherGrove\Booking\Services\BirthdayMonth;
+use GatherGrove\Booking\Models\DbTables;
+use GatherGrove\Booking\Admin\Settings\SettingsManager;
+use GatherGrove\Booking\Services\BillingOptions;
+use GatherGrove\Booking\Services\ClientService;
+use GatherGrove\Booking\Services\DueDay;
+use GatherGrove\Booking\Services\LateFees;
+use GatherGrove\Booking\Services\PackageService;
+use GatherGrove\Booking\Services\PayAhead;
+use GatherGrove\Booking\Services\PaymentMethods;
+use GatherGrove\Booking\Services\SlidingScale;
+use GatherGrove\Booking\Services\WaiverComplianceService;
+use GatherGrove\Booking\Services\WaiverService;
+use GatherGrove\Booking\Models\WaiverSignature;
+use GatherGrove\Booking\Services\BalanceService;
+use GatherGrove\Booking\Utilities\CurrencyHelper;
+use GatherGrove\Booking\Utilities\DateTimeHelper;
+use GatherGrove\Booking\Utilities\LabelHelper;
+use GatherGrove\Booking\Utilities\PackStack;
+
+final class ClientDashboardRenderer {
+
+	use WidgetRendering;
+
+	/**
+	 * The settings a shortcode renders with when an attribute is left out —
+	 * the widget's own control defaults.
+	 *
+	 * @return array<string, mixed>
+	 */
+	public static function defaults(): array {
+		return Defaults\ClientDashboardDefaults::get();
+	}
+
+	/**
+	 * Per-render memo of which waivers concern which household member.
+	 *
+	 * @var array<int, int[]>
+	 */
+	private array $relevant_waivers_cache = [];
+
+	/**
+	 * Render the logout button when enabled. Uses `wp_logout_url()` so
+	 * WordPress handles the logout nonce automatically.
+	 *
+	 * @param array<string, mixed> $settings Widget settings.
+	 */
+	/**
+	 * Renders the "Instructor Portal" switch-view link — only for members who
+	 * are also linked to a ggrove_instructor profile. Hidden for regular members and
+	 * when no Instructor Dashboard page is configured. In editor mode it always
+	 * shows a sample (href="#") so studios can style it.
+	 *
+	 * @param int $user_id Current WP user ID (0/ignored in editor mode).
+	 */
+	private function render_instructor_switch_link( array $settings, int $user_id, bool $editor = false ): void {
+		if ( 'yes' !== ( $settings['show_instructor_link'] ?? 'yes' ) ) {
+			return;
+		}
+
+		if ( $editor ) {
+			$url = '#';
+		} else {
+			$url = (string) SettingsManager::get( 'general.instructor_dashboard_page_url', '' );
+			if ( '' === $url ) {
+				return;
+			}
+			// Gate: only show to members who are also a linked instructor.
+			$instructor = get_posts( [
+				'post_type'   => 'ggrove_instructor',
+				'post_status' => 'publish',
+				'meta_key'    => 'gg_instructor_user_id',
+				'meta_value'  => $user_id,
+				'numberposts' => 1,
+				'fields'      => 'ids',
+			] );
+			if ( empty( $instructor ) ) {
+				return;
+			}
+		}
+
+		$text = (string) ( $settings['instructor_link_text'] ?? '' );
+		if ( '' === $text ) {
+			$text = __( 'Instructor Portal', 'gather-grove-booking' );
+		}
+
+		printf(
+			'<div class="gg-booking-dashboard-switch"><a class="gg-booking-dashboard-switch__link" href="%1$s">%2$s <span aria-hidden="true">&rarr;</span></a></div>',
+			esc_url( $url ),
+			esc_html( $text )
+		);
+	}
+
+	private function render_logout_button( array $settings ): void {
+		if ( 'yes' !== ( $settings['show_logout'] ?? '' ) ) {
+			return;
+		}
+
+		$label      = (string) ( $settings['logout_button_text'] ?? __( 'Log out', 'gather-grove-booking' ) );
+		$redirect   = (string) ( $settings['logout_redirect_url']['url'] ?? '' );
+		$redirect   = '' !== $redirect ? $redirect : home_url();
+		$logout_url = wp_logout_url( $redirect );
+
+		echo '<div class="gg-booking-dashboard__logout">';
+		echo '<a class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm" href="' . esc_url( $logout_url ) . '">'
+			. esc_html( $label )
+			. '</a>';
+		echo '</div>';
+	}
+
+	/**
+	 * Built-in dashboard tab labels, keyed by the `tab_label_{key}` control.
+	 * "My Bookings" etc. stay generic nouns (a booking is a booking whatever
+	 * a studio calls its classes), so they are editable per widget rather
+	 * than derived from the Custom Labels.
+	 *
+	 * @return array<string, string>
+	 */
+	public static function tab_label_defaults(): array {
+		return [
+			'bookings'      => __( 'My Bookings', 'gather-grove-booking' ),
+			'profile'       => __( 'My Profile', 'gather-grove-booking' ),
+			'household'     => __( 'Household', 'gather-grove-booking' ),
+			'notifications' => __( 'Notification preferences', 'gather-grove-booking' ),
+			'gift_card'     => __( 'Gift Card', 'gather-grove-booking' ),
+			'waivers'       => __( 'Waivers', 'gather-grove-booking' ),
+			'documents'     => __( 'Documents', 'gather-grove-booking' ),
+		];
+	}
+
+	/**
+	 * The label for one dashboard tab: the widget's `tab_label_{key}` setting
+	 * when the studio typed one, else $fallback (a sibling tab's own label),
+	 * else the built-in default.
+	 *
+	 * @param array<string, mixed> $settings Widget settings.
+	 */
+	public static function tab_label( array $settings, string $key, string $fallback = '' ): string {
+		$custom = trim( (string) ( $settings[ 'tab_label_' . $key ] ?? '' ) );
+		if ( '' !== $custom ) {
+			return $custom;
+		}
+		if ( '' !== $fallback ) {
+			return $fallback;
+		}
+		return self::tab_label_defaults()[ $key ] ?? '';
+	}
+
+	/**
+	 * Collect sibling-registered portal tabs (ADR 0005 / courses-spec §6.1.1).
+	 *
+	 * Any plugin (Courses' Library, Communities, Pulse, …) appends a tab by
+	 * filtering `gather_grove/booking/client_dashboard_tabs`. Each entry is the
+	 * frozen shape `[ id, label, order, render ]`. Booking validates defensively,
+	 * sorts by `order`, and renders — passing nothing member-specific in, since
+	 * the `render` callback resolves its own identity (ADR 0004 MemberContext).
+	 *
+	 * @return array<int, array{id:string,label:string,order:int,render:callable}>
+	 */
+	private function get_external_tabs(): array {
+		$raw = apply_filters( 'gather_grove/booking/client_dashboard_tabs', [] );
+		if ( ! is_array( $raw ) ) {
+			return [];
+		}
+
+		$tabs = [];
+		foreach ( $raw as $entry ) {
+			if ( ! is_array( $entry ) ) {
+				continue;
+			}
+			$id     = isset( $entry['id'] ) ? sanitize_key( (string) $entry['id'] ) : '';
+			$label  = isset( $entry['label'] ) ? (string) $entry['label'] : '';
+			$render = $entry['render'] ?? null;
+			// Reserve Booking's own panel slugs so a sibling can't shadow them.
+			if ( '' === $id || '' === $label || ! is_callable( $render )
+				|| in_array( $id, [ 'bookings', 'profile', 'notifications', 'waivers', 'documents' ], true ) ) {
+				continue;
+			}
+			$tabs[] = [
+				'id'     => $id,
+				'label'  => $label,
+				'order'  => isset( $entry['order'] ) ? (int) $entry['order'] : 50,
+				'render' => $render,
+			];
+		}
+
+		usort( $tabs, static fn( array $a, array $b ): int => $a['order'] <=> $b['order'] );
+
+		return $tabs;
+	}
+
+	/**
+	 * Renders the profile tab panel.
+	 */
+	private function render_profile_panel( int $user_id, int $client_id = 0, bool $with_household = false, bool $with_notifications = false, bool $with_documents = true ): void {
+		global $wpdb;
+
+		$client = $wpdb->get_row(
+			$wpdb->prepare(
+				"SELECT * FROM %i WHERE user_id = %d",
+				DbTables::clients(),
+				$user_id
+			)
+		);
+
+		$user      = wp_get_current_user();
+		$photo_url = '';
+		if ( $client && ! empty( $client->photo_id ) ) {
+			$photo_url = wp_get_attachment_image_url( (int) $client->photo_id, 'thumbnail' ) ?: '';
+		}
+
+		$this->panel_open( 'gg-booking-panel-profile', false, '' );
+		echo '<div class="gg-booking-profile-form">';
+
+		// Photo.
+		echo '<div class="gg-booking-profile-photo">';
+		echo '<div class="gg-booking-profile-photo__preview" id="gg-booking-profile-photo-preview">';
+		if ( $photo_url ) {
+			echo '<img src="' . esc_url( $photo_url ) . '" alt="">';
+		} else {
+			echo '<div class="gg-booking-profile-photo__placeholder"><span class="eicon-person"></span></div>';
+		}
+		echo '</div>';
+		echo '<div class="gg-booking-profile-photo__actions">';
+		echo '<label class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm" for="gg-booking-photo-input">'
+			. esc_html__( 'Upload Photo', 'gather-grove-booking' )
+			. '</label>';
+		echo '<input type="file" id="gg-booking-photo-input" accept="image/jpeg,image/png,image/webp" style="display:none;">';
+		echo '<p class="gg-booking-profile-photo__hint">'
+			. esc_html__( 'JPG, PNG or WebP. Max 5MB.', 'gather-grove-booking' )
+			. '</p>';
+		echo '</div>';
+		echo '</div>';
+
+		// Personal info.
+		echo '<div class="gg-booking-profile-section">';
+		echo '<h4>' . esc_html__( 'Personal Information', 'gather-grove-booking' ) . '</h4>';
+
+		$fields = [
+			[
+				'id'    => 'gg-booking-profile-first-name',
+				'name'  => 'first_name',
+				'label' => __( 'First Name', 'gather-grove-booking' ),
+				'type'  => 'text',
+				'value' => $user->first_name,
+			],
+			[
+				'id'    => 'gg-booking-profile-last-name',
+				'name'  => 'last_name',
+				'label' => __( 'Last Name', 'gather-grove-booking' ),
+				'type'  => 'text',
+				'value' => $user->last_name,
+			],
+			[
+				'id'       => 'gg-booking-profile-email',
+				'name'     => 'email',
+				'label'    => __( 'Email', 'gather-grove-booking' ),
+				'type'     => 'email',
+				'value'    => $user->user_email,
+				'required' => true,
+				'readonly' => true,
+				'hint'     => sprintf( /* translators: %s: the studio with its determiner (e.g. "your studio"), or its name alone when the studio is a name (e.g. "Alana") */ __( 'Contact %s to change your email address.', 'gather-grove-booking' ), \GatherGrove\Booking\Utilities\LabelHelper::studio_ref( 'your' ) ),
+			],
+			[
+				'id'    => 'gg-booking-profile-phone',
+				'name'  => 'phone',
+				'label' => __( 'Phone', 'gather-grove-booking' ),
+				'type'  => 'tel',
+				'value' => $client->phone ?? '',
+			],
+		];
+
+		// Birthday: a full date, or — when the studio greets by birthday
+		// month (1.178.0, docs/birthday-month-spec.md) — just the month,
+		// rendered as a select after the loop.
+		$birthday_by_month = BirthdayMonth::is_month_mode();
+		if ( ! $birthday_by_month ) {
+			$fields[] = [
+				'id'    => 'gg-booking-profile-birthday',
+				'name'  => 'birthday',
+				'label' => __( 'Birthday', 'gather-grove-booking' ),
+				'type'  => 'date',
+				'value' => $client->birthday ?? '',
+			];
+		}
+
+		foreach ( $fields as $field ) {
+			echo '<div class="gg-booking-form-row">';
+			echo '<label for="' . esc_attr( $field['id'] ) . '">' . esc_html( $field['label'] );
+			if ( ! empty( $field['required'] ) ) {
+				echo ' <span style="color:var(--gg-color-error)">*</span>';
+			}
+			echo '</label>';
+			echo '<input type="' . esc_attr( $field['type'] ) . '"'
+				. ' id="' . esc_attr( $field['id'] ) . '"'
+				. ' name="' . esc_attr( $field['name'] ) . '"'
+				. ' class="gg-booking-input"'
+				. ' value="' . esc_attr( (string) $field['value'] ) . '"'
+				. ( ! empty( $field['readonly'] ) ? ' readonly style="opacity:0.6;background:var(--gg-surface);"' : '' ) . '>';
+			if ( ! empty( $field['hint'] ) ) {
+				echo '<p class="gg-booking-field-hint">' . esc_html( $field['hint'] ) . '</p>';
+			}
+			echo '</div>';
+		}
+
+		if ( $birthday_by_month ) {
+			$this->render_profile_birth_month( $client );
+		}
+
+		// Bio.
+		echo '<div class="gg-booking-form-row">';
+		echo '<label for="gg-booking-profile-bio">' . esc_html__( 'About Me', 'gather-grove-booking' ) . '</label>';
+		echo '<textarea id="gg-booking-profile-bio" name="bio" class="gg-booking-input" rows="3">'
+			. esc_textarea( (string) ( $client->bio ?? '' ) )
+			. '</textarea>';
+		echo '</div>';
+		echo '</div>';
+
+		// Emergency contact.
+		echo '<div class="gg-booking-profile-section">';
+		echo '<h4>' . esc_html__( 'Emergency Contact', 'gather-grove-booking' ) . '</h4>';
+		$emergency_fields = [
+			[
+				'id'    => 'gg-booking-profile-emergency-name',
+				'name'  => 'emergency_contact_name',
+				'label' => __( 'Contact Name', 'gather-grove-booking' ),
+				'type'  => 'text',
+				'value' => $client->emergency_contact_name ?? '',
+			],
+			[
+				'id'    => 'gg-booking-profile-emergency-phone',
+				'name'  => 'emergency_contact_phone',
+				'label' => __( 'Contact Phone', 'gather-grove-booking' ),
+				'type'  => 'tel',
+				'value' => $client->emergency_contact_phone ?? '',
+			],
+		];
+		foreach ( $emergency_fields as $field ) {
+			echo '<div class="gg-booking-form-row">';
+			echo '<label for="' . esc_attr( $field['id'] ) . '">' . esc_html( $field['label'] ) . '</label>';
+			echo '<input type="' . esc_attr( $field['type'] ) . '"'
+				. ' id="' . esc_attr( $field['id'] ) . '"'
+				. ' name="' . esc_attr( $field['name'] ) . '"'
+				. ' class="gg-booking-input"'
+				. ' value="' . esc_attr( (string) $field['value'] ) . '">';
+			echo '</div>';
+		}
+		echo '</div>';
+
+		// Save button.
+		echo '<div class="gg-booking-profile-actions">';
+		echo '<button type="button" id="gg-booking-save-profile" class="gg-booking-btn gg-booking-btn--primary">'
+			. esc_html__( 'Save Profile', 'gather-grove-booking' )
+			. '</button>';
+		echo '<span id="gg-booking-profile-feedback" style="margin-left:12px;font-size:14px;display:none;"></span>';
+		echo '</div>';
+
+		echo '</div>'; // gg-booking-profile-form
+
+		// Household and notification preferences used to be tabs of their own.
+		// They are both answers to "settings about me", which is what this panel
+		// already is — so they fold in here rather than costing two more tabs in
+		// a bar that had eleven across three plugins.
+		if ( $with_household ) {
+			$this->render_household_panel( $client_id, true );
+		}
+
+		if ( $with_notifications ) {
+			$this->render_notifications_panel( $user_id, true );
+		}
+
+		// Documents the studio has filed to this household. Folds in here for
+		// the same reason as the two above — it answers "about me" — and stays
+		// silent entirely when there is nothing filed.
+		//
+		// ⚠ Unless it has been promoted to its own tab, in which case it must
+		// NOT also fold in here. Two copies of one list is worse than either
+		// placement: the member cannot tell whether they are the same thing,
+		// and the tab looks like a duplicate rather than a destination.
+		if ( $with_documents ) {
+			$this->render_documents_panel( $client_id, true );
+		}
+
+		echo '</div>'; // gg-booking-panel-profile
+	}
+
+	/**
+	 * Opens a dashboard surface either as a tab panel or as a closed fold.
+	 *
+	 * Consolidating tabs means the same markup has to work in two places, and
+	 * the panels below are long enough that duplicating them would guarantee
+	 * drift. `<details>` is deliberate over JS: it works before scripts load
+	 * and is keyboard- and screen-reader-native.
+	 *
+	 * The element keeps its `gg-booking-panel-*` id in both modes so anything
+	 * addressing it by id — the dashboard JS, a deep link — still finds it.
+	 */
+	/**
+	 * Renders the member-facing Documents fold.
+	 *
+	 * Documents were an admin-only surface until 1.88.0 — a studio could file
+	 * something to a member's record, and the member had no way to see it.
+	 * That made the whole feature half a loop: useful for staff record-keeping,
+	 * useless for anything the member is actually meant to read.
+	 *
+	 * Scoped to the HOUSEHOLD, not the viewer. On a family site the document
+	 * hangs off the dependent (a client row with `user_id` NULL by design)
+	 * while the guardian is the one signed in, so a viewer-only scope would
+	 * show the payer an empty list of their own children's paperwork — the
+	 * blind spot rules 1.75.2 / 1.77.0 / 1.79.0 / 1.83.0 each fixed one
+	 * surface at a time. Rows belonging to someone else in the household are
+	 * NAMED via the shared member badge.
+	 *
+	 * Renders NOTHING when the household has no documents: most studios never
+	 * upload one, and an always-present empty fold would be clutter on every
+	 * member's profile on every site.
+	 */
+	private function render_documents_panel( int $client_id, bool $as_fold ): void {
+		global $wpdb;
+
+		$scope = $this->household_scope( $client_id );
+		$rows  = $wpdb->get_results(
+			$wpdb->prepare(
+				'SELECT d.id, d.label, d.original_name, d.file_size, d.uploaded_at,
+					mc.name AS member_name, mc.id AS member_client_id
+				FROM %i d
+				INNER JOIN %i mc ON mc.id = d.client_id
+				WHERE FIND_IN_SET( d.client_id, %s )
+				ORDER BY d.uploaded_at DESC
+				LIMIT %d',
+				DbTables::client_documents(),
+				DbTables::clients(),
+				$scope,
+				$this->household_row_ceiling( $client_id )
+			)
+		);
+
+		if ( empty( $rows ) ) {
+			return;
+		}
+
+		$date_format = (string) get_option( 'date_format', 'F j, Y' );
+		$site_tz     = DateTimeHelper::get_site_timezone();
+
+		$this->panel_open( 'gg-booking-panel-documents', $as_fold, __( 'Documents', 'gather-grove-booking' ) );
+		echo '<ul class="gg-booking-dashboard__docs">';
+
+		foreach ( $rows as $row ) {
+			$doc_id = (int) $row->id;
+			$title  = (string) $row->label;
+			if ( '' === trim( $title ) ) {
+				$title = (string) $row->original_name;
+			}
+
+			$url = wp_nonce_url(
+				add_query_arg( 'gg_download_doc', $doc_id, home_url( '/' ) ),
+				'gather_grove_download_doc_' . $doc_id,
+				'nonce'
+			);
+
+			$meta = size_format( (int) $row->file_size );
+			try {
+				$local = DateTimeHelper::to_local( DateTimeHelper::from_db( (string) $row->uploaded_at ), $site_tz );
+				$meta .= ' · ' . DateTimeHelper::wp_format( $local, $date_format );
+			} catch ( \Throwable $e ) {
+				// A document with an unreadable timestamp still downloads fine;
+				// drop the date rather than the row.
+				$meta = (string) $meta;
+			}
+
+			echo '<li class="gg-booking-dashboard__doc">';
+			echo '<a class="gg-booking-dashboard__doc-link" href="' . esc_url( $url ) . '">'
+				. esc_html( $title )
+				. '</a>';
+			$this->render_member_badge( $row, $client_id );
+			echo '<span class="gg-booking-dashboard__doc-meta">' . esc_html( (string) $meta ) . '</span>';
+			echo '</li>';
+		}
+
+		echo '</ul>';
+		$this->panel_close( $as_fold );
+	}
+
+	private function panel_open( string $id, bool $as_fold, string $fold_label, string $extra_class = '' ): void {
+		if ( $as_fold ) {
+			echo '<details class="gg-booking-dashboard__fold ' . esc_attr( $extra_class ) . '" id="' . esc_attr( $id ) . '">';
+			echo '<summary class="gg-booking-dashboard__fold-summary">' . esc_html( $fold_label ) . '</summary>';
+			echo '<div class="gg-booking-dashboard__fold-body">';
+			return;
+		}
+
+		echo '<div class="gg-booking-dashboard__panel gg-booking-dashboard__panel--hidden ' . esc_attr( $extra_class ) . '" id="' . esc_attr( $id ) . '">';
+	}
+
+	private function panel_close( bool $as_fold ): void {
+		echo $as_fold ? '</div></details>' : '</div>';
+	}
+
+	/**
+	 * Renders the Notifications preferences panel (rule 188): one grid —
+	 * rows are the categories (ClientChannels::categories()), columns the
+	 * channels (Email, In your account) — and under each row a drill-down
+	 * of its messages. Essential emails show greyed "Always emailed" with
+	 * the reason; cells the studio locked show greyed with the studio's
+	 * answer. News & offers by email IS the marketing opt-in (both facts,
+	 * rule 180). The JS (gg-booking-notification-channels.js) posts the grid
+	 * to /profile/notification-prefs; the REST endpoint validates the
+	 * standard X-WP-Nonce header (rule 13).
+	 */
+	private function render_notifications_panel( int $user_id, bool $as_fold = false ): void {
+		$client_id = \GatherGrove\Booking\Services\ClientChannels::client_id_for_user( $user_id );
+		$view      = \GatherGrove\Booking\Services\ClientChannels::view( $client_id );
+		$channels  = $view['channels'];
+
+		if ( wp_script_is( 'gather-grove-notification-channels', 'registered' ) ) {
+			wp_enqueue_script( 'gather-grove-notification-channels' );
+		}
+
+		$this->panel_open( 'gg-booking-panel-notifications', $as_fold, __( 'Notification preferences', 'gather-grove-booking' ) );
+		printf(
+			'<div class="gg-booking-notifications-form gg-notif-channels" data-rest-url="%1$s" data-rest-nonce="%2$s" data-saved="%3$s" data-error="%4$s">',
+			esc_attr( esc_url_raw( rest_url( 'gather-grove/v1/profile/notification-prefs' ) ) ),
+			esc_attr( Nonce::for_output() ),
+			esc_attr__( 'Preferences saved.', 'gather-grove-booking' ),
+			esc_attr__( 'Could not save your preferences. Please try again.', 'gather-grove-booking' )
+		);
+
+		echo '<h3 class="gg-notif-channels__title">' . esc_html__( 'Notification preferences', 'gather-grove-booking' ) . '</h3>';
+		echo '<p class="gg-notif-channels__intro">'
+			. esc_html__( 'Choose how we reach you about each kind of message: by email, in your account (your Inbox here), or both. A few emails always go out, so you never miss a receipt or a sign-in link.', 'gather-grove-booking' )
+			. '</p>';
+
+		echo '<div class="gg-notif-channels__grid" role="table" aria-label="' . esc_attr__( 'Notification preferences', 'gather-grove-booking' ) . '">';
+		echo '<div class="gg-notif-channels__head" role="row">';
+		echo '<span class="gg-notif-channels__what" role="columnheader">' . esc_html__( 'Messages about', 'gather-grove-booking' ) . '</span>';
+		foreach ( $channels as $channel => $label ) {
+			echo '<span class="gg-notif-channels__col" role="columnheader" data-channel="' . esc_attr( $channel ) . '">' . esc_html( $label ) . '</span>';
+		}
+		echo '</div>';
+
+		foreach ( $view['categories'] as $row ) {
+			$category = (string) $row['key'];
+			$list_id  = 'gg-notif-msgs-' . $category;
+
+			echo '<div class="gg-notif-channels__row" role="row" data-category="' . esc_attr( $category ) . '">';
+			echo '<div class="gg-notif-channels__what" role="rowheader">';
+			echo '<span class="gg-notif-channels__label">' . esc_html( (string) $row['label'] ) . '</span>';
+			echo '<span class="gg-notif-channels__desc">' . esc_html( (string) $row['description'] ) . '</span>';
+			if ( [] !== $row['messages'] ) {
+				printf(
+					'<button type="button" class="gg-notif-channels__more" aria-expanded="false" aria-controls="%1$s">%2$s</button>',
+					esc_attr( $list_id ),
+					esc_html__( 'Choose message by message', 'gather-grove-booking' )
+				);
+			}
+			echo '</div>';
+
+			foreach ( $channels as $channel => $channel_label ) {
+				$cell = $row['cells'][ $channel ];
+				echo '<div class="gg-notif-channels__col" role="cell" data-channel="' . esc_attr( $channel ) . '">';
+				printf(
+					'<label class="gg-notif-channels__switch"><input type="checkbox" class="gg-notif-channels__cat" data-category="%1$s" data-channel="%2$s" data-initial="%3$s"%4$s%5$s /><span class="gg-notif-channels__sr">%6$s</span></label>',
+					esc_attr( $category ),
+					esc_attr( $channel ),
+					$cell['on'] ? '1' : '0',
+					checked( $cell['on'], true, false ),
+					disabled( $cell['locked'], true, false ),
+					/* translators: 1: channel (Email / In your account), 2: category name */
+					esc_html( sprintf( __( '%1$s: %2$s', 'gather-grove-booking' ), $channel_label, (string) $row['label'] ) )
+				);
+				if ( '' !== $cell['note'] ) {
+					echo '<span class="gg-notif-channels__note">' . esc_html( $cell['note'] ) . '</span>';
+				}
+				echo '</div>';
+			}
+			echo '</div>';
+
+			if ( [] === $row['messages'] ) {
+				continue;
+			}
+			echo '<div class="gg-notif-channels__messages" id="' . esc_attr( $list_id ) . '" role="rowgroup" hidden>';
+			foreach ( $row['messages'] as $message ) {
+				echo '<div class="gg-notif-channels__message" role="row" data-message="' . esc_attr( (string) $message['id'] ) . '">';
+				echo '<div class="gg-notif-channels__what" role="rowheader"><span class="gg-notif-channels__msg-label">' . esc_html( (string) $message['label'] ) . '</span>';
+				if ( '' !== (string) $message['essential'] ) {
+					echo '<span class="gg-notif-channels__always">' . esc_html( (string) $message['essential'] ) . '</span>';
+				}
+				echo '</div>';
+				foreach ( $channels as $channel => $channel_label ) {
+					$cell = $message['cells'][ $channel ];
+					echo '<div class="gg-notif-channels__col" role="cell" data-channel="' . esc_attr( $channel ) . '">';
+					printf(
+						'<label class="gg-notif-channels__switch"><input type="checkbox" class="gg-notif-channels__msg" data-category="%1$s" data-message="%2$s" data-channel="%3$s"%4$s%5$s /><span class="gg-notif-channels__sr">%6$s</span></label>',
+						esc_attr( $category ),
+						esc_attr( (string) $message['id'] ),
+						esc_attr( $channel ),
+						checked( $cell['on'], true, false ),
+						disabled( $cell['locked'], true, false ),
+						/* translators: 1: channel (Email / In your account), 2: message name */
+						esc_html( sprintf( __( '%1$s: %2$s', 'gather-grove-booking' ), $channel_label, (string) $message['label'] ) )
+					);
+					if ( '' !== $cell['note'] ) {
+						echo '<span class="gg-notif-channels__note">' . esc_html( $cell['note'] ) . '</span>';
+					}
+					echo '</div>';
+				}
+				echo '</div>';
+			}
+			echo '</div>';
+		}
+		echo '</div>'; // .gg-notif-channels__grid
+
+		echo '<div class="gg-booking-form-row gg-notif-channels__actions">';
+		echo '<button type="button" class="gg-booking-btn gg-booking-btn--primary gg-notif-channels__save">'
+			. esc_html__( 'Save preferences', 'gather-grove-booking' )
+			. '</button>';
+		echo '<span class="gg-notif-channels__feedback" role="status" aria-live="polite"></span>';
+		echo '</div>';
+
+		echo '</div>'; // .gg-booking-notifications-form
+		$this->panel_close( $as_fold );
+	}
+
+	/**
+	 * Renders the "My Waitlist" section. Only outputs anything when the client
+	 * has at least one active waitlist row (status IN waiting/notified) for an
+	 * upcoming session — empty queue means no section at all, per UX spec.
+	 *
+	 * Each row offers a Leave Waitlist button which posts to
+	 * /gather-grove/v1/waitlist/{id}/leave (owner-gated). Renumbering of
+	 * remaining positions is handled server-side by WaitlistService::remove_entry().
+	 */
+	private function render_waitlist_section( int $client_id ): void {
+		global $wpdb;
+		$scope = $this->household_scope( $client_id );
+
+		if ( $client_id <= 0 ) {
+			return;
+		}
+
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT w.id, w.position, w.status, w.accept_by,
+				        s.start_datetime, s.id AS session_id,
+				        p.post_title AS class_name,
+				        lp.post_title AS location_name,
+				        mc.name AS member_name, mc.id AS member_client_id
+				 FROM %i w
+				 INNER JOIN %i s ON w.session_id = s.id
+				 INNER JOIN {$wpdb->posts} p ON s.class_id = p.ID
+				 INNER JOIN %i mc ON mc.id = w.client_id
+				 LEFT JOIN {$wpdb->posts} lp ON s.location_id = lp.ID
+				 WHERE FIND_IN_SET( w.client_id, %s )
+				   AND w.status IN ('waiting','notified')
+				   AND s.start_datetime > %s
+				 ORDER BY s.start_datetime ASC",
+				DbTables::waitlist(),
+				DbTables::sessions(),
+				DbTables::clients(),
+				$scope,
+				current_time( 'mysql', true )
+			)
+		);
+
+		if ( empty( $rows ) ) {
+			return;
+		}
+
+		$date_format = (string) get_option( 'date_format', 'F j, Y' );
+		$time_format = (string) get_option( 'time_format', 'g:i a' );
+		$site_tz     = DateTimeHelper::get_site_timezone();
+
+		echo '<section class="gg-booking-dashboard__section">';
+		echo '<h3 class="gg-booking-dashboard__section-title">' . esc_html__( 'My Waitlist', 'gather-grove-booking' ) . '</h3>';
+
+		foreach ( $rows as $row ) {
+			try {
+				$start_local = DateTimeHelper::to_local(
+					DateTimeHelper::from_db( (string) $row->start_datetime ),
+					$site_tz
+				);
+				$when = DateTimeHelper::wp_format( $start_local, $date_format . ' · ' . $time_format );
+			} catch ( \Throwable $e ) {
+				$when = (string) $row->start_datetime;
+			}
+
+			$is_notified = 'notified' === (string) $row->status;
+
+			echo '<div class="gg-booking-dashboard__booking-card" data-waitlist-id="' . esc_attr( (string) $row->id ) . '">';
+			echo '<div class="gg-booking-dashboard__booking-meta">';
+			echo '<strong>' . esc_html( (string) $row->class_name ) . '</strong>';
+			$this->render_member_badge( $row, $client_id );
+			echo '<br />';
+			echo '<span>' . esc_html( $when ) . '</span>';
+			if ( ! empty( $row->location_name ) ) {
+				echo ' · <span>' . esc_html( (string) $row->location_name ) . '</span>';
+			}
+			echo '<br />';
+
+			if ( $is_notified ) {
+				echo '<span class="gg-badge gg-badge--warning">' . esc_html__( 'Spot available — check your email', 'gather-grove-booking' ) . '</span>';
+			} else {
+				echo '<span class="gg-badge gg-badge--neutral">' . esc_html(
+					sprintf(
+						/* translators: %d: position in waitlist */
+						__( 'Position #%d', 'gather-grove-booking' ),
+						(int) $row->position
+					)
+				) . '</span>';
+			}
+
+			echo '</div>';
+
+			echo '<div class="gg-booking-dashboard__booking-actions">';
+			echo '<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-dashboard__leave-waitlist-btn" data-waitlist-id="' . esc_attr( (string) $row->id ) . '">';
+			echo esc_html__( 'Leave Waitlist', 'gather-grove-booking' );
+			echo '</button>';
+			echo '</div>';
+
+			echo '</div>';
+		}
+
+		echo '</section>';
+	}
+
+	private function render_editor_placeholder(): void {
+		$settings = $this->get_settings_for_display();
+
+		$show_name        = ( $settings['show_client_name'] ?? 'yes' ) === 'yes';
+		$greeting         = sanitize_text_field( $settings['greeting_text'] ?? 'Hi,' );
+		$show_upcoming    = ( $settings['show_upcoming'] ?? 'yes' ) === 'yes';
+		$show_past        = ( $settings['show_past'] ?? 'yes' ) === 'yes';
+		$show_packages    = ( $settings['show_packages'] ?? 'yes' ) === 'yes';
+		$show_memberships = ( $settings['show_memberships'] ?? 'yes' ) === 'yes';
+		$show_waitlist    = ( $settings['show_waitlist'] ?? 'yes' ) === 'yes';
+		$show_enrollments = ( $settings['show_enrollments'] ?? 'yes' ) === 'yes';
+		$show_waivers     = ( $settings['show_waivers'] ?? 'yes' ) === 'yes';
+		$show_profile     = ( $settings['show_profile'] ?? 'yes' ) === 'yes';
+		$show_notif_prefs = ( $settings['show_notification_prefs'] ?? 'yes' ) === 'yes';
+		$show_household   = ( $settings['show_household'] ?? 'yes' ) === 'yes';
+		$show_gift_card   = ( $settings['show_gift_card_redeem'] ?? 'yes' ) === 'yes';
+		$show_logout      = ( $settings['show_logout'] ?? 'yes' ) === 'yes';
+		$logout_label     = (string) ( $settings['logout_button_text'] ?? __( 'Log out', 'gather-grove-booking' ) );
+
+		// Editor Preview state switcher (Kit EditorPreviewControls): which panel
+		// the canvas shows so the Profile / Notifications panels (and their
+		// primary Save buttons) are styleable. Coerce to an enabled state.
+		$state = $this->gg_preview_state( $settings );
+		if ( 'profile' === $state && ! $show_profile ) {
+			$state = 'bookings';
+		}
+		if ( 'notifications' === $state && ! $show_notif_prefs ) {
+			$state = 'bookings';
+		}
+		if ( 'waivers' === $state && ! $show_waivers ) {
+			$state = 'bookings';
+		}
+		if ( 'household' === $state && ! $show_household ) {
+			$state = 'bookings';
+		}
+		if ( 'gift_card' === $state && ! $show_gift_card ) {
+			$state = 'bookings';
+		}
+
+		// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- seam builds an escaped <div …> open tag.
+		echo wp_kses( $this->gg_widget_wrapper_open(
+			$settings,
+			array(
+				'base'         => 'gg-booking-widget-inner',
+				'marker'       => 'gg-booking--gg',
+			)
+		), \GatherGrove\Booking\Utilities\WidgetKses::allowed() );
+		echo '<div class="' . esc_attr( trim( 'gg-booking-dashboard gg-booking-dashboard--editor ' . $this->gg_interactive_state_class() ) ) . '">';
+
+		$this->render_instructor_switch_link( $settings, 0, true );
+
+		// Tab bar mirrors live (render method): present whenever Profile,
+		// Notifications, or Waivers is enabled, with a tab per enabled panel. The
+		// active tab follows the Editor Preview state so the canvas reads right.
+		if ( $show_profile || $show_notif_prefs || $show_waivers || $show_household || $show_gift_card ) {
+			$active = static fn( string $s ): string => $s === $state ? ' gg-booking-dashboard__tab--active' : '';
+			echo '<div class="gg-booking-dashboard__tabs">';
+			echo '<button type="button" class="gg-booking-dashboard__tab' . esc_attr( $active( 'bookings' ) ) . '">'
+				. esc_html( self::tab_label( $settings, 'bookings' ) )
+				. '</button>';
+			if ( $show_profile ) {
+				echo '<button type="button" class="gg-booking-dashboard__tab' . esc_attr( $active( 'profile' ) ) . '">'
+					. esc_html( self::tab_label( $settings, 'profile' ) )
+					. '</button>';
+			}
+			if ( $show_household ) {
+				echo '<button type="button" class="gg-booking-dashboard__tab' . esc_attr( $active( 'household' ) ) . '">'
+					. esc_html( self::tab_label( $settings, 'household' ) )
+					. '</button>';
+			}
+			if ( $show_notif_prefs ) {
+				echo '<button type="button" class="gg-booking-dashboard__tab' . esc_attr( $active( 'notifications' ) ) . '">'
+					. esc_html( self::tab_label( $settings, 'notifications' ) )
+					. '</button>';
+			}
+			if ( $show_waivers ) {
+				echo '<button type="button" class="gg-booking-dashboard__tab' . esc_attr( $active( 'waivers' ) ) . '">'
+					. esc_html( self::tab_label( $settings, 'waivers' ) )
+					. '</button>';
+			}
+			if ( $show_gift_card ) {
+				echo '<button type="button" class="gg-booking-dashboard__tab' . esc_attr( $active( 'gift_card' ) ) . '">'
+					. esc_html( self::tab_label( $settings, 'gift_card' ) )
+					. '</button>';
+			}
+			echo '</div>';
+		}
+
+		if ( 'profile' === $state ) {
+			$this->render_profile_panel_preview();
+			$this->render_editor_logout_button( $show_logout, $logout_label );
+			echo '</div>'; // gg-booking-dashboard
+			echo '</div>'; // gg-booking-widget-inner
+			return;
+		}
+
+		if ( 'notifications' === $state ) {
+			$this->render_notifications_panel_preview();
+			$this->render_editor_logout_button( $show_logout, $logout_label );
+			echo '</div>'; // gg-booking-dashboard
+			echo '</div>'; // gg-booking-widget-inner
+			return;
+		}
+
+		if ( 'waivers' === $state ) {
+			$this->render_waivers_panel_preview();
+			$this->render_editor_logout_button( $show_logout, $logout_label );
+			echo '</div>'; // gg-booking-dashboard
+			echo '</div>'; // gg-booking-widget-inner
+			return;
+		}
+
+		if ( 'household' === $state ) {
+			$this->render_household_panel_preview();
+			$this->render_editor_logout_button( $show_logout, $logout_label );
+			echo '</div>'; // gg-booking-dashboard
+			echo '</div>'; // gg-booking-widget-inner
+			return;
+		}
+
+		if ( 'gift_card' === $state ) {
+			$this->render_gift_card_redeem_panel_preview();
+			$this->render_editor_logout_button( $show_logout, $logout_label );
+			echo '</div>'; // gg-booking-dashboard
+			echo '</div>'; // gg-booking-widget-inner
+			return;
+		}
+
+		// Default: the "My Bookings" panel.
+		if ( $show_name ) {
+			echo '<div class="gg-booking-dashboard__greeting">';
+			echo '<h2 class="gg-booking-dashboard__client-name">' . esc_html( $greeting . ' Sarah' ) . '</h2>';
+			echo '</div>';
+		}
+
+		// Upcoming Classes.
+		if ( $show_upcoming ) {
+			echo '<section class="gg-booking-dashboard__section">';
+			echo '<h3 class="gg-booking-dashboard__section-title">' . esc_html(
+			LabelHelper::term_phrase(
+				'class_plural',
+				__( 'Upcoming Classes', 'gather-grove-booking' ),
+				/* translators: %s: the studio's own plural label e.g. "Gatherings" */
+				__( 'Upcoming %s', 'gather-grove-booking' )
+			)
+		) . '</h3>';
+			foreach ( [
+				[ __( 'Sunrise Vinyasa', 'gather-grove-booking' ), __( 'Mon · 7:00 AM · Studio A', 'gather-grove-booking' ), 'confirmed' ],
+				[ __( 'Restorative Flow', 'gather-grove-booking' ), __( 'Tue · 6:30 PM · Studio B', 'gather-grove-booking' ), 'confirmed' ],
+			] as $row ) {
+				echo '<div class="gg-booking-dashboard__booking-card">';
+				echo '<strong>' . esc_html( $row[0] ) . '</strong><br>';
+				echo '<span>' . esc_html( $row[1] ) . '</span> ';
+				echo '<span class="gg-badge gg-badge--success">' . esc_html__( 'Confirmed', 'gather-grove-booking' ) . '</span>';
+				echo '</div>';
+			}
+			echo '</section>';
+		}
+
+		// Past Classes.
+		if ( $show_past ) {
+			echo '<section class="gg-booking-dashboard__section">';
+			echo '<h3 class="gg-booking-dashboard__section-title">' . esc_html(
+			LabelHelper::term_phrase(
+				'class_plural',
+				__( 'Past Classes', 'gather-grove-booking' ),
+				/* translators: %s: the studio's own plural label e.g. "Gatherings" */
+				__( 'Past %s', 'gather-grove-booking' )
+			)
+		) . '</h3>';
+			echo '<div class="gg-booking-dashboard__booking-card">';
+			echo '<strong>' . esc_html__( 'Power Yoga', 'gather-grove-booking' ) . '</strong><br>';
+			echo '<span>' . esc_html__( 'Last Wednesday · North Studio', 'gather-grove-booking' ) . '</span> ';
+			echo '<span class="gg-badge gg-badge--success">' . esc_html__( 'Attended', 'gather-grove-booking' ) . '</span>';
+			echo '</div>';
+			echo '</section>';
+		}
+
+		// Active Packages.
+		if ( $show_packages ) {
+			echo '<section class="gg-booking-dashboard__section">';
+			echo '<h3 class="gg-booking-dashboard__section-title">' . esc_html__( 'Active Packages', 'gather-grove-booking' ) . '</h3>';
+			echo '<div class="gg-booking-dashboard__booking-card gg-booking-dashboard__package-card">';
+			echo '<strong>' . esc_html__( '10-Class Pack', 'gather-grove-booking' ) . '</strong><br>';
+			echo '<span>' . esc_html__( '6 of 10 sessions remaining', 'gather-grove-booking' ) . '</span>';
+			echo '</div>';
+			echo '</section>';
+		}
+
+		// My Enrollments (sample — live section is silent when the client has
+		// none, so the editor preview shows it only when the toggle is on).
+		if ( $show_enrollments ) {
+			echo '<section class="gg-booking-dashboard__section gg-booking-dashboard__enrollments">';
+			echo '<h3 class="gg-booking-dashboard__section-title">' . esc_html__( 'My Enrollments', 'gather-grove-booking' ) . '</h3>';
+			echo '<div class="gg-booking-dashboard__booking-card gg-booking-dashboard__enrollment-card">';
+			echo '<div class="gg-booking-dashboard__booking-meta">';
+			echo '<strong>' . esc_html__( '6-Week Beginner Course', 'gather-grove-booking' ) . '</strong><br>';
+			echo '<span>' . esc_html__( '2 of 6 sessions attended', 'gather-grove-booking' ) . '</span><br>';
+			echo '<span>' . esc_html__( '4 upcoming sessions', 'gather-grove-booking' ) . '</span> ';
+			echo '<span class="gg-badge gg-badge--success">' . esc_html__( 'Active', 'gather-grove-booking' ) . '</span>';
+			echo '</div>';
+			echo '<div class="gg-booking-dashboard__booking-actions">';
+			echo '<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm" disabled>' . esc_html__( 'Cancel enrollment', 'gather-grove-booking' ) . '</button>';
+			echo '</div>';
+			echo '</div>';
+			echo '</section>';
+		}
+
+		// My Memberships.
+		if ( $show_memberships ) {
+			echo '<section class="gg-booking-dashboard__section">';
+			echo '<h3 class="gg-booking-dashboard__section-title">' . esc_html__( 'My Memberships', 'gather-grove-booking' ) . '</h3>';
+			echo '<div class="gg-booking-membership-card">';
+			echo '<div class="gg-booking-membership-card__info">';
+			echo '<strong>' . esc_html__( 'Monthly Unlimited', 'gather-grove-booking' ) . '</strong>';
+			echo '<span>' . esc_html__( 'Monthly', 'gather-grove-booking' ) . '</span>';
+			echo '<span>' . esc_html__( 'Unlimited sessions', 'gather-grove-booking' ) . '</span>';
+			echo '<span>' . esc_html__( 'Next billing: May 12, 2026', 'gather-grove-booking' ) . '</span>';
+			echo '</div>';
+			echo '<button class="gg-booking-btn gg-booking-btn--secondary" disabled>' . esc_html__( 'Cancel Membership', 'gather-grove-booking' ) . '</button>';
+			echo '</div>';
+
+			// Cancelling membership example.
+			echo '<div class="gg-booking-membership-card">';
+			echo '<div class="gg-booking-membership-card__info">';
+			echo '<strong>' . esc_html__( 'Starter Pack Membership', 'gather-grove-booking' ) . '</strong>';
+			echo '<span>' . esc_html__( 'Monthly', 'gather-grove-booking' ) . '</span>';
+			echo '<span class="gg-badge gg-badge--warning">' . esc_html__( 'Cancels at period end', 'gather-grove-booking' ) . '</span>';
+			echo '</div>';
+			echo '</div>';
+
+			echo '</section>';
+		}
+
+		// My Waitlist (sample — only renders in editor preview when toggle is on).
+		if ( $show_waitlist ) {
+			echo '<section class="gg-booking-dashboard__section">';
+			echo '<h3 class="gg-booking-dashboard__section-title">' . esc_html__( 'My Waitlist', 'gather-grove-booking' ) . '</h3>';
+			echo '<div class="gg-booking-dashboard__booking-card">';
+			echo '<div class="gg-booking-dashboard__booking-meta">';
+			echo '<strong>' . esc_html__( 'Hot Yoga', 'gather-grove-booking' ) . '</strong><br>';
+			echo '<span>' . esc_html__( 'Sat · 10:00 AM · Studio A', 'gather-grove-booking' ) . '</span><br>';
+			echo '<span class="gg-badge gg-badge--neutral">' . esc_html__( 'Position #2', 'gather-grove-booking' ) . '</span>';
+			echo '</div>';
+			echo '<div class="gg-booking-dashboard__booking-actions">';
+			echo '<button type="button" class="gg-booking-btn gg-booking-btn--secondary" disabled>' . esc_html__( 'Leave Waitlist', 'gather-grove-booking' ) . '</button>';
+			echo '</div>';
+			echo '</div>';
+			echo '</section>';
+		}
+
+		$this->render_editor_logout_button( $show_logout, $logout_label );
+
+		echo '</div>'; // gg-booking-dashboard
+		echo '</div>'; // gg-booking-widget-inner
+	}
+
+	/**
+	 * Editor-placeholder logout button (mirrors render_logout_button so the
+	 * secondary-button styling previews in the canvas).
+	 */
+	private function render_editor_logout_button( bool $show, string $label ): void {
+		if ( ! $show ) {
+			return;
+		}
+		echo '<div class="gg-booking-dashboard__logout">';
+		echo '<a class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm">' . esc_html( $label ) . '</a>';
+		echo '</div>';
+	}
+
+	/**
+	 * Sample Profile panel for the editor canvas — same markup + classes as
+	 * render_profile_panel() (minus the --hidden class) with placeholder values,
+	 * so the Layout / Button / Typography controls (and the primary Save button)
+	 * preview without a logged-in client. No DB query, no front-end effect.
+	 */
+	private function render_profile_panel_preview(): void {
+		echo '<div class="gg-booking-dashboard__panel" id="gg-booking-panel-profile">';
+		echo '<div class="gg-booking-profile-form">';
+
+		// Photo.
+		echo '<div class="gg-booking-profile-photo">';
+		echo '<div class="gg-booking-profile-photo__preview">';
+		echo '<div class="gg-booking-profile-photo__placeholder"><span class="eicon-person"></span></div>';
+		echo '</div>';
+		echo '<div class="gg-booking-profile-photo__actions">';
+		echo '<label class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm">' . esc_html__( 'Upload Photo', 'gather-grove-booking' ) . '</label>';
+		echo '<p class="gg-booking-profile-photo__hint">' . esc_html__( 'JPG, PNG or WebP. Max 5MB.', 'gather-grove-booking' ) . '</p>';
+		echo '</div>';
+		echo '</div>';
+
+		// Personal info.
+		echo '<div class="gg-booking-profile-section">';
+		echo '<h4>' . esc_html__( 'Personal Information', 'gather-grove-booking' ) . '</h4>';
+		$sample_fields = [
+			[ __( 'First Name', 'gather-grove-booking' ), 'Sarah' ],
+			[ __( 'Last Name', 'gather-grove-booking' ), 'Jensen' ],
+			[ __( 'Email', 'gather-grove-booking' ), 'sarah@example.com' ],
+			[ __( 'Phone', 'gather-grove-booking' ), '(555) 014-2233' ],
+		];
+		foreach ( $sample_fields as $field ) {
+			echo '<div class="gg-booking-form-row">';
+			echo '<label>' . esc_html( $field[0] ) . '</label>';
+			echo '<input type="text" class="gg-booking-input" value="' . esc_attr( $field[1] ) . '" readonly>';
+			echo '</div>';
+		}
+		echo '</div>';
+
+		// Save button (primary — previews the Buttons → Primary controls).
+		echo '<div class="gg-booking-profile-actions">';
+		echo '<button type="button" class="gg-booking-btn gg-booking-btn--primary">' . esc_html__( 'Save Profile', 'gather-grove-booking' ) . '</button>';
+		echo '</div>';
+
+		echo '</div>';
+		echo '</div>';
+	}
+
+	/**
+	 * Sample Notifications panel for the editor canvas — same markup + classes
+	 * as render_notifications_panel() (minus the --hidden class) with a couple
+	 * of sample group rows, so its styling and the primary Save button preview.
+	 */
+	private function render_notifications_panel_preview(): void {
+		echo '<div class="gg-booking-dashboard__panel" id="gg-booking-panel-notifications">';
+		echo '<div class="gg-booking-notifications-form">';
+
+		echo '<h3 style="margin-top:0;">' . esc_html__( 'Notification preferences', 'gather-grove-booking' ) . '</h3>';
+		echo '<p class="gg-booking-notifications-intro" style="margin:0 0 18px;color:var(--gg-color-text-muted);">'
+			. esc_html__( "Choose which automated emails you'd like to receive. Booking confirmations, payment receipts, and class-change notices always send — those are not listed here.", 'gather-grove-booking' )
+			. '</p>';
+
+		echo '<div class="gg-booking-form-row gg-booking-notif-master" style="padding:12px 14px;background:var(--gg-surface, var(--gg-color-background));border-radius:6px;margin-bottom:18px;">';
+		echo '<label style="display:flex;align-items:center;gap:10px;">';
+		echo '<input type="checkbox" checked disabled>';
+		echo '<span><strong>' . esc_html__( 'Receive marketing emails', 'gather-grove-booking' ) . '</strong></span>';
+		echo '</label>';
+		echo '</div>';
+
+		echo '<div class="gg-booking-notif-groups" style="display:flex;flex-direction:column;gap:10px;">';
+		$sample_groups = [
+			[
+				/* translators: %s: the studio's word for a class (e.g. "Class") */
+				sprintf( __( '%s reminders', 'gather-grove-booking' ), LabelHelper::class_singular() ),
+				/* translators: %s: the studio's word for a class, lowercase (e.g. "class") */
+				sprintf( __( 'Upcoming %s and schedule-change emails.', 'gather-grove-booking' ), mb_strtolower( LabelHelper::class_singular() ) ),
+			],
+			[
+				__( 'News & offers', 'gather-grove-booking' ),
+				/* translators: %s: the studio with its determiner (e.g. "the studio"), or its name alone when the studio is a name (e.g. "Alana") */
+				sprintf( __( 'News, promotions, and seasonal updates from %s.', 'gather-grove-booking' ), LabelHelper::studio_ref( 'the' ) ),
+			],
+		];
+		foreach ( $sample_groups as $group ) {
+			echo '<label class="gg-booking-notif-group-row" style="display:flex;align-items:flex-start;gap:10px;padding:12px 14px;border:1px solid var(--gg-color-border);border-radius:6px;">';
+			echo '<input type="checkbox" checked disabled>';
+			echo '<span style="flex:1;">';
+			echo '<span style="display:block;font-weight:600;color:var(--gg-color-text);">' . esc_html( $group[0] ) . '</span>';
+			echo '<span style="display:block;font-size:13px;color:var(--gg-color-text-muted);margin-top:2px;">' . esc_html( $group[1] ) . '</span>';
+			echo '</span>';
+			echo '</label>';
+		}
+		echo '</div>';
+
+		echo '<div class="gg-booking-form-row" style="margin-top:20px;">';
+		echo '<button type="button" class="gg-booking-btn gg-booking-btn--primary">' . esc_html__( 'Save preferences', 'gather-grove-booking' ) . '</button>';
+		echo '</div>';
+
+		echo '</div>';
+		echo '</div>';
+	}
+
+	/**
+	 * Sample Waivers panel for the editor canvas — same markup + classes as
+	 * render_waivers_panel() with placeholder values (one signed, one unsigned),
+	 * so the Booking Cards / Status Badges / Buttons controls preview without an
+	 * active waiver on file. No query, no front-end effect.
+	 */
+	private function render_waivers_panel_preview(): void {
+		echo '<div class="gg-booking-dashboard__panel gg-booking-dashboard__waivers" id="gg-booking-panel-waivers">';
+		echo '<p class="gg-booking-dashboard__waivers-intro">'
+			. esc_html__( 'Review and sign your waivers. Signing ahead means a smoother checkout when you book.', 'gather-grove-booking' )
+			. '</p>';
+
+		// One row carries a member name, mirroring the household rows the live
+		// panel renders — otherwise the member badge has nothing to style in the
+		// editor canvas (rule 9: the placeholder mirrors the real render).
+		$samples = [
+			[ __( 'Liability Waiver', 'gather-grove-booking' ), 'success', __( 'Signed June 1, 2026', 'gather-grove-booking' ), __( 'View / Re-sign', 'gather-grove-booking' ), '' ],
+			[ __( 'Liability Waiver', 'gather-grove-booking' ), 'warning', __( 'Not signed', 'gather-grove-booking' ), __( 'Review & Sign', 'gather-grove-booking' ), __( 'Sam', 'gather-grove-booking' ) ],
+			[ __( 'Photo Release', 'gather-grove-booking' ), 'warning', __( 'Not signed', 'gather-grove-booking' ), __( 'Review & Sign', 'gather-grove-booking' ), '' ],
+		];
+		foreach ( $samples as $s ) {
+			echo '<div class="gg-booking-dashboard__booking-card gg-booking-dashboard__waiver-card">';
+			echo '<div class="gg-booking-dashboard__booking-meta">';
+			echo '<strong>' . esc_html( $s[0] ) . '</strong>';
+			if ( '' !== $s[4] ) {
+				echo '<span class="gg-booking-dashboard__member">' . esc_html( $s[4] ) . '</span>';
+			}
+			echo '<br />';
+			echo '<span class="gg-badge gg-badge--' . esc_attr( $s[1] ) . ' gg-booking-waiver-status">' . esc_html( $s[2] ) . '</span>';
+			echo '</div>';
+			echo '<div class="gg-booking-dashboard__booking-actions">';
+			echo '<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm" disabled>' . esc_html( $s[3] ) . '</button>';
+			echo '</div>';
+			echo '</div>';
+		}
+
+		echo '</div>';
+	}
+
+	/**
+	 * SQL scoping a portal query to everyone the viewer may act for.
+	 *
+	 * A portal query scoped to `client_id = <the viewer>` alone is wrong on
+	 * any site using Family Accounts: bookings, packages and enrolments hang
+	 * off the CHILD's client row (`user_id` NULL by design, §8.4) while the
+	 * GUARDIAN is the one signed in. Scoped to the viewer, the payer sees an
+	 * empty screen — which is exactly what happened to memberships before
+	 * 1.77.0, and to these sections before 1.79.0.
+	 *
+	 * 🔑 **Since 1.121.0 this asks `ClientService::manageable_client_ids()` —
+	 * the SAME resolver `can_manage()` uses.** It used to hand-roll the set as
+	 * `( col = %d OR mc.household_parent_id = %d )`, which was a second,
+	 * independent statement of who-may-see-what. That worked only while both
+	 * definitions happened to agree; the moment the Co-Parent Flow widened one
+	 * of them, a managing adult would have passed every REST gate and still
+	 * landed on an EMPTY portal — the gate saying yes while the query said no.
+	 * There must stay exactly one answer. Do not reintroduce the literal.
+	 *
+	 * Binds the set as ONE `%s` — `FIND_IN_SET( col, %s )` over a
+	 * comma-separated id string — rather than a variable-length `IN ( %d,%d )`
+	 * list. A placeholder list forces every caller to splat an array into
+	 * `prepare()` and get the argument order right — the exact fiddliness that
+	 * produced the drift in the first place, and later 1.153.4's TypeError —
+	 * and it reads as unprepared SQL to the wp.org scanner (Round 12).
+	 *
+	 * Callers still `INNER JOIN` the clients table aliased `mc` for the member
+	 * name on each row; the scope itself no longer needs the join.
+	 */
+	/**
+	 * The household's client ids as ONE comma-separated string — `'12,34'` —
+	 * bound to a single `%s` in a `FIND_IN_SET( col, %s )` clause. One value
+	 * in one placeholder, so no caller splices a variable-length id list into
+	 * its argument array (the shape that produced 1.153.4's TypeError, and
+	 * the shape the wp.org scanner flags as unprepared SQL — Round 12). An
+	 * empty household yields `'0'` — no client row has id 0, so a viewer
+	 * with nothing to see sees nothing.
+	 */
+	private function household_scope( int $client_id ): string {
+		$ids = array_values( array_filter( array_map( 'absint', ClientService::manageable_client_ids( $client_id ) ) ) );
+		if ( empty( $ids ) ) {
+			$ids = [ 0 ];
+		}
+		return implode( ',', $ids );
+	}
+
+	/**
+	 * How many documents the studio has filed to this household.
+	 *
+	 * Cheap enough to ask on every render (one indexed COUNT), and it has to
+	 * be asked before the tab strip is built rather than at panel time —
+	 * whether Documents IS a tab is part of the strip.
+	 */
+	private function household_document_count( int $client_id ): int {
+		global $wpdb;
+
+		$scope = $this->household_scope( $client_id );
+		return (int) $wpdb->get_var(
+			$wpdb->prepare(
+				'SELECT COUNT(*) FROM %i d
+				 INNER JOIN %i mc ON mc.id = d.client_id
+				 WHERE FIND_IN_SET( d.client_id, %s )',
+				DbTables::client_documents(),
+				DbTables::clients(),
+				$scope
+			)
+		);
+	}
+
+	/**
+	 * Query ceiling for a household list.
+	 *
+	 * The per-section fold ("Show all") exists so a heavily-enrolled client
+	 * can always reach their full list. A household multiplies the row count
+	 * by the number of people in it, so a flat ceiling would quietly truncate
+	 * exactly the families the widening was for. Scale it with the roster.
+	 */
+	private function household_row_ceiling( int $client_id ): int {
+		// Scaled off the SAME set the scope selects (1.121.0) — a managing
+		// adult sees the household's dependents, so a ceiling counted from
+		// their own (empty) dependent list would truncate the very rows the
+		// widening exists to show.
+		$people = count( ClientService::manageable_client_ids( $client_id ) );
+
+		return 200 * max( 1, $people );
+	}
+
+	/**
+	 * Names the household member a row belongs to, when that is not the viewer.
+	 *
+	 * These sections now mix the viewer's own rows with each dependent's, so
+	 * without a name a parent cannot tell which child a booking is for.
+	 */
+	private function render_member_badge( object $row, int $client_id ): void {
+		$member_id = (int) ( $row->member_client_id ?? 0 );
+		$name      = (string) ( $row->member_name ?? '' );
+
+		if ( 0 === $member_id || $member_id === $client_id || '' === $name ) {
+			return;
+		}
+
+		echo '<span class="gg-booking-dashboard__member">' . esc_html( $name ) . '</span>';
+	}
+
+	private function render_upcoming_section( int $client_id, int $limit, string $empty_text ): void {
+		global $wpdb;
+		$scope = $this->household_scope( $client_id );
+
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT b.*, s.start_datetime, s.end_datetime, s.virtual_url, s.location_id, s.service_id, s.class_id AS session_class_id,
+					p.post_title AS class_name,
+					ip.post_title AS instructor_name,
+					lp.post_title AS location_name,
+					mc.name AS member_name, mc.id AS member_client_id
+				FROM %i b
+				INNER JOIN %i s ON b.session_id = s.id
+				INNER JOIN {$wpdb->posts} p ON p.ID = IF( s.class_id > 0, s.class_id, s.service_id )
+				INNER JOIN %i mc ON mc.id = b.client_id
+				LEFT JOIN {$wpdb->posts} ip ON s.instructor_id = ip.ID
+				LEFT JOIN {$wpdb->posts} lp ON s.location_id = lp.ID
+				WHERE FIND_IN_SET( b.client_id, %s )
+				AND b.status = %s
+				AND s.start_datetime > %s
+				ORDER BY s.start_datetime ASC
+				LIMIT %d",
+				DbTables::bookings(),
+				DbTables::sessions(),
+				DbTables::clients(),
+				$scope,
+				'confirmed',
+				current_time( 'mysql', true ),
+				$this->household_row_ceiling( $client_id )
+			)
+		);
+
+		echo '<section class="gg-booking-dashboard__section">';
+		echo '<h3 class="gg-booking-dashboard__section-title">' . esc_html(
+			LabelHelper::term_phrase(
+				'class_plural',
+				__( 'Upcoming Classes', 'gather-grove-booking' ),
+				/* translators: %s: the studio's own plural label e.g. "Gatherings" */
+				__( 'Upcoming %s', 'gather-grove-booking' )
+			)
+		) . '</h3>';
+
+		if ( empty( $rows ) ) {
+			echo '<p class="gg-booking-dashboard__empty">' . esc_html( $empty_text ) . '</p>';
+			echo '</section>';
+			return;
+		}
+
+		// The widget's Upcoming Limit is the fold, not a cap: everything past
+		// it renders collapsed behind "Show all" (query ceiling scales with
+		// the household roster), so a heavily-enrolled client can always
+		// reach their full list.
+		$total = count( $rows );
+
+		foreach ( array_slice( $rows, 0, $limit ) as $row ) {
+			$this->render_upcoming_card( $row, $client_id );
+		}
+
+		if ( $total > $limit ) {
+			echo '<div class="gg-booking-dashboard__more" hidden>';
+			foreach ( array_slice( $rows, $limit ) as $row ) {
+				$this->render_upcoming_card( $row, $client_id );
+			}
+			echo '</div>';
+
+			echo '<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-dashboard__show-more-btn">';
+			echo esc_html(
+				LabelHelper::term_phrase(
+					'class_plural',
+					sprintf(
+						/* translators: %d: total number of upcoming bookings */
+						_n( 'Show all %d upcoming class', 'Show all %d upcoming classes', $total, 'gather-grove-booking' ),
+						$total
+					),
+					sprintf(
+						/* translators: 1: total number of upcoming bookings 2: the studio's own plural label e.g. "Gatherings" */
+						__( 'Show all %1$d upcoming %2$s', 'gather-grove-booking' ),
+						$total,
+						'%s'
+					)
+				)
+			);
+			echo '</button>';
+		}
+
+		echo '</section>';
+	}
+
+	private function render_past_section( int $client_id, int $limit, string $empty_text ): void {
+		global $wpdb;
+
+		$scope = $this->household_scope( $client_id );
+		$rows  = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT b.*, s.start_datetime, s.end_datetime,
+					p.post_title AS class_name,
+					a.status AS attendance_status,
+					mc.name AS member_name, mc.id AS member_client_id
+				FROM %i b
+				INNER JOIN %i s ON b.session_id = s.id
+				INNER JOIN {$wpdb->posts} p ON p.ID = IF( s.class_id > 0, s.class_id, s.service_id )
+				INNER JOIN %i mc ON mc.id = b.client_id
+				LEFT JOIN %i a ON a.booking_id = b.id
+				WHERE FIND_IN_SET( b.client_id, %s )
+				AND s.start_datetime < %s
+				ORDER BY s.start_datetime DESC
+				LIMIT %d",
+				DbTables::bookings(),
+				DbTables::sessions(),
+				DbTables::clients(),
+				DbTables::attendance(),
+				$scope,
+				current_time( 'mysql', true ),
+				$limit
+			)
+		);
+
+		echo '<section class="gg-booking-dashboard__section">';
+		echo '<h3 class="gg-booking-dashboard__section-title">' . esc_html(
+			LabelHelper::term_phrase(
+				'class_plural',
+				__( 'Past Classes', 'gather-grove-booking' ),
+				/* translators: %s: the studio's own plural label e.g. "Gatherings" */
+				__( 'Past %s', 'gather-grove-booking' )
+			)
+		) . '</h3>';
+
+		if ( empty( $rows ) ) {
+			echo '<p class="gg-booking-dashboard__empty">' . esc_html( $empty_text ) . '</p>';
+			echo '</section>';
+			return;
+		}
+
+		foreach ( $rows as $row ) {
+			$this->render_past_card( $row, $client_id );
+		}
+
+		echo '</section>';
+	}
+
+	/**
+	 * Renders the "My Enrollments" section. Silent when the client has no
+	 * enrollments. Each card shows attended/total progress and a Cancel
+	 * button that POSTs to /enrollments/{id}/cancel via the dedicated IIFE
+	 * in gather-grove-booking.js. Refund follows the per-class policy
+	 * automatically (client path — no override).
+	 */
+	private function render_enrollments_section( int $client_id ): void {
+		global $wpdb;
+
+		// Active or pending enrollments only — cancelled / completed ones
+		// don't need a card on the dashboard. Includes attended-count via
+		// scalar subquery for the "X of Y attended" display.
+		$scope = $this->household_scope( $client_id );
+		$rows  = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT e.id, e.class_id, e.status, e.payment_status,
+				        e.enrolled_at, e.total_sessions, e.purchase_price,
+				        e.currency,
+				        p.post_title AS class_title,
+				        ( SELECT COUNT(*) FROM %i a
+				          INNER JOIN %i b ON b.id = a.booking_id
+				          WHERE b.enrollment_id = e.id AND a.status = 'attended'
+				        ) AS attended_count,
+				        ( SELECT COUNT(*) FROM %i b2
+				          INNER JOIN %i s2 ON s2.id = b2.session_id
+				          WHERE b2.enrollment_id = e.id
+				            AND b2.status = 'confirmed'
+				            AND s2.start_datetime > UTC_TIMESTAMP()
+				        ) AS upcoming_count,
+				        mc.name AS member_name, mc.id AS member_client_id
+				 FROM %i e
+				 INNER JOIN %i mc ON mc.id = e.client_id
+				 LEFT JOIN {$wpdb->posts} p ON p.ID = e.class_id
+				 WHERE FIND_IN_SET( e.client_id, %s )
+				   AND e.status IN ( 'active', 'pending' )
+				 ORDER BY e.enrolled_at DESC",
+				DbTables::attendance(),
+				DbTables::bookings(),
+				DbTables::bookings(),
+				DbTables::sessions(),
+				DbTables::enrollments(),
+				DbTables::clients(),
+				$scope
+			)
+		);
+
+		if ( empty( $rows ) ) {
+			return;
+		}
+
+		echo '<section class="gg-booking-dashboard__section gg-booking-dashboard__enrollments">';
+		echo '<h3 class="gg-booking-dashboard__section-title">' . esc_html__( 'My Enrollments', 'gather-grove-booking' ) . '</h3>';
+
+		foreach ( $rows as $row ) {
+			$attended = (int) $row->attended_count;
+			$upcoming = (int) $row->upcoming_count;
+			$total    = (int) $row->total_sessions;
+
+			echo '<div class="gg-booking-dashboard__booking-card gg-booking-dashboard__enrollment-card" data-enrollment-id="' . esc_attr( (string) $row->id ) . '">';
+			echo '<strong>' . esc_html( (string) ( $row->class_title ?? '' ) ) . '</strong>';
+			$this->render_member_badge( $row, $client_id );
+			echo '<br />';
+			echo '<span>' . esc_html(
+				sprintf(
+					/* translators: 1: attended, 2: total */
+					__( '%1$d of %2$d sessions attended', 'gather-grove-booking' ),
+					$attended,
+					$total
+				)
+			) . '</span>';
+
+			if ( $upcoming > 0 ) {
+				echo '<br /><span>' . esc_html(
+					sprintf(
+						/* translators: %d: upcoming session count */
+						_n( '%d upcoming session', '%d upcoming sessions', $upcoming, 'gather-grove-booking' ),
+						$upcoming
+					)
+				) . '</span>';
+			}
+
+			echo ' <span class="gg-badge gg-badge--success">' . esc_html__( 'Active', 'gather-grove-booking' ) . '</span>';
+
+			// Cancel button — only shown when there are upcoming sessions
+			// (no point cancelling once the course is complete; refund
+			// would compute as 0 under prorated and the parent row stays
+			// 'active' until SessionCompletionJob marks it 'completed').
+			if ( $upcoming > 0 ) {
+				echo '<div class="gg-booking-dashboard__booking-actions">';
+				echo '<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-cancel-my-enrollment-btn"
+					data-enrollment-id="' . esc_attr( (string) $row->id ) . '"
+					data-class-title="' . esc_attr( (string) ( $row->class_title ?? '' ) ) . '">'
+					. esc_html__( 'Cancel enrollment', 'gather-grove-booking' )
+					. '</button>';
+				echo '</div>';
+			}
+
+			echo '</div>';
+		}
+
+		echo '</section>';
+	}
+
+	/**
+	 * Renders a package's "Included Items" perk list inside a dashboard card
+	 * (Membership Benefits arc — Phase 2). Renders nothing where the package
+	 * service is absent, even for rows left over from an earlier install.
+	 */
+	private function render_included_items( int $package_id ): void {
+		
+	}
+
+	private function render_packages_section( int $client_id ): void {
+		global $wpdb;
+
+		$scope = $this->household_scope( $client_id );
+		$rows  = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT cp.*, p.post_title AS package_name,
+					mc.name AS member_name, mc.id AS member_client_id
+				FROM %i cp
+				INNER JOIN %i mc ON mc.id = cp.client_id
+				LEFT JOIN {$wpdb->posts} p ON cp.package_id = p.ID
+				WHERE FIND_IN_SET( cp.client_id, %s )
+				AND cp.status = %s
+				ORDER BY cp.purchased_at DESC",
+				DbTables::client_packages(),
+				DbTables::clients(),
+				$scope,
+				'active'
+			)
+		);
+
+		// 1.253.1: a pack past its expires_at still carries status 'active'
+		// (nothing flips it; booking already refuses it — PackageService reads
+		// `expires_at > UTC_TIMESTAMP()`), so it is shown apart, as expired,
+		// never under "Active" with a green badge.
+		[ $rows, $expired ] = self::split_expired_packs( is_array( $rows ) ? $rows : [] );
+
+		echo '<section class="gg-booking-dashboard__section">';
+		echo '<h3 class="gg-booking-dashboard__section-title">' . esc_html__( 'Active Packages', 'gather-grove-booking' ) . '</h3>';
+
+		if ( empty( $rows ) ) {
+			echo '<p class="gg-booking-dashboard__empty">' . esc_html__( 'You have no active packages.', 'gather-grove-booking' ) . '</p>';
+			echo '</section>';
+			$this->render_expired_packs( $expired, $client_id );
+			return;
+		}
+
+		// Rule 168: several packs of the same package are ONE supply — the
+		// booking form spends them oldest-first and shows the total — so they
+		// share a card here too: the combined count on top, each pack below.
+		foreach ( PackStack::group_by_package( $rows ) as $group ) {
+			if ( 1 === count( $group['rows'] ) ) {
+				$this->render_package_card( $group['rows'][0], $client_id );
+				continue;
+			}
+			$this->render_package_stack_card( $group, $client_id );
+		}
+
+		echo '</section>';
+		$this->render_expired_packs( $expired, $client_id );
+	}
+
+	/**
+	 * Splits 'active' pack rows into those still usable and those past their
+	 * expires_at (UTC, as stored). Order is kept within each list.
+	 *
+	 * @param object[] $rows
+	 * @param int|null $now  Unix time; null = now.
+	 * @return array{0: object[], 1: object[]} [ live, expired ]
+	 */
+	public static function split_expired_packs( array $rows, ?int $now = null ): array {
+		$now     = $now ?? time();
+		$live    = [];
+		$expired = [];
+		foreach ( $rows as $row ) {
+			$at = (string) ( $row->expires_at ?? '' );
+			$ts = ( '' !== $at && '0000-00-00 00:00:00' !== $at ) ? strtotime( $at . ' UTC' ) : false;
+			if ( false !== $ts && $ts <= $now ) {
+				$expired[] = $row;
+			} else {
+				$live[] = $row;
+			}
+		}
+		return [ $live, $expired ];
+	}
+
+	/**
+	 * Packs whose expiry date has passed, in their own section with an
+	 * "Expired" badge and the date they ran out. Silent when there are none.
+	 *
+	 * @param object[] $rows
+	 */
+	private function render_expired_packs( array $rows, int $client_id ): void {
+		if ( [] === $rows ) {
+			return;
+		}
+
+		echo '<section class="gg-booking-dashboard__section gg-booking-dashboard__section--expired-packs">';
+		echo '<h3 class="gg-booking-dashboard__section-title">' . esc_html__( 'Expired packages', 'gather-grove-booking' ) . '</h3>';
+		foreach ( $rows as $row ) {
+			echo '<div class="gg-booking-dashboard__booking-card gg-booking-dashboard__package-card gg-booking-dashboard__package-card--expired">';
+			echo '<strong>' . esc_html( (string) $row->package_name ) . '</strong>';
+			$this->render_member_badge( $row, $client_id );
+			echo '<br />';
+			if ( null !== $row->sessions_remaining ) {
+				echo '<span>' . esc_html(
+					sprintf(
+						/* translators: 1: sessions left unused when the pack expired, 2: sessions it started with */
+						__( '%1$d of %2$d sessions unused', 'gather-grove-booking' ),
+						(int) $row->sessions_remaining,
+						(int) $row->sessions_total
+					)
+				) . '</span>';
+			}
+			try {
+				$expires = DateTimeHelper::to_local( DateTimeHelper::from_db( (string) $row->expires_at ), DateTimeHelper::get_site_timezone() );
+				echo '<br /><span>' . esc_html(
+					sprintf(
+						/* translators: %s: the date a class pack expired */
+						__( 'Expired %s', 'gather-grove-booking' ),
+						DateTimeHelper::wp_format( $expires, (string) get_option( 'date_format', 'F j, Y' ) )
+					)
+				) . '</span>';
+			} catch ( \Throwable $e ) {
+				// Leave the date off if it can't be parsed.
+			}
+			echo ' <span class="gg-badge gg-badge--warning">' . esc_html_x( 'Expired', 'a class pack past its expiry date', 'gather-grove-booking' ) . '</span>';
+			echo '</div>';
+		}
+		echo '</section>';
+	}
+
+	/**
+	 * One active pack, on its own card.
+	 */
+	private function render_package_card( object $row, int $client_id ): void {
+		echo '<div class="gg-booking-dashboard__booking-card gg-booking-dashboard__package-card">';
+		echo '<strong>' . esc_html( (string) $row->package_name ) . '</strong>';
+		$this->render_member_badge( $row, $client_id );
+		echo '<br />';
+
+		if ( null === $row->sessions_remaining ) {
+			echo '<span>' . esc_html__( 'Unlimited sessions', 'gather-grove-booking' ) . '</span>';
+		} else {
+			echo '<span>' . esc_html(
+				sprintf(
+					/* translators: 1: remaining, 2: total */
+					__( '%1$d of %2$d sessions remaining', 'gather-grove-booking' ),
+					(int) $row->sessions_remaining,
+					(int) $row->sessions_total
+				)
+			) . '</span>';
+		}
+
+		// Variable quantity (1.150.0): show how the pack was bought so
+		// "3 of 3 sessions" reads as a deliberate choice, not a fixed size.
+		$qty_details = null;
+		
+		if ( null !== $qty_details ) {
+			echo '<br /><span class="gg-booking-dashboard__package-qty">' . esc_html(
+				sprintf(
+					/* translators: 1: quantity bought, 2: formatted unit price */
+					__( 'Bought as %1$d × %2$s', 'gather-grove-booking' ),
+					$qty_details['quantity'],
+					CurrencyHelper::format( $qty_details['unit_price'], (string) ( $row->currency ?? 'USD' ) )
+				)
+			) . '</span>';
+		}
+
+		$this->render_included_items( (int) $row->package_id );
+
+		if ( ! empty( $row->expires_at ) ) {
+			try {
+				$expires = DateTimeHelper::to_local( DateTimeHelper::from_db( (string) $row->expires_at ), DateTimeHelper::get_site_timezone() );
+				echo '<br /><span>' . esc_html(
+					sprintf(
+						/* translators: %s: expiry date */
+						__( 'Expires %s', 'gather-grove-booking' ),
+						DateTimeHelper::wp_format( $expires, (string) get_option( 'date_format', 'F j, Y' ) )
+					)
+				) . '</span>';
+			} catch ( \Throwable $e ) {
+				// Skip the expiry line if the date can't be parsed.
+			}
+		}
+
+		echo ' <span class="gg-badge gg-badge--success">' . esc_html__( 'Active', 'gather-grove-booking' ) . '</span>';
+		echo '</div>';
+	}
+
+	/**
+	 * Several active packs of the same package (rule 168): one card with the
+	 * combined count, and each pack listed underneath in the order the
+	 * booking form spends them (soonest expiry, then oldest purchase).
+	 *
+	 * @param array{package_id:int, client_id:int, rows:list<object>, remaining:?int, total:?int} $group From PackStack::group_by_package().
+	 */
+	private function render_package_stack_card( array $group, int $client_id ): void {
+		$first       = $group['rows'][0];
+		$date_format = (string) get_option( 'date_format', 'F j, Y' );
+		$timezone    = DateTimeHelper::get_site_timezone();
+		$pack_count  = count( $group['rows'] );
+
+		echo '<div class="gg-booking-dashboard__booking-card gg-booking-dashboard__package-card gg-booking-dashboard__package-card--stack">';
+		echo '<strong>' . esc_html( (string) $first->package_name ) . '</strong>';
+		$this->render_member_badge( $first, $client_id );
+		echo '<br />';
+
+		if ( null === $group['remaining'] ) {
+			echo '<span>' . esc_html__( 'Unlimited sessions', 'gather-grove-booking' ) . '</span>';
+		} else {
+			echo '<span class="gg-booking-dashboard__package-total">' . esc_html(
+				sprintf(
+					/* translators: 1: sessions remaining across all packs, 2: number of packs (always 2 or more) */
+					_n(
+						'%1$d session remaining across %2$d packs',
+						'%1$d sessions remaining across %2$d packs',
+						(int) $group['remaining'],
+						'gather-grove-booking'
+					),
+					(int) $group['remaining'],
+					$pack_count
+				)
+			) . '</span>';
+		}
+
+		$this->render_included_items( (int) $group['package_id'] );
+
+		echo '<ul class="gg-booking-dashboard__pack-list">';
+		foreach ( $group['rows'] as $row ) {
+			$parts = [];
+
+			try {
+				$bought  = DateTimeHelper::to_local( DateTimeHelper::from_db( (string) $row->purchased_at ), $timezone );
+				$parts[] = sprintf(
+					/* translators: %s: purchase date */
+					__( 'Bought %s', 'gather-grove-booking' ),
+					DateTimeHelper::wp_format( $bought, $date_format )
+				);
+			} catch ( \Throwable $e ) {
+				// Leave the purchase date off if it can't be parsed.
+			}
+
+			if ( null === $row->sessions_remaining ) {
+				$parts[] = __( 'Unlimited', 'gather-grove-booking' );
+			} else {
+				$parts[] = sprintf(
+					/* translators: 1: sessions left in this pack, 2: sessions the pack started with */
+					__( '%1$d of %2$d left', 'gather-grove-booking' ),
+					(int) $row->sessions_remaining,
+					(int) $row->sessions_total
+				);
+			}
+
+			if ( ! empty( $row->expires_at ) ) {
+				try {
+					$expires = DateTimeHelper::to_local( DateTimeHelper::from_db( (string) $row->expires_at ), $timezone );
+					$parts[] = sprintf(
+						/* translators: %s: expiry date */
+						__( 'Expires %s', 'gather-grove-booking' ),
+						DateTimeHelper::wp_format( $expires, $date_format )
+					);
+				} catch ( \Throwable $e ) {
+					// Skip the expiry if the date can't be parsed.
+				}
+			}
+
+			echo '<li>' . esc_html( implode( ' · ', $parts ) ) . '</li>';
+		}
+		echo '</ul>';
+
+		echo '<span class="gg-booking-dashboard__package-note">' . esc_html__( 'Bookings use the pack that expires first, then the oldest.', 'gather-grove-booking' ) . '</span>';
+		echo ' <span class="gg-badge gg-badge--success">' . esc_html__( 'Active', 'gather-grove-booking' ) . '</span>';
+		echo '</div>';
+	}
+
+	/**
+	 * Payment-plan progress cards (docs/payment-plans-spec.md §6, 1.63.0):
+	 * "Payments made: k of N" + a status badge per plan row. Queried by
+	 * plan_status (NOT status) so past-due / defaulted / completed plans stay
+	 * visible — a buyer in dunning needs to SEE why access closed. Free-build
+	 * safe: plain SQL on columns every install has post-migration; no
+	 */
+	private function render_payment_plans_section( int $client_id ): void {
+		global $wpdb;
+
+		$scope = $this->household_scope( $client_id );
+		$rows  = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT cp.*, p.post_title AS package_name,
+					mc.name AS member_name, mc.id AS member_client_id
+				FROM %i cp
+				INNER JOIN %i mc ON mc.id = cp.client_id
+				LEFT JOIN {$wpdb->posts} p ON cp.package_id = p.ID
+				WHERE FIND_IN_SET( cp.client_id, %s )
+				AND cp.plan_status IN ( 'active', 'past_due', 'defaulted', 'completed' )
+				ORDER BY cp.purchased_at DESC",
+				DbTables::client_packages(),
+				DbTables::clients(),
+				$scope
+			)
+		);
+
+		if ( empty( $rows ) ) {
+			return;
+		}
+
+		$badges = [
+			'active'    => [ 'gg-badge--success', __( 'Payment plan', 'gather-grove-booking' ) ],
+			'past_due'  => [ 'gg-badge--warning', __( 'Past due', 'gather-grove-booking' ) ],
+			'defaulted' => [ 'gg-badge--error', __( 'Defaulted', 'gather-grove-booking' ) ],
+			'completed' => [ 'gg-badge--success', __( 'Paid in full', 'gather-grove-booking' ) ],
+		];
+
+		echo '<section class="gg-booking-dashboard__section">';
+		echo '<h3 class="gg-booking-dashboard__section-title">' . esc_html__( 'Payment Plans', 'gather-grove-booking' ) . '</h3>';
+
+		foreach ( $rows as $row ) {
+			$plan_status = (string) $row->plan_status;
+			[ $badge_class, $badge_label ] = $badges[ $plan_status ] ?? $badges['active'];
+
+			echo '<div class="gg-booking-dashboard__booking-card gg-booking-dashboard__plan-card">';
+			echo '<strong>' . esc_html( (string) $row->package_name ) . '</strong>';
+			$this->render_member_badge( $row, $client_id );
+			echo '<br />';
+
+			// Deposit line — resolved from the bought option (plan_key) via
+			
+			// the free build, where PaymentPlanService is stripped; plan
+			
+			// and a stripped install simply omits the deposit line.
+			$deposit = '';
+			
+			if ( '' !== $deposit ) {
+				echo '<span>' . esc_html(
+					sprintf(
+						/* translators: %s: deposit amount with currency, e.g. "$40.00" */
+						__( 'Deposit paid: %s', 'gather-grove-booking' ),
+						\GatherGrove\Booking\Utilities\CurrencyHelper::site( (float) $deposit )
+					)
+				) . '</span><br />';
+			}
+
+			echo '<span>' . esc_html(
+				sprintf(
+					/* translators: 1: payments made (deposit not counted), 2: total installments */
+					__( 'Payments made: %1$d of %2$d', 'gather-grove-booking' ),
+					(int) $row->plan_paid_count,
+					(int) $row->plan_installments
+				)
+			) . '</span>';
+
+			if ( 'past_due' === $plan_status ) {
+				echo '<br /><span>' . esc_html__( 'Your last installment failed — please update your payment method to restore access.', 'gather-grove-booking' ) . '</span>';
+			}
+
+			echo ' <span class="gg-badge ' . esc_attr( $badge_class ) . '">' . esc_html( $badge_label ) . '</span>';
+			echo '</div>';
+		}
+
+		echo '</section>';
+	}
+
+	private function render_memberships_section( int $client_id ): void {
+		global $wpdb;
+
+		// A household's memberships belong to the CHILDREN, not the payer — so
+		// scoping this to the viewer's own client id showed a parent nothing
+		// at all: not what they were paying for, and not the controls to
+		// change how they paid for it. Include the viewer's dependents, the
+		// same set ClientService::can_manage() allows, which is exactly what
+		// the billing-options endpoint already authorises.
+		// ⚠️ This clause was hand-rolled rather than routed through
+		// household_scope() — a THIRD statement of the same rule, missed by the
+		// 1.79.0 sweep because it was written in 1.77.0 and reads correctly on
+		// its own. It goes through the one resolver now (1.121.0).
+		$scope       = $this->household_scope( $client_id );
+		$memberships = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT cp.*, p.post_title AS package_name, mc.name AS member_name, mc.id AS member_client_id
+				 FROM %i cp
+				 INNER JOIN {$wpdb->posts} p ON cp.package_id = p.ID
+				 INNER JOIN %i mc ON mc.id = cp.client_id
+				 INNER JOIN {$wpdb->postmeta} pm
+				   ON p.ID = pm.post_id
+				   AND pm.meta_key = 'gg_package_type'
+				   AND pm.meta_value = 'membership'
+				 WHERE ( FIND_IN_SET( cp.client_id, %s ) OR cp.payer_client_id = %d )
+				   AND cp.status IN ('active', 'pending', 'past_due')
+				 ORDER BY cp.purchased_at DESC",
+				DbTables::client_packages(),
+				DbTables::clients(),
+				$scope,
+				// Plus every membership the viewer PAYS for (1.239.0,
+				// household payer billing §7.1) — a parent still paying for a
+				// child who has their own login is not in the household
+				// scope, but it is their money and their bill.
+				$client_id
+			)
+		);
+
+		if ( empty( $memberships ) ) {
+			return;
+		}
+
+		$interval_labels = [
+			'week'  => __( 'Weekly', 'gather-grove-booking' ),
+			'month' => __( 'Monthly', 'gather-grove-booking' ),
+			'year'  => __( 'Annual', 'gather-grove-booking' ),
+		];
+
+		echo '<section class="gg-booking-dashboard__section">';
+		echo '<h3 class="gg-booking-dashboard__section-title">' . esc_html__( 'My Memberships', 'gather-grove-booking' ) . '</h3>';
+
+		// What is owed and when, with the buttons to pay it (tuition billing
+		// §7). First in the section because "do I owe anything?" is the
+		// question a family opens this page with.
+		
+
+		// Cards on file (1.77.0), once for the household rather than once per
+		// membership — the card belongs to whoever pays, and a family with two
+		// children on two subscriptions should nominate a card once.
+		//
+		// Behind a closed fold (Rob, 2026-07-26): managing a saved card is a
+		// once-in-a-while errand, not something to meet every time you open the
+		// portal, and it was inconsistent with the "Change how you pay" fold
+		// directly beneath it. Same `<details>` treatment, same reasoning.
+		//
+		// ⚠️ Shown to a household MANAGER too, and that is not an oversight:
+		// `PaymentMethods` resolves to the viewer's OWN Stripe customer, so a
+		// manager sees their own cards and nobody else's. They need them —
+		// a workshop or extra day booked by a manager is charged to the card
+		// entered at checkout, not to the payer's subscription method.
+		//
+		// The card controls talk to the membership endpoints, so where those
+		// are absent the fold renders nothing rather than a dead end.
+		
+
+		foreach ( $memberships as $m ) {
+			$interval_label = $interval_labels[ $m->billing_interval ] ?? esc_html( (string) $m->billing_interval );
+			$is_cancelling  = ! empty( $m->cancelled_at ) && 'active' === $m->status;
+
+			// 🔑 MONEY IS THE PAYER'S; MANAGEMENT IS SHARED (Co-Parent Flow,
+			// Rob's call 2026-08-16). A household manager sees WHAT each child
+			// is enrolled in — that is most of why they were given the portal
+			// — but not the rate, nor the controls that change it. On a sliding
+			// scale the rate is a number the family agreed privately with the
+			// studio, often a hardship one; the whole promise of the scale is
+			// that they never have to explain it to anyone.
+			//
+			// Asked PER MEMBERSHIP, not once per viewer: a linked adult can be
+			// a non-payer for a child's plan and the payer of their own in the
+			// same list.
+			// Asked of the membership's recorded payer (1.239.0), not the
+			// login: whose Stripe customer this subscription is on.
+			$pays_for_this = ClientService::pays_for_membership( $client_id, $m );
+
+			echo '<div class="gg-booking-membership-card">';
+			echo '<div class="gg-booking-membership-card__info">';
+			echo '<strong>' . esc_html( (string) $m->package_name ) . '</strong>';
+
+			// Name the member when it is not the viewer — a parent with two
+			// children on two memberships otherwise sees two identical cards
+			// and cannot tell which child's arrangement they are changing.
+			if ( (int) $m->member_client_id !== $client_id && '' !== (string) $m->member_name ) {
+				echo '<span class="gg-booking-membership-card__member">' . esc_html( (string) $m->member_name ) . '</span>';
+			}
+
+			echo '<span>' . esc_html( $interval_label ) . '</span>';
+
+			if ( $m->sessions_monthly_allowance ) {
+				echo '<span>' . esc_html( sprintf(
+					/* translators: %d: number of sessions remaining */
+					__( '%d sessions remaining this period', 'gather-grove-booking' ),
+					(int) $m->sessions_remaining
+				) ) . '</span>';
+			} else {
+				echo '<span>' . esc_html__( 'Unlimited sessions', 'gather-grove-booking' ) . '</span>';
+			}
+
+			$this->render_included_items( (int) $m->package_id );
+
+			if ( $m->next_billing_date && ! $is_cancelling ) {
+				echo '<span>' . esc_html( sprintf(
+					/* translators: %s: next billing date */
+					__( 'Next billing: %s', 'gather-grove-booking' ),
+					wp_date( (string) get_option( 'date_format', 'F j, Y' ), strtotime( (string) $m->next_billing_date ) )
+				) ) . '</span>';
+			}
+
+			if ( $is_cancelling ) {
+				echo '<span class="gg-badge gg-badge--warning">'
+					. esc_html__( 'Cancels at period end', 'gather-grove-booking' )
+					. '</span>';
+			}
+
+			// Stripe's "pause payment collection" (rule 215): the member sees
+			// it is paused; their access is as it was.
+			if ( \GatherGrove\Booking\Services\SubscriptionState::billing_paused( $m ) ) {
+				echo '<span class="gg-badge gg-badge--neutral">'
+					. esc_html__( 'Billing paused in Stripe', 'gather-grove-booking' )
+					. '</span>';
+			}
+
+			// Dunning honesty (pwyw spec §7a): a past_due membership stays on
+			// the card with a warm, factual line — either "access continues
+			// until X" (in grace) or "paused, comes straight back on payment"
+			// (grace over / no grace). Hiding the card entirely read as "your
+			// membership vanished" at the worst possible moment.
+			if ( 'past_due' === (string) $m->status ) {
+				$in_grace = ! empty( $m->grace_until ) && strtotime( (string) $m->grace_until . ' UTC' ) > time();
+				if ( $in_grace ) {
+					echo '<span class="gg-badge gg-badge--warning">' . esc_html( sprintf(
+						/* translators: %s: date the grace window ends */
+						__( 'Payment issue — access continues until %s', 'gather-grove-booking' ),
+						wp_date( (string) get_option( 'date_format', 'F j, Y' ), strtotime( (string) $m->grace_until . ' UTC' ) )
+					) ) . '</span>';
+				} else {
+					echo '<span class="gg-badge gg-badge--warning">'
+						. esc_html__( 'Payment issue — booking paused until it clears', 'gather-grove-booking' )
+						. '</span>';
+				}
+				echo '<span>' . esc_html__( 'Update your payment method below and everything comes straight back.', 'gather-grove-booking' ) . '</span>';
+			}
+
+			// Both of these state or change an amount, so both are the payer's
+			// alone (see the $pays_for_this note above). A manager still sees
+			// the plan name, the member it is for, the allowance and the
+			// renewal date — everything needed to know where a child stands.
+			// Both controls post to the membership endpoints; where those are
+			// absent (a leftover row on a site without them) neither renders.
+			if ( $pays_for_this ) {
+				
+			}
+
+			// ⚠️ SAY WHY, rather than leaving a gap. A manager who simply finds
+			// no billing controls reads the portal as broken and emails the
+			// studio; naming the payer answers the question before it is asked.
+			if ( ! $pays_for_this ) {
+				$payer_name = ClientService::display_name(
+					ClientService::membership_payer_of( $m )
+				);
+
+				echo '<span class="gg-booking-membership-card__billing-note">'
+					. esc_html(
+						'' !== $payer_name
+							? sprintf(
+								/* translators: %s: the household payer's name */
+								__( 'Billing is handled by %s.', 'gather-grove-booking' ),
+								$payer_name
+							)
+							: __( 'Billing is handled by the account holder.', 'gather-grove-booking' )
+					)
+					. '</span>';
+			}
+
+			echo '</div>';
+
+			// Cancelling ends the payer's subscription, so it stays with the
+			// payer even though a manager may cancel a BOOKING. The line the
+			// Co-Parent Flow draws is: attendance is shared, the money
+			// arrangement is not.
+			// The cancel endpoint lives with the other membership endpoints;
+			// without them the button would be a dead end, so it is omitted.
+			
+
+			echo '</div>';
+		}
+
+		echo '</section>';
+	}
+
+	/**
+	 * Active, published waivers (gg_waiver_active = '1'), title-ordered. Fetched
+	 * once in render() so the tab-visibility check and the panel renderer share
+	 * one query.
+	 *
+	 * @return \WP_Post[]
+	 */
+	private function get_active_waivers(): array {
+		return get_posts(
+			[
+				'post_type'        => 'ggrove_waiver',
+				'post_status'      => 'publish',
+				'numberposts'      => 50,
+				'orderby'          => 'title',
+				'order'            => 'ASC',
+				'suppress_filters' => false,
+				'meta_query'       => [
+					[
+						'key'   => 'gg_waiver_active',
+						'value' => '1',
+					],
+				],
+			]
+		);
+	}
+
+	/**
+	 * Renders the "Waivers" tab panel (hidden until its tab is clicked) — lists
+	 * every active studio waiver with the client's signing status and a button
+	 * that opens the waiver in a modal to review + sign (via the existing
+	 * GET /waivers/{id} + POST /waivers/{id}/sign endpoints, wired in
+	 * gather-grove-booking-core.js). Reuses the booking-card surface so the
+	 * existing Booking Cards / Status Badges / Buttons Style controls all apply.
+	 *
+	 * ⚠ **Household-scoped, not viewer-scoped.** Waiver state is per-client
+	 * (rule 73), and on a Family Accounts site the person who must be covered is
+	 * usually a DEPENDENT — a client row with `user_id` NULL by design (§8.4) —
+	 * while the GUARDIAN is the one signed in. Asking `has_valid_signature()`
+	 * about the viewer alone showed a payer their own status and **none of their
+	 * children's**, which for a per-child agreement is the entire feature. That
+	 * is the rule-1.77.0 blind spot the Documents fold, memberships, upcoming,
+	 * enrollments and the purchase gate were each fixed for in turn; this panel
+	 * was the one portal surface still carrying it.
+	 *
+	 * Unlike those, the fix is NOT a widened WHERE clause — this panel asks a
+	 * service per waiver rather than running a query — so it loops the household
+	 * roster and asks once per member, naming anyone who is not the viewer.
+	 *
+	 * The server half needed no change: `WaiversController::sign()` has always
+	 * accepted `book_for_client_id` and authorised it through
+	 * `ClientService::can_manage()`. This is the 1.81.1 shape (server correct,
+	 * display gate wrong), not the 1.83.0 shape (both wrong) — do not reuse that
+	 * diagnosis here.
+	 *
+	 * @param \WP_Post[] $waivers Pre-fetched active waivers (see get_active_waivers()).
+	 */
+	private function render_waivers_panel( int $client_id, array $waivers ): void {
+		if ( $client_id <= 0 || empty( $waivers ) ) {
+			return;
+		}
+
+		$date_format = (string) get_option( 'date_format', 'F j, Y' );
+
+		// Group by PERSON, not by waiver. The list is a household's paperwork,
+		// and a family reads it as "what does each of my children still owe" —
+		// so the person is the heading and their agreements sit under it. Read
+		// the other way round (a flat waiver x member list, which this was) the
+		// same six rows are six near-identical cards distinguished only by a
+		// small name chip, and the guardian's own rows carried no chip at all
+		// because `render_member_badge()` suppresses the viewer's own name.
+		// "No name" silently meaning "yours" is not something anyone can be
+		// expected to infer, and families duly did not.
+		$groups = [];
+		foreach ( $this->waiver_subjects( $client_id ) as $member ) {
+			$member_id = (int) $member->member_client_id;
+			$relevant  = $this->relevant_waiver_ids( $member_id );
+
+			// Only waivers that actually concern this member. A class-bound
+			// waiver shown to someone who never booked that class invents an
+			// obligation the booking gate would never raise. Same reader the
+			// gate and the compliance screen use, so they cannot disagree.
+			$rows = array_values(
+				array_filter(
+					$waivers,
+					static fn ( $waiver ): bool => in_array( (int) $waiver->ID, $relevant, true )
+				)
+			);
+
+			if ( [] !== $rows ) {
+				$groups[] = [
+					'member'  => $member,
+					'waivers' => $rows,
+				];
+			}
+		}
+
+		if ( [] === $groups ) {
+			return;
+		}
+
+		// Headings earn their place only when there is more than one person to
+		// tell apart. A solo client — every client on a site not using family
+		// accounts — gets exactly the list they got before, with no "You"
+		// heading over a list that could not be about anybody else.
+		$show_headings = count( $groups ) > 1;
+
+		echo '<div class="gg-booking-dashboard__panel gg-booking-dashboard__panel--hidden gg-booking-dashboard__waivers" id="gg-booking-panel-waivers">';
+		echo '<p class="gg-booking-dashboard__waivers-intro">';
+		echo esc_html__( 'Review and sign your waivers. Signing ahead means a smoother checkout when you book.', 'gather-grove-booking' );
+		if ( $show_headings ) {
+			echo ' ' . esc_html__( 'Each person taking part has their own — sign for each of them below.', 'gather-grove-booking' );
+		}
+		echo '</p>';
+
+		foreach ( $groups as $group ) {
+			$member    = $group['member'];
+			$member_id = (int) $member->member_client_id;
+
+			if ( $show_headings ) {
+				echo '<h3 class="gg-booking-dashboard__waiver-group-title">'
+					. esc_html( $this->waiver_group_label( $member, $client_id ) )
+					. '</h3>';
+			}
+
+			foreach ( $group['waivers'] as $waiver ) {
+				$waiver_id = (int) $waiver->ID;
+
+				$version = (string) get_post_meta( $waiver_id, 'gg_waiver_version', true );
+				// One fetch: the row is displayed below AND judged here — the
+				// verdict used to refetch the same row through the gate helper.
+				$sig       = WaiverSignature::find_latest( $member_id, $waiver_id );
+				$is_valid  = WaiverService::has_valid_signature_row( $sig, $waiver_id );
+
+				echo '<div class="gg-booking-dashboard__booking-card gg-booking-dashboard__waiver-card" data-waiver-id="' . esc_attr( (string) $waiver_id ) . '">';
+				echo '<div class="gg-booking-dashboard__booking-meta">';
+				echo '<strong>' . esc_html( (string) $waiver->post_title ) . '</strong>';
+				// No per-card name chip here: the group heading above already
+				// names the person, and repeating it on every card is the
+				// clutter the grouping exists to remove. Where there is no
+				// heading there is only one person, so there is nothing to
+				// disambiguate either.
+				echo '<br />';
+
+				if ( $is_valid ) {
+					$signed_text = esc_html__( 'Signed', 'gather-grove-booking' );
+					if ( $sig && ! empty( $sig->signed_at ) ) {
+						try {
+							$local       = DateTimeHelper::to_local( DateTimeHelper::from_db( (string) $sig->signed_at ), DateTimeHelper::get_site_timezone() );
+							$signed_text = sprintf(
+								/* translators: %s: date the waiver was signed */
+								__( 'Signed %s', 'gather-grove-booking' ),
+								DateTimeHelper::wp_format( $local, $date_format )
+							);
+						} catch ( \Throwable $e ) {
+							// Fall back to the bare "Signed" label.
+							$signed_text = esc_html__( 'Signed', 'gather-grove-booking' );
+						}
+					}
+					echo '<span class="gg-badge gg-badge--success gg-booking-waiver-status">' . esc_html( $signed_text ) . '</span>';
+				} else {
+					// Not valid: never signed, the version changed, or it expired.
+					$needs_text = null !== $sig
+						? esc_html__( 'Update required', 'gather-grove-booking' )
+						: esc_html__( 'Not signed', 'gather-grove-booking' );
+					echo '<span class="gg-badge gg-badge--warning gg-booking-waiver-status">' . esc_html( $needs_text ) . '</span>';
+				}
+
+				echo '</div>';
+
+				echo '<div class="gg-booking-dashboard__booking-actions">';
+				$btn_label = $is_valid
+					? esc_html__( 'View / Re-sign', 'gather-grove-booking' )
+					: esc_html__( 'Review & Sign', 'gather-grove-booking' );
+
+				// A waiver whose content is a form is signed by completing that
+				// form, so the action is a LINK to it rather than the inline
+				// signature modal — and the link is addressed to THIS member, so
+				// the submission names the person it is about instead of relying
+				// on a typed name. This is the surface that makes per-member form
+				// links reachable by a family; without it they are a mechanism
+				// with no front door.
+				$form_url = WaiverService::signing_url_for( $waiver_id, $member_id );
+
+				if ( '' !== $form_url ) {
+					echo '<a class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-waiver-form-link"'
+						. ' href="' . esc_url( $form_url ) . '"'
+						. ' data-waiver-id="' . esc_attr( (string) $waiver_id ) . '"'
+						. ' data-client-id="' . esc_attr( (string) $member_id ) . '">'
+						. esc_html( $btn_label )
+						. '</a>';
+				} else {
+					// data-client-id names WHO this signature is for. The JS forwards it
+					// as book_for_client_id; the server re-authorises it through
+					// can_manage() and never trusts it on its own.
+					echo '<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-sign-waiver-btn"'
+						. ' data-waiver-id="' . esc_attr( (string) $waiver_id ) . '"'
+						. ' data-client-id="' . esc_attr( (string) $member_id ) . '"'
+						. ' data-version="' . esc_attr( $version ) . '">'
+						. esc_html( $btn_label )
+						. '</button>';
+				}
+				echo '</div>';
+
+				echo '</div>';
+			}
+		}
+
+		echo '</div>'; // gg-booking-dashboard__panel (waivers)
+	}
+
+	/**
+	 * The heading over one person's waivers.
+	 *
+	 * The viewer is named AND marked, rather than left unnamed as
+	 * {@see render_member_badge()} leaves them. That suppression is right on a
+	 * booking row, where an unmarked row plainly belongs to whoever is reading
+	 * it — but on a list of agreements each of which is *about* a specific
+	 * person, an unlabelled group is the one thing a reader cannot resolve, and
+	 * it is exactly the group they are least likely to guess is theirs.
+	 *
+	 * A client row with no name on it falls back to the bare marker rather than
+	 * rendering an empty heading; imported rows and dependents added in a hurry
+	 * both turn up nameless.
+	 */
+	private function waiver_group_label( object $member, int $client_id ): string {
+		$name      = trim( (string) ( $member->member_name ?? '' ) );
+		$member_id = (int) ( $member->member_client_id ?? 0 );
+
+		if ( $member_id !== $client_id ) {
+			return '' !== $name ? $name : __( 'Household member', 'gather-grove-booking' );
+		}
+
+		if ( '' === $name ) {
+			return __( 'You', 'gather-grove-booking' );
+		}
+
+		return sprintf(
+			/* translators: %s: the signed-in member's own name. Marks which group of waivers is theirs. */
+			__( '%s (you)', 'gather-grove-booking' ),
+			$name
+		);
+	}
+
+	/**
+	 * The people whose waiver status this viewer is entitled to see and act on:
+	 * themselves plus any household dependents. Shaped like the `mc.*` columns
+	 * the other household sections select so {@see render_member_badge()} works
+	 * unchanged.
+	 *
+	 * The viewer is always first and always present, so a solo client (or a site
+	 * with Family Accounts switched off) renders exactly one row per waiver —
+	 * byte-identical to the pre-household behaviour.
+	 *
+	 * Dependents are included even when household mode is disabled at the
+	 * setting level: the rows exist either way, and hiding a child's outstanding
+	 * agreement from the only person who can sign it is the failure this whole
+	 * change is about. The SIGN action is separately gated server-side by
+	 * `ClientService::household_enabled()` + `can_manage()`, which is where that
+	 * policy belongs.
+	 *
+	 * @return list<object> Rows with `member_client_id` + `member_name`.
+	 */
+	/**
+	 * Does anyone in this household have a waiver worth showing? Drives tab
+	 * visibility. Shares the same per-render memo the panel uses, so asking
+	 * here costs the panel nothing later.
+	 */
+	private function household_has_relevant_waiver( int $client_id ): bool {
+		foreach ( $this->waiver_subjects( $client_id ) as $member ) {
+			if ( [] !== $this->relevant_waiver_ids( (int) $member->member_client_id ) ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	private function relevant_waiver_ids( int $member_id ): array {
+		// Memoised per render: the panel asks once per waiver per household
+		// member, and each answer costs a subject lookup plus a booking probe.
+		// A four-waiver, three-member household would otherwise run this twelve
+		// times for three distinct answers.
+		if ( ! isset( $this->relevant_waivers_cache[ $member_id ] ) ) {
+			$this->relevant_waivers_cache[ $member_id ] = WaiverComplianceService::waivers_relevant_to( $member_id );
+		}
+
+		return $this->relevant_waivers_cache[ $member_id ];
+	}
+
+	/**
+	 * @return list<object> Rows with `member_client_id` + `member_name`.
+	 */
+	private function waiver_subjects( int $client_id ): array {
+		global $wpdb;
+
+		// Fourth reader of the household rule until 1.121.0 — the Waivers tab
+		// must list exactly the people the viewer can sign for, which is the
+		// resolver's set by definition. Viewer sorts first (1.117.0 groups by
+		// person and marks the viewer's own group "(you)").
+		$scope = $this->household_scope( $client_id );
+		$rows  = $wpdb->get_results(
+			$wpdb->prepare(
+				'SELECT id AS member_client_id, name AS member_name
+				FROM %i
+				WHERE FIND_IN_SET( id, %s )
+				ORDER BY ( id = %d ) DESC, name ASC',
+				DbTables::clients(),
+				$scope,
+				$client_id
+			)
+		);
+
+		if ( ! is_array( $rows ) || [] === $rows ) {
+			// Never render an empty panel because a lookup failed — fall back to
+			// the viewer alone, which is the pre-change behaviour.
+			return [
+				(object) [
+					'member_client_id' => $client_id,
+					'member_name'      => '',
+				],
+			];
+		}
+
+		return $rows;
+	}
+
+	/**
+	 * The Household management panel: the family's home base. A managed member
+	 * (one whose row carries a household_parent_id) sees a "managed by" banner —
+	 * households are one level deep, so a member never manages anyone. Otherwise
+	 * the viewer is a payer (or a solo client who can become one): roster +
+	 * add/remove/rename + each member's upcoming bookings, with a friendly empty
+	 * state offering to add the first member. Mutations run through the
+	 * HouseholdController REST endpoints, driven by the dashboard JS.
+	 */
+	private function render_household_panel( int $client_id, bool $as_fold = false ): void {
+		$this->panel_open( 'gg-booking-panel-household', $as_fold, __( 'Household', 'gather-grove-booking' ), 'gg-booking-dashboard__household' );
+
+		$payer_id = ClientService::household_parent_of( $client_id );
+		if ( $payer_id > 0 ) {
+			// The viewer belongs to someone else's household.
+			//
+			// ⚠️ This branch used to say "Your account is managed by X" — which
+			// stopped being true in 1.121.0, when the payer's reach narrowed to
+			// the household's children. A linked adult's own bookings, waivers
+			// and documents are their own; the payer sees none of them.
+			$this->render_household_member_view( $client_id, $payer_id );
+			echo '</div>'; // panel
+			return;
+		}
+
+		echo '<p class="gg-booking-household__intro">'
+			. esc_html__( 'Add the people you book for — children and dependents without their own login, or adults who have an account. You can then book classes and appointments for them.', 'gather-grove-booking' )
+			. '</p>';
+
+		$members = ClientService::household_members( $client_id );
+
+		echo '<div class="gg-booking-household__roster">';
+		if ( empty( $members ) ) {
+			echo '<p class="gg-booking-dashboard__empty gg-booking-household__empty">'
+				. esc_html__( 'You haven\'t added any family or household members yet.', 'gather-grove-booking' )
+				. '</p>';
+		} else {
+			foreach ( $members as $member ) {
+				$this->render_household_member_card( $member );
+			}
+		}
+		echo '</div>';
+
+		$this->render_household_invites_section( ClientService::list_pending_invites( $client_id ) );
+
+		$this->render_household_add_control();
+
+		$this->panel_close( $as_fold );
+	}
+
+	/**
+	 * What a household MEMBER sees on the Household panel (1.121.0).
+	 *
+	 * Two shapes, because there are now two kinds of member:
+	 *
+	 * - **A manager** — told plainly which children they look after, and who
+	 *   else looks after them. Rob's call: a co-parent needs to know the other
+	 *   co-parents exist, or they cannot tell whether someone already signed a
+	 *   waiver or booked Tuesday, and the coordination this feature exists to
+	 *   remove comes straight back as a phone call to the studio.
+	 * - **A linked adult with no grant** — told they are part of the household
+	 *   and nothing more, because nothing more is true of them.
+	 *
+	 * 🔑 **Names only, in both cases.** No email, no contact details, no link
+	 * through to another person. Seeing that someone exists is not the same as
+	 * seeing their record, and the whole peer model rests on that line.
+	 */
+	private function render_household_member_view( int $client_id, int $payer_id ): void {
+		$is_manager = ClientService::is_household_manager( $client_id );
+		$payer_name = ClientService::display_name( $payer_id );
+
+		echo '<div class="gg-booking-household__managed-by">';
+
+		if ( ! $is_manager ) {
+			$is_supported = ClientService::is_supported_adult( $client_id );
+
+			echo '<p>' . esc_html(
+				'' !== $payer_name
+					? sprintf(
+						/* translators: %s: the household payer's name */
+						__( 'You are part of %s\'s household. Your own classes and agreements stay private to you.', 'gather-grove-booking' ),
+						$payer_name
+					)
+					: __( 'You are part of a household. Your own classes and agreements stay private to you.', 'gather-grove-booking' )
+			) . '</p>';
+
+			$this->render_household_billing_line( $client_id, $payer_id );
+
+			$this->render_household_support_control( $client_id, $is_supported );
+
+			echo '</div>';
+			return;
+		}
+
+		// The children this manager may act for — the resolver's own answer,
+		// minus themselves, so the list can never claim more than the gate
+		// allows.
+		$children = [];
+		foreach ( ClientService::manageable_client_ids( $client_id ) as $managed_id ) {
+			if ( $managed_id === $client_id ) {
+				continue;
+			}
+			$name = ClientService::display_name( $managed_id );
+			if ( '' !== $name ) {
+				$children[] = $name;
+			}
+		}
+
+		echo '<p class="gg-booking-household__caring-for">' . esc_html(
+			$children
+				? sprintf(
+					/* translators: %s: comma-separated list of children's names */
+					__( 'You can book, cancel and sign for %s.', 'gather-grove-booking' ),
+					implode( ', ', $children )
+				)
+				: __( 'You have been added to this household, but there are no children on it yet.', 'gather-grove-booking' )
+		) . '</p>';
+
+		$caregivers = ClientService::household_caregivers( $client_id, $client_id );
+		if ( count( $caregivers ) > 1 ) {
+			echo '<p class="gg-booking-household__caregivers-title">'
+				. esc_html__( 'Also looking after them', 'gather-grove-booking' )
+				. '</p>';
+			echo '<ul class="gg-booking-household__caregivers">';
+			foreach ( $caregivers as $caregiver ) {
+				if ( $caregiver['is_you'] ) {
+					continue;
+				}
+				echo '<li class="gg-booking-household__caregiver">';
+				echo esc_html( $caregiver['name'] );
+				if ( $caregiver['is_payer'] ) {
+					echo ' <span class="gg-badge gg-booking-household__caregiver-role">'
+						. esc_html__( 'Handles billing', 'gather-grove-booking' )
+						. '</span>';
+				}
+				echo '</li>';
+			}
+			echo '</ul>';
+		}
+
+		echo '<p class="gg-booking-household__caregivers-note">'
+			. esc_html__( 'Billing and membership rates are handled by whoever pays, and are not shown here.', 'gather-grove-booking' )
+			. '</p>';
+
+		$this->render_household_billing_line( $client_id, $payer_id );
+
+		echo '</div>';
+	}
+
+	/**
+	 * A linked adult's own "Billed separately" state, READ-ONLY (1.239.0,
+	 * Rob; docs/household-payer-billing-spec.md §3.2): where their billing
+	 * emails go. No control — only the payer or staff change it.
+	 *
+	 * Read through `ClientService::billing_contact_client_id()` (1.238.0),
+	 * the same answer rule 190's mail uses, so the line can never disagree
+	 * with where the email actually goes — including the birthday default
+	 * when the flag was never set.
+	 */
+	private function render_household_billing_line( int $client_id, int $payer_id ): void {
+		$goes_to_you = ClientService::billing_contact_client_id( $client_id ) === $client_id;
+		$payer_name  = ClientService::display_name( $payer_id );
+
+		if ( $goes_to_you ) {
+			$line = __( 'Billing emails go to you.', 'gather-grove-booking' );
+		} elseif ( '' !== $payer_name ) {
+			/* translators: %s: the household payer's name */
+			$line = sprintf( __( 'Billing emails go to %s.', 'gather-grove-booking' ), $payer_name );
+		} else {
+			$line = __( 'Billing emails go to the household account holder.', 'gather-grove-booking' );
+		}
+
+		echo '<p class="gg-booking-household__billing-line">' . esc_html( $line ) . ' <span class="gg-booking-household__billing-who">'
+			. esc_html(
+				'' !== $payer_name
+					? sprintf(
+						/* translators: %s: the household payer's name */
+						__( 'Only %s or the studio can change this.', 'gather-grove-booking' ),
+						$payer_name
+					)
+					: __( 'Only the household account holder or the studio can change this.', 'gather-grove-booking' )
+			)
+			. '</span></p>';
+	}
+
+	/**
+	 * Renders the "Pending invitations" section (adults invited by email who
+	 * haven't accepted yet). The section is `hidden` when empty so the panel
+	 * stays clean; the JS reveals it on the first invite sent.
+	 *
+	 * @param array<int, array<string,mixed>> $invites From ClientService::list_pending_invites().
+	 */
+	private function render_household_invites_section( array $invites, bool $preview = false ): void {
+		$hidden = ( empty( $invites ) && ! $preview ) ? ' hidden' : '';
+		echo wp_kses( '<div class="gg-booking-household__invites"' . $hidden . '>', \GatherGrove\Booking\Utilities\WidgetKses::allowed() );
+		echo '<h4 class="gg-booking-household__invites-title">' . esc_html__( 'Pending invitations', 'gather-grove-booking' ) . '</h4>';
+		echo '<ul class="gg-booking-household__invite-list">';
+		foreach ( $invites as $invite ) {
+			$this->render_household_invite_row( $invite );
+		}
+		echo '</ul>';
+		echo '</div>';
+	}
+
+	/**
+	 * One pending-invite row: invited email/name + resend/cancel actions.
+	 *
+	 * @param array<string,mixed> $invite
+	 */
+	private function render_household_invite_row( array $invite ): void {
+		$id    = (int) ( $invite['id'] ?? 0 );
+		$email = (string) ( $invite['email'] ?? '' );
+		$name  = (string) ( $invite['invited_name'] ?? '' );
+		$label = '' !== $name ? $name : $email;
+
+		echo '<li class="gg-booking-household__invite" data-invite-id="' . esc_attr( (string) $id ) . '">';
+		echo '<div class="gg-booking-household__invite-id">';
+		echo '<strong class="gg-booking-household__invite-name">' . esc_html( $label ) . '</strong>';
+		if ( '' !== $name && $email !== $name ) {
+			echo '<span class="gg-booking-household__invite-email">' . esc_html( $email ) . '</span>';
+		}
+		echo '<span class="gg-badge gg-booking-household__invite-badge">' . esc_html__( 'Invited', 'gather-grove-booking' ) . '</span>';
+		echo '</div>';
+		echo '<div class="gg-booking-household__invite-actions">';
+		echo '<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-household__invite-resend" data-invite-id="' . esc_attr( (string) $id ) . '">'
+			. esc_html__( 'Resend', 'gather-grove-booking' ) . '</button>';
+		echo '<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-household__invite-cancel" data-invite-id="' . esc_attr( (string) $id ) . '">'
+			. esc_html__( 'Cancel', 'gather-grove-booking' ) . '</button>';
+		echo '<span class="gg-booking-household__invite-feedback" role="alert" aria-live="polite"></span>';
+		echo '</div>';
+		echo '</li>';
+	}
+
+	/**
+	 * The supported-adult consent control, shown on a linked adult's OWN
+	 * Household panel (1.168.0, spec §12).
+	 *
+	 * 🔑 This is the only self-serve place the flag can be set, and it is
+	 * deliberately on the page belonging to the person it is about. The payer's
+	 * roster shows the same fact with no control beside it — an adult's agency
+	 * is not a setting another adult gets to toggle.
+	 *
+	 * When it is ON, the people who can act are named. "Someone can book for
+	 * you" is not a fact anybody should have to accept in the abstract, and the
+	 * list is exactly `household_caregivers()` — the same resolver the gate
+	 * uses, so the names can never overstate the access.
+	 */
+	private function render_household_support_control( int $client_id, bool $is_supported ): void {
+		echo '<div class="gg-booking-household__support" data-supported="' . ( $is_supported ? '1' : '0' ) . '">';
+
+		if ( $is_supported ) {
+			$names = [];
+			foreach ( ClientService::household_caregivers( $client_id, $client_id ) as $caregiver ) {
+				if ( ! empty( $caregiver['is_you'] ) ) {
+					continue;
+				}
+				if ( '' !== (string) $caregiver['name'] ) {
+					$names[] = (string) $caregiver['name'];
+				}
+			}
+
+			echo '<p class="gg-booking-household__support-state">' . esc_html(
+				$names
+					? sprintf(
+						/* translators: %s: comma-separated list of caregiver names */
+						__( '%s can book classes and appointments for you.', 'gather-grove-booking' ),
+						implode( ', ', $names )
+					)
+					: __( 'The adults in your household can book classes and appointments for you.', 'gather-grove-booking' )
+			) . '</p>';
+		} else {
+			echo '<p class="gg-booking-household__support-state">'
+				. esc_html__( 'Right now you book for yourself. If you would like the adults in your household to be able to book for you, you can turn that on here — and turn it off again whenever you want.', 'gather-grove-booking' )
+				. '</p>';
+		}
+
+		echo '<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-household__support-toggle"'
+			. ' data-supported="' . ( $is_supported ? '1' : '0' ) . '"'
+			. ' aria-pressed="' . ( $is_supported ? 'true' : 'false' ) . '">'
+			. esc_html(
+				$is_supported
+					? __( 'Stop letting them book for me', 'gather-grove-booking' )
+					: __( 'Let my household book for me', 'gather-grove-booking' )
+			)
+			. '</button>';
+		echo '<span class="gg-booking-household__support-feedback" role="alert" aria-live="polite"></span>';
+
+		echo '</div>';
+	}
+
+	/**
+	 * One roster row: name + type badge + rename/remove actions + the member's
+	 * upcoming bookings.
+	 *
+	 * @param array{client_id:int, name:string, is_dependent:bool} $member
+	 * @param bool $preview True in the editor canvas — renders a static sample
+	 *                      booking line instead of querying the database.
+	 */
+	private function render_household_member_card( array $member, bool $preview = false ): void {
+		$member_id    = (int) $member['client_id'];
+		$is_dependent = ! empty( $member['is_dependent'] );
+		$name         = (string) $member['name'];
+
+		echo '<div class="gg-booking-dashboard__booking-card gg-booking-household__member" data-member-id="' . esc_attr( (string) $member_id ) . '" data-is-dependent="' . ( $is_dependent ? '1' : '0' ) . '">';
+
+		echo '<div class="gg-booking-household__member-head">';
+		echo '<div class="gg-booking-household__member-id">';
+		echo '<strong class="gg-booking-household__member-name">' . esc_html( $name ) . '</strong>';
+		$is_manager  = ! $is_dependent && ! empty( $member['is_manager'] );
+		$badge_label = $is_dependent
+			? esc_html__( 'Dependent', 'gather-grove-booking' )
+			: esc_html__( 'Linked account', 'gather-grove-booking' );
+		echo wp_kses( '<span class="gg-badge gg-booking-household__member-type">' . $badge_label . '</span>', \GatherGrove\Booking\Utilities\WidgetKses::allowed() );
+
+		// Co-Parent Flow (1.121.0): a second badge, not a replacement for the
+		// first — "Linked account" says how they joined, "Can manage children"
+		// says what they may do, and they are genuinely different facts.
+		if ( $is_manager ) {
+			echo wp_kses(
+				'<span class="gg-badge gg-badge--success gg-booking-household__member-manager">'
+					. esc_html__( 'Can manage children', 'gather-grove-booking' )
+					. '</span>',
+				\GatherGrove\Booking\Utilities\WidgetKses::allowed()
+			);
+		}
+
+		// Supported adults (1.168.0): a third badge, and the one that answers
+		// "why can't I book for them?" without the payer having to discover it
+		// at the 403. Read-only here BY DESIGN — the payer never grants this,
+		// so there is no control beside it, only the fact.
+		$is_supported = ! $is_dependent && ! empty( $member['is_supported'] );
+		// A child with their own login (under 18 by the birthday on file) is
+		// in the payer's booking set too (1.240.0) — the same badge, because
+		// the same thing is true: you book for them.
+		$is_child_login = ! $is_dependent && ! $is_manager && ! $is_supported
+			&& ClientService::is_minor_by_birthday( (string) ( $member['date_of_birth'] ?? '' ) );
+		if ( $is_supported || $is_child_login ) {
+			echo wp_kses(
+				'<span class="gg-badge gg-badge--success gg-booking-household__member-supported">'
+					. esc_html__( 'You book for them', 'gather-grove-booking' )
+					. '</span>',
+				\GatherGrove\Booking\Utilities\WidgetKses::allowed()
+			);
+		}
+		echo '</div>'; // member-id
+
+		echo '<div class="gg-booking-household__member-actions">';
+		if ( $is_dependent ) {
+			echo '<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-household__rename" data-member-id="' . esc_attr( (string) $member_id ) . '">'
+				. esc_html__( 'Rename', 'gather-grove-booking' ) . '</button>';
+
+			// Date of birth (1.83.0). Labelled with what is actually on file so
+			// the roster shows at a glance which children still need one — the
+			// studio's real question when it asks families to fill these in.
+			$dob = (string) ( $member['date_of_birth'] ?? '' );
+			echo '<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-household__dob" data-member-id="' . esc_attr( (string) $member_id ) . '" data-dob="' . esc_attr( $dob ) . '">'
+				. esc_html(
+					'' === $dob
+						? __( 'Add date of birth', 'gather-grove-booking' )
+						: sprintf(
+							/* translators: %s: the member's date of birth, already formatted */
+							__( 'Born %s', 'gather-grove-booking' ),
+							date_i18n( (string) get_option( 'date_format' ), (int) strtotime( $dob ) )
+						)
+				)
+				. '</button>';
+		}
+		// The grant/revoke control, offered only for a linked ADULT — a
+		// dependent has no login by design (§8.4), so there is nobody for the
+		// permission to belong to. Copy names the effect rather than the flag:
+		// "Can manage children" is what the payer is deciding, and it says out
+		// loud that this does not extend to the other adults.
+		if ( ! $is_dependent ) {
+			echo '<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-household__manager"'
+				. ' data-member-id="' . esc_attr( (string) $member_id ) . '"'
+				. ' data-member-name="' . esc_attr( $name ) . '"'
+				. ' data-can-manage="' . ( $is_manager ? '1' : '0' ) . '"'
+				. ' aria-pressed="' . ( $is_manager ? 'true' : 'false' ) . '">'
+				. esc_html(
+					$is_manager
+						? __( 'Remove child access', 'gather-grove-booking' )
+						: __( 'Let them manage children', 'gather-grove-booking' )
+				)
+				. '</button>';
+		}
+
+		echo '<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm gg-booking-household__remove" data-member-id="' . esc_attr( (string) $member_id ) . '" data-member-name="' . esc_attr( $name ) . '">'
+			. esc_html__( 'Remove', 'gather-grove-booking' ) . '</button>';
+		echo '</div>'; // member-actions
+
+		echo '</div>'; // member-head
+
+		// "Billed separately" (1.238.0) — offered for every linked adult, and
+		// for a dependent only while it is on (an unset flag follows the
+		// birthday, so an adult dependent may show ticked and the payer must
+		// be able to untick it). Payer-only: the route refuses anyone whose
+		// household this is not.
+		$billed = ! empty( $member['billed_separately'] );
+		if ( ! $is_dependent || $billed ) {
+			echo '<div class="gg-booking-household__billing">';
+			echo '<label class="gg-booking-household__billing-label">'
+				. '<input type="checkbox" class="gg-booking-household__billing-toggle" data-member-id="' . esc_attr( (string) $member_id ) . '"' . ( $billed ? ' checked' : '' ) . '> '
+				. esc_html__( 'Billed separately', 'gather-grove-booking' )
+				. '</label>';
+			echo '<p class="gg-booking-household__member-note">'
+				. esc_html__( 'This person gets their own billing emails and reminders instead of you, and pays for memberships started for them from now on. Memberships already running keep billing the account they are on.', 'gather-grove-booking' )
+				. '</p>';
+			echo '<span class="gg-booking-household__billing-feedback" role="alert" aria-live="polite"></span>';
+			echo '</div>';
+		}
+
+		// The explanation the 403 used to deliver. A linked adult who has not
+		// agreed to be booked for is in the household but is not a booking
+		// target, and the payer needs to know that HERE — on the roster where
+		// they added them — rather than at the checkout that turns them down.
+		// No birthday on file (1.240.0): the payer cannot book or pay for
+		// this member until one is added, and they cannot add it themselves
+		// (a member with a login owns their profile). Say so, and who can —
+		// instead of the "they book for themselves" note, which may not be
+		// true of a child.
+		$needs_birthday = ! empty( $member['needs_birthday'] );
+		if ( $needs_birthday ) {
+			echo '<p class="gg-booking-household__member-note gg-booking-household__birthday-needed" role="note">'
+				. esc_html( ClientService::missing_birthday_reason( $name ) )
+				. '</p>';
+		}
+
+		if ( ! $is_dependent && ! $is_supported && ! $is_manager && ! $is_child_login && ! $needs_birthday ) {
+			echo '<p class="gg-booking-household__member-note">'
+				. esc_html(
+					sprintf(
+						/* translators: 1: the household member's name, 2: the studio with its determiner (e.g. "the studio"), or its name alone when the studio is a name (e.g. "Alana") */
+						__( '%1$s has their own account, so they book for themselves. If they would like you to book for them, they can turn that on in the Household section of their account — or ask %2$s to set it up.', 'gather-grove-booking' ),
+						'' !== $name ? $name : __( 'This person', 'gather-grove-booking' ),
+						LabelHelper::studio_ref( 'the' )
+					)
+				)
+				. '</p>';
+		}
+
+		echo '<div class="gg-booking-household__member-bookings">';
+		if ( $preview ) {
+			echo '<ul class="gg-booking-household__member-list"><li class="gg-booking-household__member-booking">'
+				. '<span class="gg-booking-household__member-class">Sunrise Flow</span> '
+				. '<span class="gg-booking-household__member-when">' . esc_html__( 'Tomorrow · 9:00 am', 'gather-grove-booking' ) . '</span>'
+				. '</li></ul>';
+		} else {
+			$this->render_member_upcoming_compact( $member_id );
+		}
+		echo '</div>';
+
+		echo '</div>'; // member card
+	}
+
+	/**
+	 * A compact list of a member's upcoming confirmed bookings (capped). Mirrors
+	 * the render_upcoming_section query, scoped to one member's client_id.
+	 */
+	private function render_member_upcoming_compact( int $member_client_id ): void {
+		global $wpdb;
+
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT s.start_datetime, p.post_title AS class_name
+				FROM %i b
+				INNER JOIN %i s ON b.session_id = s.id
+				INNER JOIN {$wpdb->posts} p ON p.ID = IF( s.class_id > 0, s.class_id, s.service_id )
+				WHERE b.client_id = %d
+				AND b.status = %s
+				AND s.start_datetime > %s
+				ORDER BY s.start_datetime ASC
+				LIMIT %d",
+				DbTables::bookings(),
+				DbTables::sessions(),
+				$member_client_id,
+				'confirmed',
+				current_time( 'mysql', true ),
+				3
+			)
+		);
+
+		if ( empty( $rows ) ) {
+			echo '<p class="gg-booking-household__member-empty">' . esc_html__( 'No upcoming bookings.', 'gather-grove-booking' ) . '</p>';
+			return;
+		}
+
+		$date_format = (string) get_option( 'date_format', 'F j, Y' );
+		$time_format = (string) get_option( 'time_format', 'g:i a' );
+
+		echo '<ul class="gg-booking-household__member-list">';
+		foreach ( $rows as $row ) {
+			$when = '';
+			try {
+				$local = DateTimeHelper::to_local( DateTimeHelper::from_db( (string) $row->start_datetime ), DateTimeHelper::get_site_timezone() );
+				$when  = DateTimeHelper::wp_format( $local, $date_format . ' · ' . $time_format );
+			} catch ( \Throwable $e ) {
+				$when = '';
+			}
+			echo '<li class="gg-booking-household__member-booking">';
+			echo '<span class="gg-booking-household__member-class">' . esc_html( (string) $row->class_name ) . '</span>';
+			if ( '' !== $when ) {
+				echo ' <span class="gg-booking-household__member-when">' . esc_html( $when ) . '</span>';
+			}
+			echo '</li>';
+		}
+		echo '</ul>';
+	}
+
+	/**
+	 * The "+ Add a family member" inline control (dashboard scope). Mirrors the
+	 * booking-form member-add form (name [+ DOB] → dependent, or email → link an
+	 * adult), wired by the dashboard household JS to the HouseholdController.
+	 */
+	private function render_household_add_control(): void {
+		echo '<div class="gg-booking-household__add">';
+		echo '<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-household__add-toggle" aria-expanded="false">'
+			. esc_html__( '+ Add a family member', 'gather-grove-booking' ) . '</button>';
+
+		echo '<div class="gg-booking-household__add-form" hidden>';
+
+		echo '<div class="gg-booking-household__add-row">';
+		echo '<label class="gg-booking-household__add-label" for="gg-booking-household-add-name">' . esc_html__( 'Name', 'gather-grove-booking' ) . '</label>';
+		echo '<input type="text" id="gg-booking-household-add-name" class="gg-booking-household__add-name" autocomplete="off" />';
+		echo '</div>';
+
+		echo '<div class="gg-booking-household__add-row">';
+		echo '<label class="gg-booking-household__add-label" for="gg-booking-household-add-dob">' . esc_html__( 'Date of birth (optional)', 'gather-grove-booking' ) . '</label>';
+		echo '<input type="date" id="gg-booking-household-add-dob" class="gg-booking-household__add-dob" />';
+		echo '</div>';
+
+		echo '<p class="gg-booking-household__add-or">' . esc_html__( '…or invite an adult by email — we’ll send them a link to join (they accept by signing in):', 'gather-grove-booking' ) . '</p>';
+
+		echo '<div class="gg-booking-household__add-row">';
+		echo '<label class="gg-booking-household__add-label" for="gg-booking-household-add-email">' . esc_html__( 'Their email', 'gather-grove-booking' ) . '</label>';
+		echo '<input type="email" id="gg-booking-household-add-email" class="gg-booking-household__add-email" autocomplete="off" />';
+		echo '</div>';
+
+		echo '<div class="gg-booking-household__add-actions">';
+		echo '<button type="button" class="gg-booking-btn gg-booking-btn--primary gg-booking-btn--sm gg-booking-household__add-save">'
+			. esc_html__( 'Add member', 'gather-grove-booking' ) . '</button>';
+		echo '<span class="gg-booking-household__add-feedback" role="alert" aria-live="polite"></span>';
+		echo '</div>';
+
+		echo '</div>'; // add-form
+		echo '</div>'; // add
+	}
+
+	/**
+	 * Renders the "Gift Card" redeem panel (Gift Cards arc — Phase 2). A code
+	 * input + redeem button that POSTs to /gift-cards/redeem (ungated) and
+	 * credits the card's value to the client's studio balance, plus the
+	 * client's current balance for context. The JS (bindGiftCardRedeem in
+	 * gather-grove-booking-core.js) drives the submit + success/error feedback.
+	 *
+	 * @param int $client_id gg_clients.id of the logged-in viewer.
+	 */
+	private function render_gift_card_redeem_panel( int $client_id ): void {
+		$balance = BalanceService::get_balance( $client_id );
+
+		echo '<div class="gg-booking-dashboard__panel gg-booking-dashboard__panel--hidden gg-booking-dashboard__gift-card" id="gg-booking-panel-gift-card">';
+		echo '<h3 class="gg-booking-dashboard__section-title">' . esc_html__( 'Redeem a Gift Card', 'gather-grove-booking' ) . '</h3>';
+
+		echo '<p class="gg-booking-gift-card-redeem__balance">'
+			. esc_html__( 'Current account balance:', 'gather-grove-booking' )
+			. ' <strong>' . esc_html( CurrencyHelper::format( $balance ) ) . '</strong></p>';
+
+		echo '<p class="gg-booking-field-hint">'
+			. esc_html__( 'Enter your gift card code below. The full value is added to your studio credit, which applies automatically at checkout — on classes, packs, memberships, courses and appointments. You can also type the code straight into the "Gift card or promo code" box when you check out.', 'gather-grove-booking' )
+			. '</p>';
+
+		echo '<div class="gg-booking-gift-card-redeem">';
+		echo '<div class="gg-booking-form-row">';
+		echo '<label for="gg-booking-gift-card-code">' . esc_html__( 'Gift card code', 'gather-grove-booking' ) . '</label>';
+		echo '<input type="text" id="gg-booking-gift-card-code" name="gift_card_code" class="gg-booking-input"'
+			. ' autocomplete="off" spellcheck="false" placeholder="GG-XXXX-XXXX-XXXX"'
+			. ' aria-describedby="gg-booking-gift-card-feedback">';
+		echo '</div>';
+
+		echo '<button type="button" class="gg-booking-btn gg-booking-btn--primary" id="gg-booking-redeem-gift-card">'
+			. esc_html__( 'Redeem', 'gather-grove-booking' ) . '</button>';
+
+		echo '<p class="gg-booking-gift-card-redeem__feedback" id="gg-booking-gift-card-feedback" role="alert" aria-live="polite" style="display:none;"></p>';
+		echo '</div>';
+
+		echo '</div>';
+	}
+
+	/**
+	 * Editor-canvas preview of the Gift Card redeem panel: the code field +
+	 * redeem button, using the live class names so the studio can style it
+	 * without a real gift card on file (rule 9 / 117).
+	 */
+	private function render_gift_card_redeem_panel_preview(): void {
+		echo '<div class="gg-booking-dashboard__panel gg-booking-dashboard__gift-card" id="gg-booking-panel-gift-card">';
+		echo '<h3 class="gg-booking-dashboard__section-title">' . esc_html__( 'Redeem a Gift Card', 'gather-grove-booking' ) . '</h3>';
+		echo '<p class="gg-booking-gift-card-redeem__balance">'
+			. esc_html__( 'Current account balance:', 'gather-grove-booking' )
+			. ' <strong>' . esc_html( CurrencyHelper::format( 0.0 ) ) . '</strong></p>';
+		echo '<p class="gg-booking-field-hint">'
+			. esc_html__( 'Enter your gift card code below. The full value is added to your studio credit, which applies automatically at checkout — on classes, packs, memberships, courses and appointments. You can also type the code straight into the "Gift card or promo code" box when you check out.', 'gather-grove-booking' )
+			. '</p>';
+		echo '<div class="gg-booking-gift-card-redeem">';
+		echo '<div class="gg-booking-form-row">';
+		echo '<label for="gg-booking-gift-card-code-preview">' . esc_html__( 'Gift card code', 'gather-grove-booking' ) . '</label>';
+		echo '<input type="text" id="gg-booking-gift-card-code-preview" class="gg-booking-input" placeholder="GG-XXXX-XXXX-XXXX" disabled>';
+		echo '</div>';
+		echo '<button type="button" class="gg-booking-btn gg-booking-btn--primary" disabled>'
+			. esc_html__( 'Redeem', 'gather-grove-booking' ) . '</button>';
+		echo '</div>';
+		echo '</div>';
+	}
+
+	/**
+	 * Editor-canvas preview of the Household panel: a sample roster + the add
+	 * control, using the same class names as the live render so the studio can
+	 * style it without a real household (rule 9 / 117).
+	 */
+	private function render_household_panel_preview(): void {
+		echo '<div class="gg-booking-dashboard__panel gg-booking-dashboard__household">';
+		echo '<p class="gg-booking-household__intro">'
+			. esc_html__( 'Add the people you book for — children and dependents without their own login, or adults who have an account. You can then book classes and appointments for them.', 'gather-grove-booking' )
+			. '</p>';
+
+		echo '<div class="gg-booking-household__roster">';
+		$this->render_household_member_card( [ 'client_id' => 1, 'name' => 'Avery', 'is_dependent' => true ], true );
+		// The linked adult previews as a MANAGER so the studio can style both
+		// the badge and the revoke button without granting anything for real
+		// (rule 9 — the placeholder must show every aspect).
+		$this->render_household_member_card( [ 'client_id' => 2, 'name' => 'Jordan', 'is_dependent' => false, 'is_manager' => true ], true );
+		echo '</div>';
+
+		$this->render_household_invites_section(
+			[ [ 'id' => 1, 'email' => 'sam@example.com', 'invited_name' => 'Sam' ] ],
+			true
+		);
+
+		$this->render_household_add_control();
+		echo '</div>';
+	}
+
+	private function render_upcoming_card( object $row, int $client_id = 0 ): void {
+		$date_format = (string) get_option( 'date_format', 'F j, Y' );
+		$time_format = (string) get_option( 'time_format', 'g:i a' );
+
+		try {
+			$start_local = DateTimeHelper::to_local(
+				DateTimeHelper::from_db( (string) $row->start_datetime ),
+				DateTimeHelper::get_site_timezone()
+			);
+			$when = DateTimeHelper::wp_format( $start_local, $date_format . ' · ' . $time_format );
+			// UTC compact for the shared Google Calendar link builder. The old
+			// inline builder passed a zone-less LOCAL time (wrong for any viewer
+			// whose Google timezone differs from the site's) and start/start.
+			$gc_start = \GatherGrove\Booking\Services\Calendar\CalendarLinks::utc_compact( (string) $row->start_datetime );
+			$gc_end   = ! empty( $row->end_datetime )
+				? \GatherGrove\Booking\Services\Calendar\CalendarLinks::utc_compact( (string) $row->end_datetime )
+				: $gc_start;
+		} catch ( \Throwable $e ) {
+			$when     = (string) $row->start_datetime;
+			$gc_start = '';
+			$gc_end   = '';
+		}
+
+		echo '<div class="gg-booking-dashboard__booking-card" data-booking-id="' . esc_attr( (string) $row->id ) . '">';
+		echo '<div class="gg-booking-dashboard__booking-meta">';
+		echo '<strong>' . esc_html( (string) $row->class_name ) . '</strong>';
+		$this->render_member_badge( $row, $client_id );
+		echo '<br />';
+		echo '<span>' . esc_html( $when ) . '</span>';
+		if ( ! empty( $row->instructor_name ) ) {
+			echo '<br /><span>' . esc_html( (string) $row->instructor_name ) . '</span>';
+		}
+		if ( ! empty( $row->location_name ) ) {
+			echo ' · <span>' . esc_html( (string) $row->location_name ) . '</span>';
+		}
+		echo '</div>';
+
+		echo '<div class="gg-booking-dashboard__booking-actions">';
+
+		if ( ! empty( $row->virtual_url ) ) {
+			echo '<a class="gg-booking-btn gg-booking-btn--secondary" target="_blank" rel="noopener" href="' . esc_url( (string) $row->virtual_url ) . '">' . esc_html__( 'Join Online', 'gather-grove-booking' ) . '</a> ';
+		}
+
+		if ( '' !== $gc_start ) {
+			$gcal_url = \GatherGrove\Booking\Services\Calendar\CalendarLinks::google_url(
+				(string) $row->class_name,
+				$gc_start,
+				$gc_end,
+				\GatherGrove\Booking\Services\Calendar\CalendarLinks::join_details( '', (string) ( $row->virtual_url ?? '' ) ),
+				\GatherGrove\Booking\Utilities\LocationAddress::for_calendar(
+					(int) ( $row->location_id ?? 0 ),
+					(string) ( $row->location_name ?? '' ),
+					(string) ( $row->virtual_url ?? '' )
+				)
+			);
+			echo '<a class="gg-booking-btn gg-booking-btn--secondary" target="_blank" rel="noopener" href="' . esc_url( $gcal_url ) . '">' . esc_html__( 'Add to Google Calendar', 'gather-grove-booking' ) . '</a> ';
+			// The same tokenized file the confirmation email links: Apple
+			// Calendar, Outlook and anything else that opens an .ics.
+			$ics_url = \GatherGrove\Booking\Services\Calendar\BookingInvite::url_for( (int) $row->id );
+			if ( '' !== $ics_url && empty( $row->is_demo ) ) {
+				echo '<a class="gg-booking-btn gg-booking-btn--secondary" href="' . esc_url( $ics_url ) . '">' . esc_html__( 'Apple / Outlook', 'gather-grove-booking' ) . '</a> ';
+			}
+		}
+
+		// An appointment can move to another time (§4.3): its Manage page.
+		if ( (int) ( $row->service_id ?? 0 ) > 0 && (int) ( $row->parent_booking_id ?? 0 ) <= 0 ) {
+			echo '<a class="gg-booking-btn gg-booking-btn--secondary" href="' . esc_url( \GatherGrove\Booking\Services\ManageLink::url_for( (int) $row->id ) ) . '">' . esc_html__( 'Reschedule', 'gather-grove-booking' ) . '</a> ';
+		}
+
+		// Add seats (rule 182): bring a guest or a household member on this
+		// booking — opens the booking form's add-seats panel for the session.
+		$add_seats_url = $this->add_seats_url( $row, $client_id );
+		if ( '' !== $add_seats_url ) {
+			echo '<a class="gg-booking-btn gg-booking-btn--secondary gg-booking-dashboard__add-seats-btn" href="' . esc_url( $add_seats_url ) . '">' . esc_html__( 'Add seats', 'gather-grove-booking' ) . '</a> ';
+		}
+
+		// The confirm prompt says what this cancel actually does (1.184.0):
+		// a late cancel inside the window, or where the payment goes back.
+		// Under "client's choice" refund terms (rule 184) the button carries
+		// data-refund-choice and the client picks credit or a refund first.
+		echo '<button type="button" class="gg-booking-btn gg-booking-btn--secondary gg-booking-dashboard__cancel-btn" data-booking-id="' . esc_attr( (string) $row->id ) . '" data-confirm="' . esc_attr( \GatherGrove\Booking\Services\CancellationRefund::confirm_message( $row ) ) . '"'
+			. ( \GatherGrove\Booking\Services\CancellationRefund::offers_choice( $row ) ? ' data-refund-choice="1"' : '' ) . '>';
+		echo esc_html__( 'Cancel', 'gather-grove-booking' );
+		echo '</button>';
+		echo '</div>';
+
+		echo '</div>';
+	}
+
+	/**
+	 * Where "Add seats" on an upcoming booking goes (rule 182): the booking
+	 * form for that session with the add-seats panel open. '' when seats
+	 * cannot be added to this booking (a guest's seat, an appointment, a
+	 * course, a class that takes one seat per booking, a full class, …) —
+	 * the button is simply not shown. Own bookings only: the panel adds to
+	 * the viewer's own booking on that session.
+	 */
+	private function add_seats_url( object $row, int $viewer_client_id ): string {
+		if ( (int) ( $row->parent_booking_id ?? 0 ) > 0
+			|| (int) ( $row->service_id ?? 0 ) > 0
+			|| (int) ( $row->enrollment_id ?? 0 ) > 0
+			|| 'confirmed' !== (string) ( $row->status ?? '' )
+			// The booking form's panel adds to the VIEWER's own booking.
+			|| (int) ( $row->client_id ?? 0 ) !== $viewer_client_id
+		) {
+			return '';
+		}
+		$class_id = (int) ( $row->session_class_id ?? 0 );
+		if ( $class_id <= 0 || 1 !== (int) get_post_meta( $class_id, 'gg_class_allow_group_booking', true ) ) {
+			return '';
+		}
+		if ( ! \GatherGrove\Booking\Services\AddSeats::eligibility( (int) $row->id, $viewer_client_id )['ok'] ) {
+			return '';
+		}
+
+		$base = \GatherGrove\Booking\Elementor\Render\BookNowButtonRenderer::booking_page_url( [] );
+		if ( '' === $base ) {
+			$base = (string) get_permalink( $class_id );
+		}
+		if ( '' === $base ) {
+			return '';
+		}
+
+		return add_query_arg(
+			[
+				'session_id'   => (int) $row->session_id,
+				'gg_add_seats' => 1,
+			],
+			$base
+		);
+	}
+
+	private function render_past_card( object $row, int $client_id = 0 ): void {
+		$date_format = (string) get_option( 'date_format', 'F j, Y' );
+
+		try {
+			$start_local = DateTimeHelper::to_local(
+				DateTimeHelper::from_db( (string) $row->start_datetime ),
+				DateTimeHelper::get_site_timezone()
+			);
+			$when = DateTimeHelper::wp_format( $start_local, $date_format );
+		} catch ( \Throwable $e ) {
+			$when = (string) $row->start_datetime;
+		}
+
+		$status_label = $row->attendance_status ?: $row->status;
+		$badge_class  = $this->status_badge_class( (string) $status_label );
+
+		echo '<div class="gg-booking-dashboard__booking-card gg-booking-dashboard__booking-card--past">';
+		echo '<div class="gg-booking-dashboard__booking-meta">';
+		echo '<strong>' . esc_html( (string) $row->class_name ) . '</strong>';
+		$this->render_member_badge( $row, $client_id );
+		echo '<br />';
+		echo '<span>' . esc_html( $when ) . '</span>';
+		echo '</div>';
+		echo '<span class="gg-badge ' . esc_attr( $badge_class ) . '">' . esc_html( $this->status_badge_label( (string) $status_label ) ) . '</span>';
+		echo '</div>';
+	}
+
+	/**
+	 * The member-facing word for a past booking's status. Before 1.253.0 the
+	 * badge printed the raw database value ("attended", "no_show") in every
+	 * language.
+	 */
+	private function status_badge_label( string $status ): string {
+		$labels = [
+			'attended'    => __( 'Attended', 'gather-grove-booking' ),
+			'no_show'     => __( 'No-show', 'gather-grove-booking' ),
+			'late_cancel' => __( 'Late cancel', 'gather-grove-booking' ),
+			'cancelled'   => __( 'Cancelled', 'gather-grove-booking' ),
+			'confirmed'   => __( 'Confirmed', 'gather-grove-booking' ),
+			'completed'   => __( 'Completed', 'gather-grove-booking' ),
+			'waitlisted'  => __( 'Waitlisted', 'gather-grove-booking' ),
+			'pending'     => __( 'Pending', 'gather-grove-booking' ),
+		];
+		return $labels[ $status ] ?? ucfirst( str_replace( '_', ' ', $status ) );
+	}
+
+	private function status_badge_class( string $status ): string {
+		switch ( $status ) {
+			case 'attended':
+				return 'gg-badge--success';
+			case 'no_show':
+			case 'late_cancel':
+				return 'gg-badge--error';
+			case 'cancelled':
+				return 'gg-badge--warning';
+			default:
+				return 'gg-badge--neutral';
+		}
+	}
+
+	/**
+	 * The profile's Birthday month select (month mode). Pre-filled with the
+	 * client's effective month, so a full date entered earlier shows here.
+	 *
+	 * @param object|null $client gg_clients row.
+	 */
+	private function render_profile_birth_month( $client ): void {
+		$current = BirthdayMonth::sanitize( $client->birth_month ?? null )
+			?? BirthdayMonth::from_date( (string) ( $client->birthday ?? '' ) )
+			?? BirthdayMonth::from_date( (string) ( $client->date_of_birth ?? '' ) );
+
+		/**
+		 * Filters the hint under the profile's Birthday month field.
+		 *
+		 * @since 1.178.0
+		 * @param string $hint Plain text; '' hides it.
+		 */
+		$hint = (string) apply_filters(
+			'gather_grove_birthday_month_hint',
+			__( 'We’ll send you something special during your birthday month.', 'gather-grove-booking' )
+		);
+
+		echo '<div class="gg-booking-form-row">';
+		echo '<label for="gg-booking-profile-birth-month">' . esc_html__( 'Birthday month', 'gather-grove-booking' ) . '</label>';
+		echo '<select id="gg-booking-profile-birth-month" name="birth_month" class="gg-booking-input">';
+		echo '<option value="">' . esc_html__( '—', 'gather-grove-booking' ) . '</option>';
+		foreach ( BirthdayMonth::options() as $month => $label ) {
+			echo '<option value="' . esc_attr( (string) $month ) . '"' . selected( $current, $month, false ) . '>' . esc_html( $label ) . '</option>';
+		}
+		echo '</select>';
+		if ( '' !== $hint ) {
+			echo '<p class="gg-booking-field-hint">' . esc_html( $hint ) . '</p>';
+		}
+		echo '</div>';
+	}
+
+	public function render(): void {
+		if ( self::is_edit_mode() ) {
+			$this->render_editor_placeholder();
+			return;
+		}
+
+		$settings = $this->get_settings_for_display();
+
+		if ( is_user_logged_in() ) {
+			// Inline form waivers (#308): "Review & Sign" on a form waiver with
+			// no page opens its form in the modal, fetched over REST, so
+			// Forms' assets must already be here.
+			\GatherGrove\Booking\Services\FormsBridge::enqueue_for_all_active();
+		}
+
+		if ( ! is_user_logged_in() ) {
+			// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- seam builds an escaped <div …> open tag.
+			echo wp_kses( $this->gg_widget_wrapper_open(
+				$settings,
+				array(
+					'base'         => 'gg-booking-widget-inner',
+					'marker'       => 'gg-booking--gg',
+				)
+			), \GatherGrove\Booking\Utilities\WidgetKses::allowed() );
+			echo '<div class="gg-booking-dashboard gg-booking-dashboard--login">';
+			echo '<p>' . esc_html( (string) ( $settings['login_message'] ?? '' ) ) . '</p>';
+
+			$login_page = SettingsManager::get( 'general.login_page_url', '' );
+			$login_url  = ! empty( $login_page )
+				? add_query_arg( 'redirect_to', rawurlencode( (string) get_permalink() ), $login_page )
+				: wp_login_url( (string) get_permalink() );
+
+			echo '<a class="gg-booking-btn gg-booking-btn--primary" href="' . esc_url( $login_url ) . '">'
+				. esc_html__( 'Log in or create an account →', 'gather-grove-booking' )
+				. '</a>';
+
+			echo '</div>';
+			echo '</div>';
+			return;
+		}
+
+		$user_id      = get_current_user_id();
+		$gg_client_id = ClientService::get_or_create( $user_id );
+		$show_name    = ( $settings['show_client_name'] ?? 'yes' ) === 'yes';
+		$greeting  = sanitize_text_field( $settings['greeting_text'] ?? 'Hi,' );
+
+		$show_profile        = ( $settings['show_profile'] ?? 'yes' ) === 'yes';
+		$show_notif_prefs    = ( $settings['show_notification_prefs'] ?? 'yes' ) === 'yes';
+
+		// Waivers are their own tab (a distinct account/compliance concern, not a
+		// booking). The tab only appears when enabled AND the studio actually has
+		// an active waiver — fetched once here and reused by the panel renderer.
+		// ...AND at least one of them actually concerns this household. Since the
+		// panel became relevance-scoped, "the studio has a waiver" no longer
+		// implies "this family has a row to show" — a studio whose only waiver
+		// is bound to a class nobody here booked would otherwise get a tab that
+		// opens onto nothing, the same clutter the Documents fold avoids by
+		// rendering nothing at all when there is nothing to render.
+		$active_waivers   = ( ( $settings['show_waivers'] ?? 'yes' ) === 'yes' && $gg_client_id > 0 )
+			? $this->get_active_waivers()
+			: [];
+		$show_waivers_tab = ! empty( $active_waivers ) && $this->household_has_relevant_waiver( $gg_client_id );
+
+		/**
+		 * Documents earns its own tab once a household has enough of them.
+		 *
+		 * 🔑 **Promotion by volume, not a setting.** Rob, looking at a studio
+		 * with a real filing cabinet: *"the Documents section is pretty hidden
+		 * at the bottom of their Profile tab."* True there — and false for the
+		 * studio that has filed two waivers ever, who would get a near-empty
+		 * tab. A site-level toggle cannot tell those apart, because the volume
+		 * that matters is **per household**, not per site: one family may have
+		 * twelve documents on a site where most have none.
+		 *
+		 * So the software observes instead of asking. That is not a new rule —
+		 * the rooms filter and the room search appear only past eight rooms,
+		 * for the same reason.
+		 *
+		 * ⚠ **Three, not eight.** Rooms are about *scanning a list*, where the
+		 * threshold is when a menu gets unwieldy. Documents are *retrieval* —
+		 * a member comes to the portal specifically to find one — so the cost
+		 * of burying is higher and the bar is lower. Rob's number, and the
+		 * better one. It is also flap-safe: studios file documents and
+		 * essentially never delete them, so a household crosses this once and
+		 * stays across. A tab that appeared and vanished between visits would
+		 * be worse than either state.
+		 *
+		 * @param int $threshold How many documents promote Documents to its own
+		 *                       tab. 1 promotes as soon as anything is filed;
+		 *                       PHP_INT_MAX pins it to the fold forever.
+		 * @param int $client_id The household's payer.
+		 */
+		$documents_threshold = (int) apply_filters( 'gather_grove/booking/documents_tab_threshold', 3, $gg_client_id );
+		$document_count      = $this->household_document_count( $gg_client_id );
+
+		// `max( 1, … )` so a filter returning 0 cannot promote an EMPTY tab:
+		// the panel renders nothing when there are no documents, and a tab
+		// fronting nothing is the one outcome worse than a buried fold.
+		$show_documents_tab = $document_count >= max( 1, $documents_threshold );
+
+		
+		// roster + add/remove/rename + each member's upcoming bookings. Shows for a
+		// logged-in client of a studio with the feature unlocked (even with an
+		// empty roster — the panel offers to add the first member), unless the
+		// studio hides it via the toggle. A managed member sees a "managed by"
+		// banner instead of a roster (households are one level deep).
+		$show_household_tab = ( ( $settings['show_household'] ?? 'yes' ) === 'yes' )
+			&& $gg_client_id > 0
+			&& ClientService::household_enabled();
+
+		// Gift Card redeem tab (Gift Cards arc — Phase 2). Ungated (a downgraded
+		// studio's outstanding cards must still redeem — Own-Your-Data), but only
+		// shown once the studio has actually issued a card, so a studio that never
+		// sold one doesn't surface an orphan field (mirrors the waivers gate).
+		// 1.182.0: also shown to anyone holding credit, so the balance and the
+		// redeem box are reachable before a studio has sold its first card
+		// (a card imported from a previous system, a refund to credit).
+		$viewer_credit      = $gg_client_id > 0 ? BalanceService::get_balance( $gg_client_id ) : 0.0;
+		$show_gift_card_tab = ( ( $settings['show_gift_card_redeem'] ?? 'yes' ) === 'yes' )
+			&& $gg_client_id > 0
+			&& ( $viewer_credit > 0 || \GatherGrove\Booking\Models\GiftCard::any_exist() );
+
+		// Tabs appear whenever there's a second panel to switch to. The
+		// "My Bookings" panel always renders (greeting + the always-on
+		// waitlist / enrollments sections, plus any enabled upcoming / past /
+		// packages / memberships), so as soon as Profile, Notifications, or
+		// Waivers is available we need the tab bar to reach it — those panels
+		// render `--hidden` and are only revealed by a tab click.
+		// Sibling-registered portal tabs (ADR 0005) — e.g. Courses' "My Courses"
+		// Library. A pure hook seam: Booking renders whatever a sibling appends,
+		// resolving nothing member-specific (the callback owns its own identity).
+		$external_tabs       = $this->get_external_tabs();
+		$has_tabs            = $show_profile || $show_notif_prefs || $show_waivers_tab || $show_documents_tab || $show_household_tab || $show_gift_card_tab || ! empty( $external_tabs );
+
+		// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- seam builds an escaped <div …> open tag.
+		echo wp_kses( $this->gg_widget_wrapper_open(
+			$settings,
+			array(
+				'base'         => 'gg-booking-widget-inner',
+				'marker'       => 'gg-booking--gg',
+			)
+		), \GatherGrove\Booking\Utilities\WidgetKses::allowed() );
+		echo '<div class="gg-booking-dashboard">';
+
+		$this->render_instructor_switch_link( $settings, $user_id );
+
+		// Studio closures upcoming or in effect (1.202.0, rule 173).
+		\GatherGrove\Booking\Frontend\ClosureBanner::render_for_client( (int) $gg_client_id, (int) $user_id );
+
+		if ( $has_tabs ) {
+			// Build a unified, order-sorted tab list (native + sibling) so a
+			// registered tab (e.g. Library at order 30) slots in by its `order`
+			// rather than always trailing. Native orders leave gaps for siblings.
+			$tab_defs = [ [ 'id' => 'bookings', 'label' => self::tab_label( $settings, 'bookings' ), 'order' => 0 ] ];
+			if ( $show_profile ) {
+				$tab_defs[] = [ 'id' => 'profile', 'label' => self::tab_label( $settings, 'profile' ), 'order' => 10 ];
+			}
+			// Notifications and Household are NOT tabs any more — both are
+			// "settings about me", which My Profile already is, so they fold
+			// in there instead. Note "Notifications" was always a misnomer for
+			// the PREFERENCES screen; the actual notifications live in Inbox,
+			// and the fold is now labelled "Notification preferences".
+			if ( $show_waivers_tab ) {
+				$tab_defs[] = [ 'id' => 'waivers', 'label' => self::tab_label( $settings, 'waivers' ), 'order' => 25 ];
+			}
+			if ( ! $show_profile && $show_notif_prefs ) {
+				$tab_defs[] = [ 'id' => 'notifications', 'label' => self::tab_label( $settings, 'notifications' ), 'order' => 20 ];
+			}
+			if ( ! $show_profile && $show_household_tab ) {
+				$tab_defs[] = [ 'id' => 'household', 'label' => self::tab_label( $settings, 'household' ), 'order' => 15 ];
+			}
+			if ( $show_documents_tab ) {
+				// 27 — directly after Waivers (25). Both are paperwork the
+				// studio holds about you, and they are looked for together.
+				$tab_defs[] = [ 'id' => 'documents', 'label' => self::tab_label( $settings, 'documents' ), 'order' => 27 ];
+			}
+			if ( $show_gift_card_tab ) {
+				$tab_defs[] = [ 'id' => 'gift-card', 'label' => self::tab_label( $settings, 'gift_card' ), 'order' => 22 ];
+			}
+			foreach ( $external_tabs as $t ) {
+				$tab_defs[] = [ 'id' => $t['id'], 'label' => self::tab_label( $settings, $t['id'], $t['label'] ), 'order' => $t['order'] ];
+			}
+			usort( $tab_defs, static fn( array $a, array $b ): int => $a['order'] <=> $b['order'] );
+
+			echo '<div class="gg-booking-dashboard__tabs">';
+			foreach ( $tab_defs as $t ) {
+				// Bookings is the always-visible panel, so its button is active
+				// regardless of sort position.
+				$cls = 'gg-booking-dashboard__tab' . ( 'bookings' === $t['id'] ? ' gg-booking-dashboard__tab--active' : '' );
+				echo '<button type="button" class="' . esc_attr( $cls ) . '" data-tab="' . esc_attr( $t['id'] ) . '">'
+					. esc_html( $t['label'] )
+					. '</button>';
+			}
+			echo '</div>';
+		}
+
+		echo '<div class="gg-booking-dashboard__panel" id="gg-booking-panel-bookings">';
+
+		if ( $show_name && is_user_logged_in() ) {
+			$user = wp_get_current_user();
+			echo '<div class="gg-booking-dashboard__greeting">';
+			echo '<h2 class="gg-booking-dashboard__client-name">' . esc_html( $greeting . ' ' . $user->display_name ) . '</h2>';
+			// Studio credit (1.182.0, spec D11): credit nobody can see is
+			// credit nobody spends. Shown whenever there is some.
+			if ( $viewer_credit > 0 ) {
+				echo '<p class="gg-booking-dashboard__credit">'
+					. '<span class="gg-booking-dashboard__credit-amount">'
+					. esc_html(
+						sprintf(
+							/* translators: %s: the client's studio credit balance */
+							__( 'Studio credit: %s', 'gather-grove-booking' ),
+							CurrencyHelper::format( $viewer_credit )
+						)
+					)
+					. '</span> '
+					. '<span class="gg-booking-dashboard__credit-hint">'
+					. esc_html__( 'It applies automatically at checkout — classes, packs, memberships and courses.', 'gather-grove-booking' )
+					. '</span></p>';
+			}
+			echo '</div>';
+		}
+
+		if ( 'yes' === ( $settings['show_upcoming'] ?? '' ) ) {
+			$this->render_upcoming_section( $gg_client_id, (int) ( $settings['upcoming_limit'] ?? 5 ), (string) ( $settings['empty_upcoming_text'] ?? '' ) );
+		}
+
+		if ( 'yes' === ( $settings['show_past'] ?? '' ) ) {
+			$this->render_past_section( $gg_client_id, (int) ( $settings['past_limit'] ?? 10 ), (string) ( $settings['empty_past_text'] ?? '' ) );
+		}
+
+		if ( 'yes' === ( $settings['show_packages'] ?? '' ) ) {
+			$this->render_packages_section( $gg_client_id );
+			// Payment plans ride the packages toggle (a plan IS a package,
+			// paid in installments). Silent when the client has none.
+			$this->render_payment_plans_section( $gg_client_id );
+		}
+
+		// Enrollments render when enabled (default) AND the client has any —
+		// the section is silent when there are none.
+		if ( 'yes' === ( $settings['show_enrollments'] ?? 'yes' ) ) {
+			$this->render_enrollments_section( $gg_client_id );
+		}
+
+		if ( 'yes' === ( $settings['show_memberships'] ?? '' ) ) {
+			$this->render_memberships_section( $gg_client_id );
+		}
+
+		if ( 'yes' === ( $settings['show_waitlist'] ?? 'yes' ) ) {
+			$this->render_waitlist_section( $gg_client_id );
+		}
+
+		echo '</div>';
+
+		if ( $show_profile ) {
+			$this->render_profile_panel( $user_id, $gg_client_id, $show_household_tab, $show_notif_prefs, ! $show_documents_tab );
+		} else {
+			// No Profile panel to fold into. Rather than strand the two
+			// surfaces, fall back to rendering them as their own tabs — which
+			// is what a studio that switched Profile off was already getting.
+			if ( $show_notif_prefs ) {
+				$this->render_notifications_panel( $user_id );
+			}
+			if ( $show_household_tab ) {
+				$this->render_household_panel( $gg_client_id );
+			}
+		}
+
+		if ( $show_waivers_tab ) {
+			$this->render_waivers_panel( $gg_client_id, $active_waivers );
+		}
+
+		if ( $show_documents_tab ) {
+			$this->render_documents_panel( $gg_client_id, false );
+		}
+
+		if ( $show_gift_card_tab ) {
+			$this->render_gift_card_redeem_panel( $gg_client_id );
+		}
+
+		// Sibling-registered panels (ADR 0005). Rendered hidden (Bookings is the
+		// active panel); the tab JS reveals by id. The callback returns trusted,
+		// pre-escaped HTML — echoed without re-escaping, the same trust boundary
+		// as any widget rendering its own markup.
+		foreach ( $external_tabs as $t ) {
+			echo '<div class="gg-booking-dashboard__panel gg-booking-dashboard__panel--hidden" id="gg-booking-panel-' . esc_attr( $t['id'] ) . '">';
+			// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- sibling-owned, pre-escaped panel body (ADR 0005).
+			echo wp_kses( (string) call_user_func( $t['render'] ), \GatherGrove\Booking\Utilities\WidgetKses::allowed() );
+			echo '</div>';
+		}
+
+		$this->render_logout_button( $settings );
+
+		echo '</div>';
+		echo '</div>';
+	}
+}

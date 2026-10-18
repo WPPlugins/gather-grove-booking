@@ -155,7 +155,8 @@ final class ClassPrice {
 	 * every card, list, schedule cell and calendar tooltip, on a class that
 	 * cannot be booked without a membership at all. A deliberate '0' / '0.00'
 	 * still renders as free, because `is_configured()` treats a stored zero as
-	 * configured.
+	 * configured — and since 1.253.0 a zero price reads "Free" (translated),
+	 * not a formatted "$0.00" / "0,00 €".
 	 *
 	 * A gated class with no price of its own says "Members only" instead:
 	 * blank would leave the studio's own gate unexplained, and the price slot
@@ -200,7 +201,12 @@ final class ClassPrice {
 			}
 		}
 
-		return CurrencyHelper::format( self::amount( $class_id ), $currency );
+		$amount = self::amount( $class_id );
+		if ( $amount <= 0.0 ) {
+			return __( 'Free', 'gather-grove-booking' );
+		}
+
+		return CurrencyHelper::format( $amount, $currency );
 	}
 
 	/**
@@ -241,9 +247,9 @@ final class ClassPrice {
 				return [
 					'code'    => 'gg_pwyw_below_min',
 					'message' => sprintf(
-						/* translators: %s: minimum amount with currency */
-						__( 'Minimum amount is $%s. Please increase the amount.', 'gather-grove-booking' ),
-						number_format( $effective_min, 2 )
+						/* translators: %s: minimum amount with currency, e.g. "$0.50" */
+						__( 'Minimum amount is %s. Please increase the amount.', 'gather-grove-booking' ),
+						CurrencyHelper::site( (float) $effective_min )
 					),
 				];
 			}
@@ -252,9 +258,9 @@ final class ClassPrice {
 			return [
 				'code'    => 'gg_pwyw_above_max',
 				'message' => sprintf(
-					/* translators: %s: maximum amount with currency */
-					__( 'Maximum amount is $%s. Please reduce the amount.', 'gather-grove-booking' ),
-					number_format( $max, 2 )
+					/* translators: %s: maximum amount with currency, e.g. "$100.00" */
+					__( 'Maximum amount is %s. Please reduce the amount.', 'gather-grove-booking' ),
+					CurrencyHelper::site( (float) $max )
 				),
 			];
 		}

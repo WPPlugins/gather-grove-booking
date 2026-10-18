@@ -73,6 +73,14 @@ final class HostWidgetSettings {
 			return [];
 		}
 
+		// A shortcode placement (works without Elementor, 1.252.0): the id is
+		// derived from the shortcode's tag + attributes, so find it again in
+		// the post content and map its attributes to renderer settings.
+		if ( \GatherGrove\Booking\Frontend\Shortcodes\ShortcodeAttributes::is_instance_id( $el_id ) ) {
+			$placed = \GatherGrove\Booking\Frontend\Shortcodes\ShortcodeAttributes::find_in_post( $post_id, $el_id, array_keys( \GatherGrove\Booking\Frontend\Shortcodes::all() ) );
+			return null === $placed ? [] : \GatherGrove\Booking\Frontend\Shortcodes::settings_for( $placed['tag'], $placed['atts'] );
+		}
+
 		$data = get_post_meta( $post_id, '_elementor_data', true );
 		if ( is_string( $data ) && '' !== $data ) {
 			$data = json_decode( $data, true );

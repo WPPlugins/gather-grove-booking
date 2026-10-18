@@ -759,8 +759,8 @@ final class AccountNotice {
 		$time = '';
 		try {
 			$dt   = DateTimeHelper::to_local( DateTimeHelper::from_db( (string) $row->start_datetime ), $tz );
-			$date = $dt->format( (string) get_option( 'date_format', 'F j, Y' ) );
-			$time = $dt->format( (string) get_option( 'time_format', 'g:i a' ) );
+			$date = DateTimeHelper::wp_format( $dt, (string) get_option( 'date_format', 'F j, Y' ) );
+			$time = DateTimeHelper::wp_format( $dt, (string) get_option( 'time_format', 'g:i a' ) );
 		} catch ( \Throwable ) {
 			$time = ''; // Keep the raw date.
 		}

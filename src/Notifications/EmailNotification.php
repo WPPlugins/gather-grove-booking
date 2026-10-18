@@ -824,7 +824,7 @@ abstract class EmailNotification {
 				DateTimeHelper::from_db( $utc_datetime ),
 				$timezone
 			);
-			return $dt->format( 'l, F j, Y \a\t g:i A' );
+			return DateTimeHelper::i18n_format( $dt, 'l, F j, Y \a\t g:i A' );
 		} catch ( \Throwable ) {
 			return $utc_datetime;
 		}
@@ -849,6 +849,13 @@ abstract class EmailNotification {
 			'CHF' => 'CHF ',
 			'JPY' => '¥',
 		];
+
+		// Any other language writes money its own way (1.253.0): "22,00 €".
+		// English keeps this method's own symbols ("CA$", "¥") unchanged.
+		$locale = \GatherGrove\Booking\Utilities\CurrencyHelper::locale();
+		if ( 'en' !== strtolower( substr( $locale, 0, 2 ) ) ) {
+			return \GatherGrove\Booking\Utilities\CurrencyHelper::format( $amount, $currency, $locale );
+		}
 
 		$symbol = $symbols[ strtoupper( $currency ) ] ?? ( strtoupper( $currency ) . ' ' );
 		return $symbol . number_format( $amount, 2 );

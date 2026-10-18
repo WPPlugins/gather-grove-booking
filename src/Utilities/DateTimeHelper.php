@@ -56,7 +56,120 @@ final class DateTimeHelper {
 	 * @param string             $format The time format, e.g. 'g:i A'.
 	 */
 	public static function with_zone( \DateTimeInterface $dt, string $format = 'g:i A' ): string {
-		return $dt->format( $format ) . ' ' . $dt->format( 'T' );
+		return self::i18n_format( $dt, $format ) . ' ' . $dt->format( 'T' );
+	}
+
+	/**
+	 * Formats a date for a person to read, in the site's language: month and
+	 * weekday names, am/pm, through `wp_date()` — "martedì 20 ottobre" on an
+	 * Italian site where `DateTimeInterface::format()` always says "Tuesday
+	 * October 20". The format is used AS GIVEN: pass a studio's own setting
+	 * (`general.date_format`, WordPress's `date_format`) here.
+	 *
+	 * The moment is shown in the object's own timezone, exactly as format()
+	 * would. Outside WordPress (unit tests) it is plain format().
+	 *
+	 * @param \DateTimeInterface $dt     The moment, already in the zone to show.
+	 * @param string             $format PHP date format.
+	 */
+	public static function wp_format( \DateTimeInterface $dt, string $format ): string {
+		if ( ! function_exists( 'wp_date' ) ) {
+			return $dt->format( $format );
+		}
+		$out = wp_date( $format, $dt->getTimestamp(), $dt->getTimezone() );
+		return is_string( $out ) ? $out : $dt->format( $format );
+	}
+
+	/**
+	 * Formats a date with one of Booking's BUILT-IN formats ("F j", "l, F j,
+	 * Y", "g:i A" …), first swapping in the site language's word order —
+	 * "j F" for Italian — then localising the names ({@see wp_format()}).
+	 * For a format the studio chose, use wp_format() so their choice stands.
+	 *
+	 * @param \DateTimeInterface $dt             The moment, already in the zone to show.
+	 * @param string             $english_format A built-in (English) PHP date format.
+	 */
+	public static function i18n_format( \DateTimeInterface $dt, string $english_format ): string {
+		return self::wp_format( $dt, self::localized_format( $english_format ) );
+	}
+
+	/**
+	 * The site language's version of one of Booking's built-in display
+	 * formats. Each is a translatable string, so a translator decides the word
+	 * order ("F j" → "j F") and the clock ("g:i A" → "H:i"); a format not in
+	 * the list comes back unchanged. English sites get exactly the source.
+	 *
+	 * @param string $format A PHP date format Booking uses for display.
+	 */
+	public static function localized_format( string $format ): string {
+		if ( ! function_exists( '_x' ) ) {
+			return $format;
+		}
+		switch ( $format ) {
+			case 'l':
+				return _x( 'l', 'PHP date format: weekday, e.g. "Tuesday"', 'gather-grove-booking' );
+			case 'D':
+				return _x( 'D', 'PHP date format: short weekday, e.g. "Tue"', 'gather-grove-booking' );
+			case 'F j':
+				return _x( 'F j', 'PHP date format: month and day, e.g. "October 20"', 'gather-grove-booking' );
+			case 'M j':
+				return _x( 'M j', 'PHP date format: short month and day, e.g. "Oct 20"', 'gather-grove-booking' );
+			case 'M j, Y':
+				return _x( 'M j, Y', 'PHP date format: short month, day and year, e.g. "Oct 20, 2026"', 'gather-grove-booking' );
+			case 'F j, Y':
+				return _x( 'F j, Y', 'PHP date format: month, day and year, e.g. "October 20, 2026"', 'gather-grove-booking' );
+			case 'F Y':
+				return _x( 'F Y', 'PHP date format: month and year, e.g. "October 2026"', 'gather-grove-booking' );
+			case 'D M j':
+				return _x( 'D M j', 'PHP date format: short weekday, month and day, e.g. "Tue Oct 20"', 'gather-grove-booking' );
+			case 'D, M j':
+				return _x( 'D, M j', 'PHP date format: short weekday, month and day, e.g. "Tue, Oct 20"', 'gather-grove-booking' );
+			case 'D, F j':
+				return _x( 'D, F j', 'PHP date format: short weekday, month and day, e.g. "Tue, October 20"', 'gather-grove-booking' );
+			case 'l, F j':
+				return _x( 'l, F j', 'PHP date format: weekday, month and day, e.g. "Tuesday, October 20"', 'gather-grove-booking' );
+			case 'l, F j, Y':
+				return _x( 'l, F j, Y', 'PHP date format: weekday, month, day and year, e.g. "Tuesday, October 20, 2026"', 'gather-grove-booking' );
+			case 'g:i A':
+				return _x( 'g:i A', 'PHP time format, e.g. "7:00 PM"', 'gather-grove-booking' );
+			case 'g:i a':
+				return _x( 'g:i a', 'PHP time format, e.g. "7:00 pm"', 'gather-grove-booking' );
+			case 'g:ia':
+				return _x( 'g:ia', 'PHP time format, e.g. "7:00pm"', 'gather-grove-booking' );
+			case 'M j, g:i a':
+				return _x( 'M j, g:i a', 'PHP date format: short month, day and time, e.g. "Oct 20, 7:00 pm"', 'gather-grove-booking' );
+			case 'D M j, g:ia':
+				return _x( 'D M j, g:ia', 'PHP date format: short weekday, month, day and time, e.g. "Tue Oct 20, 7:00pm"', 'gather-grove-booking' );
+			case 'D, F j · g:i a':
+				return _x( 'D, F j · g:i a', 'PHP date format: short weekday, month, day · time, e.g. "Tue, October 20 · 7:00 pm"', 'gather-grove-booking' );
+			case 'l, F j, g:i A':
+				return _x( 'l, F j, g:i A', 'PHP date format: weekday, month, day and time, e.g. "Tuesday, October 20, 7:00 PM"', 'gather-grove-booking' );
+			case 'l, F j \\a\\t g:i A':
+				return _x( 'l, F j \\a\\t g:i A', 'PHP date format: weekday, month and day "at" time, e.g. "Tuesday, October 20 at 7:00 PM" (escape each letter of the word with a backslash)', 'gather-grove-booking' );
+			case 'l, F j, Y \\a\\t g:i A':
+				return _x( 'l, F j, Y \\a\\t g:i A', 'PHP date format: weekday, month, day, year "at" time, e.g. "Tuesday, October 20, 2026 at 7:00 PM" (escape each letter of the word with a backslash)', 'gather-grove-booking' );
+		}
+		return $format;
+	}
+
+	/**
+	 * The date format Booking shows dates in: the studio's own (Settings →
+	 * General) when it set one, else WordPress's (Settings → General →
+	 * Date Format), else "F j, Y". {@see SettingsManager::get()} resolves
+	 * the fallback; this is the one-call reader.
+	 */
+	public static function date_format(): string {
+		$format = (string) \GatherGrove\Booking\Admin\Settings\SettingsManager::get( 'general.date_format', '' );
+		return '' !== $format ? $format : 'F j, Y';
+	}
+
+	/**
+	 * The time format Booking shows times in (studio's, else WordPress's,
+	 * else "g:i a"). See {@see date_format()}.
+	 */
+	public static function time_format(): string {
+		$format = (string) \GatherGrove\Booking\Admin\Settings\SettingsManager::get( 'general.time_format', '' );
+		return '' !== $format ? $format : 'g:i a';
 	}
 
 	/**

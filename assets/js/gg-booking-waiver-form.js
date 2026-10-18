@@ -452,7 +452,7 @@
 
 			var agreeBtn = document.createElement( 'button' );
 			agreeBtn.type        = 'button';
-			agreeBtn.className   = 'gg-booking-btn gg-booking-btn-primary gg-booking-waiver-sign-btn';
+			agreeBtn.className   = 'gg-booking-btn gg-booking-btn--primary gg-booking-waiver-sign-btn';
 			agreeBtn.textContent = i18n.waiverAgreeContinue || 'Agree & continue';
 			agreeBtn.disabled    = true;
 			cb.addEventListener( 'change', function () {

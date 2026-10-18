@@ -268,13 +268,13 @@ final class ClosureWindow {
 		if ( $all_day ) {
 			$last = $end - DAY_IN_SECONDS;
 			if ( gmdate( 'Y-m-d', $last ) === gmdate( 'Y-m-d', $start ) ) {
-				return wp_date( 'l, F j', $start, new \DateTimeZone( 'UTC' ) );
+				return wp_date( DateTimeHelper::localized_format( 'l, F j' ), $start, new \DateTimeZone( 'UTC' ) );
 			}
 			return sprintf(
 				/* translators: 1: first closed day, 2: last closed day */
 				__( '%1$s – %2$s', 'gather-grove-booking' ),
-				wp_date( 'l, F j', $start, new \DateTimeZone( 'UTC' ) ),
-				wp_date( 'l, F j', $last, new \DateTimeZone( 'UTC' ) )
+				wp_date( DateTimeHelper::localized_format( 'l, F j' ), $start, new \DateTimeZone( 'UTC' ) ),
+				wp_date( DateTimeHelper::localized_format( 'l, F j' ), $last, new \DateTimeZone( 'UTC' ) )
 			);
 		}
 
@@ -282,17 +282,17 @@ final class ClosureWindow {
 			return sprintf(
 				/* translators: 1: day, 2: start time, 3: end time */
 				__( '%1$s, %2$s – %3$s', 'gather-grove-booking' ),
-				wp_date( 'l, F j', $start, new \DateTimeZone( 'UTC' ) ),
-				wp_date( 'g:i A', $start, new \DateTimeZone( 'UTC' ) ),
-				wp_date( 'g:i A', $end, new \DateTimeZone( 'UTC' ) )
+				wp_date( DateTimeHelper::localized_format( 'l, F j' ), $start, new \DateTimeZone( 'UTC' ) ),
+				wp_date( DateTimeHelper::localized_format( 'g:i A' ), $start, new \DateTimeZone( 'UTC' ) ),
+				wp_date( DateTimeHelper::localized_format( 'g:i A' ), $end, new \DateTimeZone( 'UTC' ) )
 			);
 		}
 
 		return sprintf(
 			/* translators: 1: start day and time, 2: end day and time */
 			__( '%1$s – %2$s', 'gather-grove-booking' ),
-			wp_date( 'l, F j, g:i A', $start, new \DateTimeZone( 'UTC' ) ),
-			wp_date( 'l, F j, g:i A', $end, new \DateTimeZone( 'UTC' ) )
+			wp_date( DateTimeHelper::localized_format( 'l, F j, g:i A' ), $start, new \DateTimeZone( 'UTC' ) ),
+			wp_date( DateTimeHelper::localized_format( 'l, F j, g:i A' ), $end, new \DateTimeZone( 'UTC' ) )
 		);
 	}
 

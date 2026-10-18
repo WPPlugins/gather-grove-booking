@@ -1187,8 +1187,20 @@ final class Core {
 	 *         entry as a warning and still lets the delete happen (spec §9
 	 *         Q1 (a)). Removing a member from one site of a network fires
 	 *         nothing. Additive.
+	 * 0.83.0: core is translatable. `I18n\Translations` loads the
+	 *         `gather-grove-core` domain on `init`:1 from the WINNING copy's
+	 *         `languages/` (`load_textdomain()`, not `load_plugin_textdomain()`:
+	 *         core is a library with no wp.org project, so no language pack
+	 *         will ever exist for it) — after a file in
+	 *         `wp-content/languages/plugins/`, and never over a domain already
+	 *         loaded. Ships `languages/gather-grove-core.pot` (gated by
+	 *         check-conventions against this VERSION), Italian (`it_IT` .po/.mo
+	 *         + script JSON), `bin/generate-pot.sh` and `bin/make-json.sh`.
+	 *         `gg-reports` and `gg-interactive-block` declare `wp-i18n` and get
+	 *         `wp_set_script_translations()`. bin/vendor-core.sh now copies
+	 *         `languages/`. Additive; English sites see no change.
 	 */
-	public const VERSION = '0.82.0';
+	public const VERSION = '0.83.0';
 
 	/**
 	 * Whether boot() has already announced readiness.

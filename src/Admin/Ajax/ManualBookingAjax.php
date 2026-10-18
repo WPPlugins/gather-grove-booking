@@ -382,7 +382,7 @@ final class ManualBookingAjax {
 					DateTimeHelper::from_db( (string) $row->start_datetime ),
 					$timezone
 				);
-				$label = $local->format( $date_format . ' · ' . $time_format );
+				$label = DateTimeHelper::wp_format( $local, $date_format . ' · ' . $time_format );
 			} catch ( \Throwable $e ) {
 				$label = (string) $row->start_datetime;
 			}

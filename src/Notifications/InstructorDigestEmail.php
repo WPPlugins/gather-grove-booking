@@ -76,7 +76,7 @@ final class InstructorDigestEmail extends EmailNotification {
 					DateTimeHelper::from_db( $booking->start_datetime ),
 					$timezone
 				);
-				$date = $dt->format( 'l, F j \a\t g:i A' );
+				$date = DateTimeHelper::i18n_format( $dt, 'l, F j \a\t g:i A' );
 			} catch ( \Throwable ) {
 				$date = $booking->start_datetime;
 			}

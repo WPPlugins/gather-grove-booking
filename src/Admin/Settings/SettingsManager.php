@@ -50,8 +50,9 @@ final class SettingsManager {
 	 */
 	private static array $defaults = array(
 		'general.currency'                     => 'USD',
-		'general.date_format'                  => 'F j, Y',
-		'general.time_format'                  => 'g:i a',
+		// general.date_format / general.time_format have NO static default
+		// (1.253.0, CS-12): a studio that never chose one follows WordPress's
+		// own Date Format / Time Format — see WP_FORMAT_FALLBACKS.
 		'general.duration_display'             => 'auto',
 		'general.demo_nightly_cleanup'         => 'off',
 		'general.magic_login'                  => 'members',
@@ -107,6 +108,21 @@ final class SettingsManager {
 	);
 
 	/**
+	 * Keys that fall back to a WordPress option, then a last-resort format,
+	 * when the studio never saved a value of its own (1.253.0, CS-12). Before
+	 * this, Booking said "F j, Y" / "g:i a" on every site that had not visited
+	 * its General settings — "October 20, 2026 7:00 pm" on an Italian site
+	 * whose WordPress says "20 ottobre 2026 19:00". A saved value (even one
+	 * equal to the old default) is the studio's and always wins.
+	 *
+	 * @var array<string, array{0:string, 1:string}>
+	 */
+	private const WP_FORMAT_FALLBACKS = [
+		'general.date_format' => [ 'date_format', 'F j, Y' ],
+		'general.time_format' => [ 'time_format', 'g:i a' ],
+	];
+
+	/**
 	 * The defaults-seeded core instance bound to Booking's option prefix.
 	 *
 	 * @var CoreSettings|null
@@ -122,6 +138,15 @@ final class SettingsManager {
 	 * @return mixed
 	 */
 	public static function get( string $key, mixed $default = null ): mixed {
+		if ( isset( self::WP_FORMAT_FALLBACKS[ $key ] ) ) {
+			$value = self::core()->get( $key, null );
+			if ( is_string( $value ) && '' !== trim( $value ) ) {
+				return $value;
+			}
+			[ $wp_option, $last_resort ] = self::WP_FORMAT_FALLBACKS[ $key ];
+			$wp_value = function_exists( 'get_option' ) ? (string) get_option( $wp_option, '' ) : '';
+			return '' !== trim( $wp_value ) ? $wp_value : $last_resort;
+		}
 		return self::core()->get( $key, $default );
 	}
 

@@ -227,7 +227,7 @@
 		}
 
 		applyBtn.disabled = true;
-		applyBtn.textContent = 'Applying...';
+		applyBtn.textContent = ggPackageI18n( 'promoApplying', 'Applying…' );
 
 		// Pull buyer email from the visible email input (logged-in users have
 		// it pre-filled, guests enter their own). This lets the server enforce
@@ -274,21 +274,21 @@
 		.then( function ( r ) { return r.json(); } )
 		.then( function ( data ) {
 			applyBtn.disabled = false;
-			applyBtn.textContent = 'Apply';
+			applyBtn.textContent = ggPackageI18n( 'promoApply', 'Apply' );
 			if ( data && data.kind === 'gift_card' ) {
 				handleGiftCardCode( data, codeInput, feedbackEl );
 			} else if ( data && data.valid ) {
 				onSuccess( data );
 			} else {
-				var msg = ( data && data.message ) ? data.message : 'Invalid promo code.';
+				var msg = ( data && data.message ) ? data.message : ggPackageI18n( 'promoInvalid', 'Invalid promo code.' );
 				feedbackEl.textContent = msg;
 				feedbackEl.style.color = '#b91c1c';
 			}
 		} )
 		.catch( function () {
 			applyBtn.disabled = false;
-			applyBtn.textContent = 'Apply';
-			feedbackEl.textContent = 'Could not apply code. Please try again.';
+			applyBtn.textContent = ggPackageI18n( 'promoApply', 'Apply' );
+			feedbackEl.textContent = ggPackageI18n( 'promoApplyError', 'Could not apply code. Please try again.' );
 			feedbackEl.style.color = '#b91c1c';
 		} );
 	}
@@ -612,7 +612,7 @@
 					if ( promoCodeInput ) { promoCodeInput.value = ''; promoCodeInput.disabled = false; }
 					if ( promoFeedback ) promoFeedback.textContent = '';
 					if ( promoSummary ) { promoSummary.style.display = 'none'; promoSummary.innerHTML = ''; }
-					if ( promoApplyBtn ) promoApplyBtn.textContent = 'Apply';
+					if ( promoApplyBtn ) promoApplyBtn.textContent = ggPackageI18n( 'promoApply', 'Apply' );
 					return;
 				}
 
@@ -634,7 +634,7 @@
 			var opt    = sel ? sel.options[ sel.selectedIndex ] : null;
 			var method = sel ? sel.value : 'dropin';
 
-			promoSummary.innerHTML = '<span class="gg-booking-promo-original">$' + appliedPromoOrig.toFixed( 2 ) + '</span> <span class="gg-booking-promo-final">$' + appliedPromoFinal.toFixed( 2 ) + '</span>';
+			promoSummary.innerHTML = '<span class="gg-booking-promo-original">' + formatMoney( appliedPromoOrig ) + '</span> <span class="gg-booking-promo-final">' + formatMoney( appliedPromoFinal ) + '</span>';
 			if ( appliedSeatsNote ) {
 				var seatsEl = document.createElement( 'span' );
 				seatsEl.className   = 'gg-booking-promo-seats';
@@ -675,7 +675,7 @@
 					promoFeedback.textContent  = '';
 					promoSummary.style.display = 'none';
 					promoSummary.innerHTML     = '';
-					promoApplyBtn.textContent  = 'Apply';
+					promoApplyBtn.textContent  = ggPackageI18n( 'promoApply', 'Apply' );
 
 					// Re-show card if original price requires it.
 					var cardWrapperR = document.getElementById( 'gg-booking-card-wrapper' );
@@ -721,10 +721,10 @@
 						appliedPromoId  = data.promo_id;
 						appliedDiscount = data.discount;
 						appliedPromoKey = ggPromoKeyFor( currentMethod, currentOpt );
-						promoFeedback.textContent = data.label + ' applied!';
+						promoFeedback.textContent = data.label + ' ' + ggPackageI18n( 'promoApplied', 'applied!' );
 						promoFeedback.style.color = '#166534';
 						promoCodeInput.disabled   = true;
-						promoApplyBtn.textContent = 'Remove';
+						promoApplyBtn.textContent = ggPackageI18n( 'removeCode', 'Remove' );
 
 						appliedPromoOrig  = Math.round( unitPrice * orderSeats * 100 ) / 100;
 						appliedPromoFinal = parseFloat( data.final_amount ) || 0;
@@ -796,11 +796,11 @@
 					// (every member was discounted then).
 					appliedGrantCovered = undefined !== d.covered_members ? ( parseInt( d.covered_members, 10 ) || 0 ) : memberCount;
 					promoCodeInput.disabled   = true;
-					promoApplyBtn.textContent = 'Remove';
+					promoApplyBtn.textContent = ggPackageI18n( 'removeCode', 'Remove' );
 					promoFeedback.textContent = ( d.label ? d.label + ' ' : '' ) + ( i18n.promoApplied || 'applied!' );
 					promoFeedback.style.color = '#166534';
-					promoSummary.innerHTML = '−$' + Number( d.discount_per_member ).toFixed( 2 ) + ' '
-						+ ( i18n.promoEach || 'each' ) + ' · −$' + Number( d.total_discount ).toFixed( 2 ) + ' '
+					promoSummary.innerHTML = '−' + formatMoney( Number( d.discount_per_member ) ) + ' '
+						+ ( i18n.promoEach || 'each' ) + ' · −' + formatMoney( Number( d.total_discount ) ) + ' '
 						+ ( i18n.promoTotal || 'total' );
 					if ( d.seats_note ) {
 						var famSeats = document.createElement( 'span' );
@@ -839,7 +839,7 @@
 			appliedSeatsNote  = '';
 			appliedPromoKey   = '';
 			if ( promoCodeInput ) { promoCodeInput.disabled = false; }
-			if ( promoApplyBtn ) { promoApplyBtn.textContent = 'Apply'; }
+			if ( promoApplyBtn ) { promoApplyBtn.textContent = ggPackageI18n( 'promoApply', 'Apply' ); }
 			if ( promoFeedback ) { promoFeedback.textContent = ''; }
 			if ( promoSummary ) { promoSummary.style.display = 'none'; promoSummary.innerHTML = ''; }
 		};
@@ -897,7 +897,7 @@
 				}
 
 				if ( statusEl ) {
-					statusEl.textContent = 'Checking...';
+					statusEl.textContent = ggPackageI18n( 'checkingEmail', 'Checking…' );
 					statusEl.style.color = '#6b7280';
 				}
 
@@ -917,7 +917,7 @@
 
 							if ( ! data.exists ) {
 								if ( statusEl ) {
-									statusEl.textContent = 'New client \u2014 account will be created automatically';
+									statusEl.textContent = ggPackageI18n( 'newClientNote', 'New client \u2014 account will be created automatically' );
 									statusEl.style.color = '#2563eb';
 									statusEl.style.display = '';
 								}
@@ -926,7 +926,7 @@
 								}
 							} else {
 								if ( statusEl ) {
-									statusEl.textContent = 'Existing client: ' + ( data.name || email );
+									statusEl.textContent = ggPackageI18n( 'existingClient', 'Existing client: %s' ).replace( '%s', data.name || email );
 									statusEl.style.color = '#166534';
 									statusEl.style.display = '';
 								}
@@ -1185,14 +1185,14 @@
 			var name = document.createElement( 'input' );
 			name.type = 'text';
 			name.required = true;
-			name.placeholder = 'Seat ' + ( index + 2 ) + ' — guest name (required)';
+			name.placeholder = ggPackageI18n( 'seatGuestName', 'Seat %s — guest name (required)' ).replace( '%s', String( index + 2 ) );
 			name.className = 'gg-booking-booking-form__input';
 			name.setAttribute( 'data-gg-guest-name', '' );
 			name.style.flex = '1 1 45%';
 
 			var email = document.createElement( 'input' );
 			email.type = 'email';
-			email.placeholder = 'Guest email (optional)';
+			email.placeholder = ggPackageI18n( 'guestEmailOptional', 'Guest email (optional)' );
 			email.className = 'gg-booking-booking-form__input';
 			email.setAttribute( 'data-gg-guest-email', '' );
 			email.style.flex = '1 1 45%';
@@ -1469,8 +1469,8 @@
 		}
 		var linkedTpl = getConfig( 'i18n', {} ).householdLinkedNote;
 		note.textContent = linkedTpl
-			? linkedTpl.split( '{name}' ).join( name ? name : 'That person' )
-			: ( name ? name : 'That person' )
+			? linkedTpl.split( '{name}' ).join( name ? name : ggPackageI18n( 'thatPerson', 'That person' ) )
+			: ( name ? name : ggPackageI18n( 'thatPerson', 'That person' ) )
 				+ ' has been added to your household. Because they have their own account,'
 				+ ' they choose whether you can book for them — they can turn that on from'
 				+ ' the Household section of their account, or the studio can set it up.';
@@ -1731,7 +1731,7 @@
 		var intakeStep = form.querySelector( '.gg-booking-intake' );
 		if ( intakeStep && ! ( intakeStep.getAttribute( 'data-intake-entry-uuid' ) || '' ) ) {
 			setSubmitting( submitBtn, false );
-			showInlineError( feedback, 'Please answer the questions above before booking.' );
+			showInlineError( feedback, ggPackageI18n( 'answerQuestionsBooking', 'Please answer the questions above before booking.' ) );
 			intakeStep.scrollIntoView( { behavior: 'smooth', block: 'center' } );
 			return;
 		}
@@ -3416,7 +3416,7 @@
 
 			var agreeBtn = document.createElement( 'button' );
 			agreeBtn.type      = 'button';
-			agreeBtn.className = 'gg-booking-btn gg-booking-btn-primary gg-booking-waiver-sign-btn';
+			agreeBtn.className = 'gg-booking-btn gg-booking-btn--primary gg-booking-waiver-sign-btn';
 			agreeBtn.textContent = getConfig( 'i18n', {} ).waiverSign || 'Sign & Continue';
 			agreeBtn.disabled  = true;
 
@@ -4107,16 +4107,31 @@
 		return minor > 0 ? minor : 100;
 	}
 
-	/** Formats an amount using the studio's configured currency symbol. */
+	/**
+	 * Formats an amount in the studio's currency, the way the site language
+	 * writes money (window.ggFormatMoney, gg-money.js — "22,00 €" on an
+	 * Italian site). The symbol-glue fallback only runs if gg-money.js is
+	 * somehow missing.
+	 */
 	function formatMoney( amount ) {
+		if ( window.ggFormatMoney ) {
+			return window.ggFormatMoney( amount );
+		}
 		var symbol = ( window.gatherGroveBooking && window.gatherGroveBooking.currencySymbol ) || '$';
-		return symbol + parseFloat( amount ).toFixed( 2 );
+		return symbol + ( parseFloat( amount ) || 0 ).toFixed( 2 );
 	}
 
 	/** Localised string with a hardcoded English fallback. */
 	function ggPackageI18n( key, fallback ) {
 		var i18n = ( window.gatherGroveBooking && window.gatherGroveBooking.i18n ) || {};
 		return i18n[ key ] || fallback;
+	}
+
+	/** Escapes text for an innerHTML template (translated copy, a typed name). */
+	function ggEscapeHtml( text ) {
+		return String( text ).replace( /[&<>"']/g, function ( ch ) {
+			return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ ch ];
+		} );
 	}
 
 	// -------------------------------------------------------------------------
@@ -4449,7 +4464,7 @@
 				// Set price display.
 				var priceEl = document.getElementById( 'gg-booking-package-modal-price' );
 				if ( priceEl ) {
-					priceEl.textContent = price > 0 ? '$' + price.toFixed( 2 ) : 'Free';
+					priceEl.textContent = price > 0 ? formatMoney( price ) : ( getConfig( 'i18n', {} ).free || 'Free' );
 				}
 
 				// Handle for-someone toggle.
@@ -4491,7 +4506,7 @@
 				var promoFeedbackM = document.getElementById( 'gg-booking-promo-feedback-modal' );
 				var promoSummaryM  = document.getElementById( 'gg-booking-promo-summary-modal' );
 				if ( promoInputM ) { promoInputM.value = ''; promoInputM.disabled = false; }
-				if ( promoApplyM ) promoApplyM.textContent = 'Apply';
+				if ( promoApplyM ) promoApplyM.textContent = ggPackageI18n( 'promoApply', 'Apply' );
 				if ( promoFeedbackM ) promoFeedbackM.textContent = '';
 				if ( promoSummaryM ) { promoSummaryM.style.display = 'none'; promoSummaryM.innerHTML = ''; }
 
@@ -4522,7 +4537,7 @@
 				if ( confirmBtn ) {
 					confirmBtn.style.display = '';
 					confirmBtn.disabled      = false;
-					confirmBtn.textContent   = 'Complete Purchase';
+					confirmBtn.textContent   = ggPackageI18n( 'completePurchase', 'Complete Purchase' );
 				}
 				if ( errEl ) {
 					errEl.textContent = '';
@@ -4749,7 +4764,7 @@
 					feedbackEl.textContent = '';
 					summaryEl.style.display = 'none';
 					summaryEl.innerHTML     = '';
-					modalPromoApply.textContent = 'Apply';
+					modalPromoApply.textContent = ggPackageI18n( 'promoApply', 'Apply' );
 
 					var cardWrapperRestore = document.getElementById( 'gg-booking-package-card-wrapper' );
 					if ( cardWrapperRestore ) {
@@ -4772,12 +4787,12 @@
 					function ( data ) {
 						window.gatherGroveBooking.packageShop.promoId  = data.promo_id;
 						window.gatherGroveBooking.packageShop.discount = data.discount;
-						feedbackEl.textContent = data.label + ' applied!';
+						feedbackEl.textContent = data.label + ' ' + ggPackageI18n( 'promoApplied', 'applied!' );
 						feedbackEl.style.color = '#166534';
 						inputEl.disabled       = true;
-						modalPromoApply.textContent = 'Remove';
+						modalPromoApply.textContent = ggPackageI18n( 'removeCode', 'Remove' );
 
-						summaryEl.innerHTML = '<span class="gg-booking-promo-original">$' + pPrice.toFixed( 2 ) + '</span> <span class="gg-booking-promo-final">$' + data.final_amount.toFixed( 2 ) + '</span>';
+						summaryEl.innerHTML = '<span class="gg-booking-promo-original">' + formatMoney( pPrice ) + '</span> <span class="gg-booking-promo-final">' + formatMoney( data.final_amount ) + '</span>';
 						// A variable-quantity pack: the code may cover only
 						// some of the sessions (Seats per use).
 						if ( data.seats_note ) {
@@ -4821,7 +4836,7 @@
 				var isForSomeone = forSomeone ? forSomeone.checked : false;
 
 				btn.disabled    = true;
-				btn.textContent = 'Processing...';
+				btn.textContent = ggPackageI18n( 'submitting', 'Processing…' );
 				if ( errEl ) {
 					errEl.textContent = '';
 				}
@@ -4833,7 +4848,7 @@
 					if ( modal.dataset.agreementRequired === '1' ) {
 						var agreeCheck = document.getElementById( 'gg-booking-package-agree-check' );
 						if ( ! agreeCheck || ! agreeCheck.checked ) {
-							throw new Error( 'Please agree to the terms before completing your purchase.' );
+							throw new Error( ggPackageI18n( 'agreeTerms', 'Please agree to the terms before completing your purchase.' ) );
 						}
 					}
 
@@ -4842,7 +4857,7 @@
 					if ( ! isForSomeone ) {
 						var purchaserPhoneEl = document.getElementById( 'gg-booking-purchaser-phone' );
 						if ( purchaserPhoneEl && purchaserPhoneEl.hasAttribute( 'required' ) && '' === purchaserPhoneEl.value.trim() ) {
-							throw new Error( 'Please enter a phone number to continue.' );
+							throw new Error( ggPackageI18n( 'phoneToContinue', 'Please enter a phone number to continue.' ) );
 						}
 					}
 
@@ -4882,7 +4897,7 @@
 						var stripe      = window.gatherGroveBooking.packageShop.stripe;
 						var pmElements  = window.gatherGroveBooking.packageShop.elements;
 						if ( ! stripe || ! pmElements ) {
-							throw new Error( 'Stripe is not available.' );
+							throw new Error( ggPackageI18n( 'stripeUnavailable', 'Card payments are not available right now. Please try again later.' ) );
 						}
 						// Deferred-intent Elements must be submitted before a
 						// PaymentMethod can be created from them — this is what
@@ -4913,7 +4928,7 @@
 						recipientEmail = recipientEmail.trim();
 
 						if ( ! recipientEmail ) {
-							throw new Error( 'Please enter recipient email.' );
+							throw new Error( ggPackageI18n( 'recipientEmailRequired', 'Please enter the recipient\'s email.' ) );
 						}
 
 						endpoint = packageType === 'membership' ? 'memberships/subscribe-for' : 'packages/purchase-for';
@@ -5012,11 +5027,11 @@
 						var modalIntakeUuid = modalIntake.getAttribute( 'data-intake-entry-uuid' ) || '';
 						if ( ! modalIntakeUuid ) {
 							if ( errEl ) {
-								errEl.textContent = 'Please answer the questions above before purchasing.';
+								errEl.textContent = ggPackageI18n( 'answerQuestionsPurchase', 'Please answer the questions above before purchasing.' );
 							}
 							modalIntake.scrollIntoView( { behavior: 'smooth', block: 'center' } );
 							btn.disabled    = false;
-							btn.textContent = 'Complete Purchase';
+							btn.textContent = ggPackageI18n( 'completePurchase', 'Complete Purchase' );
 							return;
 						}
 						body.intake_entry_uuid = modalIntakeUuid;
@@ -5039,7 +5054,7 @@
 							errEl.textContent = data.message;
 						}
 						btn.disabled    = false;
-						btn.textContent = 'Complete Purchase';
+						btn.textContent = ggPackageI18n( 'completePurchase', 'Complete Purchase' );
 						return;
 					}
 
@@ -5061,7 +5076,7 @@
 							errEl.textContent = data.message || 'Please answer the intake questions before purchasing.';
 						}
 						btn.disabled    = false;
-						btn.textContent = 'Complete Purchase';
+						btn.textContent = ggPackageI18n( 'completePurchase', 'Complete Purchase' );
 						return;
 					}
 
@@ -5081,7 +5096,7 @@
 							errEl.textContent = refusedMsg + ' ' + ( getConfig( 'i18n', {} ).promoRefusedHint || 'Nothing was charged. Remove the code to continue.' );
 						}
 						btn.disabled    = false;
-						btn.textContent = 'Complete Purchase';
+						btn.textContent = ggPackageI18n( 'completePurchase', 'Complete Purchase' );
 						return;
 					}
 
@@ -5153,7 +5168,7 @@
 						&& handledAsLoginRequired( { ok: false, body: data }, { kind: 'membership', packageId: packageId } )
 					) {
 						btn.disabled    = false;
-						btn.textContent = 'Complete Purchase';
+						btn.textContent = ggPackageI18n( 'completePurchase', 'Complete Purchase' );
 						return;
 					}
 
@@ -5162,25 +5177,25 @@
 					if ( isSuccess ) {
 						var shopRedirectUrl = getConfig( 'myAccountUrl', '' ) || '';
 						var redirectHint    = shopRedirectUrl
-							? ' <span class="gg-booking-redirect-hint">Taking you to your account…</span>'
+							? ' <span class="gg-booking-redirect-hint">' + ggEscapeHtml( ggPackageI18n( 'redirectingShort', 'Taking you to your account…' ) ) + '</span>'
 							: '';
 
 						var successEl = document.getElementById( 'gg-booking-package-success' );
 						if ( successEl ) {
-							successEl.innerHTML = '<p>' + (
+							var recipientLabel = ( ( document.getElementById( 'gg-booking-recipient-name' ) || {} ).value || '' ).trim()
+								|| ( ( document.getElementById( 'gg-booking-recipient-email' ) || {} ).value || '' ).trim()
+								|| ggPackageI18n( 'recipientFallback', 'the recipient' );
+							successEl.innerHTML = '<p>' + ggEscapeHtml(
 								isForSomeone
-									? 'Package purchased for '
-										+ ( ( document.getElementById( 'gg-booking-recipient-name' ) || {} ).value || '' ).trim()
-										|| ( ( document.getElementById( 'gg-booking-recipient-email' ) || {} ).value || '' ).trim()
-										|| 'recipient'
-									: 'Purchase successful! Your credits are ready.'
-							) + ( isForSomeone ? '! They will receive a welcome email shortly.' : '' ) + redirectHint + '</p>';
+									? ggPackageI18n( 'purchasedFor', 'Package purchased for %s! They will receive a welcome email shortly.' ).replace( '%s', recipientLabel )
+									: ggPackageI18n( 'purchaseSuccess', 'Purchase successful! Your credits are ready.' )
+							) + redirectHint + '</p>';
 							successEl.style.display = 'block';
 						}
 						btn.style.display = 'none';
 						var dismissBtn = document.getElementById( 'gg-booking-package-dismiss' );
 						if ( dismissBtn ) {
-							dismissBtn.textContent = 'Close';
+							dismissBtn.textContent = ggPackageI18n( 'close', 'Close' );
 						}
 
 						setTimeout( function () {
@@ -5199,7 +5214,7 @@
 						errEl.textContent = err.message || 'Something went wrong.';
 					}
 					btn.disabled    = false;
-					btn.textContent = 'Complete Purchase';
+					btn.textContent = ggPackageI18n( 'completePurchase', 'Complete Purchase' );
 				}
 			} );
 		}
@@ -5237,7 +5252,7 @@
 			}
 
 			if ( statusEl ) {
-				statusEl.textContent = 'Checking\u2026';
+				statusEl.textContent = ggPackageI18n( 'checkingEmail', 'Checking…' );
 				statusEl.style.color = '#6b7280';
 			}
 
@@ -5258,7 +5273,7 @@
 					.then( function ( data ) {
 						if ( ! data.exists ) {
 							if ( statusEl ) {
-								statusEl.textContent = 'New client \u2014 account will be created automatically';
+								statusEl.textContent = ggPackageI18n( 'newClientNote', 'New client \u2014 account will be created automatically' );
 								statusEl.style.color = '#2563eb';
 							}
 							if ( warningEl ) {
@@ -5266,7 +5281,7 @@
 							}
 						} else {
 							if ( statusEl ) {
-								statusEl.textContent = 'Existing client: ' + ( data.name || email );
+								statusEl.textContent = ggPackageI18n( 'existingClient', 'Existing client: %s' ).replace( '%s', data.name || email );
 								statusEl.style.color = '#166534';
 							}
 
@@ -5374,11 +5389,14 @@
 		// package the client holds (the server spends them oldest-first), so
 		// "5 left across 2 packs" — never one pack's count.
 		function packLabel( pkg ) {
+			var t         = getConfig( 'i18n', {} );
 			var packs     = parseInt( pkg.pack_count || 1, 10 );
 			var remaining = pkg.sessions_remaining !== null
-				? ' \u2014 ' + pkg.sessions_remaining + ' left' + ( packs > 1 ? ' across ' + packs + ' packs' : '' )
-				: ' \u2014 Unlimited';
-			return pkg.title + remaining;
+				? ( packs > 1
+					? ( t.packLeftAcross || '%1$s left across %2$s packs' ).replace( '%1$s', pkg.sessions_remaining ).replace( '%2$s', packs )
+					: ( t.packLeft || '%s left' ).replace( '%s', pkg.sessions_remaining ) )
+				: ( t.unlimited || 'Unlimited' );
+			return pkg.title + ' \u2014 ' + remaining;
 		}
 
 		function addOwnedPack( group, pkg ) {
@@ -5469,7 +5487,7 @@
 		function priceLabelFor( price ) {
 			return parseFloat( price ) === 0
 				? ( getConfig( 'i18n', {} ).free || 'Free' )
-				: '$' + parseFloat( price ).toFixed( 2 );
+				: formatMoney( price );
 		}
 
 		function buyOption( pkg, purchaseFor, labelText ) {
@@ -5549,7 +5567,7 @@
 		} else {
 			var dropinPriceLabel = parseFloat( dropinPrice ) === 0
 				? ( getConfig( 'i18n', {} ).free || 'Free' )
-				: '$' + parseFloat( dropinPrice ).toFixed( 2 );
+				: formatMoney( dropinPrice );
 
 			dropinOpt.textContent = ( dropinLabel || 'Drop-in' ) + ' \u2014 ' + dropinPriceLabel;
 		}
@@ -5868,7 +5886,7 @@
 			} )
 			.catch( function () {
 				if ( feedback ) {
-					feedback.textContent = 'Could not submit your request. Please try again.';
+					feedback.textContent = ggPackageI18n( 'requestSubmitError', 'Could not submit your request. Please try again.' );
 					feedback.classList.add( 'gg-booking-membership-gate__request-feedback--error' );
 				}
 				if ( button ) {
@@ -5893,6 +5911,13 @@
 // =============================================================================
 ( function () {
 	'use strict';
+
+	// The booking i18n (gatherGroveBooking.i18n, Frontend\\Assets) — this IIFE
+	// has no getConfig() of its own (rule 81: self-contained).
+	function ggT( key, fallback ) {
+		var c = window.gatherGroveBooking;
+		return ( c && c.i18n && c.i18n[ key ] ) || fallback;
+	}
 
 	// Enrollment card element most recently mounted — tracked so the modal
 	// host can unmount it on close (Modal Arc, Phase 3a A1c).
@@ -5976,7 +6001,7 @@
 		function enrollMoney( amount ) {
 			return window.GGGiftCardCode
 				? window.GGGiftCardCode.money( amount )
-				: ( config.currencySymbol || '$' ) + parseFloat( amount ).toFixed( 2 );
+				: ( window.ggFormatMoney ? window.ggFormatMoney( amount ) : ( config.currencySymbol || '$' ) + parseFloat( amount ).toFixed( 2 ) );
 		}
 
 		// What the course costs before any code: the chosen amount on a
@@ -6251,7 +6276,7 @@
 				payload.guest_name  = nameEl ? nameEl.value.trim() : '';
 				payload.guest_email = emailEl ? emailEl.value.trim() : '';
 				if ( ! payload.guest_email ) {
-					showError( feedback, 'Please enter your email address.' );
+					showError( feedback, ggT( 'enterEmail', 'Please enter your email address.' ) );
 					setButtonState( submitBtn, false );
 					return;
 				}
@@ -6263,7 +6288,7 @@
 			if ( enrollPhoneEl ) {
 				payload.guest_phone = enrollPhoneEl.value.trim();
 				if ( enrollPhoneEl.hasAttribute( 'required' ) && ! payload.guest_phone ) {
-					showError( feedback, 'Please enter a phone number.' );
+					showError( feedback, ggT( 'enterPhone', 'Please enter a phone number.' ) );
 					setButtonState( submitBtn, false );
 					enrollPhoneEl.focus();
 					return;
@@ -6300,7 +6325,7 @@
 			}
 
 			if ( ! stripe || ! cardElement ) {
-				showError( feedback, 'Payment is not configured.' );
+				showError( feedback, ggT( 'paymentNotConfigured', 'Card payments are not available right now. Please try again later.' ) );
 				setButtonState( submitBtn, false );
 				return;
 			}
@@ -6317,7 +6342,7 @@
 				}  )
 				.catch( function () {
 					// JS-state audit F2: rejected tokenization -> unstick the form.
-					showError( feedback, 'Card error. Please try again.' );
+					showError( feedback, ggT( 'cardErrorRetry', 'Card error. Please try again.' ) );
 					setButtonState( submitBtn, false );
 				} );
 		}
@@ -6393,7 +6418,7 @@
 
 						var msg = ( result.body && result.body.message )
 							? result.body.message
-							: 'Enrollment failed. Please try again.';
+							: ggT( 'enrollmentFailed', 'Enrollment failed. Please try again.' );
 						showError( feedback, msg );
 						setButtonState( submitBtn, false );
 						return;
@@ -6431,7 +6456,7 @@
 							// hide the form so a second submit can't duplicate the
 							// enrollment, and fire the shared confirm event so a
 							// hosting modal closes + the schedule refreshes.
-							showSuccess( feedback, 'Payment confirmed — your enrollment is processing. You\'ll receive a confirmation email shortly.' );
+							showSuccess( feedback, ggT( 'enrollmentProcessing', 'Payment confirmed — your enrollment is processing. You\'ll receive a confirmation email shortly.' ) );
 							setButtonState( submitBtn, false );
 							form.style.display = 'none';
 							document.dispatchEvent(
@@ -6446,7 +6471,7 @@
 							// JS-state audit F2: a REJECTED 3DS promise (network
 							// drop mid-challenge, popup blocked) previously left
 							// the form spinning forever with no message.
-							showError( feedback, 'Payment confirmation was interrupted. Please try again.' );
+							showError( feedback, ggT( 'paymentInterrupted', 'Payment confirmation was interrupted. Please try again.' ) );
 							setButtonState( submitBtn, false );
 						} );
 						return;
@@ -6459,7 +6484,7 @@
 					if ( result.body.status === 'pending_approval' ) {
 						showSuccess(
 							feedback,
-							getConfig( 'i18n', {} ).enrollmentPendingApproval ||
+							ggT( 'enrollmentPendingApproval', '' ) ||
 							'Your enrollment request has been received and is awaiting studio approval. ' +
 							'You\'ll get an email as soon as it\'s reviewed — if it can\'t be approved, ' +
 							'any payment is refunded in full automatically.'
@@ -6482,9 +6507,9 @@
 					if ( result.body.status === 'enrolled' ) {
 						showSuccess(
 							feedback,
-							'You\'re enrolled! ' +
+							ggT( 'enrolledSuccess', 'You\'re enrolled!' ) +
 							( result.body.sessions_booked
-								? ( 'Booked into ' + result.body.sessions_booked + ' session(s).' )
+								? ' ' + ggT( 'enrolledSessions', 'Sessions booked: %s.' ).replace( '%s', String( result.body.sessions_booked ) )
 								: '' )
 						);
 						form.style.display = 'none';
@@ -6506,11 +6531,11 @@
 						return;
 					}
 
-					showError( feedback, 'Unexpected response from the server.' );
+					showError( feedback, ggT( 'unexpectedResponse', 'Unexpected response from the server.' ) );
 					setButtonState( submitBtn, false );
 				} )
 				.catch( function () {
-					showError( feedback, 'Network error. Please try again.' );
+					showError( feedback, ggT( 'networkErrorRetry', 'Network error. Please try again.' ) );
 					setButtonState( submitBtn, false );
 				} );
 		}
@@ -6573,6 +6598,13 @@
 ( function () {
 	'use strict';
 
+	// The booking i18n (gatherGroveBooking.i18n, Frontend\\Assets) — this IIFE
+	// has no getConfig() of its own (rule 81: self-contained).
+	function ggT( key, fallback ) {
+		var c = window.gatherGroveBooking;
+		return ( c && c.i18n && c.i18n[ key ] ) || fallback;
+	}
+
 	function init() {
 		var buttons = document.querySelectorAll( '.gg-booking-cancel-my-enrollment-btn' );
 		if ( ! buttons.length ) {
@@ -6589,10 +6621,10 @@
 				e.preventDefault();
 
 				var enrollmentId = parseInt( btn.getAttribute( 'data-enrollment-id' ) || '0', 10 );
-				var classTitle   = btn.getAttribute( 'data-class-title' ) || 'this course';
+				var classTitle   = btn.getAttribute( 'data-class-title' ) || ggT( 'thisCourse', 'this course' );
 				if ( ! enrollmentId ) { return; }
 
-				var cancelTpl = getConfig( 'i18n', {} ).enrollmentCancelConfirm;
+				var cancelTpl = ggT( 'enrollmentCancelConfirm', '' );
 				var confirmed = window.confirm(
 					cancelTpl
 						? cancelTpl.split( '{title}' ).join( classTitle )
@@ -6602,7 +6634,7 @@
 				if ( ! confirmed ) { return; }
 
 				btn.disabled = true;
-				btn.textContent = 'Cancelling…';
+				btn.textContent = ggT( 'cancelling', 'Cancelling…' );
 
 				fetch( config.restUrl + 'enrollments/' + enrollmentId + '/cancel', {
 					method:  'POST',
@@ -6620,23 +6652,26 @@
 					} )
 					.then( function ( result ) {
 						if ( ! result.ok ) {
-							window.alert( ( result.body && result.body.message ) || 'Cancellation failed.' );
+							window.alert( ( result.body && result.body.message ) || ggT( 'cancellationFailed', 'Cancellation failed.' ) );
 							btn.disabled   = false;
-							btn.textContent = 'Cancel enrollment';
+							btn.textContent = ggT( 'cancelEnrollment', 'Cancel enrollment' );
 							return;
 						}
 						var refund = parseFloat( result.body.refund_amount || 0 );
-						var msg    = 'Enrollment cancelled.';
+						var msg    = ggT( 'enrollmentCancelled', 'Enrollment cancelled.' );
 						if ( refund > 0 ) {
-							msg += ' A refund of $' + refund.toFixed( 2 ) + ' is being processed.';
+							msg += ' ' + ggT( 'enrollmentRefund', 'A refund of %s is being processed.' ).replace(
+								'%s',
+								window.ggFormatMoney ? window.ggFormatMoney( refund ) : '$' + refund.toFixed( 2 )
+							);
 						}
 						window.alert( msg );
 						window.location.reload();
 					} )
 					.catch( function () {
-						window.alert( 'Network error. Please try again.' );
+						window.alert( ggT( 'networkErrorRetry', 'Network error. Please try again.' ) );
 						btn.disabled   = false;
-						btn.textContent = 'Cancel enrollment';
+						btn.textContent = ggT( 'cancelEnrollment', 'Cancel enrollment' );
 					} );
 			} );
 		} );
@@ -6676,6 +6711,9 @@
 
 	function money( amount, currency ) {
 		var n = Number( amount ) || 0;
+		if ( window.ggFormatMoney ) {
+			return window.ggFormatMoney( n, currency );
+		}
 		try {
 			return new Intl.NumberFormat( undefined, { style: 'currency', currency: currency || 'USD' } ).format( n );
 		} catch ( e ) {

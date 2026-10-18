@@ -228,7 +228,7 @@
 		// field (booking.require_phone). The server re-enforces; this is UX.
 		if ( isRegister && phoneEl && phoneEl.hasAttribute( 'required' ) && '' === phoneEl.value.trim() ) {
 			if ( errorEl ) {
-				errorEl.textContent = 'Please enter a phone number.';
+				errorEl.textContent = i18n.phoneRequired || 'Please enter a phone number.';
 				errorEl.classList.add( 'is-visible' );
 			}
 			phoneEl.focus();

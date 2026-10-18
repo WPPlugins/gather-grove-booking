@@ -1,23 +1,23 @@
 === Gather Grove Booking ===
 Contributors: gturtle108
-Tags: class booking, yoga, studio, appointments, elementor
+Tags: class booking, yoga, studio, appointments, shortcode
 Requires at least: 6.9
 Tested up to: 7.1
 Requires PHP: 8.2
-Stable tag: 1.252.0
+Stable tag: 1.253.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-For yoga studios, teachers, and community programs — class booking, waivers, appointments, waitlists, and Stripe payments. Built for Elementor.
+For yoga studios, teachers and community programs — class booking, waivers, appointments, waitlists and Stripe payments. Any theme or page builder.
 
 == Description ==
 
-Gather Grove Booking runs the schedule for people who teach — yoga and fitness studios, dance and martial arts schools, music teachers, pottery and craft studios, wellness practitioners, and community programs. Design your booking pages visually with Elementor, take drop-in and appointment bookings, and accept card payments with Stripe.
+Gather Grove Booking runs the schedule for people who teach — yoga and fitness studios, dance and martial arts schools, music teachers, pottery and craft studios, wellness practitioners, and community programs. Put your booking pages on any theme or page builder — or design them visually with Elementor — take drop-in and appointment bookings, and accept card payments with Stripe.
 
 The free version is fully functional for running a real studio:
 
 * **Classes & sessions** — recurring schedules, capacity limits, multiple locations and rooms.
-* **Online booking** — Elementor booking-form and schedule widgets your clients use to reserve a spot.
+* **Online booking** — a booking form and schedule your clients use to reserve a spot, as shortcodes for any page builder or as Elementor widgets.
 * **Appointments** — bookable service slots with availability windows and optional deposits.
 * **Waivers & liability forms** — collect a real signature as part of booking, then see your whole roster at a glance: who has signed the current version, who signed an older one, whose signature has expired, and who has never signed at all. Send reminders by hand, record a paper signature, or export the lot to CSV.
 * **Passwordless sign-in** — students can sign in with a link emailed to them instead of a password, so nobody is locked out of a booking by a password they never set. Optional, and you choose whether your site offers passwords, magic links, or both.
@@ -41,9 +41,13 @@ The free version is fully functional for running a real studio:
 * **Online facilitators** — virtual classes and appointments, with the Zoom meeting created for you and the join link in every confirmation and reminder.
 * **Community programs and co-ops** — free and comp bookings with no payment gateway required, and waiver compliance across a whole roster.
 
-= Built for Elementor =
+= Any theme, any builder =
 
-The client-facing pages (booking form, class schedule, appointment booking, client dashboard) are Elementor widgets, so you design them visually alongside the rest of your site. **The free Elementor plugin (3.5 or newer) is required** to display these on your site. Elementor Pro is *optional* — it adds dynamic tags and one-click Theme Builder starter pages, but is not required for booking to work.
+The client-facing pages (schedule, booking form, appointment booking, member account, login) come as shortcodes for any theme or page builder — WPBakery, Gutenberg, Divi, a classic theme — and as Elementor widgets if you design with Elementor (3.5 or newer). Elementor Pro is optional: it adds dynamic tags and Theme Builder templates.
+
+= In your language =
+
+Booking ships with an Italian translation, and prices and dates follow your site language: an Italian site shows "22,00 €" and "martedì 20 ottobre", an American one "$22.00" and "Tuesday, October 20". Dates and times use your WordPress date and time format unless you set Booking's own, and the calendar starts the week on your "Week Starts On" day.
 
 = Part of the Gather Grove suite =
 
@@ -76,7 +80,7 @@ Compare every feature, line by line, at [gathergrove.io/docs/pricing](https://ga
 
 == Installation ==
 
-1. Install and activate the free **Elementor** plugin (Plugins → Add New → search "Elementor").
+1. Optional: install Elementor if you want to design your booking pages visually. Without it, every page is a shortcode.
 2. Upload the `gather-grove-booking` folder to `/wp-content/plugins/`, or install the zip via Plugins → Add New → Upload Plugin.
 3. Activate **Gather Grove Booking** through the Plugins screen.
 4. Go to **Gather Grove → Settings** to configure your studio, then connect Stripe under the Payments tab.
@@ -86,7 +90,7 @@ Compare every feature, line by line, at [gathergrove.io/docs/pricing](https://ga
 
 = Do I need Elementor? =
 
-Yes — the free Elementor plugin (version 3.5 or newer) is required to display the booking form, schedule, and other client-facing pages. The admin and booking engine run without it, but your visitors need the Elementor widgets to book. If Elementor is older than 3.5 the widgets stay switched off and a notice asks you to update.
+No. Every client page is also a shortcode — see [Using Gather Grove without Elementor](https://gathergrove.io/docs/booking/without-elementor/). Elementor (3.5 or newer) is supported if you prefer to build pages with its editor; if it is older than 3.5 the widgets stay switched off and a notice asks you to update.
 
 = Do I need the other Gather Grove plugins? =
 
@@ -94,7 +98,7 @@ No. Booking is complete on its own. The other Gather Grove plugins are optional 
 
 = Do I need Elementor Pro? =
 
-No. Elementor Pro is optional. It adds dynamic tags and automatic Theme Builder starter pages, but every booking feature works with the free Elementor plugin.
+No. Elementor Pro is optional. It adds dynamic tags and automatic Theme Builder starter pages, but every booking feature works without it — and without Elementor at all.
 
 = How are payments processed? =
 
@@ -137,7 +141,7 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 
 == Screenshots ==
 
-1. The public schedule — month view, filterable by category, instructor and location, built as an Elementor widget.
+1. The public schedule — month view, filterable by category, instructor and location, placed with a shortcode or an Elementor widget.
 2. Sessions — every scheduled occurrence with capacity, instructor, location and status, with row actions.
 3. Class details in one click — date, facilitator, location, price and spots left, with Book Now, from the schedule's list view.
 4. Waiver Compliance — who has signed the current version of each waiver and who still owes one, with CSV export and paper-signature recording.
@@ -145,6 +149,24 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 6. Settings — currency, timezone, formats and page URLs, plus the Booking, Notifications, Brand, Email, Payments and Integrations tabs.
 
 == Changelog ==
+
+= 1.253.1 =
+* Fixed: on classic themes such as Twenty Twenty-One, Front Desk buttons, payment choices and the client card, and the booking buttons, account tabs and gift card amounts, keep their own colours instead of the theme's dark button style.
+* Fixed: the waiver step in the booking popup and the "10 left" on your class packs now appear in your site language.
+* Fixed: when the phone number is required, its label no longer says "(optional)" in Italian.
+* Fixed: the class card list shows three cards on a desktop, two on a tablet and one on a phone; the package shop fits three packages on a laptop-width row.
+* Fixed: a class pack past its expiry date shows under "Expired packages" in the member's account instead of as active.
+* Fixed: Front Desk and the instructor dashboard list everyone in a past class, with their check-in, after bookings are marked attended.
+* Changed: clearer wording — "Upcoming classes", "All classes", "All instructors", "Show all 9 upcoming classes", "1 / 16 booked" and "7 / 16 booked" in Italian, and the drop-in payment choice now reads "Pay for this class".
+* Fixed: Front Desk's date controls fit on a phone, it loads the week once when it opens, and "Last 90 days" on the client card no longer lists future purchases.
+
+= 1.253.0 =
+* New: Booking works without Elementor — every client page is also a shortcode, for WPBakery, Gutenberg, Divi and classic themes. Elementor is now optional, and Create studio pages builds ordinary shortcode pages when it is not active.
+* New: Italian translation.
+* New: prices and dates follow your site language. An Italian site now shows "22,00 €" and "martedì 20 ottobre"; English sites look exactly as before.
+* Changed: Booking's date and time format follow your WordPress date and time format unless you set Booking's own under Settings → General.
+* Fixed: the schedule calendar and Front Desk calendar show your site language and start the week on your "Week Starts On" day.
+* Fixed: Booking's default words (instructor, class, studio) and the default email templates now appear in your site language. Your own wording is never changed.
 
 = 1.252.0 =
 * New: before you delete a client, Booking tells you what deleting will end, such as a membership that is still charging or studio credit on their record. WordPress's own delete screen shows the same list.
@@ -327,30 +349,6 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 * Fix: Promote This revenue now includes money from added seats.
 
 = 1.225.0 =
-
-= 1.224.0 =
-* Fix: an invalid promo code is now refused on every checkout (memberships, packs, drop-ins, family orders) instead of quietly charging full price.
-* New: a promo code used on something paid later (pay at the door, book now pay later, invoiced memberships) is held while the bill is open, counts once it's paid, and is released if the bill is cancelled or voided. Promo Codes shows N used · M on hold.
-
-= 1.223.0 =
-* New: promo codes when starting a membership from the booking form, when studio credit covers the class, and with "book now, pay later" (a pay-later code's use comes back if the booking is cancelled in time).
-* Fix: a promo code is counted as used only once the payment actually goes through, so an abandoned or declined card no longer uses up a code.
-
-= 1.222.0 =
-
-= 1.221.0 =
-* New: clients can add seats (guests or family members) to a class they're already booked into, from the booking form or My Account, paying with a class pack, studio credit or card.
-* Fix: buying an appointment bundle while booking keeps the bundle even when that time can't be booked (it used to be refunded automatically); a time already taken is caught before anything is charged.
-
-= 1.220.0 =
-* New: new promo codes work on all purchase types by default, and the Promo Codes screen lists codes limited to some purchases with a one-click "Make this code work on everything".
-* Fix: Promote This early-bird codes now work on a course or series as well as drop-in sessions (codes already sent out are switched over automatically).
-* Fix: in the package shop, a code limited to a different pack no longer shows a discount the purchase then drops.
-
-= 1.219.0 =
-* Fix: a client who buys a class pack while booking keeps the pack even when the class can't be booked (it used to be refunded and cancelled automatically). They see that the pack is ready and why the class wasn't booked.
-* Fix: a client who is already booked into a class is told so before paying for a pack-and-booking, and nothing is charged.
-* Fix: paying for a pack-and-class with studio credit left the credit's owner off the purchase record.
 
 Older releases are listed in changelog.txt, included with the plugin and viewable at https://plugins.svn.wordpress.org/gather-grove-booking/trunk/changelog.txt
 

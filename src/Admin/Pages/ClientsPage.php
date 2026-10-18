@@ -1589,7 +1589,7 @@ final class ClientsPage {
 		try {
 			$dt = new \DateTimeImmutable( $datetime, new \DateTimeZone( 'UTC' ) );
 
-			return $dt->format( $date_format );
+			return DateTimeHelper::wp_format( $dt, $date_format );
 		} catch ( \Exception $e ) {
 			return $datetime;
 		}
@@ -2058,7 +2058,7 @@ final class ClientsPage {
 
 				echo '<tr>';
 				echo '<td class="gg-booking-table__primary">' . esc_html( $b->class_name ?? '—' ) . '</td>';
-				echo '<td>' . ( $session_local ? esc_html( $session_local->format( $date_format . ' ' . $time_format ) ) : '—' ) . '</td>';
+				echo '<td>' . ( $session_local ? esc_html( DateTimeHelper::wp_format( $session_local, $date_format . ' ' . $time_format ) ) : '—' ) . '</td>';
 				echo '<td>';
 				$this->booking_amount_cell( $b, $currency );
 				echo '</td>';
@@ -2206,7 +2206,7 @@ final class ClientsPage {
 						DateTimeHelper::from_db( $tx->created_at ),
 						$timezone
 					);
-					$tx_date_str = $tx_local->format( $date_format . ' ' . $time_format );
+					$tx_date_str = DateTimeHelper::wp_format( $tx_local, $date_format . ' ' . $time_format );
 				} catch ( \Exception $e ) {
 					$tx_date_str = $tx->created_at;
 				}
@@ -2284,10 +2284,10 @@ final class ClientsPage {
 					$expires_str = __( 'Never', 'gather-grove-booking' );
 				} else {
 					try {
-						$expires_str = DateTimeHelper::to_local(
+						$expires_str = DateTimeHelper::wp_format( DateTimeHelper::to_local(
 							DateTimeHelper::from_db( $lot->expires_at ),
 							$timezone
-						)->format( $date_format );
+						), $date_format );
 					} catch ( \Exception $e ) {
 						$expires_str = $lot->expires_at;
 					}
@@ -2466,7 +2466,7 @@ final class ClientsPage {
 
 			echo '<tr>';
 			echo '<td class="gg-booking-table__primary">' . esc_html( $booking->class_name ?? '—' ) . '</td>';
-			echo '<td>' . ( $session_local ? esc_html( $session_local->format( $date_format . ' ' . $time_format ) ) : '—' ) . '</td>';
+			echo '<td>' . ( $session_local ? esc_html( DateTimeHelper::wp_format( $session_local, $date_format . ' ' . $time_format ) ) : '—' ) . '</td>';
 
 			echo '<td>';
 			$this->status_badge( (string) ( $booking->booking_type ?? '' ) );
@@ -3862,10 +3862,10 @@ final class ClientsPage {
 			// string — the old 3-arg string call was a TypeError fatal that
 			// broke this row as soon as a client had an invoice.
 			try {
-				$inv_created = \GatherGrove\Booking\Utilities\DateTimeHelper::to_local(
+				$inv_created = DateTimeHelper::wp_format( \GatherGrove\Booking\Utilities\DateTimeHelper::to_local(
 					\GatherGrove\Booking\Utilities\DateTimeHelper::from_db( $inv->post_date ),
 					$timezone
-				)->format( $date_format );
+				), $date_format );
 			} catch ( \Throwable $e ) {
 				$inv_created = (string) $inv->post_date;
 			}
@@ -3986,7 +3986,7 @@ final class ClientsPage {
 				echo '<tr>';
 				echo '<td class="gg-booking-table__primary">' . esc_html( $sig->waiver_title ?? '' ) . '</td>';
 				echo '<td>' . esc_html( (string) $sig->version_signed ) . '</td>';
-				echo '<td>' . esc_html( $signed_local->format( $date_format . ' g:i a' ) ) . '</td>';
+				echo '<td>' . esc_html( DateTimeHelper::wp_format( $signed_local, $date_format . ' g:i a' ) ) . '</td>';
 				echo '<td>';
 				if ( 'manual' === $sig->method ) {
 					Ui::badge( __( 'Manual', 'gather-grove-booking' ), 'pending' );
@@ -4061,7 +4061,7 @@ final class ClientsPage {
 					echo '<td>' . esc_html( (string) $doc->original_name ) . '</td>';
 					echo '<td>' . esc_html( (string) $doc->file_type ) . '</td>';
 					echo '<td>' . esc_html( $size_kb . ' KB' ) . '</td>';
-					echo '<td>' . esc_html( $uploaded_local->format( $date_format ) ) . '</td>';
+					echo '<td>' . esc_html( DateTimeHelper::wp_format( $uploaded_local, $date_format ) ) . '</td>';
 					echo '<td>' . esc_html( $doc->uploaded_by_name ?? '—' ) . '</td>';
 					echo '<td>';
 					Ui::row_actions( sprintf(

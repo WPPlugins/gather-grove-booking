@@ -287,7 +287,7 @@ final class AltPayments {
 			try {
 				$zone   = new \DateTimeZone( '' !== $timezone ? $timezone : 'UTC' );
 				$when   = new \DateTimeImmutable( $start_utc, new \DateTimeZone( 'UTC' ) );
-				$middle = ' · ' . $when->setTimezone( $zone )->format( 'M j' );
+				$middle = ' · ' . \GatherGrove\Booking\Utilities\DateTimeHelper::i18n_format( $when->setTimezone( $zone ), 'M j' );
 			} catch ( \Exception $e ) {
 				$middle = '';
 			}

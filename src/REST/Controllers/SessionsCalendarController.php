@@ -367,11 +367,11 @@ final class SessionsCalendarController {
 					// the card/list views + PWYW "From $X" handling). Always present
 					// in the payload; the popover gates display on the showPrice flag.
 					'price'            => ClassPrice::display( (int) $row->class_id ),
-					'start_local'      => $start_local_dt->format( 'D, F j · g:i a' ),
+					'start_local'      => DateTimeHelper::i18n_format( $start_local_dt, 'D, F j · g:i a' ),
 					// Split parts so the popover can gate date / time independently
 					// (rule 117 / feedback #3). start_local kept for back-compat.
-					'date_local'       => $start_local_dt->format( 'D, F j' ),
-					'time_local'       => $start_local_dt->format( 'g:i a' ),
+					'date_local'       => DateTimeHelper::i18n_format( $start_local_dt, 'D, F j' ),
+					'time_local'       => DateTimeHelper::i18n_format( $start_local_dt, 'g:i a' ),
 					'duration_mins'    => $duration_mins,
 					'duration_label'   => DurationFormatter::format( (int) $duration_mins ),
 					// Course / Enrollment mode (feedback #4). Always non-course in

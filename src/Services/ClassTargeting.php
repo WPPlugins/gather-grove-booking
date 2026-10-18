@@ -402,8 +402,7 @@ final class ClassTargeting {
 	 */
 	public function summary(): string {
 		$class_plural = mb_strtolower( LabelHelper::class_plural() );
-		/* translators: %s: plural class label, e.g. "classes". */
-		$all_phrase = sprintf( __( 'All %s', 'gather-grove-booking' ), $class_plural );
+		$all_phrase   = LabelHelper::all_classes_label();
 
 		$has_include = $this->include_categories || $this->include_types
 			|| $this->include_levels || $this->include_classes;

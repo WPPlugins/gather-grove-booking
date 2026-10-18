@@ -1919,9 +1919,14 @@ img.gg-booking-sessions-card__img,
 
 /* Sessions grid (card view) */
 
+/* Up to three columns, fewer as the CONTAINER narrows (1.253.1): three on a
+   desktop row, two on a tablet or a half-width column, one on a phone. The
+   track floor is a third of the row (so never a fourth column) but at least
+   260px (so a card is never squashed); min( 100%, … ) keeps a narrow phone
+   column from overflowing. Was a fixed repeat( 3 ) — three 110px cards at 390px. */
 .gg-booking-sessions-grid {
 	display: grid;
-	grid-template-columns: repeat(3, minmax(0, 1fr));
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, max(260px, calc((100% - 40px) / 3))), 1fr));
 	gap: 20px;
 }
 
@@ -2140,11 +2145,31 @@ img.gg-booking-sessions-card__img,
  * auto-fit collapses the empties. The 360px ceiling then stops two cards from stretching
  * to half the container each, and justify-content centres whatever is left over — so one
  * card, two, or seven all sit centred and read as deliberate. */
+/* 1.253.1: the track is minmax( 260px, 1fr ), not minmax( 260px, 360px ). With a
+ * definite 360px maximum the browser counts columns by the MAXIMUM — (width + gap) /
+ * (360 + gap) — so a 1100px row held only two cards. A flexible maximum makes it count
+ * by the 260px minimum (three at ~1100px, four at ~1200px). A short shop (one to three
+ * cards) is capped at 360px a card and centred, which is what the old ceiling did. */
 .gg-booking-package-shop {
 	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(260px, 360px));
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
 	justify-content: center;
 	gap: 24px;
+}
+
+.gg-booking-package-shop:has(> :only-child) {
+	max-width: 360px;
+	margin-inline: auto;
+}
+
+.gg-booking-package-shop:has(> :nth-child(2):last-child) {
+	max-width: calc(2 * 360px + 24px);
+	margin-inline: auto;
+}
+
+.gg-booking-package-shop:has(> :nth-child(3):last-child) {
+	max-width: calc(3 * 360px + 2 * 24px);
+	margin-inline: auto;
 }
 
 /* The package shop's 80rem content cap lives with the other per-widget-type
@@ -3848,12 +3873,19 @@ body.gg-modal-lock {
 	.elementor-widget-gg_package_shop,
 	.elementor-widget-gg_services_showcase,
 	.elementor-widget-gg_sessions_list,
-	.elementor-widget-gg_schedule
+	.elementor-widget-gg_schedule,
+	.gg-booking-sc--package-shop,
+	.gg-booking-sc--services,
+	.gg-booking-sc--sessions-list,
+	.gg-booking-sc--schedule
 ) .gg-booking-widget-inner {
 	--gg-widget-max-width: 80rem;
 }
 
-:where( .elementor-widget-gg_class_card ) .gg-booking-widget-inner {
+:where(
+	.elementor-widget-gg_class_card,
+	.gg-booking-sc--class-card
+) .gg-booking-widget-inner {
 	--gg-widget-max-width: 32rem;
 }
 
@@ -3866,12 +3898,18 @@ body.gg-modal-lock {
 :where(
 	.elementor-widget-gg_client_dashboard,
 	.elementor-widget-gg_instructor_dashboard,
-	.elementor-widget-gg_instructor_profile
+	.elementor-widget-gg_instructor_profile,
+	.gg-booking-sc--account,
+	.gg-booking-sc--instructor-dashboard,
+	.gg-booking-sc--instructor-profile
 ) .gg-booking-widget-inner {
 	--gg-widget-max-width: 56rem;
 }
 
-:where( .elementor-widget-gg_book_now_button ) .gg-booking-widget-inner {
+:where(
+	.elementor-widget-gg_book_now_button,
+	.gg-booking-sc--book-now-button
+) .gg-booking-widget-inner {
 	--gg-widget-max-width: none;
 }
 
@@ -3895,7 +3933,19 @@ body.gg-modal-lock {
 .elementor-widget-gg_booking_form,
 .elementor-widget-gg_login,
 .elementor-widget-gg_password_reset,
-.elementor-widget-gg_appointment_booking {
+.elementor-widget-gg_appointment_booking,
+.gg-booking-sc--schedule,
+.gg-booking-sc--package-shop,
+.gg-booking-sc--services,
+.gg-booking-sc--sessions-list,
+.gg-booking-sc--class-card,
+.gg-booking-sc--account,
+.gg-booking-sc--instructor-dashboard,
+.gg-booking-sc--instructor-profile,
+.gg-booking-sc--booking-form,
+.gg-booking-sc--login,
+.gg-booking-sc--password-reset,
+.gg-booking-sc--appointment {
 	align-self: stretch;
 }
 
@@ -7021,7 +7071,8 @@ button.gg-booking-login-form__link,
 	display: inline-flex;
 }
 
-.elementor-widget-gg_login:has( .gg-booking-login--button ) {
+.elementor-widget-gg_login:has( .gg-booking-login--button ),
+.gg-booking-sc--login:has( .gg-booking-login--button ) {
 	align-self: center;
 }
 
@@ -7158,7 +7209,8 @@ svg.gg-booking-login-button__icon {
 	width: auto;
 }
 
-.elementor-widget-gg_login:has( .gg-booking-login-account ) {
+.elementor-widget-gg_login:has( .gg-booking-login-account ),
+.gg-booking-sc--login:has( .gg-booking-login-account ) {
 	align-self: center;
 }
 
@@ -9969,4 +10021,102 @@ body.gg-starter-page .gg-starter-cta__sub {
 .gg-booking-household__birthday-needed,
 .gg-booking-subject-unavailable {
 	font-weight: 600;
+}
+
+/* ── Shortcode placements (works without Elementor, 1.252.0) ──────────────
+   A shortcode renders the same markup inside `.gg-booking-sc
+   .gg-booking-sc--{name}` instead of Elementor's `.elementor-widget-gg_*`
+   wrapper; every widget-scoped rule above lists both. `align="wide|full"`
+   adds the theme's own alignwide / alignfull class. */
+.gg-booking-sc {
+	display: block;
+	box-sizing: border-box;
+}
+
+
+/* ----------------------------------------------------------------------- */
+/* Classic-theme button armor (1.253.1)                                    */
+/* ----------------------------------------------------------------------- */
+
+/* 🚨 Twenty Twenty-One (and themes built like it) paint EVERY <button> with
+   `button:not(:hover):not(:active):not(.has-background)` — specificity
+   (0,3,1) — in the theme's primary colour, with the background colour as
+   text. That beats our (0,2,0) double-class rules, so on a classic theme
+   secondary buttons, the account tabs, gift-card amounts, the pack quantity
+   steppers and the modal close all turned into dark ink blocks (Studio Prana
+   WPBakery demo, 2026-10-18).
+
+   Each rule below repeats the component's OWN resting colours at (0,3,3):
+   `html body button` + a doubled class + `:not(:hover)`. That out-ranks the
+   theme's (0,3,1) and still sits UNDER an Elementor widget's Style controls
+   (`{{WRAPPER}} .x` is (0,4,0)), so a studio's own styling keeps winning.
+   Hover is left to the component rules (the theme's `button:hover` is only
+   (0,1,1)); focus-without-hover is repeated because the theme's rule still
+   applies there. `:where( :not( .gg-force-hover * ) )` (no specificity)
+   leaves the Elementor editor's forced-hover preview to the hover rules.
+   Front Desk has its own armor (gg-front-desk.css header). */
+html body button.gg-booking-btn--primary.gg-booking-btn:not(:hover):where(:not(.gg-force-hover *)) {
+	background-color: var(--gg-color-primary);
+	color: var(--gg-color-surface);
+	border-color: transparent;
+}
+
+html body button.gg-booking-btn--primary:focus:not(:hover):where(:not(.gg-force-hover *)) {
+	background-color: var(--gg-color-primary-strong);
+}
+
+html body button.gg-booking-btn--secondary.gg-booking-btn:not(:hover):where(:not(.gg-force-hover *)) {
+	background-color: var(--gg-color-surface);
+	color: var(--gg-color-primary);
+	border-color: var(--gg-color-primary);
+}
+
+html body button.gg-booking-btn--secondary:focus:not(:hover):where(:not(.gg-force-hover *)) {
+	background-color: var(--gg-color-primary);
+	color: var(--gg-color-surface);
+}
+
+html body button.gg-booking-btn--link.gg-booking-btn:not(:hover):where(:not(.gg-force-hover *)) {
+	background-color: transparent;
+	color: var(--gg-color-primary);
+}
+
+html body button.gg-booking-gift-card__amount.gg-booking-gift-card__amount:not(:hover):where(:not(.gg-force-hover *)) {
+	background-color: var(--gg-color-surface);
+	color: var(--gg-color-text);
+	border-color: var(--gg-color-border);
+}
+
+html body button.gg-booking-gift-card__amount.is-selected:not(:hover):where(:not(.gg-force-hover *)) {
+	background-color: var(--gg-color-primary);
+	color: var(--gg-color-surface);
+	border-color: var(--gg-color-primary);
+}
+
+html body button.gg-booking-package-card__qty-btn.gg-booking-package-card__qty-btn:not(:hover):where(:not(.gg-force-hover *)) {
+	background-color: var(--gg-color-surface);
+	color: inherit;
+}
+
+html body button.gg-booking-dashboard__tab.gg-booking-dashboard__tab:not(:hover):where(:not(.gg-force-hover *)) {
+	background-color: transparent;
+	color: var(--gg-color-text-muted);
+}
+
+html body button.gg-booking-dashboard__tab--active.gg-booking-dashboard__tab:not(:hover):where(:not(.gg-force-hover *)) {
+	color: var(--gg-color-primary);
+}
+
+html body button.gg-notif-channels__more.gg-notif-channels__more:not(:hover):where(:not(.gg-force-hover *)) {
+	background-color: transparent;
+	color: var(--gg-color-primary);
+}
+
+html body button.gg-modal__close.gg-modal__close:not(:hover):where(:not(.gg-force-hover *)) {
+	background-color: transparent;
+	color: var(--gg-color-text-muted);
+}
+
+html body button.gg-modal__close:focus:not(:hover):where(:not(.gg-force-hover *)) {
+	color: var(--gg-color-text);
 }

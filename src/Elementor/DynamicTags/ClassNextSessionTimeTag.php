@@ -91,6 +91,6 @@ final class ClassNextSessionTimeTag extends \Elementor\Core\DynamicTags\Tag {
 
 		$format = (string) ( $this->get_settings( 'time_format' ) ?: 'g:i A' );
 		$local  = DateTimeHelper::utc_to_local( (string) $start_utc, DateTimeHelper::get_site_timezone() );
-		echo esc_html( $local->format( $format ) );
+		echo esc_html( DateTimeHelper::wp_format( $local, $format ) );
 	}
 }

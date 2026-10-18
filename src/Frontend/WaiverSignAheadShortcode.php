@@ -530,17 +530,18 @@ final class WaiverSignAheadShortcode {
 	}
 
 	/**
-	 * Booking's stylesheet (buttons, honeypot, tokens) when it is registered,
+	 * Booking's stylesheet (buttons, honeypot, tokens),
 	 * plus a few layout rules for this page. Enqueued from the render, so on
 	 * most pages WordPress prints it in the footer — the Frontend footer
 	 * injectors exist for exactly that case.
 	 */
 	private function enqueue_styles(): void {
-		$deps = [];
-		if ( wp_style_is( 'gather-grove-booking', 'registered' ) ) {
-			wp_enqueue_style( 'gather-grove-booking' );
-			$deps[] = 'gather-grove-booking';
-		}
+		// Registered by Frontend\Assets whether or not Elementor is active
+		// (before 1.252.0 only Elementor registered it, so a site without
+		// Elementor got this page unstyled).
+		\GatherGrove\Booking\Frontend\Assets::register_styles();
+		wp_enqueue_style( 'gather-grove-booking' );
+		$deps = [ 'gather-grove-booking' ];
 
 		if ( wp_style_is( self::STYLE_HANDLE, 'enqueued' ) ) {
 			return;

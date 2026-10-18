@@ -368,10 +368,10 @@ final class InvoicesPage {
 		}
 
 		try {
-			return DateTimeHelper::to_local(
+			return DateTimeHelper::wp_format( DateTimeHelper::to_local(
 				DateTimeHelper::from_db( $utc ),
 				DateTimeHelper::get_site_timezone()
-			)->format( $format );
+			), $format );
 		} catch ( \Throwable $e ) {
 			return $utc;
 		}

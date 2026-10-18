@@ -568,8 +568,8 @@ final class SessionCancelNotifier {
 		$time = '';
 		try {
 			$local = DateTimeHelper::to_local( DateTimeHelper::from_db( (string) $session->start_datetime ), $tz_string );
-			$date  = $local->format( 'l, F j, Y' );
-			$time  = $local->format( 'g:i A' );
+			$date  = DateTimeHelper::i18n_format( $local, 'l, F j, Y' );
+			$time  = DateTimeHelper::i18n_format( $local, 'g:i A' );
 		} catch ( \Throwable $e ) {
 			Logger::error( 'SessionCancelNotifier: date conversion failed.', [ 'session_id' => $session_id, 'error' => $e->getMessage() ] );
 		}

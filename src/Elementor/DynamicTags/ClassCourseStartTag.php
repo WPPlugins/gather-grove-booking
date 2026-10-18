@@ -87,7 +87,7 @@ final class ClassCourseStartTag extends \Elementor\Core\DynamicTags\Tag {
 		}
 
 		$format = (string) ( $this->get_settings( 'date_format' ) ?: 'l, F j' );
-		echo esc_html( $dt->format( $format ) );
+		echo esc_html( \GatherGrove\Booking\Utilities\DateTimeHelper::wp_format( $dt, $format ) );
 	}
 
 	private function resolve_post_id(): int {

@@ -276,7 +276,7 @@ final class ScheduleStrip {
 		}
 
 		/* translators: 1: abbreviated weekday, e.g. "Wed", 2: a time of day. */
-		return sprintf( __( '%1$s %2$s', 'gather-grove-booking' ), wp_date( 'D', $stamp ), $time );
+		return sprintf( __( '%1$s %2$s', 'gather-grove-booking' ), wp_date( \GatherGrove\Booking\Utilities\DateTimeHelper::localized_format( 'D' ), $stamp ), $time );
 	}
 
 	/**
