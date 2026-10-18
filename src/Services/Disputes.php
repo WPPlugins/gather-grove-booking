@@ -34,8 +34,8 @@
  * A membership charge lost to a chargeback keeps its membership running
  * (§9 Q2 — refunding a charge is not a cancellation, and ending it here
  * would leave Stripe billing a member Booking had cut off); staff are told
- * and cancel it themselves if they mean to. A gift card keeps its balance
- * (gift-card refunds are spec B5).
+ * and cancel it themselves if they mean to. A gift card loses its value as
+ * for a full refund (spec B5, rule 215: GiftCardRefunds).
  *
  * @package GatherGrove\Booking\Services
  */
@@ -456,28 +456,32 @@ final class Disputes {
 		}
 
 		$ended = false;
+		$gift  = [];
 		if ( 'lost' === $status ) {
-			$ended = self::settle_lost( $row );
+			[ $ended, $gift ] = self::settle_lost( $row );
 			if ( $ended ) {
 				self::touch( (int) $row->id, [ 'access_ended' => 1 ] );
 			}
 		}
 
-		self::notify_closed( $row, $status, $ended );
+		self::notify_closed( $row, $status, $ended, $gift );
 
 		Logger::info( 'Dispute closed', [ 'dispute' => (string) $row->stripe_dispute_id, 'outcome' => $status, 'object' => (string) $row->object_type . ':' . (int) $row->object_id, 'access_ended' => $ended ] );
 	}
 
 	/**
 	 * A lost dispute is a full refund of what it was for — with the money
-	 * already off the books (the withdrawn row). Returns whether access ended.
+	 * already off the books (the withdrawn row). Returns whether access ended,
+	 * and — for a gift card — what GiftCardRefunds took back.
+	 *
+	 * @return array{0: bool, 1: array<string, mixed>}
 	 */
-	private static function settle_lost( object $row ): bool {
+	private static function settle_lost( object $row ): array {
 		global $wpdb;
 
 		$withdrawn = self::ledger_row( (string) $row->stripe_dispute_id . ':withdrawn', 'dispute' );
 		if ( null === $withdrawn ) {
-			return false;
+			return [ false, [] ];
 		}
 
 		$common = [
@@ -500,12 +504,18 @@ final class Disputes {
 
 		switch ( (string) $row->object_type ) {
 			case 'package':
-				return RefundRecorder::record( array_merge( $common, [ 'client_package_id' => (int) $row->object_id ] ) )->access_ended;
+				return [ RefundRecorder::record( array_merge( $common, [ 'client_package_id' => (int) $row->object_id ] ) )->access_ended, [] ];
 
 			case 'membership_charge':
 				// payment.refunded for the charge; the membership keeps running (Q2).
 				RefundRecorder::record( array_merge( $common, [ 'transaction_id' => (int) $row->object_id ] ) );
-				return false;
+				return [ false, [] ];
+
+			case 'gift_card':
+				// The bank took the money back: the card loses its value as
+				// for a full refund — voided, or, once redeemed, the credit
+				// left taken back, never below zero (B5, rule 215, Q4).
+				return [ false, RefundRecorder::record( array_merge( $common, [ 'gift_card_id' => (int) $row->object_id ] ) )->gift_card ];
 
 			case 'booking':
 				// The booking's payment reads as refunded, as a Dashboard refund
@@ -519,10 +529,10 @@ final class Disputes {
 					[ '%d' ]
 				);
 				\GatherGrove\Booking\Reports\HubBridge::dirty();
-				return false;
+				return [ false, [] ];
 		}
 
-		return false;
+		return [ false, [] ];
 	}
 
 	// ── telling staff ────────────────────────────────────────────────────────
@@ -582,7 +592,8 @@ final class Disputes {
 		}
 	}
 
-	private static function notify_closed( object $row, string $outcome, bool $ended ): void {
+	/** @param array<string, mixed> $gift What a lost gift card's settle took back. */
+	private static function notify_closed( object $row, string $outcome, bool $ended, array $gift = [] ): void {
 		try {
 			$ctx = self::describe( $row );
 			if ( 'won' === $outcome ) {
@@ -603,7 +614,7 @@ final class Disputes {
 				$body = match ( true ) {
 					$ended                                        => __( 'Their access to it has ended, as for a full refund.', 'gather-grove-booking' ),
 					'membership_charge' === (string) $row->object_type => __( 'The membership is still running. Cancel it if you mean to.', 'gather-grove-booking' ),
-					'gift_card' === (string) $row->object_type   => __( 'The gift card still holds its balance. Void it if you mean to.', 'gather-grove-booking' ),
+					'gift_card' === (string) $row->object_type   => self::gift_card_outcome( $gift ),
 					default                                       => __( 'The money is off your books.', 'gather-grove-booking' ),
 				};
 			}
@@ -619,6 +630,22 @@ final class Disputes {
 		} catch ( \Throwable $e ) {
 			Logger::error( 'Disputes: close notice failed', [ 'dispute' => (string) $row->stripe_dispute_id, 'error' => $e->getMessage() ] );
 		}
+	}
+
+	/**
+	 * What a lost gift card dispute did to the card, in a line.
+	 *
+	 * @param array<string, mixed> $gift GiftCardRefunds::take_back()'s answer.
+	 */
+	private static function gift_card_outcome( array $gift ): string {
+		return match ( (string) ( $gift['action'] ?? '' ) ) {
+			'voided'      => __( 'The gift card has been voided, as for a full refund.', 'gather-grove-booking' ),
+			'reduced'     => __( 'The gift card’s balance has been reduced by the amount.', 'gather-grove-booking' ),
+			'clawed_back' => (float) ( $gift['shortfall'] ?? 0 ) > 0
+				? __( 'It had already been added to their credit: what was left has been taken back, and you have a separate notice about the part they had spent.', 'gather-grove-booking' )
+				: __( 'It had already been added to their credit: that credit has been taken back.', 'gather-grove-booking' ),
+			default       => __( 'The gift card had already been voided.', 'gather-grove-booking' ),
+		};
 	}
 
 	private static function who( object $row ): string {

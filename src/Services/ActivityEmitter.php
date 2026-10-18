@@ -473,16 +473,19 @@ final class ActivityEmitter {
 	 * emits nothing.
 	 *
 	 * @param int                  $member_id  See membership_member_id() — the billing contact.
-	 * @param int                  $product_id The package post id.
+	 * @param int                  $product_id The package post id — or, for a gift
+	 *                                         card (1.251.0, rule 215), the gift card id.
 	 * @param array<string, mixed> $context    { product_type, client_package_id,
 	 *        refund_id, amount_cents, refunded_total_cents, is_full, method,
-	 *        source, currency } plus payer_context().
+	 *        source, currency } plus payer_context(); a gift card adds gift_card_id.
+	 * @param string               $subject_type 'product' (default) or 'gift_card'
+	 *                                         (the subject is `{ type: 'gift_card', id }`).
 	 */
-	public static function payment_refunded( int $member_id, int $product_id, array $context ): void {
+	public static function payment_refunded( int $member_id, int $product_id, array $context, string $subject_type = 'product' ): void {
 		self::emit(
 			'payment.refunded',
 			$member_id,
-			[ 'type' => 'product', 'id' => $product_id ],
+			[ 'type' => 'gift_card' === $subject_type ? 'gift_card' : 'product', 'id' => $product_id ],
 			$context
 		);
 	}

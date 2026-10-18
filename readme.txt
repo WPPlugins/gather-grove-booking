@@ -4,7 +4,7 @@ Tags: class booking, yoga, studio, appointments, elementor
 Requires at least: 6.9
 Tested up to: 7.1
 Requires PHP: 8.2
-Stable tag: 1.250.0
+Stable tag: 1.251.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -145,6 +145,10 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 6. Settings — currency, timezone, formats and page URLs, plus the Booking, Notifications, Brand, Email, Payments and Integrations tabs.
 
 == Changelog ==
+
+= 1.251.0 =
+* Fixed: a gift card refunded in Stripe now loses its value. A full refund voids an unredeemed card and a partial refund lowers its balance. If the card was already added to someone's studio credit, Booking takes back the credit they still have, never below zero, and tells you if they had already spent some of it.
+* Fixed: Void & refund on a gift card now takes the refund off your revenue reports, once. A lost chargeback on a gift card voids it the same way.
 
 = 1.250.0 =
 * New: chargebacks. When a client disputes a payment with their bank, you get an email and a notice with who it was, what it was for, how much, their reason and the date to respond by, with a link straight to the dispute in Stripe. Their booking, pack or membership carries on while you wait.

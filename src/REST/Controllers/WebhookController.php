@@ -526,10 +526,11 @@ final class WebhookController {
 
 		if ( null === $booking ) {
 			// Not a session booking — it may still be a product purchase (a
-			// pack, a course's second card, a membership charge). Recorded
-			// through RefundRecorder (rule 213); a full pack refund ends its
-			// access there. A no-op for charges that are no product of ours
-			// (invoice Payment Links, gift cards — spec B5).
+			// pack, a course's second card, a membership charge, a gift card).
+			// Recorded through RefundRecorder (rules 213, 215); a full pack
+			// refund ends its access there, a gift card loses the value. A
+			// no-op for charges that are no product of ours (invoice Payment
+			// Links).
 			$this->record_product_refund( $payment_intent_id, $data );
 			return;
 		}
@@ -696,8 +697,11 @@ final class WebhookController {
 	 * PaymentIntent as its `stripe_id`. A membership charge's row keeps the
 	 * `sub_…` / `in_…` — the PaymentIntent is in `stripe_payment_intent_id`
 	 * from 1.249.0, and for an older row it is looked up once
-	 * (invoicePayments → the invoice → its subscription) and stored. Gift
-	 * cards and invoice Payment Links match nothing here (gift cards: spec B5).
+	 * (invoicePayments → the invoice → its subscription) and stored. A gift
+	 * card is matched first, by its `transaction_id` or the charge's
+	 * `gift_card_id` metadata (1.251.0, rule 215): the refund settles its
+	 * `gift_card_purchase` row and the card — or the credit it became — loses
+	 * the value (GiftCardRefunds). Invoice Payment Links match nothing.
 	 *
 	 * Each refund on the charge is recorded once: by its `re_…` when Stripe
 	 * sent the list, otherwise as what the cumulative `amount_refunded` adds
@@ -709,12 +713,20 @@ final class WebhookController {
 	 * @param array<string, mixed> $data              Stripe Charge object.
 	 */
 	private function record_product_refund( string $payment_intent_id, array $data ): void {
-		$paid = $this->paid_row_for_payment( $payment_intent_id, $data );
-		if ( null === $paid ) {
-			return;
+		// A gift card first: a local lookup, so a card bought by a member who
+		// also holds a subscription never costs paid_row_for_payment()'s
+		// Stripe call.
+		$card = \GatherGrove\Booking\Services\GiftCardRefunds::card_for_payment( $payment_intent_id, (array) ( $data['metadata'] ?? [] ) );
+		if ( null !== $card ) {
+			$paid = \GatherGrove\Booking\Services\GiftCardRefunds::purchase_row( (int) $card->id );
+		} else {
+			$paid = $this->paid_row_for_payment( $payment_intent_id, $data );
+			if ( null === $paid ) {
+				return;
+			}
 		}
 
-		$is_charge  = in_array( (string) $paid->type, [ 'membership', 'membership_renewal' ], true );
+		$is_charge  = null !== $paid && in_array( (string) $paid->type, [ 'membership', 'membership_renewal' ], true );
 		$charge_id  = sanitize_text_field( (string) ( $data['id'] ?? '' ) );
 		$cumulative = round( (float) ( $data['amount_refunded'] ?? 0 ) / 100, 2 );
 		$currency   = strtoupper( sanitize_text_field( (string) ( $data['currency'] ?? '' ) ) );
@@ -747,8 +759,9 @@ final class WebhookController {
 			}
 
 			$result = RefundRecorder::record( [
-				'client_package_id'   => $is_charge ? 0 : (int) $paid->client_package_id,
-				'transaction_id'      => $is_charge ? (int) $paid->id : 0,
+				'gift_card_id'        => null !== $card ? (int) $card->id : 0,
+				'client_package_id'   => $is_charge || null !== $card ? 0 : (int) $paid->client_package_id,
+				'transaction_id'      => $is_charge && null === $card ? (int) $paid->id : 0,
 				'amount'              => $ramt,
 				'stripe_refund_id'    => (string) $rid,
 				'payment_intent_id'   => $payment_intent_id,
@@ -756,7 +769,7 @@ final class WebhookController {
 				'source'              => 'webhook',
 				'end_access'          => false,
 				'settle'              => true,
-				'paid_transaction_id' => (int) $paid->id,
+				'paid_transaction_id' => null !== $paid ? (int) $paid->id : 0,
 				'charge_id'           => $charge_id,
 				'currency'            => $currency,
 				'description'         => $charged > 0 && (int) round( $ramt * 100 ) >= $charged
@@ -765,8 +778,9 @@ final class WebhookController {
 			] );
 
 			Logger::info( 'WebhookController: product refund synced', [
-				'transaction_id'    => (int) $paid->id,
-				'client_package_id' => (int) $paid->client_package_id,
+				'transaction_id'    => null !== $paid ? (int) $paid->id : 0,
+				'client_package_id' => null !== $paid ? (int) $paid->client_package_id : 0,
+				'gift_card_id'      => null !== $card ? (int) $card->id : 0,
 				'refund'            => $rid,
 				'amount'            => $ramt,
 				'recorded'          => $result->recorded,

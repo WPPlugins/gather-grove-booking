@@ -34,7 +34,10 @@ final class RefundResult {
 		public readonly float $credit,
 		public readonly float $amount,
 		public readonly float $refunded_total,
-		public readonly string $error = ''
+		public readonly string $error = '',
+		// A gift card refund (rule 215): what GiftCardRefunds::take_back() did —
+		// action voided|reduced|clawed_back|none, taken, shortfall. [] otherwise.
+		public readonly array $gift_card = []
 	) {}
 
 	/** Nothing to record against. */

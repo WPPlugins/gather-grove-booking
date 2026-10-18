@@ -589,6 +589,7 @@ final class TransactionService {
 		return $revenue + [
 			'late_fee'           => __( 'Late fees', 'gather-grove-booking' ),
 			'cancellation'       => __( 'Cancellations', 'gather-grove-booking' ),
+			'uncancelled'        => __( 'Cancellations undone', 'gather-grove-booking' ),
 			'refund'             => __( 'Refunds', 'gather-grove-booking' ),
 			'dispute'            => __( 'Chargebacks', 'gather-grove-booking' ),
 			'dispute_fee'        => __( 'Chargeback fees', 'gather-grove-booking' ),

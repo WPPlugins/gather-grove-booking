@@ -3277,6 +3277,14 @@ final class ClientDashboardWidget extends \Elementor\Widget_Base {
 					. '</span>';
 			}
 
+			// Stripe's "pause payment collection" (rule 215): the member sees
+			// it is paused; their access is as it was.
+			if ( \GatherGrove\Booking\Services\SubscriptionState::billing_paused( $m ) ) {
+				echo '<span class="gg-badge gg-badge--neutral">'
+					. esc_html__( 'Billing paused in Stripe', 'gather-grove-booking' )
+					. '</span>';
+			}
+
 			// Dunning honesty (pwyw spec §7a): a past_due membership stays on
 			// the card with a warm, factual line — either "access continues
 			// until X" (in grace) or "paused, comes straight back on payment"

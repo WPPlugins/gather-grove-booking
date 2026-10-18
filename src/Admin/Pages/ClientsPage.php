@@ -2759,6 +2759,11 @@ final class ClientsPage {
 			// handler in gather-grove-admin.js flips it to Cancelled in place.
 			echo '<td><div class="gg-booking-table__stack">';
 			Ui::badge( '' === $mem_status ? '—' : ucwords( $mem_status ), $status_badge_map[ $mem_status ] ?? 'neutral' );
+			// Stripe's "pause payment collection" (rule 215, spec §9 Q5): shown,
+			// never acted on — access and status are as they were.
+			if ( \GatherGrove\Booking\Services\SubscriptionState::billing_paused( $mem ) ) {
+				Ui::badge( __( 'Billing paused in Stripe', 'gather-grove-booking' ), 'neutral' );
+			}
 			if ( ! empty( $mem->cancelled_at ) && 'active' === $mem_status ) {
 				Ui::badge( __( 'Cancels at period end', 'gather-grove-booking' ), 'warning' );
 				if ( ! empty( $mem->next_billing_date ) ) {

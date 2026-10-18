@@ -23,6 +23,11 @@
  *      too" (spec Q1). A membership charge never ends the membership (Q2);
  *   5. emits `payment.refunded` — once per refund.
  *
+ * A gift card purchase (spec §3.6, B5, rule 215) is a third kind of thing
+ * refunded: its `refund` row settles the card's `gift_card_purchase` row, and
+ * the value comes back off the card — or off the credit it became — through
+ * GiftCardRefunds::take_back(), once, only when this call wrote the row.
+ *
  * Emails are the caller's: the button paths tell the client (rule 187); a
  * Dashboard refund is Stripe's own business and sends nothing, as before.
  *
@@ -37,6 +42,7 @@ defined( 'ABSPATH' ) || exit;
 
 use GatherGrove\Booking\Admin\Settings\SettingsManager;
 use GatherGrove\Booking\Models\DbTables;
+use GatherGrove\Booking\Models\GiftCard;
 use GatherGrove\Booking\Utilities\Logger;
 
 final class RefundRecorder {
@@ -53,7 +59,10 @@ final class RefundRecorder {
 	 * @param array<string, mixed> $refund {
 	 *     @type int       $client_package_id   The purchase (a pack). Or:
 	 *     @type int       $transaction_id      A membership charge row (`membership` /
-	 *                                          `membership_renewal`).
+	 *                                          `membership_renewal`). Or:
+	 *     @type int       $gift_card_id        A gift card purchase (spec §3.6, rule 215):
+	 *                                          the card loses the value once the row is
+	 *                                          written (GiftCardRefunds::take_back()).
 	 *     @type float     $amount              This refund, in currency units.
 	 *     @type string    $stripe_refund_id    `re_…`, a webhook's own key, or '' for
 	 *                                          cash / comp / credit.
@@ -100,7 +109,17 @@ final class RefundRecorder {
 
 		$charge = null;
 		$cp     = null;
-		if ( (int) ( $refund['transaction_id'] ?? 0 ) > 0 ) {
+		$card   = null;
+		if ( (int) ( $refund['gift_card_id'] ?? 0 ) > 0 ) {
+			$card = GiftCard::find_by_id( (int) $refund['gift_card_id'] );
+			if ( null === $card ) {
+				return RefundResult::failed( __( 'No gift card found for this refund.', 'gather-grove-booking' ) );
+			}
+			if ( '' === $pi && str_starts_with( (string) ( $card->transaction_id ?? '' ), 'pi_' ) ) {
+				$pi = (string) $card->transaction_id;
+			}
+			$cp_id = 0;
+		} elseif ( (int) ( $refund['transaction_id'] ?? 0 ) > 0 ) {
 			$charge = $wpdb->get_row( $wpdb->prepare(
 				"SELECT * FROM %i WHERE id = %d AND type IN ( 'membership', 'membership_renewal' )",
 				DbTables::transactions(),
@@ -119,14 +138,17 @@ final class RefundRecorder {
 		if ( $cp_id > 0 ) {
 			$cp = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM %i WHERE id = %d', DbTables::client_packages(), $cp_id ) );
 		}
-		if ( null === $charge && ! $cp ) {
+		if ( null === $charge && ! $cp && null === $card ) {
 			return RefundResult::failed( __( 'No purchase found for this refund.', 'gather-grove-booking' ) );
 		}
 
 		$paid_id = (int) ( $refund['paid_transaction_id'] ?? ( null !== $charge ? (int) $charge->id : 0 ) );
+		if ( null !== $card && $paid_id <= 0 ) {
+			$paid_id = (int) ( GiftCardRefunds::purchase_row( (int) $card->id )->id ?? 0 );
+		}
 		$currency = strtoupper( (string) ( $refund['currency'] ?? '' ) );
 		if ( '' === $currency ) {
-			$currency = strtoupper( (string) ( $charge->currency ?? ( $cp->currency ?? '' ) ) );
+			$currency = strtoupper( (string) ( $charge->currency ?? ( $cp->currency ?? ( $card->currency ?? '' ) ) ) );
 		}
 		if ( '' === $currency ) {
 			$currency = strtoupper( (string) SettingsManager::get( 'general.currency', 'USD' ) );
@@ -145,7 +167,7 @@ final class RefundRecorder {
 
 		// One refund, one row — across connections: the button and the
 		// webhook it causes can arrive together.
-		$mutex    = 'gg_refund_' . md5( '' !== $pi ? $pi : ( '' !== $key ? $key : 'cp' . $cp_id . ':' . $paid_id ) );
+		$mutex    = 'gg_refund_' . md5( '' !== $pi ? $pi : ( '' !== $key ? $key : ( null !== $card ? 'gc' . (int) $card->id : 'cp' . $cp_id . ':' . $paid_id ) ) );
 		$acquired = $on_ledger > 0 ? 0 : (int) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK( %s, 5 )', $mutex ) );
 
 		try {
@@ -168,10 +190,14 @@ final class RefundRecorder {
 					$meta['refund_of'] = $paid_id;
 				}
 				$meta['source'] = $source;
+				if ( null !== $card ) {
+					$meta['object_type']  = 'gift_card';
+					$meta['gift_card_id'] = (int) $card->id;
+				}
 
 				$txn_id = TransactionService::log(
 					'refund',
-					(int) ( $refund['client_id'] ?? ( null !== $charge ? (int) $charge->client_id : (int) $cp->client_id ) ),
+					(int) ( $refund['client_id'] ?? ( null !== $card ? (int) ( $card->purchaser_client_id ?? 0 ) : ( null !== $charge ? (int) $charge->client_id : (int) $cp->client_id ) ) ),
 					-$amount,
 					[
 						'client_package_id'        => $cp_id > 0 ? $cp_id : null,
@@ -195,7 +221,12 @@ final class RefundRecorder {
 
 		// Full or part — from what is still unrefunded, whichever side wrote
 		// the row (a part that reaches the total is the full refund).
-		if ( null !== $charge ) {
+		if ( null !== $card ) {
+			$totals = [
+				'paid'     => round( (float) $card->initial_value, 2 ),
+				'refunded' => GiftCardRefunds::refunded_total( (int) $card->id ),
+			];
+		} elseif ( null !== $charge ) {
 			$is_full = ! empty( $refund['full'] ) || 'completed' !== (string) $wpdb->get_var( $wpdb->prepare( 'SELECT status FROM %i WHERE id = %d', DbTables::transactions(), (int) $charge->id ) );
 			$totals  = self::charge_totals( (int) $charge->id );
 		} else {
@@ -205,6 +236,18 @@ final class RefundRecorder {
 		// A lost chargeback's money is held by its dispute row, not a refund.
 		if ( $on_ledger > 0 && '' !== $pi ) {
 			$totals['refunded'] = round( $totals['refunded'] + self::disputed_for_payment( $pi ), 2 );
+		}
+		// A gift card: refunded in full once what went back (refunds and a
+		// chargeback's money) reaches its face value.
+		$gift = [];
+		if ( null !== $card ) {
+			$gone = $on_ledger > 0 ? $totals['refunded'] : round( $totals['refunded'] + ( '' !== $pi ? self::disputed_for_payment( $pi ) : 0.0 ), 2 );
+			$is_full = ! empty( $refund['full'] ) || ( $totals['paid'] > 0 && $gone >= $totals['paid'] - 0.004 );
+			// Once per recorded refund: a replay, or the webhook echo of
+			// Booking's own Void + refund, finds the row and changes nothing.
+			if ( $recorded ) {
+				$gift = GiftCardRefunds::take_back( (int) $card->id, $amount, $is_full, $source, '' !== $key ? $key : 'gg_txn_' . $txn_id );
+			}
 		}
 
 		// Money and access are separate decisions (spec §2): a full refund of
@@ -237,12 +280,12 @@ final class RefundRecorder {
 		}
 
 		if ( $recorded ) {
-			$holder       = null !== $cp ? $cp : (int) $charge->client_id;
+			$holder       = null !== $card ? (int) ( $card->purchaser_client_id ?? 0 ) : ( null !== $cp ? $cp : (int) $charge->client_id );
 			$is_plan      = null !== $cp && '' !== (string) ( $cp->plan_status ?? '' ) && 'none' !== (string) ( $cp->plan_status ?? 'none' );
-			$product_type = null !== $charge ? ( $is_plan ? 'payment_plan' : 'membership' ) : 'package';
+			$product_type = null !== $card ? 'gift_card' : ( null !== $charge ? ( $is_plan ? 'payment_plan' : 'membership' ) : 'package' );
 			ActivityEmitter::payment_refunded(
 				ActivityEmitter::membership_member_id( $holder ),
-				null !== $cp ? (int) $cp->package_id : (int) ( $charge->package_id ?? 0 ),
+				null !== $card ? (int) $card->id : ( null !== $cp ? (int) $cp->package_id : (int) ( $charge->package_id ?? 0 ) ),
 				array_merge( [
 					'product_type'         => $product_type,
 					'client_package_id'    => $cp_id,
@@ -253,7 +296,8 @@ final class RefundRecorder {
 					'method'               => $method,
 					'source'               => $source,
 					'currency'             => $currency,
-				], ActivityEmitter::payer_context( $holder ) )
+				], null !== $card ? [ 'gift_card_id' => (int) $card->id ] : [], ActivityEmitter::payer_context( $holder ) ),
+				null !== $card ? 'gift_card' : 'product'
 			);
 
 			Logger::info( 'Refund recorded', [
@@ -262,12 +306,13 @@ final class RefundRecorder {
 				'amount'            => $amount,
 				'full'              => $is_full,
 				'access_ended'      => $ended,
+				'gift_card'         => $gift,
 				'source'            => $source,
 				'reason'            => (string) ( $refund['reason'] ?? '' ),
 			] );
 		}
 
-		return new RefundResult( $recorded, $txn_id, $is_full, $ended, $credit, $amount, $totals['refunded'] );
+		return new RefundResult( $recorded, $txn_id, $is_full, $ended, $credit, $amount, $totals['refunded'], '', $gift );
 	}
 
 	/**
