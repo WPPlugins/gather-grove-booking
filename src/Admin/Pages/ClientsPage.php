@@ -139,6 +139,9 @@ final class ClientsPage {
 			[
 				'phone'                   => $phone,
 				'birthday'                => $birthday ?: null,
+				// The same fact as date_of_birth, which the household and
+				// billing rules read — both columns always agree (rule 209).
+				'date_of_birth'           => $birthday ?: null,
 				'birth_month'             => $birth_month,
 				'bio'                     => $bio,
 				'address_1'               => $address_1,
@@ -790,9 +793,14 @@ final class ClientsPage {
 	/**
 	 * AJAX: delete a client from the Clients list page.
 	 *
-	 * Orphans bookings (preserving history with snapshotted name/email),
-	 * removes the gg_clients row, then deletes the WP user. Administrators
-	 * cannot be deleted through this endpoint.
+	 * Unlinks the gg_clients row from the account (`user_id` → NULL, the same
+	 * state UserSyncService leaves on any user deletion) and keeps it, so
+	 * bookings, packages, transactions, waivers and household links all still
+	 * point at a row with the person's name and email (rules 11, 35 — rule
+	 * 204). Then deletes the WP user when it exists only for the plugin.
+	 * Refused while a membership or payment plan still bills the card: the
+	 * subscription would keep charging an account nobody can sign in to.
+	 * Administrators cannot be deleted through this endpoint.
 	 */
 	public function ajax_delete_client(): void {
 		$user_id = absint( $_POST['user_id'] ?? 0 );
@@ -850,25 +858,37 @@ final class ClientsPage {
 		// deleted.
 		$delete_account = \GatherGrove\Booking\Services\PluginAccounts::is_plugin_managed( $user );
 
-		$guest_name  = $user->display_name;
-		$guest_email = $user->user_email;
-
-		// Orphan bookings: null the FK, snapshot identity onto each row.
-		$wpdb->update(
-			DbTables::bookings(),
-			[
-				'client_id'   => null,
-				'guest_name'  => $guest_name,
-				'guest_email' => $guest_email,
-			],
-			[ 'client_id' => $user_id ],
-			[ null, '%s', '%s' ],
-			[ '%d' ]
+		// A membership or payment plan still billing through Stripe blocks the
+		// delete — staff cancel it first (Memberships tab). One cancelled at
+		// period end (cancelled_at set) no longer renews, so it doesn't block.
+		$still_billing = (int) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COUNT(*) FROM %i
+				 WHERE client_id = %d
+				   AND stripe_subscription_id IS NOT NULL AND stripe_subscription_id <> ''
+				   AND status IN ( 'active', 'pending', 'past_due', 'exhausted', 'paused' )
+				   AND cancelled_at IS NULL",
+				DbTables::client_packages(),
+				$client_row_id
+			)
 		);
+		if ( $still_billing > 0 ) {
+			wp_send_json_error(
+				[ 'message' => esc_html__( 'This client has a membership or payment plan that is still charging their card. Cancel it on their Memberships tab first, then delete the client.', 'gather-grove-booking' ) ],
+				409
+			);
+		}
 
-		$wpdb->delete(
+		// Keep the client row (rule 11) and unlink it from the account. Every
+		// table keys on gg_clients.id (rule 35), so history stays attached to
+		// the person's name and email. Before 1.247.1 this nulled bookings
+		// WHERE client_id = <WP user id> — another client's bookings — and
+		// then deleted the row.
+		$wpdb->update(
 			DbTables::clients(),
-			[ 'user_id' => $user_id ],
+			[ 'user_id' => null ],
+			[ 'id' => $client_row_id ],
+			[ '%d' ],
 			[ '%d' ]
 		);
 
@@ -1623,7 +1643,7 @@ final class ClientsPage {
 							<?php
 							printf(
 								/* translators: %s: client name, wrapped in <strong> */
-								esc_html__( 'Are you sure you want to delete %s? This will permanently remove their account. Their booking history will be preserved with their name and email retained on each booking.', 'gather-grove-booking' ),
+								esc_html__( 'Are you sure you want to delete %s? This permanently removes their login. Their bookings, purchases and payments are kept under their name and email.', 'gather-grove-booking' ),
 								'<strong id="gg-booking-delete-client-name"></strong>'
 							);
 							?>
@@ -2548,7 +2568,11 @@ final class ClientsPage {
 			$can_pkg_refund = in_array( $pkg->status ?? '', [ 'active', 'pending' ], true )
 				&& (float) ( $pkg->purchase_price ?? 0 ) > 0
 				&& 'free' !== ( $pkg->payment_status ?? '' );
-			$can_pkg_expire = in_array( $pkg->status ?? '', [ 'active', 'pending' ], true );
+			// Not for a membership or plan billed through Stripe: Expire only
+			// closes the local row, so the card kept being charged (rule 204).
+			// Those are ended with Cancel on the Memberships tab.
+			$can_pkg_expire = in_array( $pkg->status ?? '', [ 'active', 'pending' ], true )
+				&& '' === (string) ( $pkg->stripe_subscription_id ?? '' );
 			// Adjust button shows for capped packages (NULL sessions_remaining
 			// means unlimited — nothing to add to / subtract from). Active /
 			// pending / exhausted all permit adjustment; exhausted packages
@@ -3047,11 +3071,21 @@ final class ClientsPage {
 
 		$before = $wpdb->get_row(
 			$wpdb->prepare(
-				'SELECT client_id, package_id, status, sessions_remaining FROM %i WHERE id = %d',
+				'SELECT client_id, package_id, status, sessions_remaining, stripe_subscription_id FROM %i WHERE id = %d',
 				DbTables::client_packages(),
 				$client_package_id
 			)
 		);
+
+		// Rule 204: Expire writes only the local row. On a membership or plan
+		// billed through Stripe that left the subscription charging every
+		// month with no booking access — they end through Cancel instead.
+		if ( $before && '' !== (string) ( $before->stripe_subscription_id ?? '' ) ) {
+			wp_send_json_error(
+				[ 'message' => __( 'This membership is billed through Stripe. Use Cancel on the client\'s Memberships tab so their card stops being charged.', 'gather-grove-booking' ) ],
+				409
+			);
+		}
 
 		$updated = $wpdb->update(
 			DbTables::client_packages(),

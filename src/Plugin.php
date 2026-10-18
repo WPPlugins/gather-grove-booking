@@ -433,6 +433,10 @@ final class Plugin {
 		// Core 0.79.0 member email change: Booking says who is staff, whether
 		// an address belongs to another client, and how the notices look.
 		\GatherGrove\Booking\Services\MemberEmailBridge::register();
+		// …and follows the change (1.248.0, rule 211): verified flag, the
+		// member's own booking/waitlist rows, pending invites and course
+		// claims, promo redemptions recorded by the old address.
+		\GatherGrove\Booking\Services\MemberEmailChanged::register();
 		// Rule 197 — answers the suite's member-merge footprint contract.
 		$this->get( \GatherGrove\Booking\Services\MemberMergeFootprint::class )->register_hooks();
 

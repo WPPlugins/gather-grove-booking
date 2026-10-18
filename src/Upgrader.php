@@ -976,6 +976,19 @@ final class Upgrader {
 			}
 		}
 
+		// A client's date of birth lived in two columns that nothing kept in
+		// step (rule 209): My Account and the admin profile wrote `birthday`,
+		// the household screens and Migrate wrote `date_of_birth` — and the
+		// age / billing rules read only `date_of_birth`. Every write now sets
+		// both; this copies each into the other once. Where both are set and
+		// differ, `birthday` wins — it is what birthday emails already used
+		// (COALESCE( birthday, date_of_birth )).
+		if ( ! get_option( 'gather_grove_migration_dob_columns_agree_v1' ) ) {
+			if ( self::make_dob_columns_agree() ) {
+				update_option( 'gather_grove_migration_dob_columns_agree_v1', '1' );
+			}
+		}
+
 		// Role definitions (rule 169): Studio Director + the catalog / waiver
 		// caps on administrator, gg_admin and gg_studio_director. Keyed on
 		// Capabilities::ROLES_VERSION, so a role change reaches sites that
@@ -3693,6 +3706,52 @@ final class Upgrader {
 				] );
 			}
 		}
+	}
+
+	/**
+	 * Copies `birthday` and `date_of_birth` into each other (rule 209).
+	 * `birthday` wins where both are set and differ; the rows that disagreed
+	 * are logged by id so a studio can check them.
+	 *
+	 * @return bool False when the clients table is not there yet.
+	 */
+	private static function make_dob_columns_agree(): bool {
+		global $wpdb;
+
+		$table = DbTables::clients();
+		if ( $table !== (string) $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) ) {
+			return false;
+		}
+
+		$disagreed = $wpdb->get_col(
+			$wpdb->prepare(
+				"SELECT id FROM %i
+				 WHERE birthday IS NOT NULL AND date_of_birth IS NOT NULL
+				   AND date_of_birth <> '0000-00-00' AND birthday <> date_of_birth",
+				$table
+			)
+		);
+		if ( ! empty( $disagreed ) ) {
+			Logger::info( 'DOB columns disagreed — birthday kept (rule 209)', [ 'client_ids' => array_map( 'intval', (array) $disagreed ) ] );
+		}
+
+		$wpdb->query(
+			$wpdb->prepare(
+				"UPDATE %i SET date_of_birth = birthday
+				 WHERE birthday IS NOT NULL
+				   AND ( date_of_birth IS NULL OR date_of_birth = '0000-00-00' OR date_of_birth <> birthday )",
+				$table
+			)
+		);
+		$wpdb->query(
+			$wpdb->prepare(
+				"UPDATE %i SET birthday = date_of_birth
+				 WHERE birthday IS NULL AND date_of_birth IS NOT NULL AND date_of_birth <> '0000-00-00'",
+				$table
+			)
+		);
+
+		return '' === $wpdb->last_error;
 	}
 
 	/**

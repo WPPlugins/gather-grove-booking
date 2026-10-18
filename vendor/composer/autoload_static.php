@@ -4,7 +4,7 @@
 
 namespace Composer\Autoload;
 
-class ComposerStaticInit1ed4c25ec8b341768d01baa85ab6a054
+class ComposerStaticInitd9bf211f75ff5f9551424b5f78bae3db
 {
     public static $files = array (
         'd92f49fe138fde4e7a3ec6f988960524' => __DIR__ . '/..' . '/stripe/stripe-php/lib/version_check.php',
@@ -477,6 +477,7 @@ class ComposerStaticInit1ed4c25ec8b341768d01baa85ab6a054
         'GatherGrove\\Booking\\Services\\ManageLink' => __DIR__ . '/../..' . '/src/Services/ManageLink.php',
         'GatherGrove\\Booking\\Services\\MarketingConsent' => __DIR__ . '/../..' . '/src/Services/MarketingConsent.php',
         'GatherGrove\\Booking\\Services\\MemberEmailBridge' => __DIR__ . '/../..' . '/src/Services/MemberEmailBridge.php',
+        'GatherGrove\\Booking\\Services\\MemberEmailChanged' => __DIR__ . '/../..' . '/src/Services/MemberEmailChanged.php',
         'GatherGrove\\Booking\\Services\\MemberMergeFootprint' => __DIR__ . '/../..' . '/src/Services/MemberMergeFootprint.php',
         'GatherGrove\\Booking\\Services\\MemberValue' => __DIR__ . '/../..' . '/src/Services/MemberValue.php',
         'GatherGrove\\Booking\\Services\\MembershipGraceInAppNotifier' => __DIR__ . '/../..' . '/src/Services/MembershipGraceInAppNotifier.php',
@@ -1048,9 +1049,9 @@ class ComposerStaticInit1ed4c25ec8b341768d01baa85ab6a054
     public static function getInitializer(ClassLoader $loader)
     {
         return \Closure::bind(function () use ($loader) {
-            $loader->prefixLengthsPsr4 = ComposerStaticInit1ed4c25ec8b341768d01baa85ab6a054::$prefixLengthsPsr4;
-            $loader->prefixDirsPsr4 = ComposerStaticInit1ed4c25ec8b341768d01baa85ab6a054::$prefixDirsPsr4;
-            $loader->classMap = ComposerStaticInit1ed4c25ec8b341768d01baa85ab6a054::$classMap;
+            $loader->prefixLengthsPsr4 = ComposerStaticInitd9bf211f75ff5f9551424b5f78bae3db::$prefixLengthsPsr4;
+            $loader->prefixDirsPsr4 = ComposerStaticInitd9bf211f75ff5f9551424b5f78bae3db::$prefixDirsPsr4;
+            $loader->classMap = ComposerStaticInitd9bf211f75ff5f9551424b5f78bae3db::$classMap;
 
         }, null, ClassLoader::class);
     }

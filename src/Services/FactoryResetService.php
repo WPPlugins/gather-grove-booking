@@ -21,25 +21,48 @@ defined( 'ABSPATH' ) || exit;
 final class FactoryResetService {
 
 	/**
-	 * Custom database tables (without the wp_ prefix).
-	 *
-	 * Mirrors Installer::install_tables(). Add new tables here when the
-	 * schema grows.
+	 * Prefixes of options and cron hooks that belong to the OTHER Gather Grove
+	 * plugins (rule 205). Booking's sweep never deletes these — before 1.247.1
+	 * it deleted every `gather_grove_%` option, which took Forms' Stripe keys,
+	 * Notion Sync's connection and every sibling's settings with it.
 	 */
-	public const TABLES = [
-		'gg_notifications_log',
-		'gg_attendance',
-		'gg_waitlist',
-		'gg_client_packages',
-		'gg_bookings',
-		'gg_sessions',
-		'gg_clients',
-		'gg_transactions',
-		'gg_promo_codes',
-		'gg_promo_redemptions',
-		'gg_client_documents',
-		'gg_waiver_signatures',
+	public const SIBLING_PREFIXES = [
+		'gather_grove_forms_',
+		'gather_grove_communities_',
+		'gather_grove_courses_',
+		'gather_grove_companion_',
+		'gather_grove_notion_sync_',
+		'gather_grove_pulse_',
+		'gather_grove_migrate_',
 	];
+
+	/**
+	 * Options gather-grove-core owns and every plugin shares: the brand,
+	 * email styles, marketing identity (CAN-SPAM address), the suite's mail
+	 * connection and its credential vault. Removed only when no other Gather
+	 * Grove plugin is installed (rule 205).
+	 */
+	public const CORE_OPTIONS = [
+		'gather_grove_branding',
+		'gather_grove_style',
+		'gather_grove_email',
+		'gather_grove_marketing',
+		'gather_grove_brand_variables_initialized',
+		'gather_grove_reports_cache_gen',
+		'gather_grove_mail_connection',
+		'gather_grove_mail_webhook_token',
+		'gather_grove_messages_handback',
+	];
+
+	/** Prefixes of core-owned options (same rule as CORE_OPTIONS). */
+	public const CORE_PREFIXES = [
+		'gather_grove_core_',
+		'gather_grove_vault_',
+		'gather_grove_message_edits_',
+	];
+
+	/** @var list<string>|null Test seam: the other Gather Grove plugins "installed". */
+	private static ?array $siblings_for_testing = null;
 
 	/**
 	 * Custom post types.
@@ -64,7 +87,9 @@ final class FactoryResetService {
 
 	/**
 	 * Cron hook names registered by the plugin. Cleared on reset so they
-	 * don't fire against a stripped DB.
+	 * don't fire against a stripped DB. wipe_all() also clears every other
+	 * scheduled `gather_grove_*` hook that isn't a sibling's, so a job added
+	 * later is never left firing against dropped tables.
 	 */
 	public const CRON_HOOKS = [
 		'gather_grove_generate_sessions',
@@ -115,10 +140,13 @@ final class FactoryResetService {
 
 		$inventory = [];
 
-		foreach ( self::TABLES as $table ) {
-			$full = $wpdb->prefix . $table;
+		// Keyed `gg_<entity>` (the page's labels); the real name comes from
+		// DbTables, which knows the post-rename `wp_gg_booking_*` form.
+		$table_map = DbTables::all();
+		foreach ( array_keys( $table_map ) as $entity ) {
+			$full   = $table_map[ $entity ] ?? ( $wpdb->prefix . 'gg_' . $entity );
 			$exists = (string) $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $full ) );
-			$inventory[ $table ] = ( $exists === $full )
+			$inventory[ 'gg_' . $entity ] = ( $exists === $full )
 				? (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i', $full ) )
 				: 0;
 		}
@@ -227,8 +255,18 @@ final class FactoryResetService {
 			'uploads_removed'    => 0,
 		];
 
+		$keep_shared = [] !== self::other_gather_grove_plugins();
+
 		// 1. Cron events --------------------------------------------------
-		foreach ( self::CRON_HOOKS as $hook ) {
+		$hooks = self::CRON_HOOKS;
+		foreach ( (array) _get_cron_array() as $events ) {
+			foreach ( array_keys( (array) $events ) as $hook ) {
+				if ( 0 === strpos( (string) $hook, 'gather_grove_' ) && self::is_booking_name( (string) $hook, true ) ) {
+					$hooks[] = (string) $hook;
+				}
+			}
+		}
+		foreach ( array_unique( $hooks ) as $hook ) {
 			wp_clear_scheduled_hook( $hook );
 			$manifest['cron_hooks_cleared']++;
 		}
@@ -282,8 +320,12 @@ final class FactoryResetService {
 		}
 
 		// 4. Custom tables ------------------------------------------------
-		foreach ( self::TABLES as $table ) {
-			$full   = $wpdb->prefix . $table;
+		// Every Booking table, by its current name. Before 1.247.1 this was a
+		// hand list of 12 legacy `wp_gg_*` names: after the table rename
+		// (`wp_gg_booking_*`) it dropped nothing at all.
+		$table_map = DbTables::all();
+		foreach ( array_keys( $table_map ) as $entity ) {
+			$full   = $table_map[ $entity ] ?? ( $wpdb->prefix . 'gg_' . $entity );
 			$result = $wpdb->query( $wpdb->prepare( 'DROP TABLE IF EXISTS %i', $full ) );
 			if ( false !== $result ) {
 				$manifest['tables_dropped']++;
@@ -299,7 +341,6 @@ final class FactoryResetService {
 			'gather_grove_general',
 			'gather_grove_booking',
 			'gather_grove_notifications',
-			'gather_grove_email',
 			'gather_grove_payments',
 		];
 		foreach ( $known_options as $opt ) {
@@ -315,6 +356,11 @@ final class FactoryResetService {
 			    OR option_name LIKE 'gg\\_migration\\_%'"
 		);
 		foreach ( $other as $opt ) {
+			// Never another plugin's options; core's shared ones only when
+			// Booking is the last Gather Grove plugin here (rule 205).
+			if ( ! self::is_booking_name( (string) $opt, $keep_shared ) ) {
+				continue;
+			}
 			if ( delete_option( $opt ) ) {
 				$manifest['options_deleted']++;
 			}
@@ -346,8 +392,14 @@ final class FactoryResetService {
 		}
 
 		// 9. Roles + caps -------------------------------------------------
-		foreach ( self::ROLES as $role ) {
-			remove_role( $role );
+		// The gg roles carry every sibling's capabilities too (Communities,
+		// Courses, Forms, Pulse grant onto them); removing them while another
+		// Gather Grove plugin is installed leaves every member and staff user
+		// holding a role that no longer exists (rule 205).
+		if ( ! $keep_shared ) {
+			foreach ( self::ROLES as $role ) {
+				remove_role( $role );
+			}
 		}
 		$administrator = get_role( 'administrator' );
 		if ( $administrator ) {
@@ -370,6 +422,61 @@ final class FactoryResetService {
 		flush_rewrite_rules( false );
 
 		return $manifest;
+	}
+
+	/**
+	 * Names (Plugin Name header) of the other Gather Grove plugins installed
+	 * on this site, active or not — a deactivated sibling still owns its data
+	 * and still expects the shared roles when it comes back.
+	 *
+	 * @return list<string>
+	 */
+	public static function other_gather_grove_plugins(): array {
+		if ( null !== self::$siblings_for_testing ) {
+			return self::$siblings_for_testing;
+		}
+		if ( ! function_exists( 'get_plugins' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/plugin.php';
+		}
+
+		$names = [];
+		foreach ( get_plugins() as $data ) {
+			$domain = (string) ( $data['TextDomain'] ?? '' );
+			if ( 0 === strpos( $domain, 'gather-grove-' ) && 'gather-grove-booking' !== $domain ) {
+				$names[] = (string) ( $data['Name'] ?? $domain );
+			}
+		}
+
+		return $names;
+	}
+
+	/** @param list<string>|null $names */
+	public static function set_siblings_for_testing( ?array $names ): void {
+		self::$siblings_for_testing = $names;
+	}
+
+	/**
+	 * Whether a `gather_grove_*` option or cron hook is Booking's to remove.
+	 * Never a sibling's; a core-owned one only when $keep_shared is false.
+	 */
+	private static function is_booking_name( string $name, bool $keep_shared ): bool {
+		foreach ( self::SIBLING_PREFIXES as $prefix ) {
+			if ( 0 === strpos( $name, $prefix ) ) {
+				return false;
+			}
+		}
+		if ( ! $keep_shared ) {
+			return true;
+		}
+		if ( in_array( $name, self::CORE_OPTIONS, true ) ) {
+			return false;
+		}
+		foreach ( self::CORE_PREFIXES as $prefix ) {
+			if ( 0 === strpos( $name, $prefix ) ) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	/**

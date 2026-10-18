@@ -630,7 +630,11 @@ final class BookingsController {
 		if ( $group_size > 1 && 'package' !== $booking_type ) {
 			$amount = round( $amount * $group_size, 2 );
 		}
-		$currency = (string) \GatherGrove\Booking\Admin\Settings\SettingsManager::get( 'payments.currency', 'USD' );
+		// The studio currency (Settings → General). Until 1.247.1 this read
+		// 'payments.currency', which nothing writes — every class booking was
+		// charged in USD while the Payment Element was built in the studio's
+		// currency (rule 204).
+		$currency = (string) \GatherGrove\Booking\Admin\Settings\SettingsManager::get( 'general.currency', 'USD' );
 
 		// Apply promo code discount if provided.
 		$promo_id     = absint( $request->get_param( 'promo_id' ) );

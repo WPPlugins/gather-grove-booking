@@ -74,7 +74,7 @@ final class GeneralSettings {
 					/* translators: 1: demo login username, 2: demo login password */
 					__( 'Sample studio created. Demo login — username: %1$s, password: %2$s. Reload to see the inventory.', 'gather-grove-booking' ),
 					DemoSeeder::LOGIN_USER,
-					DemoSeeder::LOGIN_PASS
+					(string) ( $result['login_pass'] ?? DemoSeeder::LOGIN_PASS )
 				),
 			]
 		);
@@ -2145,12 +2145,19 @@ final class GeneralSettings {
 			$has_data ? '1' : '0',
 			esc_html( $seed_label )
 		);
-		echo '<p class="description">' . sprintf(
-			/* translators: 1: demo login username, 2: demo login password */
-			esc_html__( 'Builds a believable sample studio — instructors, classes, packages, clients, a few weeks of sessions, and one example of each feature — plus a demo login account (username "%1$s", password "%2$s"). Everything is flagged as demo data and removed by Purge. Reseeding wipes the current demo data first.', 'gather-grove-booking' ),
-			esc_html( DemoSeeder::LOGIN_USER ),
-			esc_html( DemoSeeder::LOGIN_PASS )
-		) . '</p>';
+		// Rule 210: the shared demo/demo password only while Demo Mode is on.
+		echo '<p class="description">' . ( DemoMode::is_active()
+			? sprintf(
+				/* translators: 1: demo login username, 2: demo login password */
+				esc_html__( 'Builds a believable sample studio — instructors, classes, packages, clients, a few weeks of sessions, and one example of each feature — plus a demo login account (username "%1$s", password "%2$s"). Everything is flagged as demo data and removed by Purge. Reseeding wipes the current demo data first.', 'gather-grove-booking' ),
+				esc_html( DemoSeeder::LOGIN_USER ),
+				esc_html( DemoSeeder::LOGIN_PASS )
+			)
+			: sprintf(
+				/* translators: %s: demo login username */
+				esc_html__( 'Builds a believable sample studio — instructors, classes, packages, clients, a few weeks of sessions, and one example of each feature — plus a demo login account (username "%s"). Demo Mode is off, so that login gets a random password, shown once seeding finishes. Everything is flagged as demo data and removed by Purge. Reseeding wipes the current demo data first.', 'gather-grove-booking' ),
+				esc_html( DemoSeeder::LOGIN_USER )
+			) ) . '</p>';
 		echo '</div>';
 
 		// Hidden flag the on-toggle-off confirmation JS sets so the save

@@ -107,7 +107,20 @@ final class FactoryResetPage {
 			Ui::table_close();
 			?>
 			<p class="gg-card__help gg-booking-factory-reset-hint">
-				<?php esc_html_e( 'Plugin settings, scheduled cron events, custom roles (gg_admin/manager/instructor/client), the private uploads directory, and all plugin-related transients are also removed.', 'gather-grove-booking' ); ?>
+				<?php
+				$siblings = FactoryResetService::other_gather_grove_plugins();
+				if ( [] === $siblings ) {
+					esc_html_e( 'Plugin settings, scheduled cron events, custom roles (gg_admin/manager/instructor/client), the private uploads directory, and all plugin-related transients are also removed.', 'gather-grove-booking' );
+				} else {
+					echo esc_html(
+						sprintf(
+							/* translators: %s: comma-separated names of the other Gather Grove plugins installed */
+							__( 'Booking\'s settings, scheduled events, private uploads and transients are also removed. Kept, because other Gather Grove plugins use them (%s): their own settings and data, your brand, email styles and email delivery connection, and the Gather Grove roles.', 'gather-grove-booking' ),
+							implode( ', ', $siblings )
+						)
+					);
+				}
+				?>
 				<br>
 				<?php esc_html_e( 'By default WordPress user accounts are kept intact — only the plugin\'s gg_clients records, role assignments, and gift-welcome metadata are removed. Use the checkbox in Step 2 if you also want to delete the WP accounts the plugin created.', 'gather-grove-booking' ); ?>
 			</p>

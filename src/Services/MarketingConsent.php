@@ -104,7 +104,13 @@ final class MarketingConsent {
 		if ( self::user_opted_out( $user_id ) ) {
 			return self::REASON_OPTED_OUT;
 		}
-		if ( '' !== $email && self::email_flag_off( $email ) ) {
+		// Booking's flag (1.248.0, rule 211): an account holder's own row, and
+		// — because an unsubscribe is a promise about the ADDRESS (CAN-SPAM)
+		// — any no-account row with this address (Booking's guest link). Never
+		// another ACCOUNT's row by a shared address: email_flag_off() reads
+		// only rows with no account.
+		$email_off = '' !== $email && self::email_flag_off( $email );
+		if ( $user_id > 0 ? ( self::user_flag_off( $user_id ) || $email_off ) : $email_off ) {
 			return self::REASON_FLAG_OFF;
 		}
 		return null;
@@ -139,7 +145,27 @@ final class MarketingConsent {
 	}
 
 	/**
-	 * Is Booking's flag off on any client row with this address?
+	 * Is Booking's flag off on this WP user's own client row?
+	 */
+	public static function user_flag_off( int $user_id ): bool {
+		global $wpdb;
+
+		if ( $user_id <= 0 ) {
+			return false;
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
+		$off = (int) $wpdb->get_var(
+			$wpdb->prepare( 'SELECT COUNT(*) FROM %i WHERE user_id = %d AND marketing_opt_in = 0', DbTables::clients(), $user_id )
+		);
+		return $off > 0;
+	}
+
+	/**
+	 * Is Booking's flag off on a client row with this address that has NO
+	 * WordPress account? A row with an account is that person's, found by
+	 * their user id (user_flag_off()) — never by an address another row may
+	 * share (rule 211).
 	 */
 	public static function email_flag_off( string $email ): bool {
 		global $wpdb;
@@ -152,7 +178,7 @@ final class MarketingConsent {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
 		$off = (int) $wpdb->get_var(
 			$wpdb->prepare(
-				'SELECT COUNT(*) FROM %i WHERE LOWER(email) = %s AND marketing_opt_in = 0',
+				'SELECT COUNT(*) FROM %i WHERE LOWER(email) = %s AND user_id IS NULL AND marketing_opt_in = 0',
 				DbTables::clients(),
 				$email
 			)
@@ -161,8 +187,10 @@ final class MarketingConsent {
 	}
 
 	/**
-	 * The client row id for an address (the oldest when there are several),
-	 * or 0.
+	 * The no-account client row id for an address (the oldest when there are
+	 * several), or 0 — the row Booking's own guest unsubscribe link is minted
+	 * for. A row with a WP account gets core's link instead, so it is never
+	 * picked here by an address it may share (rule 211).
 	 */
 	public static function client_id_for_email( string $email ): int {
 		global $wpdb;
@@ -175,7 +203,7 @@ final class MarketingConsent {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
 		return (int) $wpdb->get_var(
 			$wpdb->prepare(
-				'SELECT id FROM %i WHERE LOWER(email) = %s ORDER BY id ASC LIMIT 1',
+				'SELECT id FROM %i WHERE LOWER(email) = %s AND user_id IS NULL ORDER BY id ASC LIMIT 1',
 				DbTables::clients(),
 				$email
 			)
@@ -204,8 +232,11 @@ final class MarketingConsent {
 
 	/**
 	 * A guest (no WP user) unsubscribed through Booking's own link: Booking's
-	 * flag off on every client row with that address. A row that has a WP
-	 * user also gets core's stop, so the fact is the same everywhere.
+	 * flag off on THIS row, and on the other no-account rows with its address
+	 * (the same guest, recorded twice). A row that has a WP user also gets
+	 * core's stop, so the fact is the same everywhere. 🚨 Never another
+	 * account's row by a shared address (1.248.0, rule 211): that leaked one
+	 * person's unsubscribe onto someone else.
 	 */
 	public static function opt_out_client( int $client_id, string $source ): bool {
 		global $wpdb;
@@ -225,7 +256,7 @@ final class MarketingConsent {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
 			$wpdb->query(
 				$wpdb->prepare(
-					'UPDATE %i SET marketing_opt_in = 0 WHERE LOWER(email) = %s',
+					'UPDATE %i SET marketing_opt_in = 0 WHERE LOWER(email) = %s AND user_id IS NULL',
 					DbTables::clients(),
 					$email
 				)

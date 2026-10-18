@@ -4,7 +4,7 @@ Tags: class booking, yoga, studio, appointments, elementor
 Requires at least: 6.9
 Tested up to: 7.1
 Requires PHP: 8.2
-Stable tag: 1.247.0
+Stable tag: 1.248.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -145,6 +145,22 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 6. Settings — currency, timezone, formats and page URLs, plus the Booking, Notifications, Brand, Email, Payments and Integrations tabs.
 
 == Changelog ==
+
+= 1.248.1 =
+* Fixed: a problem in the 1.248.0 free version that could stop the plugin when a member's email address was changed.
+
+= 1.248.0 =
+* Fixed: when a client's email is changed (at Front Desk, in wp-admin, or by any Gather Grove plugin), their bookings and waitlist places, pending household invitations and pending free course claims now follow to the new address.
+* Fixed: a promo code limited per client no longer starts over when a client changes their email address.
+* Fixed: after a staff member changes a client's email, the new address shows as unverified until the client signs in, resets their password or clicks a verification link.
+* Fixed: one client's unsubscribe could switch off marketing email for a different client account with the same address on record. Each account's choice now stays its own, and an unsubscribe from a guest's email still stops marketing email to that address.
+
+= 1.247.1 =
+* Fixed: deleting a client could move another client's bookings onto the deleted person's name and email. Deleting a client now keeps their bookings, purchases and payments under their name and touches no one else's. A client whose membership is still charging their card can't be deleted until it's cancelled.
+* Fixed: class bookings were charged in US dollars even when the studio's currency was set to something else.
+* Fixed: Factory Reset (and deleting data on uninstall) removed other Gather Grove plugins' settings — email delivery, brand, Forms payment keys, Notion — and the Gather Grove roles, while leaving Booking's own records behind. It now removes all of Booking's data and nothing that other Gather Grove plugins still use.
+* Fixed: a date of birth entered in My Account or the client profile now also counts for household rules (who is a minor, when billing moves to the member at 18), and a correction on the household screen now reaches birthday emails. Existing records are brought into line once on update.
+* Fixed: seeding the sample studio could take over a real account that happened to use a demo login name. It now only reuses accounts it created. With Demo Mode off, the demo login gets a random password instead of "demo".
 
 = 1.247.0 =
 * New: another client's record with the same email now counts as "already in use" when an email is changed, even if that person has no login yet.
@@ -357,25 +373,6 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 = 1.213.0 =
 * New: members who pay by invoice can pay from their account page — "Pay now" on an open invoice, or pay next month ahead of time. Paying ahead is held as credit and pays the invoice automatically on the due day.
 * Fix: a complimentary membership no longer says it is paid from a card; autopay no longer assumes a card.
-
-= 1.212.1 =
-* Fix: on the account page, a membership's payment line and its due day no longer run together.
-
-= 1.212.0 =
-* New: "Due on day" for memberships. Bill every member on the same day of the month, such as tuition due on the 1st, whenever they joined. Invoices are sent on that day and due the same day; autopay is charged on it. Members see the day at checkout and on their account page. Off by default.
-
-= 1.211.2 =
-* Maintenance: passes WordPress.org's Plugin Check with no errors again. Nothing changes in how the plugin works.
-
-= 1.211.1 =
-* Fixed: cancelling a booking could fail when the class already showed no seats taken. The seat is now returned safely and the count never goes below zero. The same fix covers approvals, waitlist releases and enrollment approvals.
-
-= 1.211.0 =
-* New: got a closure's dates wrong? Open it and press "Change dates". Classes that fall outside the new dates go back on the schedule, and everyone who was booked gets one email saying the class is back on, with a link to book again. Classes inside the new dates are cancelled the usual way. You see exactly what changes before anything happens. Refunds are never taken back, and course dates are restored automatically.
-* New: ending a closure can now bring its classes back too. Tick "Also bring back its cancelled sessions" and they return to the schedule with open spots, with the same "back on" email.
-* Changed: Sessions → Closures is now "Closures & Bulk Cancels", and its button is "Bulk cancel classes", because it cancels some rooms, classes or instructors as often as the whole studio. The snow-day shortcuts are unchanged.
-* Changed: a closure that doesn't cover the whole studio no longer tells clients the studio is closed. Its emails, reminders, account-page banner and notifications say the class is cancelled instead.
-* Changed: the closure preview shows the dates with the year and how far away they are ("starts in 11 days"), with a warning when they look unusual, and the confirm box repeats the dates.
 
 Older releases are listed in changelog.txt, included with the plugin and viewable at https://plugins.svn.wordpress.org/gather-grove-booking/trunk/changelog.txt
 

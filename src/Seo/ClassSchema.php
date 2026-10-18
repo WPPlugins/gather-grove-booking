@@ -444,7 +444,7 @@ final class ClassSchema {
 		return [
 			'@type'         => 'Offer',
 			'price'         => number_format( (float) $raw, 2, '.', '' ),
-			'priceCurrency' => strtoupper( (string) SettingsManager::get( 'payments.currency', 'USD' ) ),
+			'priceCurrency' => strtoupper( (string) SettingsManager::get( 'general.currency', 'USD' ) ),
 			'availability'  => $sold_out ? 'https://schema.org/SoldOut' : 'https://schema.org/InStock',
 			'url'           => get_permalink( $class_id ),
 		];

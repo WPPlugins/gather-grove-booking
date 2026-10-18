@@ -76,7 +76,6 @@ final class SettingsManager {
 		// studio may reasonably want set differently: an email the night
 		// before, a nudge an hour ahead. 0 turns the bell one off.
 		'booking.reminder_lead_minutes'        => 60,
-		'payments.currency'                    => 'USD',
 		// Alt payment methods (docs/alt-payment-methods-spec.md §2, §6): the
 		// unpaid-seat release is OFF, and 24 hours once a studio turns it on.
 		'payments.alt_release_enabled'         => '0',

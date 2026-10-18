@@ -127,16 +127,43 @@ final class PromoRedemption {
 	 * redeemed_at is the moment it was held, so a per-year limit counts it
 	 * in the year it was used.
 	 *
+	 * A known buyer ($client_id > 0) is counted by client_id OR email
+	 * (1.248.0, rule 211): by email alone the limit restarted when a member
+	 * changed their address. Email still counts guest uses and rows recorded
+	 * without a client; MemberEmailChanged stamps the client onto the old
+	 * address's rows once.
+	 *
 	 * @param int    $promo_code_id
 	 * @param string $email
+	 * @param string $since_utc
+	 * @param int    $client_id The buyer's gg_clients.id, 0 when unknown.
 	 * @return int
 	 */
-	public static function count_by_code_and_email( int $promo_code_id, string $email, string $since_utc = '' ): int {
+	public static function count_by_code_and_email( int $promo_code_id, string $email, string $since_utc = '', int $client_id = 0 ): int {
 		global $wpdb;
 
 		$normalized = strtolower( trim( $email ) );
-		if ( '' === $normalized ) {
+		if ( '' === $normalized && $client_id <= 0 ) {
 			return 0;
+		}
+
+		if ( $client_id > 0 ) {
+			// An empty email never matches by email (rows default to '').
+			return (int) $wpdb->get_var(
+				$wpdb->prepare(
+					"SELECT COUNT(*) FROM %i
+					 WHERE promo_code_id = %d
+					   AND ( client_id = %d OR ( email <> '' AND email = %s ) )
+					   AND status <> %s
+					   AND redeemed_at >= %s",
+					DbTables::promo_redemptions(),
+					$promo_code_id,
+					$client_id,
+					$normalized,
+					self::STATUS_RELEASED,
+					DateTimeHelper::db_lower_bound( $since_utc )
+				)
+			);
 		}
 
 		// $since_utc ('Y-m-d H:i:s', UTC) limits the count to redemptions on or

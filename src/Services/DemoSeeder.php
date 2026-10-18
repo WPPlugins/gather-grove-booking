@@ -401,7 +401,7 @@ final class DemoSeeder {
 			$is_login = ( 0 === $i );
 			$name     = $is_login ? 'Demo Visitor' : ( $first[ $i ] . ' ' . $last[ ( $i * 5 ) % count( $last ) ] );
 			$login    = $is_login ? self::LOGIN_USER : 'ggdemo_client_' . $i;
-			$pass     = $is_login ? self::LOGIN_PASS : wp_generate_password( 20 );
+			$pass     = $is_login ? self::demo_login_password() : wp_generate_password( 20 );
 			$email    = $is_login ? self::LOGIN_USER . '@' . self::EMAIL_DOMAIN : sanitize_title( $name ) . '-' . $i . '@' . self::EMAIL_DOMAIN;
 			$join     = $now->sub( new \DateInterval( 'P' . wp_rand( 5, 150 ) . 'D' ) );
 
@@ -561,29 +561,82 @@ final class DemoSeeder {
 
 		Logger::info( 'Demo sample studio seeded', $counts );
 
-		return $counts + [ 'login_user' => self::LOGIN_USER, 'login_pass' => self::LOGIN_PASS ];
+		return $counts + [ 'login_user' => self::LOGIN_USER, 'login_pass' => self::$login_pass ];
 	}
 
 	/**
-	 * Creates a WP user, reusing one that already exists with the same login
-	 * (so a coexisting CLI seed or an orphaned prior run never makes user
-	 * creation fail silently). Returns the user id, or 0 on failure.
+	 * The demo client login's password: the public `demo` while Demo Mode is
+	 * on (the sandbox is meant to be shared), a random one otherwise — a
+	 * studio that seeds sample data on its live site must not be left with a
+	 * working demo/demo member login that can see the directory and message
+	 * real members (rule 210). The seed result and the AJAX message carry it.
+	 */
+	private static function demo_login_password(): string {
+		self::$login_pass = DemoMode::is_active() ? self::LOGIN_PASS : wp_generate_password( 16, false );
+		return self::$login_pass;
+	}
+
+	/** @var string The demo login's password from the last seed(). */
+	private static string $login_pass = self::LOGIN_PASS;
+
+	/**
+	 * Creates a WP user, or reuses one THIS seeder made before (a prior run or
+	 * a coexisting CLI seed). Returns the user id, or 0 when it cannot.
+	 *
+	 * Rule 210: an existing account with the same login is reused only when it
+	 * is ours — it carries DemoMode::SEED_USER_META, or (seeds before 1.247.1)
+	 * it holds only Gather Grove roles and its client row is a demo row on the
+	 * demo email domain. Anyone else's account is left exactly as it is and the
+	 * slot is skipped: before, a real user who happened to be called `demo` was
+	 * re-roled with set_role() (administrator included), their client row
+	 * flagged as demo, and "Purge demo data" then deleted them.
 	 */
 	private static function make_user( string $login, string $email, string $display, string $role, string $pass, string $registered = '' ): int {
-		$existing = username_exists( $login );
-		if ( $existing ) {
-			$user = new \WP_User( (int) $existing );
+		$existing = (int) username_exists( $login );
+		if ( $existing > 0 ) {
+			if ( ! self::is_seed_account( $existing ) ) {
+				Logger::warning( 'Demo seed: a login is taken by a real account — left alone, slot skipped', [ 'login' => $login, 'user_id' => $existing ] );
+				return 0;
+			}
+			$user = new \WP_User( $existing );
 			if ( ! in_array( $role, (array) $user->roles, true ) ) {
 				$user->set_role( $role );
 			}
-			return (int) $existing;
+			wp_set_password( $pass, $existing );
+			update_user_meta( $existing, DemoMode::SEED_USER_META, '1' );
+			return $existing;
 		}
 		$args = [ 'user_login' => $login, 'user_pass' => $pass, 'user_email' => $email, 'display_name' => $display, 'first_name' => strtok( $display, ' ' ), 'role' => $role ];
 		if ( '' !== $registered ) {
 			$args['user_registered'] = $registered;
 		}
 		$uid = wp_insert_user( $args );
-		return is_wp_error( $uid ) ? 0 : (int) $uid;
+		if ( is_wp_error( $uid ) ) {
+			return 0;
+		}
+		update_user_meta( (int) $uid, DemoMode::SEED_USER_META, '1' );
+		return (int) $uid;
+	}
+
+	/**
+	 * Was this account made by the demo seeder? See make_user().
+	 */
+	private static function is_seed_account( int $user_id ): bool {
+		global $wpdb;
+
+		if ( '' !== (string) get_user_meta( $user_id, DemoMode::SEED_USER_META, true ) ) {
+			return true;
+		}
+		$user = get_userdata( $user_id );
+		if ( ! $user instanceof \WP_User || ! PluginAccounts::is_plugin_managed( $user )
+			|| ! str_ends_with( strtolower( (string) $user->user_email ), '@' . self::EMAIL_DOMAIN ) ) {
+			return false;
+		}
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$demo_row = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i WHERE user_id = %d AND is_demo = 1', DbTables::clients(), $user_id ) );
+		// Instructor and desk seeds have no client row; their domain and
+		// plugin-only roles are the mark.
+		return $demo_row > 0 || ! in_array( 'gg_client', (array) $user->roles, true );
 	}
 
 	/**

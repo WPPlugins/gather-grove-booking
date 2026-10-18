@@ -266,8 +266,9 @@ final class ClientsController {
 			if ( $birthday && ! preg_match( '/^\d{4}-\d{2}-\d{2}$/', $birthday ) ) {
 				$birthday = '';
 			}
-			$data['birthday']    = $birthday ?: null;
-			$data['birth_month'] = BirthdayMonth::from_date( $birthday );
+			$data['birthday']      = $birthday ?: null;
+			$data['date_of_birth'] = $birthday ?: null; // Same fact; the household and billing rules read this one (rule 209).
+			$data['birth_month']   = BirthdayMonth::from_date( $birthday );
 		} elseif ( $request->has_param( 'birth_month' ) ) {
 			// Month only: the date column is left alone. The effective month
 			// reads birth_month first, so an older date cannot contradict it.

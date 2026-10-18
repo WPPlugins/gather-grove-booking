@@ -2311,6 +2311,8 @@ final class ClientService {
 		if ( '' !== $dob ) {
 			$data['date_of_birth'] = $dob;
 			$formats[]             = '%s';
+			$data['birthday']      = $dob; // Same fact — both columns always agree (rule 209).
+			$formats[]             = '%s';
 		}
 		if ( ! empty( $profile['phone'] ) ) {
 			$data['phone'] = substr( sanitize_text_field( (string) $profile['phone'] ), 0, 30 );
@@ -3362,6 +3364,12 @@ final class ClientService {
 
 				$data['date_of_birth'] = '' === $clean ? null : $clean;
 				$formats[]             = '%s';
+				// Same fact as `birthday` (My Account, admin profile, birthday
+				// emails) — both columns always agree (rule 209).
+				$data['birthday']      = $data['date_of_birth'];
+				$formats[]             = '%s';
+				$data['birth_month']   = BirthdayMonth::from_date( $clean );
+				$formats[]             = '%d';
 				continue;
 			}
 

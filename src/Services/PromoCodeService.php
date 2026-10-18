@@ -112,11 +112,13 @@ final class PromoCodeService {
 
 		$normalized_email = strtolower( trim( $email ) );
 
-		// Per-client usage limit — only enforceable when we have an email.
+		// Per-client usage limit — enforceable when we know the buyer's client
+		// or have an email. Counted by client_id OR email (rule 211), so a
+		// member who changed their address does not start over.
 		if ( isset( $promo->per_client_limit )
 			&& null !== $promo->per_client_limit
 			&& (int) $promo->per_client_limit > 0
-			&& '' !== $normalized_email
+			&& ( '' !== $normalized_email || $client_id > 0 )
 		) {
 			// 'year' (1.178.0) counts only this calendar year's redemptions,
 			// in the studio's timezone — a birthday code usable once a year.
@@ -124,7 +126,8 @@ final class PromoCodeService {
 			$prior    = PromoRedemption::count_by_code_and_email(
 				(int) $promo->id,
 				$normalized_email,
-				$per_year ? self::studio_year_start_utc() : ''
+				$per_year ? self::studio_year_start_utc() : '',
+				max( 0, $client_id )
 			);
 			if ( $prior >= (int) $promo->per_client_limit ) {
 				return [

@@ -223,6 +223,8 @@ final class ClientWriter {
 		if ( ! empty( $record->data['date_of_birth'] ) ) {
 			$data['date_of_birth'] = sanitize_text_field( (string) $record->data['date_of_birth'] );
 			$formats[]             = '%s';
+			$data['birthday']      = $data['date_of_birth']; // Both columns always agree (rule 209).
+			$formats[]             = '%s';
 		}
 
 		if ( ! empty( $record->data['emergency_contact']['name'] ) ) {

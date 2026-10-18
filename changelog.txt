@@ -2,6 +2,25 @@
 
 Gather Grove Booking: releases older than those listed in readme.txt.
 
+= 1.212.1 =
+* Fix: on the account page, a membership's payment line and its due day no longer run together.
+
+= 1.212.0 =
+* New: "Due on day" for memberships. Bill every member on the same day of the month, such as tuition due on the 1st, whenever they joined. Invoices are sent on that day and due the same day; autopay is charged on it. Members see the day at checkout and on their account page. Off by default.
+
+= 1.211.2 =
+* Maintenance: passes WordPress.org's Plugin Check with no errors again. Nothing changes in how the plugin works.
+
+= 1.211.1 =
+* Fixed: cancelling a booking could fail when the class already showed no seats taken. The seat is now returned safely and the count never goes below zero. The same fix covers approvals, waitlist releases and enrollment approvals.
+
+= 1.211.0 =
+* New: got a closure's dates wrong? Open it and press "Change dates". Classes that fall outside the new dates go back on the schedule, and everyone who was booked gets one email saying the class is back on, with a link to book again. Classes inside the new dates are cancelled the usual way. You see exactly what changes before anything happens. Refunds are never taken back, and course dates are restored automatically.
+* New: ending a closure can now bring its classes back too. Tick "Also bring back its cancelled sessions" and they return to the schedule with open spots, with the same "back on" email.
+* Changed: Sessions → Closures is now "Closures & Bulk Cancels", and its button is "Bulk cancel classes", because it cancels some rooms, classes or instructors as often as the whole studio. The snow-day shortcuts are unchanged.
+* Changed: a closure that doesn't cover the whole studio no longer tells clients the studio is closed. Its emails, reminders, account-page banner and notifications say the class is cancelled instead.
+* Changed: the closure preview shows the dates with the year and how far away they are ("starts in 11 days"), with a warning when they look unusual, and the confirm box repeats the dates.
+
 = 1.210.0 =
 * New: with Gather Grove Pulse, every Booking email can be managed from Pulse → Messages — switch automations on and off, edit and reset the wording, preview it and send yourself a test. Edits are saved in Booking, so they stay if Pulse is switched off, and each email keeps a short edit history. While Pulse manages an email, Booking's Email settings show it read-only with an "Edit in Pulse" link.
 * New: Booking's marketing emails (birthday greeting, first-class follow-up, win-back and the rest) are now sent as marketing: they carry an Unsubscribe link and the one-click unsubscribe header mail providers expect. Someone who unsubscribes — here or from a Pulse email — stops getting marketing from both, but still gets confirmations, reminders and receipts.

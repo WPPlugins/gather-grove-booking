@@ -36,8 +36,11 @@ use GatherGrove\Booking\Utilities\Logger;
  *   remaining live bookings — confirmed or pending approval, matching the
  *   capacity gate's own status list (multi-capacity guard).
  * - `gather_grove_session_edited` — PATCHes start_time/duration when the
- *   session's times changed (group sessions only; appointments have no move
- *   flow yet — cancel + rebook shows as delete + create).
+ *   session's times changed (group sessions).
+ * - `gather_grove_booking_rescheduled` — an appointment moved to another
+ *   session (AppointmentReschedule): the old session's meeting is deleted
+ *   once nobody is left on it, and the new session gets its own meeting
+ *   before the "rescheduled" email renders (rule 208).
  *
  * FIXED LINKS WIN: a facilitator's regular meeting room, a class's own link
  * or an admin's per-session link is never replaced by an automatic meeting
@@ -122,6 +125,9 @@ final class ZoomMeetingService {
 		add_action( 'gather_grove_booking_reinstated', [ $this, 'on_booking_reinstated' ], 10, 1 );
 		add_action( 'gather_grove_session_cancelled', [ $this, 'on_session_cancelled' ], 10, 1 );
 		add_action( 'gather_grove_session_edited', [ $this, 'on_session_edited' ], 10, 3 );
+		// Priority 5 — NotificationService sends the "rescheduled" email at 10
+		// and reads the new session's virtual_url.
+		add_action( 'gather_grove_booking_rescheduled', [ $this, 'on_booking_rescheduled' ], 5, 3 );
 		add_action( self::RETRY_HOOK, [ $this, 'retry_create' ], 10, 3 );
 	}
 
@@ -254,6 +260,56 @@ final class ZoomMeetingService {
 		}
 
 		$this->delete_meeting_and_clear( $session );
+	}
+
+	/**
+	 * An appointment moved to another session (rule 208). Before 1.247.1
+	 * nothing listened: the old meeting stayed in the host's Zoom account at
+	 * the old time, and the moved appointment kept only the location's
+	 * default link (or none).
+	 *
+	 * The old session's meeting is deleted when no live booking is left on
+	 * it (the moved booking already points at the new session); the new
+	 * session gets a meeting through the normal create path — every guard
+	 * applies, and a reused session that already has one keeps it. A booking
+	 * still pending approval gets its meeting when it is approved and paid,
+	 * as on the first booking.
+	 *
+	 * @param int $booking_id     gg_bookings.id.
+	 * @param int $old_session_id gg_sessions.id it moved from.
+	 * @param int $new_session_id gg_sessions.id it moved to.
+	 */
+	public function on_booking_rescheduled( $booking_id, $old_session_id, $new_session_id ): void {
+		global $wpdb;
+
+		$booking_id = (int) $booking_id;
+		$old        = $this->get_session( (int) $old_session_id );
+
+		if ( null !== $old && '' !== $this->meeting_id_of( $old ) ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$remaining = (int) $wpdb->get_var( $wpdb->prepare(
+				"SELECT COUNT(*) FROM %i
+				 WHERE session_id = %d
+				   AND status IN ( 'confirmed', 'pending_approval' )",
+				DbTables::bookings(),
+				(int) $old_session_id
+			) );
+
+			if ( 0 === $remaining ) {
+				$this->delete_meeting_and_clear( $old );
+			}
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$status = (string) $wpdb->get_var( $wpdb->prepare(
+			'SELECT status FROM %i WHERE id = %d',
+			DbTables::bookings(),
+			$booking_id
+		) );
+
+		if ( 'confirmed' === $status ) {
+			$this->maybe_create_meeting( (int) $new_session_id, $booking_id, 1 );
+		}
 	}
 
 	/**
