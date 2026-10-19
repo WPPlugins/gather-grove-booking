@@ -6,7 +6,7 @@ msgstr ""
 "Project-Id-Version: Gather Grove Booking 1.256.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/gather-grove-"
 "booking\n"
-"POT-Creation-Date: 2026-10-19T16:38:35+00:00\n"
+"POT-Creation-Date: 2026-10-19T19:53:17+00:00\n"
 "PO-Revision-Date: 2026-10-18 12:00+0000\n"
 "Last-Translator: Gather Grove\n"
 "Language-Team: Italian\n"
@@ -5049,7 +5049,7 @@ msgstr "Pagata"
 #: src/Render/AppointmentBookingRenderer.php:1463
 #: src/Render/BookingFormRenderer.php:2414
 #: src/Render/ServicesShowcaseRenderer.php:150
-#: src/Utilities/BookingAmountDisplay.php:353 src/Utilities/ClassPrice.php:206
+#: src/Utilities/BookingAmountDisplay.php:353 src/Utilities/ClassPrice.php:221
 msgid "Free"
 msgstr "Gratis"
 
@@ -35625,20 +35625,26 @@ msgstr "Automatico (volantino se impostato, altrimenti immagine in evidenza)"
 msgid "Members only"
 msgstr "Solo iscritti"
 
+#. translators: %s: formatted single-session price
+#: src/Utilities/ClassPrice.php:205
+#, php-format
+msgid "%s drop-in"
+msgstr ""
+
 #. translators: 1: formatted full-course price  2: formatted single-session price
-#: src/Utilities/ClassPrice.php:197
+#: src/Utilities/ClassPrice.php:212
 #, php-format
 msgid "%1$s series · %2$s drop-in"
 msgstr "Corso completo %1$s · Lezione singola %2$s"
 
 #. translators: %s: minimum amount with currency, e.g. "$0.50"
-#: src/Utilities/ClassPrice.php:251
+#: src/Utilities/ClassPrice.php:266
 #, php-format
 msgid "Minimum amount is %s. Please increase the amount."
 msgstr "L'importo minimo è %s. Aumenta l'importo."
 
 #. translators: %s: maximum amount with currency, e.g. "$100.00"
-#: src/Utilities/ClassPrice.php:262
+#: src/Utilities/ClassPrice.php:277
 #, php-format
 msgid "Maximum amount is %s. Please reduce the amount."
 msgstr "L'importo massimo è %s. Riduci l'importo."

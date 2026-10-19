@@ -192,6 +192,21 @@ final class ClassPrice {
 		if ( self::allows_dropin_alongside( $class_id ) ) {
 			$dropin = (float) get_post_meta( $class_id, 'gg_class_price_dropin', true );
 			if ( $dropin > 0 ) {
+				// Series closed, drop-ins open (rule 230): the series price is
+				// no longer for sale, so advertising it would quote a price
+				
+				
+				// strips the call with it.
+				$series_closed = false;
+				
+				if ( $series_closed ) {
+					return sprintf(
+						/* translators: %s: formatted single-session price */
+						__( '%s drop-in', 'gather-grove-booking' ),
+						CurrencyHelper::format( $dropin, $currency )
+					);
+				}
+
 				return sprintf(
 					/* translators: 1: formatted full-course price  2: formatted single-session price */
 					__( '%1$s series · %2$s drop-in', 'gather-grove-booking' ),

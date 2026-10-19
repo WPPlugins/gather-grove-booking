@@ -4,7 +4,7 @@ Tags: class booking, yoga, studio, appointments, shortcode
 Requires at least: 6.9
 Tested up to: 7.1
 Requires PHP: 8.2
-Stable tag: 1.256.1
+Stable tag: 1.257.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -149,6 +149,11 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 6. Settings — currency, timezone, formats and page URLs, plus the Booking, Notifications, Brand, Email, Payments and Integrations tabs.
 
 == Changelog ==
+
+= 1.257.1 =
+* Fixed: a site running Booking alongside other Gather Grove plugins could stop with a "critical error" on every page when Booking carried the newest shared core. Includes Gather Grove core 0.89.0, which prevents it.
+
+= 1.257.0 =
 
 = 1.256.1 =
 * Fixed: the free version is packaged without the membership-invoice code it doesn't use. No change to how Booking works.

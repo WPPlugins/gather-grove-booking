@@ -2,14 +2,14 @@
 # This file is distributed under the GPL-2.0-or-later.
 msgid ""
 msgstr ""
-"Project-Id-Version: Gather Grove Booking 1.256.1\n"
+"Project-Id-Version: Gather Grove Booking 1.257.1\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/gather-grove-booking\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"POT-Creation-Date: 2026-10-19T16:38:35+00:00\n"
+"POT-Creation-Date: 2026-10-19T19:53:17+00:00\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "X-Generator: WP-CLI 2.12.0\n"
 "X-Domain: gather-grove-booking\n"
@@ -4440,7 +4440,7 @@ msgstr ""
 #: src/Render/BookingFormRenderer.php:2414
 #: src/Render/ServicesShowcaseRenderer.php:150
 #: src/Utilities/BookingAmountDisplay.php:353
-#: src/Utilities/ClassPrice.php:206
+#: src/Utilities/ClassPrice.php:221
 msgid "Free"
 msgstr ""
 
@@ -30929,20 +30929,26 @@ msgstr ""
 msgid "Members only"
 msgstr ""
 
+#. translators: %s: formatted single-session price
+#: src/Utilities/ClassPrice.php:205
+#, php-format
+msgid "%s drop-in"
+msgstr ""
+
 #. translators: 1: formatted full-course price  2: formatted single-session price
-#: src/Utilities/ClassPrice.php:197
+#: src/Utilities/ClassPrice.php:212
 #, php-format
 msgid "%1$s series · %2$s drop-in"
 msgstr ""
 
 #. translators: %s: minimum amount with currency, e.g. "$0.50"
-#: src/Utilities/ClassPrice.php:251
+#: src/Utilities/ClassPrice.php:266
 #, php-format
 msgid "Minimum amount is %s. Please increase the amount."
 msgstr ""
 
 #. translators: %s: maximum amount with currency, e.g. "$100.00"
-#: src/Utilities/ClassPrice.php:262
+#: src/Utilities/ClassPrice.php:277
 #, php-format
 msgid "Maximum amount is %s. Please reduce the amount."
 msgstr ""

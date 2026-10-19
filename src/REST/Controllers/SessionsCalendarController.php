@@ -377,7 +377,10 @@ final class SessionsCalendarController {
 					// Course / Enrollment mode (feedback #4). Always non-course in
 					// the free build (no enrollment classes), so the popover's
 					// Course badge + Enroll CTA never surface there.
-					'is_course'        => 'enrollment' === (string) ( $row->class_mode ?? '' ),
+					// A closed series that still sells drop-ins (rule 230) reads
+					// as a plain session, so the popover offers Book Now.
+					'is_course'        => 'enrollment' === (string) ( $row->class_mode ?? '' )
+						&& ! self::course_dropin_only( (int) $row->class_id ),
 					'course_sessions'  => (int) ( $row->course_total_sessions ?? 0 ),
 					// Whether NEW self-enrollments are still open (registration
 					// window + class status). Lets the popover show "Enrollment
@@ -421,5 +424,15 @@ final class SessionsCalendarController {
 		$open = false;
 		
 		return $open;
+	}
+
+	/**
+	 * Whether a course's series has closed but its sessions still sell as
+	 * drop-ins (rule 230). False where the enrollment service is absent.
+	 */
+	private static function course_dropin_only( int $class_id ): bool {
+		$dropin_only = false;
+		
+		return $dropin_only;
 	}
 }
