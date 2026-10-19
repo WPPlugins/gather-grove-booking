@@ -312,6 +312,16 @@ if ( function_exists( 'add_action' ) ) {
 	\GatherGrove\Core\Identity\MemberDeletion::register_hooks();
 
 	/*
+	 * Consent changed + the suppression list (0.84.0, member lifecycle spec
+	 * §3.5, phase A2). Consent's writes fire `gather_grove/consent/changed`
+	 * themselves; this wires the list: its table (made on init, so on an
+	 * update too), a provider's bounce / complaint / unsubscribe reports, the
+	 * refusal kept as a hash when a member is deleted, and the net that stops
+	 * a marketing wp_mail() to a suppressed address. Winning copy only.
+	 */
+	\GatherGrove\Core\Consent\Consent::register_hooks();
+
+	/*
 	 * Interactive widgets (0.72.0, courses-interactive spec Part 1): the
 	 * registry plugins fill on `gather_grove/interactive/register`, the
 	 * `[gather_grove_interactive]` shortcode, the per-member progress route

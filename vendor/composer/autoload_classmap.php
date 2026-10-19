@@ -453,6 +453,7 @@ return array(
     'GatherGrove\\Booking\\Services\\ClosureNotifier' => $baseDir . '/src/Services/ClosureNotifier.php',
     'GatherGrove\\Booking\\Services\\ClosureService' => $baseDir . '/src/Services/ClosureService.php',
     'GatherGrove\\Booking\\Services\\ClosureWindow' => $baseDir . '/src/Services/ClosureWindow.php',
+    'GatherGrove\\Booking\\Services\\ConsentMirror' => $baseDir . '/src/Services/ConsentMirror.php',
     'GatherGrove\\Booking\\Services\\DashboardStatsService' => $baseDir . '/src/Services/DashboardStatsService.php',
     'GatherGrove\\Booking\\Services\\DemoDataService' => $baseDir . '/src/Services/DemoDataService.php',
     'GatherGrove\\Booking\\Services\\DemoMode' => $baseDir . '/src/Services/DemoMode.php',

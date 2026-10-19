@@ -480,6 +480,7 @@ class ComposerStaticInitd9bf211f75ff5f9551424b5f78bae3db
         'GatherGrove\\Booking\\Services\\ClosureNotifier' => __DIR__ . '/../..' . '/src/Services/ClosureNotifier.php',
         'GatherGrove\\Booking\\Services\\ClosureService' => __DIR__ . '/../..' . '/src/Services/ClosureService.php',
         'GatherGrove\\Booking\\Services\\ClosureWindow' => __DIR__ . '/../..' . '/src/Services/ClosureWindow.php',
+        'GatherGrove\\Booking\\Services\\ConsentMirror' => __DIR__ . '/../..' . '/src/Services/ConsentMirror.php',
         'GatherGrove\\Booking\\Services\\DashboardStatsService' => __DIR__ . '/../..' . '/src/Services/DashboardStatsService.php',
         'GatherGrove\\Booking\\Services\\DemoDataService' => __DIR__ . '/../..' . '/src/Services/DemoDataService.php',
         'GatherGrove\\Booking\\Services\\DemoMode' => __DIR__ . '/../..' . '/src/Services/DemoMode.php',

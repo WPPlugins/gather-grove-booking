@@ -6,7 +6,7 @@ msgstr ""
 "Project-Id-Version: Gather Grove Booking 1.253.1\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/gather-grove-"
 "booking\n"
-"POT-Creation-Date: 2026-10-18T20:24:52+00:00\n"
+"POT-Creation-Date: 2026-10-18T22:13:08+00:00\n"
 "PO-Revision-Date: 2026-10-18 12:00+0000\n"
 "Last-Translator: Gather Grove\n"
 "Language-Team: Italian\n"
@@ -5347,7 +5347,7 @@ msgid "The seats could not be added. Please try again."
 msgstr "Non è stato possibile aggiungere i posti. Riprova."
 
 #: src/Admin/Pages/BookingsPage.php:2105 src/Render/BookingFormRenderer.php:779
-#: src/Services/AddSeats.php:326 src/Services/ClientService.php:2378
+#: src/Services/AddSeats.php:326 src/Services/ClientService.php:2381
 msgid "Each guest needs a name."
 msgstr "Ogni ospite deve avere un nome."
 
@@ -5492,7 +5492,7 @@ msgid "Verification email re-sent."
 msgstr "Email di verifica inviata di nuovo."
 
 #: src/Admin/Pages/ClientsPage.php:283 src/Admin/Pages/ClientsPage.php:4186
-#: src/Services/ClientService.php:3915
+#: src/Services/ClientService.php:3918
 msgid "Family & Household Accounts is not enabled on this site."
 msgstr "Account familiari e nucleo familiare non è attivo su questo sito."
 
@@ -14501,7 +14501,7 @@ msgid "Prevented"
 msgstr "Evitata"
 
 #: src/Admin/Settings/PaymentSettings.php:416
-#: src/Automations/Senders/AutomationSender.php:417
+#: src/Automations/Senders/AutomationSender.php:418
 #: src/Services/AccountNotice.php:358 src/Services/AccountNotice.php:569
 #: templates/dispute-opened.php:33 templates/invoice.php:87
 #: templates/purchase-receipt.php:80
@@ -15778,50 +15778,58 @@ msgid "Turned off marketing email"
 msgstr "Email di marketing disattivate"
 
 #: src/Automations/Senders/AutomationSender.php:92
+msgid ""
+"This address can’t get marketing email (unsubscribed, reported as spam or "
+"bounced)"
+msgstr ""
+"Questo indirizzo non può ricevere email di marketing (iscrizione annullata, "
+"segnalato come spam o rimbalzato)"
+
+#: src/Automations/Senders/AutomationSender.php:93
 msgid "Turned this email off"
 msgstr "Questa email è stata disattivata"
 
-#: src/Automations/Senders/AutomationSender.php:93
+#: src/Automations/Senders/AutomationSender.php:94
 msgid "Sent by Pulse instead"
 msgstr "Inviata da Pulse"
 
-#: src/Automations/Senders/AutomationSender.php:94
+#: src/Automations/Senders/AutomationSender.php:95
 msgid "Switched off"
 msgstr "Disattivata"
 
-#: src/Automations/Senders/AutomationSender.php:95
+#: src/Automations/Senders/AutomationSender.php:96
 msgid "Held back by the email frequency limit"
 msgstr "Trattenuta dal limite di frequenza delle email"
 
-#: src/Automations/Senders/AutomationSender.php:96
+#: src/Automations/Senders/AutomationSender.php:97
 msgid "Marketing was paused too long"
 msgstr "Il marketing è rimasto in pausa troppo a lungo"
 
-#: src/Automations/Senders/AutomationSender.php:97
+#: src/Automations/Senders/AutomationSender.php:98
 msgid "Stopped by a staff action"
 msgstr "Interrotta da un'azione dello staff"
 
-#: src/Automations/Senders/AutomationSender.php:98
+#: src/Automations/Senders/AutomationSender.php:99
 msgid "Not available on this plan"
 msgstr "Non disponibile con questo piano"
 
-#: src/Automations/Senders/AutomationSender.php:99
+#: src/Automations/Senders/AutomationSender.php:100
 msgid "Already paid ahead"
 msgstr "Già pagato in anticipo"
 
-#: src/Automations/Senders/AutomationSender.php:100
+#: src/Automations/Senders/AutomationSender.php:101
 msgid "A bank payment is already on its way"
 msgstr "Un pagamento bancario è già in arrivo"
 
-#: src/Automations/Senders/AutomationSender.php:101
+#: src/Automations/Senders/AutomationSender.php:102
 msgid "Nothing left to pay"
 msgstr "Niente da pagare"
 
-#: src/Automations/Senders/AutomationSender.php:102
+#: src/Automations/Senders/AutomationSender.php:103
 msgid "Billed to the member's own account, not this payer's"
 msgstr "Addebitato sull'account dell'iscritto, non su quello di questo pagante"
 
-#: src/Automations/Senders/AutomationSender.php:103
+#: src/Automations/Senders/AutomationSender.php:104
 msgid "The \"payment due soon\" email covers this one"
 msgstr "L'email \"pagamento in scadenza\" copre già questo caso"
 
@@ -22810,7 +22818,7 @@ msgstr "Data di nascita (AAAA-MM-GG). Lascia vuoto per cancellarla:"
 msgid "Please use the format YYYY-MM-DD, for example 2018-04-09."
 msgstr "Usa il formato AAAA-MM-GG, ad esempio 2018-04-09."
 
-#: src/Frontend/Assets.php:569 src/Services/ClientService.php:2699
+#: src/Frontend/Assets.php:569 src/Services/ClientService.php:2702
 msgid "this person"
 msgstr "questa persona"
 
@@ -32361,51 +32369,51 @@ msgstr "Lo studio non invia questi messaggi in questo modo."
 msgid "Always emailed"
 msgstr "Sempre via email"
 
-#: src/Services/ClientService.php:343
+#: src/Services/ClientService.php:346
 msgid ""
 "An account already exists for that email address. Please log in to continue."
 msgstr ""
 "Esiste già un account con questo indirizzo email. Accedi per continuare."
 
-#: src/Services/ClientService.php:470
+#: src/Services/ClientService.php:473
 msgid ""
 "An account already exists for that email address. Please log in instead."
 msgstr "Esiste già un account con questo indirizzo email. Accedi invece."
 
-#: src/Services/ClientService.php:539
+#: src/Services/ClientService.php:542
 msgid "An account already exists for that email address."
 msgstr "Esiste già un account con questo indirizzo email."
 
-#: src/Services/ClientService.php:2259
+#: src/Services/ClientService.php:2262
 msgid "A household member needs a name and a valid payer."
 msgstr "Un membro del nucleo familiare deve avere un nome e un pagante valido."
 
-#: src/Services/ClientService.php:2268 src/Services/ClientService.php:2486
-#: src/Services/ClientService.php:3487
+#: src/Services/ClientService.php:2271 src/Services/ClientService.php:2489
+#: src/Services/ClientService.php:3490
 msgid "The household payer could not be found."
 msgstr "Impossibile trovare il pagante del nucleo familiare."
 
-#: src/Services/ClientService.php:2276
+#: src/Services/ClientService.php:2279
 msgid "A household member cannot manage their own members."
 msgstr "Un membro del nucleo familiare non può gestire i propri membri."
 
-#: src/Services/ClientService.php:2332
+#: src/Services/ClientService.php:2335
 msgid "The household member could not be created. Please try again."
 msgstr "Impossibile creare il membro del nucleo familiare. Riprova."
 
-#: src/Services/ClientService.php:2431
+#: src/Services/ClientService.php:2434
 msgid "The guest could not be added. Please try again."
 msgstr "Impossibile aggiungere l'ospite. Riprova."
 
-#: src/Services/ClientService.php:2477
+#: src/Services/ClientService.php:2480
 msgid "A valid payer and the member’s email are required."
 msgstr "Sono richiesti un pagante valido e l'email del membro."
 
-#: src/Services/ClientService.php:2493
+#: src/Services/ClientService.php:2496
 msgid "A household member cannot manage other members."
 msgstr "Un membro del nucleo familiare non può gestire altri membri."
 
-#: src/Services/ClientService.php:2503
+#: src/Services/ClientService.php:2506
 msgid ""
 "No account exists for that email yet. Send them an invitation instead — they "
 "can create an account and join your household from the link in the email."
@@ -32413,31 +32421,31 @@ msgstr ""
 "Non esiste ancora un account con questa email. Invia invece un invito: potrà "
 "creare un account e unirsi al tuo nucleo familiare dal link nell'email."
 
-#: src/Services/ClientService.php:2512
+#: src/Services/ClientService.php:2515
 msgid "That account could not be linked. Please try again."
 msgstr "Impossibile collegare quell'account. Riprova."
 
-#: src/Services/ClientService.php:2540
+#: src/Services/ClientService.php:2543
 msgid "You cannot add yourself as a household member."
 msgstr "Non puoi aggiungere te stesso come membro del nucleo familiare."
 
-#: src/Services/ClientService.php:2557 src/Services/ClientService.php:3532
+#: src/Services/ClientService.php:2560 src/Services/ClientService.php:3535
 msgid "That person already belongs to another household."
 msgstr "Questa persona fa già parte di un altro nucleo familiare."
 
-#: src/Services/ClientService.php:2571
+#: src/Services/ClientService.php:2574
 msgid ""
 "That person manages their own household and cannot be linked as a member."
 msgstr ""
 "Questa persona gestisce un proprio nucleo familiare e non può essere "
 "collegata come membro."
 
-#: src/Services/ClientService.php:2610
+#: src/Services/ClientService.php:2613
 msgid "Linking the member failed. Please try again."
 msgstr "Collegamento del membro non riuscito. Riprova."
 
 #. translators: 1: household member's name, 2: the studio with its determiner (e.g. "the studio")
-#: src/Services/ClientService.php:2703
+#: src/Services/ClientService.php:2706
 #, php-format
 msgid ""
 "Add %1$s's birthday so you can book and pay for them. Ask %2$s to add it: "
@@ -32447,18 +32455,18 @@ msgstr ""
 "conto. Chiedi a %2$s di aggiungerla: %1$s ha un proprio accesso, quindi solo "
 "%2$s può modificarne i dati."
 
-#: src/Services/ClientService.php:2771 src/Services/ClientService.php:2841
-#: src/Services/ClientService.php:2860 src/Services/ClientService.php:2978
-#: src/Services/ClientService.php:3123 src/Services/ClientService.php:3189
-#: src/Services/ClientService.php:3303
+#: src/Services/ClientService.php:2774 src/Services/ClientService.php:2844
+#: src/Services/ClientService.php:2863 src/Services/ClientService.php:2981
+#: src/Services/ClientService.php:3126 src/Services/ClientService.php:3192
+#: src/Services/ClientService.php:3306
 msgid "That person is not a member of this household."
 msgstr "Questa persona non fa parte di questo nucleo familiare."
 
-#: src/Services/ClientService.php:2799
+#: src/Services/ClientService.php:2802
 msgid "Removing the member failed. Please try again."
 msgstr "Rimozione del membro non riuscita. Riprova."
 
-#: src/Services/ClientService.php:2868
+#: src/Services/ClientService.php:2871
 msgid ""
 "Only a household member with their own login can manage others. Invite them "
 "to create an account first."
@@ -32466,7 +32474,7 @@ msgstr ""
 "Solo un membro del nucleo familiare con un proprio accesso può gestire gli "
 "altri. Invitalo prima a creare un account."
 
-#: src/Services/ClientService.php:2883
+#: src/Services/ClientService.php:2886
 msgid ""
 "This person is set up as someone the household books for. Turn that off "
 "first if they should manage others instead."
@@ -32474,24 +32482,24 @@ msgstr ""
 "Questa persona è impostata come qualcuno per cui il nucleo familiare "
 "prenota. Disattiva prima questa opzione se deve invece gestire gli altri."
 
-#: src/Services/ClientService.php:2898 src/Services/ClientService.php:3037
-#: src/Services/ClientService.php:3138
+#: src/Services/ClientService.php:2901 src/Services/ClientService.php:3040
+#: src/Services/ClientService.php:3141
 msgid "That change could not be saved. Please try again."
 msgstr "Impossibile salvare la modifica. Riprova."
 
 #. translators: %s: the studio with its determiner (e.g. "the studio"), or its name alone when the studio is a name (e.g. "Alana")
-#: src/Services/ClientService.php:2989
+#: src/Services/ClientService.php:2992
 #, php-format
 msgid "Only this person or %s can change who books for them."
 msgstr "Solo questa persona o %s può cambiare chi prenota per suo conto."
 
-#: src/Services/ClientService.php:3005
+#: src/Services/ClientService.php:3008
 msgid "You need to be part of a household before someone can book for you."
 msgstr ""
 "Devi far parte di un nucleo familiare prima che qualcuno possa prenotare per "
 "te."
 
-#: src/Services/ClientService.php:3013
+#: src/Services/ClientService.php:3016
 msgid ""
 "This person has no login of their own, so the household already books for "
 "them."
@@ -32499,7 +32507,7 @@ msgstr ""
 "Questa persona non ha un proprio accesso, quindi il nucleo familiare prenota "
 "già per lei."
 
-#: src/Services/ClientService.php:3022
+#: src/Services/ClientService.php:3025
 msgid ""
 "This person manages others in the household. Remove that first if the "
 "household should book for them instead."
@@ -32507,74 +32515,74 @@ msgstr ""
 "Questa persona gestisce altri membri del nucleo familiare. Rimuovi prima "
 "questa opzione se il nucleo familiare deve invece prenotare per lei."
 
-#: src/Services/ClientService.php:3181 src/Services/ClientService.php:3335
+#: src/Services/ClientService.php:3184 src/Services/ClientService.php:3338
 msgid "A name is required."
 msgstr "Il nome è obbligatorio."
 
-#: src/Services/ClientService.php:3199
+#: src/Services/ClientService.php:3202
 msgid "This member has their own account and manages their own name."
 msgstr "Questo membro ha un proprio account e gestisce da sé il proprio nome."
 
-#: src/Services/ClientService.php:3216
+#: src/Services/ClientService.php:3219
 msgid "Renaming the member failed. Please try again."
 msgstr "Ridenominazione del membro non riuscita. Riprova."
 
-#: src/Services/ClientService.php:3313
+#: src/Services/ClientService.php:3316
 msgid "This member has their own account and manages their own details."
 msgstr "Questo membro ha un proprio account e gestisce da sé i propri dati."
 
-#: src/Services/ClientService.php:3353
+#: src/Services/ClientService.php:3356
 msgid "Please enter the date of birth as YYYY-MM-DD."
 msgstr "Inserisci la data di nascita nel formato AAAA-MM-GG."
 
-#: src/Services/ClientService.php:3362
+#: src/Services/ClientService.php:3365
 msgid "That date is in the future — please check it."
 msgstr "Quella data è nel futuro — controllala."
 
-#: src/Services/ClientService.php:3387
+#: src/Services/ClientService.php:3390
 msgid "No details were supplied to change."
 msgstr "Non è stato fornito alcun dato da modificare."
 
-#: src/Services/ClientService.php:3405
+#: src/Services/ClientService.php:3408
 msgid "Saving those details failed. Please try again."
 msgstr "Salvataggio dei dati non riuscito. Riprova."
 
-#: src/Services/ClientService.php:3478
+#: src/Services/ClientService.php:3481
 msgid "A valid payer and the adult’s email are required."
 msgstr "Sono richiesti un pagante valido e l'email dell'adulto."
 
-#: src/Services/ClientService.php:3495
+#: src/Services/ClientService.php:3498
 msgid "A household member cannot invite other members."
 msgstr "Un membro del nucleo familiare non può invitare altri membri."
 
-#: src/Services/ClientService.php:3503 src/Services/ClientService.php:3517
+#: src/Services/ClientService.php:3506 src/Services/ClientService.php:3520
 msgid "You cannot invite yourself to your own household."
 msgstr "Non puoi invitare te stesso nel tuo nucleo familiare."
 
-#: src/Services/ClientService.php:3525
+#: src/Services/ClientService.php:3528
 msgid "That person is already a member of your household."
 msgstr "Questa persona fa già parte del tuo nucleo familiare."
 
-#: src/Services/ClientService.php:3544
+#: src/Services/ClientService.php:3547
 msgid ""
 "That person manages their own household and cannot be invited as a member."
 msgstr ""
 "Questa persona gestisce un proprio nucleo familiare e non può essere "
 "invitata come membro."
 
-#: src/Services/ClientService.php:3584
+#: src/Services/ClientService.php:3587
 msgid "The invitation could not be created. Please try again."
 msgstr "Impossibile creare l'invito. Riprova."
 
-#: src/Services/ClientService.php:3763 src/Services/ClientService.php:3794
+#: src/Services/ClientService.php:3766 src/Services/ClientService.php:3797
 msgid "That invitation could not be found."
 msgstr "Impossibile trovare l'invito."
 
-#: src/Services/ClientService.php:3770
+#: src/Services/ClientService.php:3773
 msgid "That invitation can no longer be cancelled."
 msgstr "Quell'invito non può più essere annullato."
 
-#: src/Services/ClientService.php:3801
+#: src/Services/ClientService.php:3804
 msgid "That invitation is no longer active. Send a new one instead."
 msgstr "Quell'invito non è più attivo. Inviane uno nuovo."
 
@@ -33647,12 +33655,12 @@ msgstr ""
 "Ha %s di credito presso lo studio. Resta nella sua scheda cliente, ma "
 "nessuno potrà accedere per usarlo."
 
-#: src/Services/MemberDeletionGuard.php:313
+#: src/Services/MemberDeletionGuard.php:316
 msgid "A membership"
 msgstr "Un abbonamento"
 
 #. translators: 1: membership title, 2: household member's name
-#: src/Services/MemberDeletionGuard.php:320
+#: src/Services/MemberDeletionGuard.php:323
 #, php-format
 msgid "%1$s (%2$s)"
 msgstr "%1$s (%2$s)"

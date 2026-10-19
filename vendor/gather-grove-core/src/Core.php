@@ -1199,8 +1199,32 @@ final class Core {
 	 *         `gg-reports` and `gg-interactive-block` declare `wp-i18n` and get
 	 *         `wp_set_script_translations()`. bin/vendor-core.sh now copies
 	 *         `languages/`. Additive; English sites see no change.
+	 * 0.84.0: consent changed + the suppression list — phase A2 of the member
+	 *         lifecycle spec (§3.5). `Consent` fires
+	 *         `gather_grove/consent/changed( $user_id, $channel, $purpose,
+	 *         $status, $source, $context )` once, after the write, only when
+	 *         the effective status moved (granted | withdrawn | opted_out;
+	 *         context: from, to, email, address, source_kind, actor_id,
+	 *         changed_at). NEW `Consent\Suppressions` (+ `SuppressionStore`,
+	 *         `DbSuppressionStore`, `MemorySuppressionStore`): a network-wide
+	 *         `gg_core_suppressions` table of sha256(normalized address) ×
+	 *         channel × reason (unsubscribed | complained | bounced), made on
+	 *         `init` (so on an update) and back-filled once from existing
+	 *         email opt-outs. Every marketing withdrawal / stop lands on it;
+	 *         the account holder's own grant lifts it (never a bounce;
+	 *         `grant( …, $person_said_yes = false )` for an import);
+	 *         `may_send()` checks it for email marketing, so an opt-out
+	 *         outlives a deleted or erased account (spec §9 Q7). NEW
+	 *         `Consent::opt_out_address()`, `is_suppressed()`,
+	 *         `may_send_to_address()`, `email_of()`. Listeners: a provider's
+	 *         permanent bounce, spam complaint or recipient unsubscribe
+	 *         (`gather_grove/mail/event`); `gather_grove/member/deleting`
+	 *         keeps a refusal as a hash; `pre_wp_mail` (5) refuses a
+	 *         marketing wp_mail() whose every recipient is suppressed
+	 *         (`gather_grove/consent/suppressed_send`). Never gates
+	 *         transactional mail. Additive.
 	 */
-	public const VERSION = '0.83.0';
+	public const VERSION = '0.84.0';
 
 	/**
 	 * Whether boot() has already announced readiness.

@@ -4,7 +4,7 @@ Tags: class booking, yoga, studio, appointments, shortcode
 Requires at least: 6.9
 Tested up to: 7.1
 Requires PHP: 8.2
-Stable tag: 1.253.1
+Stable tag: 1.254.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -149,6 +149,13 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 6. Settings — currency, timezone, formats and page URLs, plus the Booking, Notifications, Brand, Email, Payments and Integrations tabs.
 
 == Changelog ==
+
+= 1.254.0 =
+* Fixed: when someone unsubscribes from a Pulse email, marks one as spam, or turns marketing email back on, their client record in Booking now shows the same choice straight away, and your email-list exports follow it.
+* Fixed: someone who unsubscribed keeps being left out of marketing email after their account is deleted — including if they sign up again later with the same email address. Confirmations, reminders and receipts still go.
+* Fixed: a guest who unsubscribes from one of your emails is left out of marketing from every Gather Grove plugin, not only Booking. If they later create an account, it starts unsubscribed.
+* Fixed: an email address that permanently bounced, or that marked your email as spam, no longer gets Booking's marketing emails (birthday greeting, win-back and the rest).
+* Changed: an automation skipped for these reasons says so in the message log: "This address can't get marketing email (unsubscribed, reported as spam or bounced)".
 
 = 1.253.1 =
 * Fixed: on classic themes such as Twenty Twenty-One, Front Desk buttons, payment choices and the client card, and the booking buttons, account tabs and gift card amounts, keep their own colours instead of the theme's dark button style.
@@ -337,18 +344,6 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 = 1.227.0 =
 * New: card on file and invoice are payment options when adding seats (booking form, My Account and admin); invoiced seats are held as unpaid until paid, and any promo code is held until then.
 * Changed: instructors get one email per add listing everyone added, instead of one email per seat.
-
-= 1.226.1 =
-* Maintenance release: brings the free plugin up to date with the latest booking improvements, including adding seats to an existing booking.
-
-= 1.226.0 =
-* New: added seats now get member, pay-what-you-want pricing and can use session credits; they trigger Zoom, automations, Communities rosters and instructor emails like any booking.
-* New: staff can add seats from the admin booking screen (packs, credit, session credits, comp, or paid offline).
-* New: a card payment for added seats whose bank check never finished is sorted out automatically (seats added or refunded) and the buyer is emailed.
-* Fix: when the studio cancels a class, everyone in the booking who has an email is told, and the booker's email lists every seat and its refund.
-* Fix: Promote This revenue now includes money from added seats.
-
-= 1.225.0 =
 
 Older releases are listed in changelog.txt, included with the plugin and viewable at https://plugins.svn.wordpress.org/gather-grove-booking/trunk/changelog.txt
 

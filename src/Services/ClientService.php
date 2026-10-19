@@ -169,6 +169,9 @@ final class ClientService {
 				'email'       => $user->user_email,
 			] );
 
+			// The guest's "no" to marketing becomes the account's (rule 225).
+			ConsentMirror::carry_guest_refusal( (int) $orphan_id, $user_id );
+
 			return (int) $orphan_id;
 		}
 

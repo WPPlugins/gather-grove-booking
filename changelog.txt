@@ -2,6 +2,18 @@
 
 Gather Grove Booking: releases older than those listed in readme.txt.
 
+= 1.226.1 =
+* Maintenance release: brings the free plugin up to date with the latest booking improvements, including adding seats to an existing booking.
+
+= 1.226.0 =
+* New: added seats now get member, pay-what-you-want pricing and can use session credits; they trigger Zoom, automations, Communities rosters and instructor emails like any booking.
+* New: staff can add seats from the admin booking screen (packs, credit, session credits, comp, or paid offline).
+* New: a card payment for added seats whose bank check never finished is sorted out automatically (seats added or refunded) and the buyer is emailed.
+* Fix: when the studio cancels a class, everyone in the booking who has an email is told, and the booker's email lists every seat and its refund.
+* Fix: Promote This revenue now includes money from added seats.
+
+= 1.225.0 =
+
 = 1.224.0 =
 * Fix: an invalid promo code is now refused on every checkout (memberships, packs, drop-ins, family orders) instead of quietly charging full price.
 * New: a promo code used on something paid later (pay at the door, book now pay later, invoiced memberships) is held while the bill is open, counts once it's paid, and is released if the bill is cancelled or voided. Promo Codes shows N used · M on hold.

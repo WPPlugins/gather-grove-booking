@@ -3,7 +3,7 @@
 # Glossary: informal "tu" on member-facing screens and emails, neutral on admin screens.
 msgid ""
 msgstr ""
-"Project-Id-Version: Gather Grove Core 0.83.0\n"
+"Project-Id-Version: Gather Grove Core 0.84.0\n"
 "Report-Msgid-Bugs-To: https://github.com/GTurtle108/gather-grove-core/issues\n"
 "POT-Creation-Date: 2026-10-18T18:02:01+00:00\n"
 "PO-Revision-Date: 2026-10-18T18:02:01+00:00\n"

@@ -18,8 +18,16 @@
  * own signed guest link ({@see \GatherGrove\Booking\Notifications\MarketingMail})
  * sets it. Pulse only ever mails WP users, so nothing it reads is missed.
  *
- * Every consent call is feature-detected (`class_exists`), so on a core
- * older than the Consent class Booking behaves as it did — the flag alone.
+ * 3. **Core's suppression list** (core 0.84.0, rule 225) — the address
+ *    itself: a guest's unsubscribe, a spam complaint, a permanent bounce, or
+ *    the opt-out of a deleted account with this email. Skip reason
+ *    `suppressed`. Outlives the account, so a deleted member's "no" holds.
+ *
+ * Booking's flag follows core through `ConsentMirror` (`consent/changed`),
+ * so the client screen shows what core says.
+ *
+ * Every consent call is feature-detected (`class_exists` / `method_exists`),
+ * so on an older core Booking behaves as it did — the flag alone.
  * Marketing only: 🚨 an opt-out NEVER gates an operational email.
  *
  * @package GatherGrove\Booking\Services
@@ -43,6 +51,9 @@ final class MarketingConsent {
 
 	/** Skip reason: Booking's own `marketing_opt_in` flag is off. */
 	public const REASON_FLAG_OFF = 'marketing_opt_out';
+
+	/** Skip reason: the address is on core's suppression list (core 0.84.0). */
+	public const REASON_SUPPRESSED = 'suppressed';
 
 	private function __construct() {
 	}
@@ -89,6 +100,11 @@ final class MarketingConsent {
 		if ( 1 !== (int) ( $row->marketing_opt_in ?? 1 ) ) {
 			return self::REASON_FLAG_OFF;
 		}
+		// The address itself (core 0.84.0) — last, so a "no" Booking or core
+		// recorded keeps its own reason.
+		if ( self::address_suppressed( (string) ( $row->email ?? '' ) ) ) {
+			return self::REASON_SUPPRESSED;
+		}
 		return null;
 	}
 
@@ -113,6 +129,11 @@ final class MarketingConsent {
 		if ( $user_id > 0 ? ( self::user_flag_off( $user_id ) || $email_off ) : $email_off ) {
 			return self::REASON_FLAG_OFF;
 		}
+		// The address itself (core 0.84.0, rule 225): a guest's unsubscribe,
+		// a complaint, a permanent bounce, a deleted account's "no".
+		if ( self::address_suppressed( $email ) ) {
+			return self::REASON_SUPPRESSED;
+		}
 		return null;
 	}
 
@@ -130,6 +151,34 @@ final class MarketingConsent {
 		} catch ( \Throwable $e ) {
 			return false;
 		}
+	}
+
+	/**
+	 * Is this address on core's suppression list for marketing email? False
+	 * on a core without the list (before 0.84.0), or for ''.
+	 */
+	public static function address_suppressed( string $email ): bool {
+		$email = trim( $email );
+		if ( '' === $email || ! self::core_available() || ! method_exists( self::CONSENT, 'is_suppressed' ) ) {
+			return false;
+		}
+		$consent = self::CONSENT;
+		try {
+			return (bool) $consent::is_suppressed( $email, $consent::CHANNEL_EMAIL, $consent::PURPOSE_MARKETING );
+		} catch ( \Throwable $e ) {
+			return false;
+		}
+	}
+
+	/**
+	 * May this row go into an email-list export (a CSV a studio loads into
+	 * Mailchimp)? Not when core's consent or the suppression list says no.
+	 *
+	 * @param array<string, mixed> $row A segment row with `user_id` and `email`.
+	 */
+	public static function exportable( array $row ): bool {
+		return ! self::user_opted_out( (int) ( $row['user_id'] ?? 0 ) )
+			&& ! self::address_suppressed( (string) ( $row['email'] ?? '' ) );
 	}
 
 	/**
@@ -267,6 +316,15 @@ final class MarketingConsent {
 		if ( $user_id > 0 && self::core_available() ) {
 			$consent = self::CONSENT;
 			$consent::opt_out( $user_id, $consent::CHANNEL_EMAIL, $source );
+		} elseif ( '' !== $email && 0 === self::user_id_for_email( $email ) && self::core_available() && method_exists( self::CONSENT, 'opt_out_address' ) ) {
+			// A guest address no account holds (core 0.84.0, rule 225): it
+			// goes on core's suppression list, so Pulse, Forms and a later
+			// account with this email honour it too. ⚠ Not when an account
+			// holds the address (a dependent booked under a parent's email):
+			// rule 211 — the account's own consent is the account's, and
+			// Booking's sends to the address still skip by its guest rows.
+			$consent = self::CONSENT;
+			$consent::opt_out_address( $email, $consent::CHANNEL_EMAIL, $source );
 		}
 		return true;
 	}
@@ -299,9 +357,10 @@ final class MarketingConsent {
 	}
 
 	/**
-	 * Is this client subscribed to marketing, by both facts?
+	 * Is this client subscribed to marketing, by every fact? Pass the row's
+	 * email to ask the suppression list too.
 	 */
-	public static function is_subscribed( int $marketing_opt_in, int $user_id ): bool {
-		return 1 === $marketing_opt_in && ! self::user_opted_out( $user_id );
+	public static function is_subscribed( int $marketing_opt_in, int $user_id, string $email = '' ): bool {
+		return 1 === $marketing_opt_in && ! self::user_opted_out( $user_id ) && ! self::address_suppressed( $email );
 	}
 }

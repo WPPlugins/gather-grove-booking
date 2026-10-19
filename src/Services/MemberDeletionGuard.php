@@ -179,6 +179,9 @@ final class MemberDeletionGuard {
 			}
 			if ( self::refused( $user_id, Consent::CHANNEL_SMS ) ) {
 				$update['sms_opt_in'] = 0;
+				// Core keeps the email refusal on its suppression list itself
+				// (0.84.0); the phone is Booking's, so Booking adds it.
+				ConsentMirror::suppress_phones_of_user( $user_id, 'member_deleted' );
 			}
 			if ( [] !== $update ) {
 				global $wpdb;

@@ -454,6 +454,8 @@ final class Plugin {
 		// would end, their consent refusals kept on the client row, and the
 		// row sealed so a re-signup with the same email starts fresh.
 		\GatherGrove\Booking\Services\MemberDeletionGuard::register();
+		// Core consent changes → gg_clients flags (core 0.84.0, rule 225).
+		\GatherGrove\Booking\Services\ConsentMirror::register();
 		// Rule 197 — answers the suite's member-merge footprint contract.
 		$this->get( \GatherGrove\Booking\Services\MemberMergeFootprint::class )->register_hooks();
 
