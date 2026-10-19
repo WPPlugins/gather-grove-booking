@@ -12,6 +12,7 @@ defined( 'ABSPATH' ) || exit;
 use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\Models\Automation;
 use GatherGrove\Booking\Services\ClientChannels;
+use GatherGrove\Booking\Notifications\MarketingMail;
 use GatherGrove\Booking\Services\MarketingConsent;
 use GatherGrove\Booking\Utilities\Logger;
 
@@ -270,6 +271,20 @@ final class AutomationDispatcher {
 						'ok'      => false,
 						'skipped' => true,
 						'reason'  => $opted_out,
+					];
+				}
+				// No postal address, no marketing EMAIL (CAN-SPAM; rule 227,
+				// audit CS-6) — the In-account copy may still go.
+				if ( ! MarketingMail::postal_address_ready() ) {
+					if ( $this->inbox_allowed( $row, $type ) ) {
+						$sender->without_channel( ClientChannels::EMAIL, MarketingMail::REASON_NO_POSTAL_ADDRESS );
+						return null;
+					}
+					$this->report_skipped( $row, $type, MarketingMail::REASON_NO_POSTAL_ADDRESS );
+					return [
+						'ok'      => false,
+						'skipped' => true,
+						'reason'  => MarketingMail::REASON_NO_POSTAL_ADDRESS,
 					];
 				}
 				// The weekly limit is about email — an In-account-only send

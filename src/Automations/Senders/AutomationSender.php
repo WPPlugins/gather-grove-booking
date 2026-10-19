@@ -90,6 +90,7 @@ abstract class AutomationSender extends EmailNotification {
 			'opted_out'                => __( 'Unsubscribed from marketing email', 'gather-grove-booking' ),
 			'marketing_opt_out'        => __( 'Turned off marketing email', 'gather-grove-booking' ),
 			'suppressed'               => __( 'This address can’t get marketing email (unsubscribed, reported as spam or bounced)', 'gather-grove-booking' ),
+			'no_postal_address'        => \GatherGrove\Booking\Notifications\MarketingMail::no_address_message(),
 			'client_preference_off'    => __( 'Turned this email off', 'gather-grove-booking' ),
 			'covered'                  => __( 'Sent by Pulse instead', 'gather-grove-booking' ),
 			'disabled'                 => __( 'Switched off', 'gather-grove-booking' ),

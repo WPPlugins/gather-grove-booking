@@ -312,6 +312,14 @@ if ( function_exists( 'add_action' ) ) {
 	\GatherGrove\Core\Identity\MemberDeletion::register_hooks();
 
 	/*
+	 * Privacy export / erase (0.88.0, member lifecycle spec §3.4, A6): ONE
+	 * "Gather Grove" exporter and eraser for WordPress's privacy tools that
+	 * find a member by account and every address they have had, and ask each
+	 * plugin (`gather_grove/member/export` / `erase`); `member/erased` after.
+	 */
+	\GatherGrove\Core\Identity\MemberPrivacy::register_hooks();
+
+	/*
 	 * Consent changed + the suppression list (0.84.0, member lifecycle spec
 	 * §3.5, phase A2). Consent's writes fire `gather_grove/consent/changed`
 	 * themselves; this wires the list: its table (made on init, so on an

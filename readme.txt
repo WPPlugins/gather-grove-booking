@@ -4,7 +4,7 @@ Tags: class booking, yoga, studio, appointments, shortcode
 Requires at least: 6.9
 Tested up to: 7.1
 Requires PHP: 8.2
-Stable tag: 1.255.0
+Stable tag: 1.256.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -149,6 +149,15 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 6. Settings — currency, timezone, formats and page URLs, plus the Booking, Notifications, Brand, Email, Payments and Integrations tabs.
 
 == Changelog ==
+
+= 1.256.1 =
+* Fixed: the free version is packaged without the membership-invoice code it doesn't use. No change to how Booking works.
+
+= 1.256.0 =
+* Changed: includes Gather Grove core 0.88.0. Every marketing email carries your studio's postal address (set it under Settings → Email delivery → Marketing email details), email always goes out from your verified sending address, and Tools → Export / Erase Personal Data now covers all of Gather Grove.
+* Fixed: marketing emails (news and offers, birthday, win-back and the rest) are no longer sent without your studio's postal address, which the law requires in every marketing email. Until you add it under Settings → Email delivery → Marketing email details, they are held back and the message log says why. Booking confirmations, reminders and receipts are never affected.
+* New: a notice on Booking's screens tells you when marketing emails are switched on but your postal address is missing, with a link to add it. System Status shows it too.
+* New: WordPress's Export Personal Data and Erase Personal Data tools (Tools menu) now include everything Booking keeps about a client: their profile, bookings and appointments, memberships and packs, payments and invoices, waivers, documents, studio notes and the emails sent to them — including bookings made under an old email address. Erasing keeps your financial records (amounts and dates) but removes the person's name, contact details, notes and documents, and clears their name and email in Stripe. Booking does not cancel an active membership for you; the erase screen tells you if one is still billing.
 
 = 1.255.0 =
 * Changed: includes Gather Grove core 0.86.0. After a site moves to a new address, a "This site moved" checklist shows what was updated and what still needs you, and email delivery reports follow the site. Someone who unsubscribed now confirms by email before they get news and offers again.
@@ -305,27 +314,6 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 * Changed: the transactions table on Reports is now free, alongside the transactions CSV.
 * Fix: monthly recurring revenue and renewal amounts take renewal promo codes and Stripe coupons off, until the coupon ends.
 * Fix: the email export's Active members segment includes past-due members and reaches a child's paying parent, matching Reports.
-
-= 1.236.0 =
-* New: for memberships paid by invoice on a set day, a reminder 2 days before the due date if it is still unpaid, an email the day before a late fee ("pay today to avoid it") and one each time a fee is added. One email per family, all editable under Settings, Emails.
-* New: late fees can be sent as their own invoice instead of riding the next one. The membership settings show the terms as members read them and what the cap allows.
-* New: Reports, Revenue counts late fees in their own bucket, with a Late fees card (collected, still owed, waived).
-* Changed: tuition bills and late-fee emails are always emailed, and billing emails about a child (even one with their own login) go to the parent who pays.
-* New: Gather Grove Pulse hears when a membership invoice is issued, falls overdue, gets a late fee, and is paid — including a cheque marked paid in Stripe. Click Connect Webhook Automatically once to add the new Stripe event.
-
-= 1.235.0 =
-* New: every client message is reported to Pulse for each channel — email, in-account notice, and any channel skipped with the reason — so Pulse's Message log shows the full picture. Requires Pulse 0.78.0 to see it.
-* Changed: vendors gather-grove-core 0.75.0.
-
-= 1.234.0 =
-* New: every message to a client also appears in their account Inbox, and clients choose Email and In-account per category (with a per-message drill-down) on their Notifications page; studios set the defaults and can lock categories.
-* Changed: essentials stay emailed no matter what — sign-in links, receipts and refunds, confirmations, cancellations and closures, waivers and instructor messages to a class.
-* New: a Don't email the client box for staff credit and session corrections.
-
-= 1.233.0 =
-* New: when staff mark a late cancel, they choose what happens to the money (per refund terms, no refund, or full refund), shown with the real amounts; the choice is logged.
-* New: clients get an email for every money or booking change staff make on their account (refunds, credit and session adjustments, late cancels, voided invoices), each switchable under Settings, Notifications.
-* Fix: Remove from Session with refund the card ticked could pay the client back twice.
 
 Older releases are listed in changelog.txt, included with the plugin and viewable at https://plugins.svn.wordpress.org/gather-grove-booking/trunk/changelog.txt
 

@@ -29,6 +29,7 @@ namespace GatherGrove\Booking\Services;
 
 defined( 'ABSPATH' ) || exit;
 
+use GatherGrove\Booking\Notifications\MarketingMail;
 use GatherGrove\Booking\Admin\Settings\SettingsManager;
 
 final class EmailHealthService {
@@ -135,6 +136,17 @@ final class EmailHealthService {
 					$sender_domain !== '' ? $sender_domain : '—',
 					$site_domain !== '' ? $site_domain : '—'
 				),
+			];
+		}
+
+		// Marketing email is switched on but cannot go: no postal address
+		// (CAN-SPAM; rule 227, audit CS-6). Informational here — the admin
+		// notice (MarketingPostalAddressNotice) carries the link.
+		if ( \GatherGrove\Booking\Admin\Notices\MarketingPostalAddressNotice::applies() ) {
+			$issues[] = [
+				'key'    => 'postal_address',
+				'label'  => __( 'Marketing emails need your postal address', 'gather-grove-booking' ),
+				'detail' => MarketingMail::no_address_message(),
 			];
 		}
 

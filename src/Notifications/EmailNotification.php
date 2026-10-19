@@ -225,6 +225,19 @@ abstract class EmailNotification {
 			$email_ok = false;
 		} elseif ( ! $email_ok ) {
 			$this->report_skip( $plan, ClientChannels::EMAIL, (string) $plan['email_reason'] );
+		} elseif ( 'marketing' === $this->mail_purpose() && ! MarketingMail::postal_address_ready() ) {
+			// No postal address, no marketing email (CAN-SPAM; rule 227,
+			// audit CS-6). The dispatcher already refuses; this catches any
+			// other path. Operational mail never reaches this branch.
+			Logger::info( 'EmailNotification: marketing email not sent — no postal address set.', [ 'class' => static::class ] );
+			$this->report_skip( $plan, ClientChannels::EMAIL, MarketingMail::REASON_NO_POSTAL_ADDRESS );
+			$this->write_log( $to, false, MarketingMail::no_address_message(), 'email', 'skipped', MarketingMail::REASON_NO_POSTAL_ADDRESS );
+			if ( ! $plan['inbox'] ) {
+				$this->last_channels['skipped'] = true;
+				$this->report_unplanned_inbox( $plan );
+				return false;
+			}
+			$email_ok = false;
 		}
 
 		if ( ! $email_ok ) {

@@ -45,6 +45,9 @@ final class StripeSettingsAjax {
 		'invoice.payment_failed',
 		// Tuition billing (1.236.0): `payment.invoiced` on the bus.
 		'invoice.finalized',
+		// Each draft membership invoice gets its own current payment terms
+		// as its footer (rule 228, 1.256.0).
+		'invoice.created',
 		// Promo holds: an invoiced membership's first invoice voided or
 		// written off hands back the promo code held on it.
 		'invoice.voided',

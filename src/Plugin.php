@@ -456,6 +456,9 @@ final class Plugin {
 		\GatherGrove\Booking\Services\MemberDeletionGuard::register();
 		// Core consent changes → gg_clients flags (core 0.84.0, rule 225).
 		\GatherGrove\Booking\Services\ConsentMirror::register();
+		// Privacy export / erase through core's one runner (core 0.88.0,
+		// rule 229, audit ID-5): hook names only, inert on an older core.
+		\GatherGrove\Booking\Services\MemberPrivacy::register();
 		// The site moved (core `gather_grove/site/url_changed`): point the
 		// Stripe webhook at the new address and turn the old one off
 		// (1.255.0, rule 226, audit URL-4).

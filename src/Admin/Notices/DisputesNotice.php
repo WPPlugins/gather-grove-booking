@@ -33,6 +33,10 @@ use GatherGrove\Booking\Services\Disputes;
 final class DisputesNotice {
 
 	public const DISMISS_OPTION = 'gather_grove_dispute_webhook_notice_dismissed';
+
+	/** Dismissed: the 1.256.0 `invoice.created` reconnect line (rule 228). */
+	public const TERMS_DISMISS_OPTION = 'gather_grove_terms_webhook_notice_dismissed';
+	private const TERMS_QUERY_ARG     = 'gather_grove_dismiss_terms_webhook_notice';
 	private const NONCE_ACTION  = 'gather_grove_dismiss_dispute_webhook_notice';
 	private const QUERY_ARG     = 'gather_grove_dismiss_dispute_webhook_notice';
 
@@ -55,6 +59,8 @@ final class DisputesNotice {
 
 		if ( current_user_can( 'manage_options' ) && self::needs_reconnect() ) {
 			$this->render_reconnect();
+		} elseif ( current_user_can( 'manage_options' ) && self::needs_reconnect_for_terms() ) {
+			$this->render_reconnect_terms();
 		}
 	}
 
@@ -130,6 +136,53 @@ final class DisputesNotice {
 		<?php
 	}
 
+	/**
+	 * True when this site's endpoint (probably) does not send
+	 * `invoice.created` — connected before 1.256.0 — so membership invoices
+	 * can't get their own payment terms (rule 228). Same test as the
+	 * chargeback line: Stripe set up, the event never seen, not dismissed.
+	 */
+	public static function needs_reconnect_for_terms(): bool {
+		
+		// InvoiceTerms read stays inside the fence: the free build strips it.
+		$waiting = false;
+		
+		if ( ! $waiting ) {
+			return false;
+		}
+		if ( '1' === (string) get_option( self::TERMS_DISMISS_OPTION, '' ) ) {
+			return false;
+		}
+		if ( '' === (string) SettingsManager::get( 'payments.stripe_webhook_secret', '' ) || ! ( new StripeGateway() )->is_available() ) {
+			return false;
+		}
+
+		$synced = get_option( StripeSettingsAjax::SYNCED_EVENTS_OPTION, [] );
+		$synced = is_array( $synced ) ? $synced : [];
+
+		return ! in_array( 'invoice.created', $synced, true );
+	}
+
+	private function render_reconnect_terms(): void {
+		$settings_url = admin_url( 'admin.php?page=gg-booking-settings&tab=payments' );
+		$dismiss_url  = wp_nonce_url( add_query_arg( self::TERMS_QUERY_ARG, '1' ), self::NONCE_ACTION );
+		?>
+		<div class="notice notice-warning gg-booking-notice">
+			<p>
+				<strong><?php esc_html_e( 'Reconnect webhooks to keep invoice terms up to date', 'gather-grove-booking' ); ?></strong>
+				<?php esc_html_e( 'Each membership invoice can now show that membership\'s current due day and late fee. Your Stripe webhook was set up before this, so it does not send the event this needs yet. Click Connect Webhook Automatically once — your existing webhook is updated and keeps working.', 'gather-grove-booking' ); ?>
+				&nbsp;
+				<a href="<?php echo esc_url( $settings_url ); ?>" class="button button-small button-primary" style="margin-left:8px;">
+					<?php esc_html_e( 'Open payment settings', 'gather-grove-booking' ); ?>
+				</a>
+				<a href="<?php echo esc_url( $dismiss_url ); ?>" style="margin-left:12px;font-size:12px;color:#6b7280;text-decoration:none;">
+					<?php esc_html_e( 'Dismiss', 'gather-grove-booking' ); ?>
+				</a>
+			</p>
+		</div>
+		<?php
+	}
+
 	private function render_reconnect(): void {
 		$settings_url = admin_url( 'admin.php?page=gg-booking-settings&tab=payments' );
 		$dismiss_url  = wp_nonce_url( add_query_arg( self::QUERY_ARG, '1' ), self::NONCE_ACTION );
@@ -151,17 +204,18 @@ final class DisputesNotice {
 	}
 
 	public function handle_dismiss(): void {
-		if ( empty( $_GET[ self::QUERY_ARG ] ) ) {
+		$terms = ! empty( $_GET[ self::TERMS_QUERY_ARG ] );
+		if ( empty( $_GET[ self::QUERY_ARG ] ) && ! $terms ) {
 			return;
 		}
 
 		check_admin_referer( self::NONCE_ACTION );
 
 		if ( current_user_can( 'manage_options' ) ) {
-			update_option( self::DISMISS_OPTION, '1', false );
+			update_option( $terms ? self::TERMS_DISMISS_OPTION : self::DISMISS_OPTION, '1', false );
 		}
 
-		wp_safe_redirect( remove_query_arg( [ self::QUERY_ARG, '_wpnonce' ] ) );
+		wp_safe_redirect( remove_query_arg( [ self::QUERY_ARG, self::TERMS_QUERY_ARG, '_wpnonce' ] ) );
 		exit;
 	}
 

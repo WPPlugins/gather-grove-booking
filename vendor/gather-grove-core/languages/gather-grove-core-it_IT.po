@@ -3,7 +3,7 @@
 # Glossary: informal "tu" on member-facing screens and emails, neutral on admin screens.
 msgid ""
 msgstr ""
-"Project-Id-Version: Gather Grove Core 0.86.0\n"
+"Project-Id-Version: Gather Grove Core 0.88.0\n"
 "Report-Msgid-Bugs-To: https://github.com/GTurtle108/gather-grove-core/issues\n"
 "POT-Creation-Date: 2026-10-18T18:02:01+00:00\n"
 "PO-Revision-Date: 2026-10-18T18:02:01+00:00\n"
@@ -2964,3 +2964,47 @@ msgstr "Se non sei stato tu a chiederlo, ignora questa email: non cambia nulla e
 
 msgid "Confirm marketing email again"
 msgstr "Conferma di nuovo le email promozionali"
+
+msgid "The address could not be saved. Please try again, or contact support if it keeps happening."
+msgstr "Non è stato possibile salvare l’indirizzo. Riprova oppure contatta l’assistenza se il problema persiste."
+
+msgid "Saved. Without a postal address, marketing email (newsletters, offers, “News & offers” automations) won’t be sent."
+msgstr "Salvato. Senza un indirizzo postale, le email promozionali (newsletter, offerte, automazioni “Novità e offerte”) non verranno inviate."
+
+msgid "Saved. Every marketing email now carries this address."
+msgstr "Salvato. Ora ogni email promozionale riporta questo indirizzo."
+
+#. translators: 1: the address a plugin asked to send from, 2: the sending domain, 3: the address used instead.
+#, php-format
+msgid "Some of your site’s email is set to come from %1$s, which isn’t on %2$s, so Postmark would refuse it. Gather Grove sends it from %3$s instead, and replies still go to %1$s. To stop this, change the sender in the plugin that sends it (for example Booking’s notification settings) to an address on %2$s."
+msgstr "Alcune email del tuo sito sono impostate per partire da %1$s, che non appartiene a %2$s, quindi Postmark le rifiuterebbe. Gather Grove le invia invece da %3$s, e le risposte arrivano comunque a %1$s. Per evitarlo, cambia il mittente nel plugin che le invia (ad esempio nelle impostazioni delle notifiche di Booking) con un indirizzo su %2$s."
+
+msgid "Marketing email details"
+msgstr "Dati per le email promozionali"
+
+msgid "The law requires every newsletter, offer and “News & offers” email to show where your studio is. Gather Grove adds these details to the bottom of each one. Confirmations, reminders and receipts don’t need them."
+msgstr "La legge richiede che ogni newsletter, offerta ed email “Novità e offerte” indichi dove si trova il tuo studio. Gather Grove aggiunge questi dati in fondo a ciascuna. Conferme, promemoria e ricevute non ne hanno bisogno."
+
+msgid "No postal address yet, so no marketing email is sent."
+msgstr "Non hai ancora inserito un indirizzo postale, quindi non viene inviata alcuna email promozionale."
+
+msgid "Postal address"
+msgstr "Indirizzo postale"
+
+msgid "Your studio’s street address, or a PO box or registered mailbox."
+msgstr "L’indirizzo del tuo studio, oppure una casella postale."
+
+msgid "Name shown above the address"
+msgstr "Nome mostrato sopra l’indirizzo"
+
+msgid "Why they’re getting it (optional)"
+msgstr "Perché la ricevono (facoltativo)"
+
+msgid "Save marketing details"
+msgstr "Salva i dati per le email promozionali"
+
+msgid "Push notifications"
+msgstr "Notifiche push"
+
+msgid "Devices that get notifications"
+msgstr "Dispositivi che ricevono le notifiche"

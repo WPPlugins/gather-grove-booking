@@ -220,6 +220,12 @@ final class WebhookController {
 				
 				break;
 
+			// Rule 228 (audit URL-5, 1.256.0): a draft membership invoice gets
+			// its own membership's current payment terms as its footer.
+			case 'invoice.created':
+				
+				break;
+
 			case 'invoice.payment_failed':
 				
 				break;

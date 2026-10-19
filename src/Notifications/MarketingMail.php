@@ -54,6 +54,15 @@ final class MarketingMail {
 	/** Core's marketing footer, by name. */
 	public const FOOTER = 'GatherGrove\\Core\\Email\\MarketingFooter';
 
+	/** Core's Email delivery page, by name (its url() is where the address is set). */
+	public const DELIVERY_PAGE = 'GatherGrove\\Core\\Mail\\Admin\\EmailDeliveryPage';
+
+	/**
+	 * Skip reason: the studio has not set its postal address, which CAN-SPAM
+	 * requires in every marketing email (rule 227, audit CS-6).
+	 */
+	public const REASON_NO_POSTAL_ADDRESS = 'no_postal_address';
+
 	/** Query var: the guest client id on Booking's own link. */
 	public const VAR_CLIENT = 'gg_booking_unsub';
 
@@ -170,6 +179,46 @@ final class MarketingMail {
 	}
 
 	/**
+	 * Whether a marketing email may go at all: the studio's postal address is
+	 * set (core `MarketingFooter::is_configured()`). No address — or a core
+	 * too old to say — means no marketing email (rule 227, audit CS-6).
+	 * Operational mail never asks.
+	 */
+	public static function postal_address_ready(): bool {
+		return self::core_footer_ready();
+	}
+
+	/**
+	 * Where the studio sets the address: core's Email delivery page.
+	 */
+	public static function address_settings_url(): string {
+		if ( class_exists( self::DELIVERY_PAGE ) && method_exists( self::DELIVERY_PAGE, 'url' ) ) {
+			$page = self::DELIVERY_PAGE;
+			return (string) $page::url();
+		}
+		return admin_url( 'admin.php?page=gg-booking-settings&tab=email' );
+	}
+
+	/**
+	 * The plain-words reason a marketing email was not sent.
+	 */
+	public static function no_address_message(): string {
+		return __( 'Not sent: marketing email needs your studio\'s postal address. Add it under Settings → Email delivery → Marketing email details.', 'gather-grove-booking' );
+	}
+
+	/**
+	 * Whether any marketing automation is switched on (site-wide).
+	 */
+	public static function marketing_automation_enabled(): bool {
+		foreach ( \GatherGrove\Booking\Automations\AutomationType::keys() as $type ) {
+			if ( \GatherGrove\Booking\Automations\AutomationType::is_marketing( $type ) && \GatherGrove\Booking\Automations\AutomationConfig::is_enabled( $type ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
 	 * Core's compliant footer is usable: the class is there and the studio
 	 * has set its postal address (without it, core renders an error line).
 	 */
@@ -191,7 +240,16 @@ final class MarketingMail {
 	private static function booking_footer( string $url ): string {
 		$ink = defined( self::FOOTER . '::INK' ) ? (string) constant( self::FOOTER . '::INK' ) : self::INK;
 
+		// The studio's postal address (CAN-SPAM) — a guest has no member id
+		// for core's footer, so Booking prints it here (rule 227).
+		$address = '';
+		if ( self::core_footer_ready() && method_exists( self::FOOTER, 'address' ) ) {
+			$footer  = self::FOOTER;
+			$address = trim( (string) $footer::address() );
+		}
+
 		return '<div class="gg-booking-unsubscribe" style="margin-top:28px;padding-top:16px;border-top:1px solid #e8e3d8;font:12px/1.6 sans-serif;color:' . esc_attr( $ink ) . ';">'
+			. ( '' !== $address ? '<p style="margin:0 0 6px;">' . nl2br( esc_html( $address ) ) . '</p>' : '' )
 			. '<p style="margin:0;">'
 			. esc_html__( "Don't want these emails?", 'gather-grove-booking' ) . ' '
 			. '<a href="' . esc_url( $url ) . '" style="color:' . esc_attr( $ink ) . ';">' . esc_html__( 'Unsubscribe', 'gather-grove-booking' ) . '</a>'

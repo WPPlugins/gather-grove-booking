@@ -1250,8 +1250,38 @@ final class Core {
 	 *         fires then. A bounce is never offered one. `Reconfirm::pending()`
 	 *         for a UI. Behaviour change: until the click, `may_send()` stays
 	 *         false for that member's marketing email.
+	 * 0.87.0: one sender and a home for the postal address — audit CS-5 /
+	 *         CS-6 (Phase C slice). `Mail\Router::align_from()`: with routing
+	 *         on, a From (header or `wp_mail_from` filter) that isn't on the
+	 *         verified domain is sent as the connection's address, display
+	 *         name kept, the original in Reply-To unless the call set one;
+	 *         the replaced address is noted on the connection
+	 *         (`sender_replaced`, once a day) and the Email delivery card
+	 *         explains it. Before this Postmark refused every Booking receipt
+	 *         whose sender was the owner's Gmail. NEW "Marketing email
+	 *         details" section on the Email delivery page (always shown, even
+	 *         unconnected): postal address, sender name, receiving note,
+	 *         saved by NEW `MarketingFooter::save()`, which verifies the
+	 *         address against the stored option (not the cache). Additive.
+	 * 0.88.0: privacy export / erase — member lifecycle spec §3.4, phase A6
+	 *         (audit ID-5, ID-14). NEW `Identity\MemberPrivacy`: ONE
+	 *         "Gather Grove" exporter and eraser for WordPress's Export /
+	 *         Erase Personal Data. `who( $email )` = the account whose
+	 *         CURRENT email it is (never one found by an old address — after a
+	 *         typo fix that is a stranger's) + every address in
+	 *         `EmailChangeLog`, + ids a plugin adds on
+	 *         `gather_grove/member/who`. Plugins answer
+	 *         `gather_grove/member/export` ( {data, done}, $who, $page ) and
+	 *         `gather_grove/member/erase` ( {items_removed, items_retained,
+	 *         messages, done}, $who, $context ) — `merge_erase()` helps;
+	 *         `gather_grove/member/erased( $who, $context )` fires once after
+	 *         the last page (outside copies: Kit, Mailchimp, Notion, Stripe);
+	 *         a subscriber reports a failure with `MemberPrivacy::note()`.
+	 *         Core's own rows: push-notification devices and a pending
+	 *         re-subscribe link. The suppression list is never erased (Q7).
+	 *         Additive.
 	 */
-	public const VERSION = '0.86.0';
+	public const VERSION = '0.88.0';
 
 	/**
 	 * Whether boot() has already announced readiness.
