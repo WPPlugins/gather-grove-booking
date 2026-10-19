@@ -456,6 +456,12 @@ final class Plugin {
 		\GatherGrove\Booking\Services\MemberDeletionGuard::register();
 		// Core consent changes → gg_clients flags (core 0.84.0, rule 225).
 		\GatherGrove\Booking\Services\ConsentMirror::register();
+		// The site moved (core `gather_grove/site/url_changed`): point the
+		// Stripe webhook at the new address and turn the old one off
+		// (1.255.0, rule 226, audit URL-4).
+		\GatherGrove\Booking\Payments\StripeWebhookSiteMove::register();
+		// …and say instructors' calendar subscriptions need renewing.
+		\GatherGrove\Booking\Services\Calendar\InstructorFeedSiteMove::register();
 		// Rule 197 — answers the suite's member-merge footprint contract.
 		$this->get( \GatherGrove\Booking\Services\MemberMergeFootprint::class )->register_hooks();
 

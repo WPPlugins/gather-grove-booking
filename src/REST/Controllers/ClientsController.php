@@ -454,11 +454,21 @@ final class ClientsController {
 		}
 
 		$stored = \GatherGrove\Booking\Services\ClientChannels::save( $client_id, $input );
+		\GatherGrove\Booking\Services\ClientChannels::reset_cache();
+		$prefs = \GatherGrove\Booking\Services\ClientChannels::view( $client_id );
 
-		return rest_ensure_response( [
+		$response = [
 			'success' => true,
 			'count'   => count( $stored['categories'] ) + count( $stored['messages'] ),
-			'prefs'   => \GatherGrove\Booking\Services\ClientChannels::view( $client_id ),
-		] );
+			'prefs'   => $prefs,
+		];
+		// Turning news back on after an unsubscribe waits for the person's
+		// click on core's confirmation email (core 0.86.0): say so.
+		if ( ! empty( $prefs['marketing_confirm_pending'] ) ) {
+			$response['confirm_pending'] = true;
+			$response['message']         = \GatherGrove\Booking\Services\MarketingConsent::confirm_pending_note();
+		}
+
+		return rest_ensure_response( $response );
 	}
 }

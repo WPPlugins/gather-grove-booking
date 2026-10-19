@@ -65,6 +65,55 @@ final class MarketingConsent {
 		return class_exists( self::CONSENT );
 	}
 
+	/** Core's double opt-in (core 0.86.0), by name (feature-detected). */
+	public const RECONFIRM = 'GatherGrove\\Core\\Consent\\Reconfirm';
+
+	/**
+	 * Whether this account's address unsubscribed or reported spam, so a
+	 * "yes" only counts once the person clicks the confirmation link core
+	 * emailed them (core 0.86.0, Rob 2026-10-18).
+	 */
+	public static function awaiting_confirmation_of_user( int $user_id ): bool {
+		if ( $user_id <= 0 || ! self::core_available() || ! class_exists( self::RECONFIRM ) ) {
+			return false;
+		}
+		try {
+			$consent   = self::CONSENT;
+			$reconfirm = self::RECONFIRM;
+			$email     = (string) $consent::email_of( $user_id );
+			return '' !== $email && (bool) $reconfirm::needed( $email, $consent::CHANNEL_EMAIL );
+		} catch ( \Throwable $e ) {
+			return false;
+		}
+	}
+
+	/**
+	 * Whether this client turned news on and core is waiting for them to
+	 * confirm from their mailbox (a link is out and the address is still
+	 * on the list).
+	 */
+	public static function confirm_pending( int $client_id ): bool {
+		global $wpdb;
+
+		if ( $client_id <= 0 || ! class_exists( self::RECONFIRM ) ) {
+			return false;
+		}
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
+		$user_id = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT user_id FROM %i WHERE id = %d', DbTables::clients(), $client_id ) );
+		if ( $user_id <= 0 ) {
+			return false;
+		}
+		$reconfirm = self::RECONFIRM;
+		return (bool) $reconfirm::pending( $user_id ) && self::awaiting_confirmation_of_user( $user_id );
+	}
+
+	/**
+	 * What a member reads while their "yes" waits for the email link.
+	 */
+	public static function confirm_pending_note(): string {
+		return __( 'Check your email to confirm. Until you do, you won\'t get news and offers.', 'gather-grove-booking' );
+	}
+
 	/**
 	 * Why a marketing email to this client must not go, or null when it may.
 	 * Null too for an unknown client (the caller decides what that means).
@@ -283,9 +332,10 @@ final class MarketingConsent {
 	 * A guest (no WP user) unsubscribed through Booking's own link: Booking's
 	 * flag off on THIS row, and on the other no-account rows with its address
 	 * (the same guest, recorded twice). A row that has a WP user also gets
-	 * core's stop, so the fact is the same everywhere. 🚨 Never another
-	 * account's row by a shared address (1.248.0, rule 211): that leaked one
-	 * person's unsubscribe onto someone else.
+	 * core's stop, so the fact is the same everywhere. A guest row's address
+	 * goes to core's `opt_out_address()`, which also opts out an account that
+	 * holds that address (1.255.0). 🚨 Never another account by a stale copy
+	 * of an address on an ACCOUNT's row (1.248.0, rule 211).
 	 */
 	public static function opt_out_client( int $client_id, string $source ): bool {
 		global $wpdb;
@@ -316,13 +366,15 @@ final class MarketingConsent {
 		if ( $user_id > 0 && self::core_available() ) {
 			$consent = self::CONSENT;
 			$consent::opt_out( $user_id, $consent::CHANNEL_EMAIL, $source );
-		} elseif ( '' !== $email && 0 === self::user_id_for_email( $email ) && self::core_available() && method_exists( self::CONSENT, 'opt_out_address' ) ) {
-			// A guest address no account holds (core 0.84.0, rule 225): it
-			// goes on core's suppression list, so Pulse, Forms and a later
-			// account with this email honour it too. ⚠ Not when an account
-			// holds the address (a dependent booked under a parent's email):
-			// rule 211 — the account's own consent is the account's, and
-			// Booking's sends to the address still skip by its guest rows.
+		} elseif ( '' !== $email && self::core_available() && method_exists( self::CONSENT, 'opt_out_address' ) ) {
+			// A guest unsubscribe is a promise about the ADDRESS (core 0.84.0,
+			// rule 225): it goes on core's suppression list, so Pulse, Forms
+			// and a later account with this email honour it too. When an
+			// account holds the address (a dependent booked under a parent's
+			// email), core opts that account out as well — Rob 2026-10-18:
+			// the stricter reading, because the person who clicked owns the
+			// inbox. Rule 211 still holds for ROWS: an account's own choice
+			// never moves another account by a shared copy of an address.
 			$consent = self::CONSENT;
 			$consent::opt_out_address( $email, $consent::CHANNEL_EMAIL, $source );
 		}
@@ -351,6 +403,13 @@ final class MarketingConsent {
 		$consent = self::CONSENT;
 		if ( $on ) {
 			$consent::grant( $user_id, $consent::CHANNEL_EMAIL, $consent::PURPOSE_MARKETING, $source );
+			// An address that unsubscribed stays off until the person clicks
+			// the link core just emailed (core 0.86.0): the flag says so too,
+			// and ConsentMirror turns it on when they confirm.
+			if ( self::awaiting_confirmation_of_user( $user_id ) ) {
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
+				$wpdb->query( $wpdb->prepare( 'UPDATE %i SET marketing_opt_in = 0 WHERE user_id = %d', DbTables::clients(), $user_id ) );
+			}
 		} else {
 			$consent::withdraw( $user_id, $consent::CHANNEL_EMAIL, $consent::PURPOSE_MARKETING, $source );
 		}

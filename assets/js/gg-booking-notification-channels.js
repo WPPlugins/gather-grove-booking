@@ -136,6 +136,16 @@
 						}
 					} );
 				}
+				if ( ok && result.confirm_pending ) {
+					// News & offers by email waits for the person's click on
+					// the confirmation email: show it off, with the reason.
+					forEach( form.querySelectorAll( '.gg-notif-channels__cat[data-category="news"][data-channel="email"]' ), function ( box ) {
+						box.checked = false;
+						box.setAttribute( 'data-initial', '0' );
+					} );
+					say( form, String( result.message || '' ), false );
+					return result;
+				}
 				say( form, ok ? form.getAttribute( 'data-saved' ) : form.getAttribute( 'data-error' ), ! ok );
 				return result;
 			} )

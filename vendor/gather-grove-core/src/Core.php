@@ -1223,8 +1223,35 @@ final class Core {
 	 *         marketing wp_mail() whose every recipient is suppressed
 	 *         (`gather_grove/consent/suppressed_send`). Never gates
 	 *         transactional mail. Additive.
+	 * 0.85.0: after a move — site identity D4 (docs/site-identity-spec-draft.md
+	 *         §4). "This is the live site now" at a new address records
+	 *         `moved` ( old, new, at ) on the identity; `Site\Notices` shows
+	 *         "This site moved from … to …" with one line per row of the NEW
+	 *         filter `gather_grove/site/url_dependents` ( label, status
+	 *         done | todo | failed, detail, fix_url ) until "Got it"
+	 *         (`Identity::moved()`, `acknowledge_move()`, `url_dependents()`).
+	 *         NEW `Mail\Webhooks\SiteMove`: on `site/url_changed` it re-points
+	 *         core's Postmark webhook from the old address
+	 *         (`PostmarkWebhooks::ensure()` / `status()` and
+	 *         `Onboarding::repair_webhooks()` take `$previous` addresses: a
+	 *         webhook there is ours and is updated in place, never a second
+	 *         one beside it) and reports the outcome. Additive.
+	 * 0.86.0: double opt-in before an unsubscribe is undone (member lifecycle
+	 *         spec §3.5, Rob 2026-10-18). `Consent::grant( …,
+	 *         $person_said_yes = true )` on an address suppressed as
+	 *         `unsubscribed` or `complained` no longer lifts it: it records
+	 *         the grant (and fires `consent/changed` as before) and NEW
+	 *         `Consent\Reconfirm` emails the person one link (security mail,
+	 *         `wordpress.marketing_reconfirm` in the message log; sha256 of the
+	 *         token in user meta `gg_consent_reconfirm`, 7 days; at most one
+	 *         per 10 minutes and 3 a day). The link opens a page with a button
+	 *         and only its POST lifts the address — mail scanners open every
+	 *         link. `gather_grove/consent/reconfirmed( $user_id, $channel )`
+	 *         fires then. A bounce is never offered one. `Reconfirm::pending()`
+	 *         for a UI. Behaviour change: until the click, `may_send()` stays
+	 *         false for that member's marketing email.
 	 */
-	public const VERSION = '0.84.0';
+	public const VERSION = '0.86.0';
 
 	/**
 	 * Whether boot() has already announced readiness.

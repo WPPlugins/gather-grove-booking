@@ -2,6 +2,31 @@
 
 Gather Grove Booking: releases older than those listed in readme.txt.
 
+= 1.232.0 =
+* Changed: existing 100-percent-off promo codes now cover 1 seat per use (a notice lists them with a Make Unlimited again button); partial discounts are unchanged.
+* New: an On packs setting on each promo code — discount one pack (default for new codes) or every pack in the order.
+
+= 1.231.1 =
+* Tweak: clearer wording in the promo code "Seats per use" help text.
+
+= 1.231.0 =
+* New: an intro video file uploaded to the Media Library now plays on the Instructor Profile widget (it used to show only YouTube or Vimeo).
+
+= 1.230.0 =
+* New: a "Seats per use" setting on every promo code (1 seat by default for new codes, a number, or unlimited); seats past the limit pay full price and checkout says so.
+* New: a "Keep me posted about classes and events" checkbox on guest checkouts adds people to your email list (studio setting for the default and the list).
+
+= 1.229.0 =
+* New: Refund terms setting (cancellation window, how money comes back — credit, original payment or client's choice — and an optional late-cancel fee), with per-class overrides, shown at checkout, on invoices and in confirmation emails.
+* Fix: cancelling a booking or added seat that was paid by invoice now returns the money like any other payment (cancel = money back).
+* New: clients are emailed when their added seats are released because an invoice was voided or not paid in time.
+
+= 1.228.0 =
+
+= 1.227.0 =
+* New: card on file and invoice are payment options when adding seats (booking form, My Account and admin); invoiced seats are held as unpaid until paid, and any promo code is held until then.
+* Changed: instructors get one email per add listing everyone added, instead of one email per seat.
+
 = 1.226.1 =
 * Maintenance release: brings the free plugin up to date with the latest booking improvements, including adding seats to an existing booking.
 

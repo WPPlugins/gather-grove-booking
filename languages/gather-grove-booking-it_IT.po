@@ -3,10 +3,10 @@
 # This file is distributed under the GPL-2.0-or-later.
 msgid ""
 msgstr ""
-"Project-Id-Version: Gather Grove Booking 1.253.1\n"
+"Project-Id-Version: Gather Grove Booking 1.255.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/gather-grove-"
 "booking\n"
-"POT-Creation-Date: 2026-10-18T22:13:08+00:00\n"
+"POT-Creation-Date: 2026-10-19T02:19:46+00:00\n"
 "PO-Revision-Date: 2026-10-18 12:00+0000\n"
 "Last-Translator: Gather Grove\n"
 "Language-Team: Italian\n"
@@ -434,7 +434,7 @@ msgstr "Prenota cliente"
 #: src/Admin/Ajax/ManualBookingAjax.php:278
 #: src/Admin/Ajax/ManualBookingAjax.php:310
 #: src/Admin/Ajax/ManualBookingAjax.php:417
-#: src/Admin/Ajax/StripeSettingsAjax.php:81
+#: src/Admin/Ajax/StripeSettingsAjax.php:83
 #: src/Admin/Pages/AttendancePage.php:598
 #: src/Admin/Pages/AttendancePage.php:802
 #: src/Admin/Pages/AttendancePage.php:956
@@ -459,7 +459,7 @@ msgstr "Controllo di sicurezza non riuscito."
 #: src/Admin/Ajax/ManualBookingAjax.php:282
 #: src/Admin/Ajax/ManualBookingAjax.php:314
 #: src/Admin/Ajax/ManualBookingAjax.php:421
-#: src/Admin/Ajax/StripeSettingsAjax.php:85
+#: src/Admin/Ajax/StripeSettingsAjax.php:87
 #: src/Admin/Notices/OnboardingNotice.php:412
 #: src/Admin/Notices/OnboardingTour.php:130
 #: src/Admin/Notices/OnboardingTour.php:164 src/Admin/OnlineRoomAction.php:179
@@ -982,57 +982,6 @@ msgid ""
 msgstr ""
 "Questo iscritto non ha un account a cui intestare la fattura. Fattura invece "
 "al pagante del nucleo familiare."
-
-#: src/Admin/Ajax/StripeSettingsAjax.php:91
-msgid "Stripe secret key is not configured."
-msgstr "La chiave segreta di Stripe non è configurata."
-
-#. translators: %s: the webhook URL
-#: src/Admin/Ajax/StripeSettingsAjax.php:113
-#, php-format
-msgid ""
-"Your site is not yet serving over HTTPS, but your Stripe keys are in live "
-"mode. Stripe requires a publicly accessible HTTPS URL for live mode "
-"webhooks. Your current webhook URL is: %s — switch to HTTPS or use test mode "
-"keys to auto-connect."
-msgstr ""
-"Il tuo sito non usa ancora HTTPS, ma le chiavi Stripe sono in modalità live. "
-"Stripe richiede un URL HTTPS accessibile pubblicamente per i webhook in "
-"modalità live. L'URL webhook attuale è: %s — passa a HTTPS o usa le chiavi "
-"in modalità test per la connessione automatica."
-
-#. translators: %d: number of Stripe event types added to the existing endpoint.
-#: src/Admin/Ajax/StripeSettingsAjax.php:186
-#, php-format
-msgid ""
-"A webhook endpoint for this URL already existed. Added %d missing event type "
-"to it — its signing secret is unchanged and still valid."
-msgid_plural ""
-"A webhook endpoint for this URL already existed. Added %d missing event "
-"types to it — its signing secret is unchanged and still valid."
-msgstr[0] ""
-"Esisteva già un endpoint webhook per questo URL. È stato aggiunto %d tipo di "
-"evento mancante: il suo segreto di firma è invariato e ancora valido."
-msgstr[1] ""
-"Esisteva già un endpoint webhook per questo URL. Sono stati aggiunti %d tipi "
-"di evento mancanti: il suo segreto di firma è invariato e ancora valido."
-
-#: src/Admin/Ajax/StripeSettingsAjax.php:205
-msgid ""
-"A webhook endpoint for this URL already exists in Stripe and is subscribed "
-"to every event Gather Grove needs. If payments are not being recorded, "
-"delete it in your Stripe Dashboard and click this button again to re-save "
-"the signing secret."
-msgstr ""
-"In Stripe esiste già un endpoint webhook per questo URL, iscritto a tutti "
-"gli eventi necessari a Gather Grove. Se i pagamenti non vengono registrati, "
-"eliminalo dalla Dashboard di Stripe e fai di nuovo clic su questo pulsante "
-"per salvare nuovamente il segreto di firma."
-
-#: src/Admin/Ajax/StripeSettingsAjax.php:232
-msgid "Webhook configured successfully. Signing secret saved automatically."
-msgstr ""
-"Webhook configurato correttamente. Segreto di firma salvato automaticamente."
 
 #: src/Admin/BookingModule.php:102
 msgid "Class scheduling, packages, memberships, and instructor tools."
@@ -26483,6 +26432,110 @@ msgstr ""
 msgid "Stripe webhook secret is not configured."
 msgstr "Il segreto del webhook di Stripe non è configurato."
 
+#: src/Payments/StripeWebhookConnector.php:96
+msgid "Stripe secret key is not configured."
+msgstr "La chiave segreta di Stripe non è configurata."
+
+#. translators: %d: number of Stripe event types added to the existing endpoint.
+#: src/Payments/StripeWebhookConnector.php:170
+#, php-format
+msgid ""
+"A webhook endpoint for this URL already existed. Added %d missing event type "
+"to it — its signing secret is unchanged and still valid."
+msgid_plural ""
+"A webhook endpoint for this URL already existed. Added %d missing event "
+"types to it — its signing secret is unchanged and still valid."
+msgstr[0] ""
+"Esisteva già un endpoint webhook per questo URL. È stato aggiunto %d tipo di "
+"evento mancante: il suo segreto di firma è invariato e ancora valido."
+msgstr[1] ""
+"Esisteva già un endpoint webhook per questo URL. Sono stati aggiunti %d tipi "
+"di evento mancanti: il suo segreto di firma è invariato e ancora valido."
+
+#: src/Payments/StripeWebhookConnector.php:191
+msgid ""
+"A webhook endpoint for this URL already exists in Stripe and is subscribed "
+"to every event Gather Grove needs. If payments are not being recorded, "
+"delete it in your Stripe Dashboard and click this button again to re-save "
+"the signing secret."
+msgstr ""
+"In Stripe esiste già un endpoint webhook per questo URL, iscritto a tutti "
+"gli eventi necessari a Gather Grove. Se i pagamenti non vengono registrati, "
+"eliminalo dalla Dashboard di Stripe e fai di nuovo clic su questo pulsante "
+"per salvare nuovamente il segreto di firma."
+
+#: src/Payments/StripeWebhookConnector.php:219
+msgid "Webhook configured successfully. Signing secret saved automatically."
+msgstr ""
+"Webhook configurato correttamente. Segreto di firma salvato automaticamente."
+
+#. translators: %s: the webhook URL
+#: src/Payments/StripeWebhookConnector.php:293
+#, php-format
+msgid ""
+"Your site is not yet serving over HTTPS, but your Stripe keys are in live "
+"mode. Stripe requires a publicly accessible HTTPS URL for live mode "
+"webhooks. Your current webhook URL is: %s — switch to HTTPS or use test mode "
+"keys to auto-connect."
+msgstr ""
+"Il tuo sito non usa ancora HTTPS, ma le chiavi Stripe sono in modalità live. "
+"Stripe richiede un URL HTTPS accessibile pubblicamente per i webhook in "
+"modalità live. L'URL webhook attuale è: %s — passa a HTTPS o usa le chiavi "
+"in modalità test per la connessione automatica."
+
+#. translators: %s: the error Stripe gave.
+#: src/Payments/StripeWebhookSiteMove.php:93
+#: src/Payments/StripeWebhookSiteMove.php:163
+#, php-format
+msgid ""
+"Stripe could not be updated (%s). Payments made from now on will not show up "
+"on this site until the webhook is connected again."
+msgstr ""
+"Non è stato possibile aggiornare Stripe (%s). I pagamenti effettuati da ora "
+"in poi non compariranno su questo sito finché il webhook non verrà "
+"ricollegato."
+
+#. translators: 1: the new webhook URL, 2: the old webhook URL, 3: the error Stripe gave.
+#: src/Payments/StripeWebhookSiteMove.php:113
+#, php-format
+msgid ""
+"Now sends to %1$s, but the old webhook (%2$s) could not be turned off in "
+"Stripe (%3$s). Turn it off in your Stripe Dashboard under Developers → "
+"Webhooks."
+msgstr ""
+"Stripe ora invia a %1$s, ma non è stato possibile disattivare il vecchio "
+"webhook (%2$s) in Stripe (%3$s). Disattivalo dalla Dashboard di Stripe, in "
+"Sviluppatori → Webhook."
+
+#. translators: %s: the new webhook URL.
+#: src/Payments/StripeWebhookSiteMove.php:131
+#, php-format
+msgid ""
+"Stripe already had a webhook for %s, so it was kept as it was. If payments "
+"stop showing up on this site, delete that webhook in your Stripe Dashboard "
+"and click Connect Webhook Automatically."
+msgstr ""
+"Stripe aveva già un webhook per %s, che è stato lasciato com'era. Se i "
+"pagamenti smettono di comparire su questo sito, elimina quel webhook dalla "
+"Dashboard di Stripe e fai clic su Collega webhook automaticamente."
+
+#. translators: %s: the new webhook URL.
+#: src/Payments/StripeWebhookSiteMove.php:143
+#, php-format
+msgid "Now sends to %s; the old endpoint was turned off in Stripe."
+msgstr ""
+"Stripe ora invia a %s; il vecchio endpoint è stato disattivato in Stripe."
+
+#. translators: %s: the new webhook URL.
+#: src/Payments/StripeWebhookSiteMove.php:148
+#, php-format
+msgid "Now sends to %s."
+msgstr "Stripe ora invia a %s."
+
+#: src/Payments/StripeWebhookSiteMove.php:199
+msgid "Stripe payments webhook"
+msgstr "Webhook dei pagamenti Stripe"
+
 #: src/PostTypes/ClassPostType.php:109
 msgid "Private"
 msgstr "Privata"
@@ -32109,6 +32162,21 @@ msgstr "Partecipa online: %s"
 msgid "Booked: %1$d of %2$d"
 msgstr "Prenotati: %1$d su %2$d"
 
+#: src/Services/Calendar/InstructorFeedSiteMove.php:64
+msgid ""
+"Instructors who added their class calendar to Google Calendar, Apple "
+"Calendar or Outlook need to add it again with their new link, shown on their "
+"instructor page. The old link stops updating."
+msgstr ""
+"Gli insegnanti che hanno aggiunto il calendario delle lezioni a Google "
+"Calendar, Apple Calendar o Outlook devono aggiungerlo di nuovo con il nuovo "
+"link, che trovano nella loro pagina insegnante. Il vecchio link non si "
+"aggiorna più."
+
+#: src/Services/Calendar/InstructorFeedSiteMove.php:107
+msgid "Instructors' calendar subscriptions"
+msgstr "Iscrizioni ai calendari degli insegnanti"
+
 #. translators: %s: amount returned as studio credit
 #: src/Services/CancellationRefund.php:323
 #: src/Services/CancellationRefund.php:551
@@ -32357,15 +32425,15 @@ msgstr "Disattivato — il cliente può attivarlo"
 msgid "Always — locked on"
 msgstr "Sempre — bloccato su attivo"
 
-#: src/Services/ClientChannels.php:964
+#: src/Services/ClientChannels.php:967
 msgid "The studio always sends these."
 msgstr "Lo studio invia sempre questi messaggi."
 
-#: src/Services/ClientChannels.php:965
+#: src/Services/ClientChannels.php:968
 msgid "The studio does not send these this way."
 msgstr "Lo studio non invia questi messaggi in questo modo."
 
-#: src/Services/ClientChannels.php:982
+#: src/Services/ClientChannels.php:988
 msgid "Always emailed"
 msgstr "Sempre via email"
 
@@ -33634,6 +33702,13 @@ msgstr "Segnata come cancellazione tardiva — %s."
 #: src/Services/LateCancelMoney.php:273
 msgid "Marked late cancel — nothing was refunded."
 msgstr "Segnata come cancellazione tardiva — non è stato rimborsato nulla."
+
+#: src/Services/MarketingConsent.php:114
+msgid ""
+"Check your email to confirm. Until you do, you won't get news and offers."
+msgstr ""
+"Controlla la tua email per confermare. Finché non lo fai, non riceverai "
+"novità e offerte."
 
 #. translators: %s: list of memberships, e.g. "Monthly Unlimited (Sam)"
 #: src/Services/MemberDeletionGuard.php:126

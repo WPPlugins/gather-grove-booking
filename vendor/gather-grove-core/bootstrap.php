@@ -362,4 +362,12 @@ if ( function_exists( 'add_action' ) ) {
 	\GatherGrove\Core\Site\KeyCanary::register_hooks();
 	\GatherGrove\Core\Site\CronGate::register_hooks();
 	\GatherGrove\Core\Site\Notices::register_hooks();
+
+	/*
+	 * After a move (0.85.0, site identity D4): "This is the live site now" at
+	 * a new address re-points core's Postmark webhook from the old address
+	 * and reports it on the move notice, beside each plugin's own rows
+	 * (`gather_grove/site/url_dependents`).
+	 */
+	\GatherGrove\Core\Mail\Webhooks\SiteMove::register_hooks();
 }

@@ -4,7 +4,7 @@ Tags: class booking, yoga, studio, appointments, shortcode
 Requires at least: 6.9
 Tested up to: 7.1
 Requires PHP: 8.2
-Stable tag: 1.254.0
+Stable tag: 1.255.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -149,6 +149,13 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 6. Settings — currency, timezone, formats and page URLs, plus the Booking, Notifications, Brand, Email, Payments and Integrations tabs.
 
 == Changelog ==
+
+= 1.255.0 =
+* Changed: includes Gather Grove core 0.86.0. After a site moves to a new address, a "This site moved" checklist shows what was updated and what still needs you, and email delivery reports follow the site. Someone who unsubscribed now confirms by email before they get news and offers again.
+* New: when your site moves to a new address (a new host, or a switch to https or www) and you confirm "This is the live site now", Booking points your Stripe connection at the new address by itself, so payments, renewals and refunds keep showing up on your site. The connection at the old address is switched off in Stripe (not deleted), and anything else on your Stripe account is left alone. The "This site moved" notice tells you whether it worked, with a link to fix it if not.
+* New: after a move, the same notice reminds you that instructors who added their class calendar to Google Calendar, Apple Calendar or Outlook need to add it again with their new link (shown on their instructor page).
+* Changed: when someone who unsubscribed turns "email me news" back on in their account, they now get one email asking them to confirm, and news starts only after they click it. Until then their account says "Check your email to confirm" instead of showing them as subscribed.
+* Changed: when someone unsubscribes using a link sent to an email address that also belongs to a member's account (for example a child booked under a parent's email), that account is unsubscribed from marketing email too. Confirmations, reminders and receipts still go.
 
 = 1.254.0 =
 * Fixed: when someone unsubscribes from a Pulse email, marks one as spam, or turns marketing email back on, their client record in Booking now shows the same choice straight away, and your email-list exports follow it.
@@ -319,31 +326,6 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 * New: when staff mark a late cancel, they choose what happens to the money (per refund terms, no refund, or full refund), shown with the real amounts; the choice is logged.
 * New: clients get an email for every money or booking change staff make on their account (refunds, credit and session adjustments, late cancels, voided invoices), each switchable under Settings, Notifications.
 * Fix: Remove from Session with refund the card ticked could pay the client back twice.
-
-= 1.232.0 =
-* Changed: existing 100-percent-off promo codes now cover 1 seat per use (a notice lists them with a Make Unlimited again button); partial discounts are unchanged.
-* New: an On packs setting on each promo code — discount one pack (default for new codes) or every pack in the order.
-
-= 1.231.1 =
-* Tweak: clearer wording in the promo code "Seats per use" help text.
-
-= 1.231.0 =
-* New: an intro video file uploaded to the Media Library now plays on the Instructor Profile widget (it used to show only YouTube or Vimeo).
-
-= 1.230.0 =
-* New: a "Seats per use" setting on every promo code (1 seat by default for new codes, a number, or unlimited); seats past the limit pay full price and checkout says so.
-* New: a "Keep me posted about classes and events" checkbox on guest checkouts adds people to your email list (studio setting for the default and the list).
-
-= 1.229.0 =
-* New: Refund terms setting (cancellation window, how money comes back — credit, original payment or client's choice — and an optional late-cancel fee), with per-class overrides, shown at checkout, on invoices and in confirmation emails.
-* Fix: cancelling a booking or added seat that was paid by invoice now returns the money like any other payment (cancel = money back).
-* New: clients are emailed when their added seats are released because an invoice was voided or not paid in time.
-
-= 1.228.0 =
-
-= 1.227.0 =
-* New: card on file and invoice are payment options when adding seats (booking form, My Account and admin); invoiced seats are held as unpaid until paid, and any promo code is held until then.
-* Changed: instructors get one email per add listing everyone added, instead of one email per seat.
 
 Older releases are listed in changelog.txt, included with the plugin and viewable at https://plugins.svn.wordpress.org/gather-grove-booking/trunk/changelog.txt
 

@@ -865,6 +865,9 @@ final class ClientChannels {
 			'channels'         => self::channel_labels(),
 			'categories'       => $rows,
 			'marketing_opt_in' => $client_id > 0 && self::news_subscribed( $client_id ),
+			// 1.255.0: a "yes" waiting for the person's click on core's
+			// confirmation email — never shown as simply subscribed.
+			'marketing_confirm_pending' => $client_id > 0 && MarketingConsent::confirm_pending( $client_id ),
 		);
 	}
 
@@ -963,6 +966,9 @@ final class ClientChannels {
 			$note = self::MODE_LOCK_ON === $mode
 				? __( 'The studio always sends these.', 'gather-grove-booking' )
 				: __( 'The studio does not send these this way.', 'gather-grove-booking' );
+		} elseif ( self::NEWS === $category && self::EMAIL === $channel && ! $on && MarketingConsent::confirm_pending( $client_id ) ) {
+			// Turned on, but core is waiting for the email link (core 0.86.0).
+			$note = MarketingConsent::confirm_pending_note();
 		}
 		return array(
 			'on'     => $on,

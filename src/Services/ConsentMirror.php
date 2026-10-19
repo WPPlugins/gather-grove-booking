@@ -46,8 +46,37 @@ final class ConsentMirror {
 	/** Core's suppression list, by name (feature-detected). */
 	public const SUPPRESSIONS = 'GatherGrove\\Core\\Consent\\Suppressions';
 
+	/** Core's "the person confirmed from their mailbox" (core 0.86.0). */
+	public const EVENT_RECONFIRMED = 'gather_grove/consent/reconfirmed';
+
 	public static function register(): void {
 		add_action( self::EVENT, [ self::class, 'on_changed' ], 10, 6 );
+		add_action( self::EVENT_RECONFIRMED, [ self::class, 'on_reconfirmed' ], 10, 2 );
+	}
+
+	/**
+	 * `gather_grove/consent/reconfirmed`: the person clicked the link, their
+	 * address is off core's list — now their client rows say "subscribed".
+	 *
+	 * @param mixed $user_id The account.
+	 * @param mixed $channel 'email'.
+	 */
+	public static function on_reconfirmed( $user_id, $channel = 'email' ): void {
+		$user_id = (int) $user_id;
+		if ( $user_id <= 0 || 'email' !== $channel || ! MarketingConsent::core_available() ) {
+			return;
+		}
+		try {
+			$consent = MarketingConsent::CONSENT;
+			if ( ! $consent::may_send( $user_id, $consent::CHANNEL_EMAIL, $consent::PURPOSE_MARKETING ) ) {
+				return;
+			}
+			global $wpdb;
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
+			$wpdb->query( $wpdb->prepare( 'UPDATE %i SET marketing_opt_in = 1 WHERE user_id = %d AND marketing_opt_in <> 1', DbTables::clients(), $user_id ) );
+		} catch ( \Throwable $e ) {
+			Logger::error( 'ConsentMirror: could not mirror a confirmation', [ 'user_id' => $user_id, 'error' => $e->getMessage() ] );
+		}
 	}
 
 	/**
@@ -75,6 +104,13 @@ final class ConsentMirror {
 		$on      = 'granted' === $status ? 1 : 0;
 		$user_id = (int) $user_id;
 		$context = is_array( $context ) ? $context : [];
+
+		// A "yes" from an address that unsubscribed waits for the person's
+		// click on core's confirmation email (core 0.86.0): until then the
+		// flag stays off, and on_reconfirmed() turns it on.
+		if ( 1 === $on && 'marketing_opt_in' === $column && $user_id > 0 && MarketingConsent::awaiting_confirmation_of_user( $user_id ) ) {
+			$on = 0;
+		}
 
 		try {
 			global $wpdb;

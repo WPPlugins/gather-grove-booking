@@ -142,6 +142,7 @@ final class Consent {
 	 */
 	public static function register_hooks(): void {
 		Suppressions::register_hooks();
+		Reconfirm::register_hooks();
 	}
 
 	/**
@@ -211,8 +212,11 @@ final class Consent {
 	 * @param bool   $person_said_yes 0.84.0. True (default) when the grant is the
 	 *                          person's own act — a ticked box, their My Account
 	 *                          switch, staff recording what they asked for at the
-	 *                          desk. That lifts an earlier opt-out of their address
-	 *                          from the suppression list. **Pass false for an
+	 *                          desk. Since 0.86.0 that no longer lifts an earlier
+	 *                          opt-out of their address by itself: it emails the
+	 *                          person a confirmation link ({@see Reconfirm}), and
+	 *                          the address comes off the list when they click it.
+	 *                          **Pass false for an
 	 *                          operator's assertion** — an import, a sheet — which
 	 *                          records the grant but leaves the address suppressed,
 	 *                          so `may_send()` keeps saying no until the person
@@ -233,11 +237,14 @@ final class Consent {
 		}
 
 		// …and their address's own opt-out (0.84.0) — not a bounce, which no
-		// "yes" makes deliverable, and not on an operator's say-so.
+		// "yes" makes deliverable, and not on an operator's say-so. 0.86.0
+		// (Rob 2026-10-18): not on this "yes" either. Only the person, from
+		// that mailbox, undoes an unsubscribe or a spam report: Reconfirm sends
+		// a link, and the address stays suppressed until it is clicked.
 		if ( $person_said_yes && self::PURPOSE_MARKETING === $purpose && self::CHANNEL_EMAIL === $channel ) {
 			$email = self::email_of( $member_id );
-			if ( '' !== $email ) {
-				Suppressions::lift( $email, $channel );
+			if ( '' !== $email && Reconfirm::needed( $email, $channel ) ) {
+				Reconfirm::request( $member_id, $email, $channel );
 			}
 		}
 
