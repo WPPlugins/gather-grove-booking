@@ -29,6 +29,7 @@ use GatherGrove\Booking\Services\OfflinePayment;
 use GatherGrove\Booking\Services\PackageService;
 use GatherGrove\Booking\Services\SessionCreditService;
 use GatherGrove\Booking\Utilities\BookingAmountDisplay;
+use GatherGrove\Booking\Utilities\Csv;
 use GatherGrove\Booking\Utilities\CurrencyHelper;
 use GatherGrove\Booking\Utilities\DateTimeHelper;
 use GatherGrove\Core\Identity\MemberDeletion;
@@ -64,6 +65,11 @@ final class ClientsPage {
 		add_action( 'wp_ajax_gather_grove_household_unlink_member',  [ $this, 'ajax_household_unlink_member' ] );
 		add_action( 'wp_ajax_gather_grove_household_set_supported', [ $this, 'ajax_household_set_supported' ] );
 		add_action( 'wp_ajax_gather_grove_household_set_billed_separately', [ $this, 'ajax_household_set_billed_separately' ] );
+
+		// Export CSV streams on admin_init, BEFORE the admin header prints —
+		// from render() the download headers were already too late and the
+		// CSV landed inside the admin page's HTML (fixed 1.261.0).
+		add_action( 'admin_init', [ $this, 'maybe_stream_export' ] );
 	}
 
 	/**
@@ -949,15 +955,6 @@ final class ClientsPage {
 			wp_die( esc_html__( 'You do not have permission to access this page.', 'gather-grove-booking' ) );
 		}
 
-		// CSV export — direct-stream, before any output.
-		if ( isset( $_POST['gather_grove_export_clients'] ) ) {
-			check_admin_referer( 'gather_grove_export_clients', 'gg_export_clients_nonce' );
-			if ( current_user_can( 'gg_manage_clients' ) ) {
-				$this->stream_clients_csv();
-			}
-			return;
-		}
-
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
 		$view    = sanitize_key( wp_unslash( $_GET['view'] ?? '' ) );
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
@@ -974,6 +971,30 @@ final class ClientsPage {
 	// ── CSV export ───────────────────────────────────────────────────────────
 
 	/**
+	 * Export CSV's entry point, on admin_init — before any output, so the
+	 * download's headers can be sent. Routing values are read first; the
+	 * nonce, then the capability, are checked before anything else.
+	 */
+	public function maybe_stream_export(): void {
+		// phpcs:disable WordPress.Security.NonceVerification -- routing only; the nonce is verified below.
+		if ( 'gg-booking-clients' !== sanitize_key( wp_unslash( $_GET['page'] ?? '' ) ) ) {
+			return;
+		}
+		if ( empty( $_POST['gather_grove_export_clients'] ) ) {
+			return;
+		}
+		// phpcs:enable WordPress.Security.NonceVerification
+
+		check_admin_referer( 'gather_grove_export_clients', 'gg_export_clients_nonce' );
+
+		if ( ! current_user_can( 'gg_manage_clients' ) ) {
+			wp_die( esc_html__( 'You do not have permission to export clients.', 'gather-grove-booking' ), 403 );
+		}
+
+		$this->stream_clients_csv();
+	}
+
+	/**
 	 * Streams the current client list (respecting active search / filter) as CSV.
 	 *
 	 * Must run before any output. Terminates the request via exit.
@@ -981,7 +1002,9 @@ final class ClientsPage {
 	private function stream_clients_csv(): void {
 		global $wpdb;
 
-		[ $like, $has_package, $has_credit, $guests_only, $hide_staff, $missing_dob ] = $this->filter_values();
+		// The export form posts the list's search / filter as hidden fields.
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- nonce verified in maybe_stream_export(); sanitised key by key in filter_values().
+		[ $like, $has_package, $has_credit, $guests_only, $hide_staff, $missing_dob ] = $this->filter_values( wp_unslash( $_POST ) );
 
 		// Same fixed WHERE/HAVING shape as query_clients().
 		$rows = $wpdb->get_results( $wpdb->prepare(
@@ -1032,14 +1055,7 @@ final class ClientsPage {
 			cache_users( array_map( static fn( object $r ): int => (int) $r->ID, $rows ) );
 		}
 
-		nocache_headers();
-		header( 'Content-Type: text/csv; charset=utf-8' );
-		header( 'Content-Disposition: attachment; filename=clients-' . gmdate( 'Y-m-d' ) . '.csv' );
-		header( 'Pragma: no-cache' );
-
-		$out = fopen( 'php://output', 'w' );
-
-		fputcsv( $out, [
+		$header = [
 			__( 'Name', 'gather-grove-booking' ),
 			__( 'Email', 'gather-grove-booking' ),
 			__( 'Phone', 'gather-grove-booking' ),
@@ -1048,44 +1064,46 @@ final class ClientsPage {
 			__( 'Studio Credit', 'gather-grove-booking' ),
 			__( 'Tags', 'gather-grove-booking' ),
 			__( 'Joined', 'gather-grove-booking' ),
-		] );
+		];
 
-		foreach ( $rows as $row ) {
-			$joined = '';
-			if ( ! empty( $row->created_at ) && '0000-00-00 00:00:00' !== $row->created_at ) {
-				$joined = substr( (string) $row->created_at, 0, 10 );
-			}
+		$lines = static function () use ( $rows ): \Generator {
+			foreach ( $rows as $row ) {
+				$joined = '';
+				if ( ! empty( $row->created_at ) && '0000-00-00 00:00:00' !== $row->created_at ) {
+					$joined = substr( (string) $row->created_at, 0, 10 );
+				}
 
-			$type = __( 'Client', 'gather-grove-booking' );
-			if ( ! empty( $row->is_guest ) ) {
-				$type = __( 'Guest', 'gather-grove-booking' );
-			} else {
-				$user = get_userdata( absint( $row->ID ) );
-				if ( $user ) {
-					$roles = (array) $user->roles;
-					if ( in_array( 'administrator', $roles, true ) ) {
-						$type = __( 'Admin', 'gather-grove-booking' );
-					} elseif ( in_array( 'gg_instructor', $roles, true ) ) {
-						$type = __( 'Instructor', 'gather-grove-booking' );
+				$type = __( 'Client', 'gather-grove-booking' );
+				if ( ! empty( $row->is_guest ) ) {
+					$type = __( 'Guest', 'gather-grove-booking' );
+				} else {
+					$user = get_userdata( absint( $row->ID ) );
+					if ( $user ) {
+						$roles = (array) $user->roles;
+						if ( in_array( 'administrator', $roles, true ) ) {
+							$type = __( 'Admin', 'gather-grove-booking' );
+						} elseif ( in_array( 'gg_instructor', $roles, true ) ) {
+							$type = __( 'Instructor', 'gather-grove-booking' );
+						}
 					}
 				}
+
+				yield [
+					(string) ( $row->display_name ?? '' ),
+					(string) ( $row->user_email ?? '' ),
+					(string) ( $row->phone ?? '' ),
+					$type,
+					(int) ( $row->package_count ?? 0 ),
+					(string) ( $row->studio_credit_balance ?? '0.00' ),
+					(string) ( $row->internal_tags ?? '' ),
+					$joined,
+				];
 			}
+		};
 
-			fputcsv( $out, \GatherGrove\Booking\Utilities\Csv::row( [
-				(string) ( $row->display_name ?? '' ),
-				(string) ( $row->user_email ?? '' ),
-				(string) ( $row->phone ?? '' ),
-				$type,
-				(int) ( $row->package_count ?? 0 ),
-				(string) ( $row->studio_credit_balance ?? '0.00' ),
-				(string) ( $row->internal_tags ?? '' ),
-				$joined,
-			] ) );
-		}
-
-		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- streaming CSV to php://output; WP_Filesystem cannot stream.
-		fclose( $out );
-		exit;
+		// Same file as before (columns, rows, name); the BOM lets Excel read
+		// accented names. Csv::stream neutralises every cell and exits.
+		Csv::stream( 'clients-' . gmdate( 'Y-m-d' ) . '.csv', $header, $lines(), true );
 	}
 
 	// ── List view ────────────────────────────────────────────────────────────
@@ -1479,23 +1497,27 @@ final class ClientsPage {
 	 * Resolves the search box and the client filter into flat, bindable
 	 * values for the fixed statements in query_clients() and the CSV export.
 	 *
+	 * @param array<string, mixed>|null $src Unslashed request values; null = $_GET.
+	 *
 	 * The LIKE pattern is '' when there is no search; exactly one of the
 	 * four filter flags is 1 (none for "all"). Each flag disables its clause
 	 * when 0 via ( %d = 0 OR … ).
 	 *
 	 * @return array{0: string, 1: int, 2: int, 3: int, 4: int, 5: int} [ search LIKE, has_package, has_credit, guests_only, hide_staff, missing_birthday ]. `missing_birthday` matches `ClientService::household_members_needing_birthday()` (1.240.0).
 	 */
-	private function filter_values(): array {
+	private function filter_values( ?array $src = null ): array {
 		global $wpdb;
 
+		// The list reads the URL; the export passes its POSTed hidden fields.
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- read-only filters, sanitised below.
+		$src = $src ?? wp_unslash( $_GET );
+
 		// Search by name or email.
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$search = sanitize_text_field( wp_unslash( $_GET['s'] ?? '' ) );
+		$search = is_string( $src['s'] ?? null ) ? sanitize_text_field( $src['s'] ) : '';
 		$like   = '' !== $search ? '%' . $wpdb->esc_like( $search ) . '%' : '';
 
 		// Client filter.
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$client_filter = sanitize_text_field( wp_unslash( $_GET['client_filter'] ?? 'all' ) );
+		$client_filter = is_string( $src['client_filter'] ?? null ) ? sanitize_text_field( $src['client_filter'] ) : 'all';
 		if ( ! in_array( $client_filter, self::ALLOWED_FILTERS, true ) ) {
 			$client_filter = 'all';
 		}

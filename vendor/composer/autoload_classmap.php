@@ -14,6 +14,7 @@ return array(
     'GatherGrove\\Booking\\Admin\\Ajax\\ManualBookingAjax' => $baseDir . '/src/Admin/Ajax/ManualBookingAjax.php',
     'GatherGrove\\Booking\\Admin\\Ajax\\StripeSettingsAjax' => $baseDir . '/src/Admin/Ajax/StripeSettingsAjax.php',
     'GatherGrove\\Booking\\Admin\\BookingModule' => $baseDir . '/src/Admin/BookingModule.php',
+    'GatherGrove\\Booking\\Admin\\BookingsExport' => $baseDir . '/src/Admin/BookingsExport.php',
     'GatherGrove\\Booking\\Admin\\ClassDuplicate\\ClassDuplicateService' => $baseDir . '/src/Admin/ClassDuplicate/ClassDuplicateService.php',
     'GatherGrove\\Booking\\Admin\\MessageHandoverAction' => $baseDir . '/src/Admin/MessageHandoverAction.php',
     'GatherGrove\\Booking\\Admin\\MetaBoxes\\ClassMetaBox' => $baseDir . '/src/Admin/MetaBoxes/ClassMetaBox.php',

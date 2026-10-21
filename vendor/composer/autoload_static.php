@@ -4,7 +4,7 @@
 
 namespace Composer\Autoload;
 
-class ComposerStaticInit1ed4c25ec8b341768d01baa85ab6a054
+class ComposerStaticInitd9bf211f75ff5f9551424b5f78bae3db
 {
     public static $files = array (
         'd92f49fe138fde4e7a3ec6f988960524' => __DIR__ . '/..' . '/stripe/stripe-php/lib/version_check.php',
@@ -41,6 +41,7 @@ class ComposerStaticInit1ed4c25ec8b341768d01baa85ab6a054
         'GatherGrove\\Booking\\Admin\\Ajax\\ManualBookingAjax' => __DIR__ . '/../..' . '/src/Admin/Ajax/ManualBookingAjax.php',
         'GatherGrove\\Booking\\Admin\\Ajax\\StripeSettingsAjax' => __DIR__ . '/../..' . '/src/Admin/Ajax/StripeSettingsAjax.php',
         'GatherGrove\\Booking\\Admin\\BookingModule' => __DIR__ . '/../..' . '/src/Admin/BookingModule.php',
+        'GatherGrove\\Booking\\Admin\\BookingsExport' => __DIR__ . '/../..' . '/src/Admin/BookingsExport.php',
         'GatherGrove\\Booking\\Admin\\ClassDuplicate\\ClassDuplicateService' => __DIR__ . '/../..' . '/src/Admin/ClassDuplicate/ClassDuplicateService.php',
         'GatherGrove\\Booking\\Admin\\MessageHandoverAction' => __DIR__ . '/../..' . '/src/Admin/MessageHandoverAction.php',
         'GatherGrove\\Booking\\Admin\\MetaBoxes\\ClassMetaBox' => __DIR__ . '/../..' . '/src/Admin/MetaBoxes/ClassMetaBox.php',
@@ -1101,9 +1102,9 @@ class ComposerStaticInit1ed4c25ec8b341768d01baa85ab6a054
     public static function getInitializer(ClassLoader $loader)
     {
         return \Closure::bind(function () use ($loader) {
-            $loader->prefixLengthsPsr4 = ComposerStaticInit1ed4c25ec8b341768d01baa85ab6a054::$prefixLengthsPsr4;
-            $loader->prefixDirsPsr4 = ComposerStaticInit1ed4c25ec8b341768d01baa85ab6a054::$prefixDirsPsr4;
-            $loader->classMap = ComposerStaticInit1ed4c25ec8b341768d01baa85ab6a054::$classMap;
+            $loader->prefixLengthsPsr4 = ComposerStaticInitd9bf211f75ff5f9551424b5f78bae3db::$prefixLengthsPsr4;
+            $loader->prefixDirsPsr4 = ComposerStaticInitd9bf211f75ff5f9551424b5f78bae3db::$prefixDirsPsr4;
+            $loader->classMap = ComposerStaticInitd9bf211f75ff5f9551424b5f78bae3db::$classMap;
 
         }, null, ClassLoader::class);
     }

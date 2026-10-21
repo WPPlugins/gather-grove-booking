@@ -2815,6 +2815,81 @@ select.large-text {
 	flex: 1 1 auto;
 }
 
+/* A labelled control group in a toolbar: "Date booked [▾]", "Class date [ ] – [ ]" (1.261.0). */
+.gg-booking-toolbar__field {
+	display: inline-flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var( --gg-space-1, 4px ) var( --gg-space-2, 8px );
+}
+
+.gg-booking-toolbar__label {
+	font-weight: 600;
+	color: var( --gg-color-text-muted, #50575e );
+}
+
+.gg-booking-toolbar__sep {
+	color: var( --gg-color-text-muted, #50575e );
+}
+
+/* Checkbox dropdown filter — a native <details>, so it needs no script. */
+.gg-booking-filter-menu {
+	position: relative;
+}
+
+.gg-booking-filter-menu > summary {
+	list-style: none;
+	cursor: pointer;
+	max-width: 22em;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.gg-booking-filter-menu > summary::-webkit-details-marker {
+	display: none;
+}
+
+.gg-booking-filter-menu > summary::after {
+	content: "\25BE";
+	margin-left: var( --gg-space-1, 4px );
+}
+
+.gg-booking-filter-menu[data-active] > summary {
+	border-color: var( --gg-color-primary, #2271b1 );
+	color: var( --gg-color-primary, #2271b1 );
+}
+
+.gg-booking-filter-menu__panel {
+	position: absolute;
+	z-index: 50;
+	top: calc( 100% + var( --gg-space-1, 4px ) );
+	left: 0;
+	min-width: 16em;
+	max-width: min( 26em, 90vw );
+	max-height: 18em;
+	overflow-y: auto;
+	margin: 0;
+	padding: var( --gg-space-2, 8px ) var( --gg-space-3, 12px );
+	border: 1px solid var( --gg-color-border, #dcdcde );
+	border-radius: var( --gg-radius-md, 6px );
+	background: var( --gg-color-surface, #fff );
+	box-shadow: var( --gg-shadow-md, 0 4px 12px rgba( 0, 0, 0, 0.12 ) );
+}
+
+.gg-booking-filter-menu__option {
+	display: flex;
+	align-items: center;
+	gap: var( --gg-space-2, 8px );
+	padding: var( --gg-space-1, 4px ) 0;
+}
+
+.gg-booking-filter-menu__hint {
+	margin: var( --gg-space-2, 8px ) 0 0;
+	color: var( --gg-color-text-muted, #50575e );
+	font-size: 12px;
+}
+
 .gg-booking-bulk-bar {
 	display: flex;
 	flex-wrap: wrap;

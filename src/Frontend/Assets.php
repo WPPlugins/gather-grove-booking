@@ -852,6 +852,11 @@ final class Assets {
 				'answerQuestionsBooking'   => __( 'Please answer the questions above before booking.', 'gather-grove-booking' ),
 				'answerQuestionsPurchase'  => __( 'Please answer the questions above before purchasing.', 'gather-grove-booking' ),
 				'tncRequired'              => __( 'Please accept the Terms & Conditions to continue.', 'gather-grove-booking' ),
+				// Membership-restricted class (1.262.0): "Myself" greyed out
+				// in "Who is this for?" and nobody chosen, and the 403's
+				// next step.
+				'chooseMemberToBook'       => __( 'Please choose who this booking is for.', 'gather-grove-booking' ),
+				'getMembership'            => __( 'Get a membership', 'gather-grove-booking' ),
 				'agreeTerms'               => __( 'Please agree to the terms before completing your purchase.', 'gather-grove-booking' ),
 				'phoneRequired'            => __( 'Please enter a phone number.', 'gather-grove-booking' ),
 				'phoneToContinue'          => __( 'Please enter a phone number to continue.', 'gather-grove-booking' ),

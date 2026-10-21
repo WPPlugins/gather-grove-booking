@@ -36,8 +36,16 @@ final class HouseholdSelector {
 	 *                        in one submit (spec §3.1). Appointments stay
 	 *                        single-select (radios) since their per-member funding
 	 *                        picker re-resolves to one member.
+	 * @param array{ids?: int[], plans?: array<int, array{id:int, name:string}>} $membership_gate
+	 *                        A membership-restricted class (1.262.0, the booking
+	 *                        form only): the qualifying package ids and the
+	 *                        plans to name. Anyone in the list — "Myself"
+	 *                        included — who does not hold one is listed greyed
+	 *                        out with "Needs a … membership" and a link to the
+	 *                        Memberships page, instead of being offered and then
+	 *                        refused 403 by BookingService. Empty = no filter.
 	 */
-	public static function render( int $client_id, bool $multi = false ): void {
+	public static function render( int $client_id, bool $multi = false, array $membership_gate = [] ): void {
 		if ( $client_id <= 0 || ! ClientService::household_enabled() ) {
 			return;
 		}
@@ -81,10 +89,30 @@ final class HouseholdSelector {
 		// above instead, because collapsing to a lone "+ Add a family member"
 		// would offer them the one action they may not take.
 		$is_empty = empty( $members ) && empty( $blocked );
+
+		// Membership-restricted class (1.262.0): who in the list may NOT be
+		// booked into it. The class form only renders for a household that
+		// holds a qualifying membership somewhere (BookingFormRenderer's
+		// household-scoped gate), but BookingService step 2c asks about the
+		// person booked — so a parent without it could pick "Myself" and be
+		// refused. Asked here with the server's own question
+		// (client_has_qualifying_membership(), per attendee); the server
+		// stays the gate. Someone who holds it is never touched.
+		$needs_membership = [];
+		$gate_reason      = '';
+		$gate_url         = '';
+		$gate_ids         = array_values( array_filter( array_map( 'absint', (array) ( $membership_gate['ids'] ?? [] ) ) ) );
+		
+		$self_blocked = isset( $needs_membership[ $client_id ] );
+		if ( $self_blocked ) {
+			// Nothing is pre-ticked in place of "Myself": the payer chooses
+			// the member, and the booking JS asks them to if they don't.
+			$is_empty = false;
+		}
 		$root_cls = 'gg-booking-member-selector'
 			. ( $is_empty ? ' gg-booking-member-selector--empty' : '' );
 
-		echo '<div class="' . esc_attr( $root_cls ) . '" role="group" aria-labelledby="gg-booking-member-selector-label"' . ( $multi ? ' data-multi="1"' : '' ) . '>';
+		echo '<div class="' . esc_attr( $root_cls ) . '" role="group" aria-labelledby="gg-booking-member-selector-label"' . ( $multi ? ' data-multi="1"' : '' ) . ( $self_blocked ? ' data-self-unavailable="1"' : '' ) . '>';
 		echo '<span class="gg-booking-member-selector__label" id="gg-booking-member-selector-label">'
 			. esc_html__( 'Who is this for?', 'gather-grove-booking' );
 		if ( $multi ) {
@@ -94,15 +122,18 @@ final class HouseholdSelector {
 		echo '</span>';
 
 		echo '<div class="gg-booking-member-selector__options">';
-		self::option( '0', esc_html__( 'Myself', 'gather-grove-booking' ), true, false, false, $type );
+		self::option( '0', esc_html__( 'Myself', 'gather-grove-booking' ), ! $self_blocked, false, $self_blocked, $type, $self_blocked ? $gate_reason : '', $self_blocked ? $gate_url : '' );
 		foreach ( $members as $m ) {
+			$m_blocked = isset( $needs_membership[ (int) $m['client_id'] ] );
 			self::option(
 				(string) (int) $m['client_id'],
 				(string) $m['name'],
 				false,
 				(bool) $m['is_dependent'],
-				false,
-				$type
+				$m_blocked,
+				$type,
+				$m_blocked ? $gate_reason : '',
+				$m_blocked ? $gate_url : ''
 			);
 		}
 		foreach ( $blocked as $b ) {
@@ -164,7 +195,34 @@ final class HouseholdSelector {
 	 * Renders one option. `$type` is 'radio' (single-select) or 'checkbox'
 	 * (multi-select — the booking form, spec §3.1).
 	 */
-	private static function option( string $value, string $name, bool $checked, bool $is_dependent, bool $disabled = false, string $type = 'radio', string $reason = '' ): void {
+	/**
+	 * The "Needs a … membership" line for a membership-restricted class, and
+	 * where to get one: the Memberships page, anchored to the plan when there
+	 * is only one (the gate panel's own deep link, rule 117). No page set →
+	 * no link, just the line.
+	 *
+	 * @param array<int, array{id:int, name:string}> $plans Qualifying plans.
+	 * @return array{0:string, 1:string} [ reason, url ]
+	 */
+	private static function membership_reason( array $plans ): array {
+		$names = array_values( array_filter( array_map( static fn( $p ): string => (string) ( $p['name'] ?? '' ), $plans ) ) );
+		$reason = $names
+			? sprintf(
+				/* translators: %s: membership plan name(s), joined with "or" */
+				__( 'Needs a %s membership for this class.', 'gather-grove-booking' ),
+				implode( ' ' . __( 'or', 'gather-grove-booking' ) . ' ', $names )
+			)
+			: __( 'Needs a membership for this class.', 'gather-grove-booking' );
+
+		$url = (string) \GatherGrove\Booking\Admin\Settings\SettingsManager::get( 'general.memberships_page_url', '' );
+		if ( '' !== $url && 1 === count( $plans ) && (int) ( $plans[0]['id'] ?? 0 ) > 0 ) {
+			$url .= '#gg-package-' . (int) $plans[0]['id'];
+		}
+
+		return [ $reason, $url ];
+	}
+
+	private static function option( string $value, string $name, bool $checked, bool $is_dependent, bool $disabled = false, string $type = 'radio', string $reason = '', string $reason_url = '' ): void {
 		$type = 'checkbox' === $type ? 'checkbox' : 'radio';
 		// Build the COMPLETE input tag before wp_kses(). A prior revision ran
 		// wp_kses() on a half-open `<input …` fragment (the `>` + trailing attrs
@@ -185,7 +243,12 @@ final class HouseholdSelector {
 		echo wp_kses( $input, \GatherGrove\Booking\Utilities\WidgetKses::allowed() );
 		echo '<span class="gg-booking-member-selector__name">' . esc_html( $name ) . '</span>';
 		if ( '' !== $reason ) {
-			echo '<span class="gg-booking-member-selector__reason">' . esc_html( $reason ) . '</span>';
+			echo '<span class="gg-booking-member-selector__reason">' . esc_html( $reason );
+			if ( '' !== $reason_url ) {
+				echo ' <a class="gg-booking-member-selector__reason-link" href="' . esc_url( $reason_url ) . '">'
+					. esc_html__( 'Get a membership', 'gather-grove-booking' ) . '</a>';
+			}
+			echo '</span>';
 		}
 		echo '</label>';
 	}

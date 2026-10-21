@@ -4,7 +4,7 @@ Tags: class booking, yoga, studio, appointments, shortcode
 Requires at least: 6.9
 Tested up to: 7.1
 Requires PHP: 8.2
-Stable tag: 1.260.2
+Stable tag: 1.262.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -149,6 +149,22 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 6. Settings — currency, timezone, formats and page URLs, plus the Booking, Notifications, Brand, Email, Payments and Integrations tabs.
 
 == Changelog ==
+
+= 1.262.1 =
+* Fixed: free build packaging (no user-facing change).
+
+= 1.262.0 =
+* Added: a client who already holds a membership can buy the same one for someone in their household with "Buy for a Household Member".
+* Added: on a members-only class, the booking form greys out anyone in the household who doesn't hold the membership, with a "Get a membership" link. The same link appears if a booking is refused because a membership is needed.
+* Fixed: "Buy for Someone Else" on a pack or membership you already own opens as a gift again, with the gift box ticked and locked.
+
+= 1.261.0 =
+* Added: Bookings can be filtered by class date (from / to, both days included, in your site's time zone).
+* Added: Bookings can be filtered by one or more packages, for example everyone on a program's memberships and class packs.
+* Added: Export CSV on the Bookings screen downloads every booking that matches your filters, with one row per person attending (each seat of a group booking gets its own row).
+* Changed: the Bookings date filter is now labelled "Date booked" so it is not confused with the class date.
+* Changed: Bookings Export CSV uses the filters currently set in the toolbar, even if you have not clicked Filter yet.
+* Fixed: Clients Export CSV downloads a clean spreadsheet again. Before, the file could end up mixed into the admin page instead of downloading.
 
 = 1.260.2 =
 * Fixed: membership and package cards no longer all say "Sliding scale". Only sliding-scale packages show the label and note again.
@@ -313,13 +329,6 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 * Security: when a co-parent signed a child up for a membership, their card was saved on the paying parent's account, where the paying parent could use it. A co-parent now pays for a membership they start from their own account, with their own card, and gets its invoices, receipts and reminders. Studios using co-parents should run `wp gather-grove billing cards --list`, then `--tag --yes`.
 * Fix: the person who pays for a household member's membership can now cancel it from their account page (they got "Membership not found").
 * New (developers): `wp gather-grove billing cards` lists memberships a co-parent started before 1.240.1 and tags the co-parent's card as theirs.
-
-= 1.240.0 =
-* New: Settings, Payments, "Bill children with their own login to the household payer", on by default. When a parent starts a membership for a child in their household, it is billed to the parent's account and the invoices come to the parent, whether or not the child has a login. A child who signs up themselves still pays for it. Memberships already running don't move.
-* New: "Billed separately" on a household member now also decides who pays for memberships started for them from now on. Adults linked into a household are billed separately unless you choose otherwise.
-* New: the household payer can book for, and start memberships for, a child who has their own login, once the child's date of birth is on file.
-* Fix: a parent's card is no longer saved on their child's account when the parent signs the child up.
-* New: when a household member's birthday is missing, the parent sees why they can't book or pay for them and who can add it, they appear greyed out (not missing) when booking and at checkout, the Household tab marks the row, and staff get one notice linking to a filtered client list.
 
 Older releases are listed in changelog.txt, included with the plugin and viewable at https://plugins.svn.wordpress.org/gather-grove-booking/trunk/changelog.txt
 

@@ -3356,6 +3356,14 @@ body.gg-modal-lock {
 	align-items: flex-start;
 }
 
+/* Owned membership (1.262.0): why "Buy for a Household Member" is missing
+   when the only members left still need a birthday on file. */
+.gg-booking-owned-household-note {
+	margin: 0;
+	font-size: 13px;
+	line-height: 1.4;
+}
+
 .gg-booking-owned-label {
 	font-size: 13px;
 	color: var(--gg-color-text-muted);
@@ -10023,6 +10031,17 @@ body.gg-starter-page .gg-starter-cta__sub {
 	flex-basis: 100%;
 	font-size: 0.85em;
 	line-height: 1.4;
+}
+/* Membership-restricted class (1.262.0): where to get the membership a
+   greyed-out attendee needs. The option is not-allowed; the link is not. */
+.gg-booking-member-selector__reason-link {
+	cursor: pointer;
+	text-decoration: underline;
+}
+/* The membership-required refusal's next step, after the error text. */
+.gg-booking-errors__cta {
+	display: inline-block;
+	margin-top: 8px;
 }
 .gg-booking-household__birthday-needed,
 .gg-booking-subject-unavailable {

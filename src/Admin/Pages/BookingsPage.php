@@ -17,12 +17,15 @@ namespace GatherGrove\Booking\Admin\Pages;
 
 defined( 'ABSPATH' ) || exit;
 
+use GatherGrove\Booking\Admin\BookingsExport;
 use GatherGrove\Booking\Admin\Settings\SettingsManager;
 use GatherGrove\Booking\Admin\Ui;
+use GatherGrove\Booking\Capabilities;
 use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\Services\PayAtDoor;
 use GatherGrove\Booking\Services\TransactionService;
 use GatherGrove\Booking\Utilities\BookingAmountDisplay;
+use GatherGrove\Booking\Utilities\Csv;
 use GatherGrove\Booking\Utilities\CurrencyHelper;
 use GatherGrove\Booking\Utilities\DateTimeHelper;
 use GatherGrove\Booking\Utilities\Logger;
@@ -57,6 +60,12 @@ final class BookingsPage {
 
 	/** Rows per page on the list screen. */
 	private const PER_PAGE = 25;
+
+	/** Export CSV: the POST field that asks for the file, and the nonce action. */
+	private const EXPORT_ACTION = 'gather_grove_export_bookings';
+
+	/** Export CSV: the nonce field name. */
+	private const EXPORT_NONCE = 'gg_export_bookings_nonce';
 
 	/** Element id of the list table — the select-all script hangs off it. */
 	private const TABLE_ID = 'gg-booking-bookings-table';
@@ -165,20 +174,12 @@ final class BookingsPage {
 			return;
 		}
 
-		[ $status, $from, $to, $like, $date_range, $search ] = $this->filter_values();
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- read-only list filters, sanitised key by key in filter_values().
+		$filters = $this->filter_values( wp_unslash( $_GET ) );
 
 		// Every current filter rides on the base URL so a sort or a page
 		// change keeps the list the studio was looking at.
-		$base_url = $list_url;
-		if ( '' !== $status ) {
-			$base_url = add_query_arg( 'status', $status, $base_url );
-		}
-		if ( 'all' !== $date_range ) {
-			$base_url = add_query_arg( 'date_range', $date_range, $base_url );
-		}
-		if ( '' !== $search ) {
-			$base_url = add_query_arg( 's', $search, $base_url );
-		}
+		$base_url = add_query_arg( self::filter_query_args( $filters ), $list_url );
 
 		$sort = Ui::sort_state( array_keys( self::ALLOWED_ORDERBY ), 'created_at', 'desc', $base_url );
 		$page = Ui::page_number();
@@ -191,7 +192,18 @@ final class BookingsPage {
 			$base_url
 		);
 
-		[ $total_items, $items ] = $this->query_bookings( $status, $from, $to, $like, $sort['orderby'], 'desc' === $sort['order'], $page );
+		$total_items = $this->count_bookings( $filters );
+
+		[ $order_alias, $order_col ] = self::ALLOWED_ORDERBY[ $sort['orderby'] ] ?? [ 'b', 'created_at' ];
+
+		$items = $this->fetch_bookings(
+			$filters,
+			$order_alias,
+			$order_col,
+			'desc' === $sort['order'],
+			self::PER_PAGE,
+			( $page - 1 ) * self::PER_PAGE
+		);
 
 		Ui::page_open(
 			__( 'Bookings', 'gather-grove-booking' ),
@@ -224,7 +236,7 @@ final class BookingsPage {
 		printf( '<input type="hidden" name="orderby" value="%s">', esc_attr( $sort['orderby'] ) );
 		printf( '<input type="hidden" name="order" value="%s">', esc_attr( $sort['order'] ) );
 
-		$this->render_toolbar( $status, $date_range, $search );
+		$this->render_toolbar( $filters );
 
 		$headings = [
 			[ 'check' => true ],
@@ -300,9 +312,18 @@ final class BookingsPage {
 	}
 
 	/**
-	 * The filter toolbar: status + date-range selects, search, Filter button.
+	 * The filter toolbar: status, date booked, class date, package, search,
+	 * Filter button. "Date booked" and "Class date" carry VISIBLE labels —
+	 * they filter different columns (b.created_at vs s.start_datetime) and
+	 * look alike otherwise.
+	 *
+	 * @param array<string, mixed> $filters From {@see filter_values()}.
 	 */
-	private function render_toolbar( string $current_status, string $current_range, string $search ): void {
+	private function render_toolbar( array $filters ): void {
+		$current_status = (string) $filters['status'];
+		$current_range  = (string) $filters['date_range'];
+		$search         = (string) $filters['search'];
+
 		$status_labels = [
 			''                 => __( 'All Statuses', 'gather-grove-booking' ),
 			'pending_approval' => __( 'Pending Approval', 'gather-grove-booking' ),
@@ -333,7 +354,8 @@ final class BookingsPage {
 		}
 		echo '</select>';
 
-		printf( '<label class="screen-reader-text" for="gg-booking-filter-date-range">%s</label>', esc_html__( 'Filter by date booked', 'gather-grove-booking' ) );
+		echo '<span class="gg-booking-toolbar__field">';
+		printf( '<label class="gg-booking-toolbar__label" for="gg-booking-filter-date-range">%s</label>', esc_html__( 'Date booked', 'gather-grove-booking' ) );
 		echo '<select name="date_range" id="gg-booking-filter-date-range">';
 		foreach ( $range_labels as $val => $label ) {
 			printf(
@@ -344,6 +366,23 @@ final class BookingsPage {
 			);
 		}
 		echo '</select>';
+		echo '</span>';
+
+		echo '<span class="gg-booking-toolbar__field">';
+		printf( '<label class="gg-booking-toolbar__label" for="gg-booking-filter-class-from">%s</label>', esc_html__( 'Class date', 'gather-grove-booking' ) );
+		printf(
+			'<input type="date" id="gg-booking-filter-class-from" name="class_from" value="%s">',
+			esc_attr( (string) $filters['class']['from'] )
+		);
+		printf( '<label class="screen-reader-text" for="gg-booking-filter-class-to">%s</label>', esc_html__( 'Class date to', 'gather-grove-booking' ) );
+		echo '<span class="gg-booking-toolbar__sep" aria-hidden="true">–</span>';
+		printf(
+			'<input type="date" id="gg-booking-filter-class-to" name="class_to" value="%s">',
+			esc_attr( (string) $filters['class']['to'] )
+		);
+		echo '</span>';
+
+		$this->render_package_filter( $filters['package_ids'] );
 
 		printf( '<label class="screen-reader-text" for="booking-search-input">%s</label>', esc_html__( 'Search Bookings', 'gather-grove-booking' ) );
 		printf(
@@ -352,181 +391,411 @@ final class BookingsPage {
 			esc_attr__( 'Search by client name or email…', 'gather-grove-booking' )
 		);
 
+		// Filter stays the FIRST submit button, so Enter in a field filters.
 		printf( '<button type="submit" class="button" name="filter_action" value="filter">%s</button>', esc_html__( 'Filter', 'gather-grove-booking' ) );
+
+		echo '<span class="gg-booking-toolbar__spacer"></span>';
+		$this->render_export_button();
 
 		Ui::toolbar_close();
 	}
 
 	/**
-	 * Runs the count + data queries for one page of the list.
+	 * The Package filter: a compact checkbox list in a <details> dropdown,
+	 * so several packages are one click each (a `<select multiple>` needs
+	 * Ctrl/Cmd-click). Nothing renders when the studio has no packages.
 	 *
-	 * @param string $status  Status filter ('' = all).
-	 * @param string $from    Bound created_at lower bound.
-	 * @param string $to      Bound created_at upper bound.
-	 * @param string $like    Search LIKE pattern ('' = no search).
-	 * @param string $orderby Whitelisted orderby key.
-	 * @param bool   $desc    Sort direction.
-	 * @param int    $page    1-based page.
-	 * @return array{0: int, 1: array<int, object>} [ total rows, this page's rows ].
+	 * @param array<int, int> $selected Selected package post ids.
 	 */
-	private function query_bookings( string $status, string $from, string $to, string $like, string $orderby, bool $desc, int $page ): array {
+	private function render_package_filter( array $selected ): void {
+		$options = $this->package_options();
+		if ( [] === $options ) {
+			return;
+		}
+
+		$chosen = array_values( array_intersect( array_keys( $options ), $selected ) );
+		if ( [] === $chosen ) {
+			$summary = __( 'All packages', 'gather-grove-booking' );
+		} elseif ( 1 === count( $chosen ) ) {
+			$summary = (string) $options[ $chosen[0] ];
+		} else {
+			$summary = sprintf(
+				/* translators: %d: number of packages selected */
+				_n( '%d package', '%d packages', count( $chosen ), 'gather-grove-booking' ),
+				count( $chosen )
+			);
+		}
+
+		echo '<span class="gg-booking-toolbar__field">';
+		printf( '<span class="gg-booking-toolbar__label" id="gg-booking-filter-package-label">%s</span>', esc_html__( 'Package', 'gather-grove-booking' ) );
+		printf( '<details class="gg-booking-filter-menu"%s>', [] !== $chosen ? ' data-active="1"' : '' );
+		printf(
+			'<summary class="button" aria-describedby="gg-booking-filter-package-label">%s</summary>',
+			esc_html( $summary )
+		);
+		echo '<fieldset class="gg-booking-filter-menu__panel">';
+		printf( '<legend class="screen-reader-text">%s</legend>', esc_html__( 'Filter by package', 'gather-grove-booking' ) );
+		foreach ( $options as $id => $title ) {
+			printf(
+				'<label class="gg-booking-filter-menu__option"><input type="checkbox" name="package[]" value="%d"%s> %s</label>',
+				(int) $id,
+				checked( in_array( (int) $id, $selected, true ), true, false ),
+				esc_html( $title )
+			);
+		}
+		printf(
+			'<p class="gg-booking-filter-menu__hint">%s</p>',
+			esc_html__( 'Bookings that draw on any of the ticked packages. A guest seat counts under the package that paid for it.', 'gather-grove-booking' )
+		);
+		echo '</fieldset>';
+		echo '</details>';
+		echo '</span>';
+	}
+
+	/**
+	 * The studio's packages for the Package filter, title-sorted: published,
+	 * private and draft, because a retired package still has bookings on it
+	 * (the Reports package picker lists the same set). Titles are decoded —
+	 * get_the_title() texturizes "–" to `&#8211;`, which esc_html() would
+	 * print literally.
+	 *
+	 * @return array<int, string> Package post id → title.
+	 */
+	private function package_options(): array {
+		$out = [];
+
+		
+
+		return $out;
+	}
+
+	/**
+	 * Export CSV: a submit button INSIDE the GET filter form that posts that
+	 * form instead (`formmethod="post"`), so the file follows whatever is set
+	 * in the toolbar right now — ticked packages, typed class dates — even
+	 * when the studio never clicked Filter. No script needed.
+	 *
+	 * The button's name/value is the export switch, so only a click on it
+	 * asks for a file (a Filter or bulk Apply submit never carries it), and
+	 * its own nonce field rides in the form. The same POST also carries the
+	 * bulk-action select and the bulk nonce; pending_bulk_action() refuses
+	 * any request carrying the export switch, so Export can never run a bulk
+	 * action.
+	 */
+	private function render_export_button(): void {
+		wp_nonce_field( self::EXPORT_ACTION, self::EXPORT_NONCE, false );
+		printf(
+			'<button type="submit" class="button" name="%s" value="1" formmethod="post" formaction="%s">%s</button>',
+			esc_attr( self::EXPORT_ACTION ),
+			esc_url( add_query_arg( 'page', 'gg-booking-bookings', admin_url( 'admin.php' ) ) ),
+			esc_html__( 'Export CSV', 'gather-grove-booking' )
+		);
+	}
+
+	/**
+	 * The query-string form of the active filters — for sort / pager links.
+	 * Filters at their default are left
+	 * out, so an unfiltered list keeps its plain URL.
+	 *
+	 * @param array<string, mixed> $filters From {@see filter_values()}.
+	 * @return array<string, string|array<int, int>>
+	 */
+	private static function filter_query_args( array $filters ): array {
+		$args = [];
+		if ( '' !== $filters['status'] ) {
+			$args['status'] = (string) $filters['status'];
+		}
+		if ( 'all' !== $filters['date_range'] ) {
+			$args['date_range'] = (string) $filters['date_range'];
+		}
+		if ( '' !== $filters['class']['from'] ) {
+			$args['class_from'] = (string) $filters['class']['from'];
+		}
+		if ( '' !== $filters['class']['to'] ) {
+			$args['class_to'] = (string) $filters['class']['to'];
+		}
+		if ( [] !== $filters['package_ids'] ) {
+			$args['package'] = $filters['package_ids'];
+		}
+		if ( '' !== $filters['search'] ) {
+			$args['s'] = (string) $filters['search'];
+		}
+
+		return $args;
+	}
+
+	/**
+	 * Counts the bookings matching the filters (the pager's total).
+	 *
+	 * Every filter is folded into ONE fixed WHERE via bindable flags, and
+	 * the count, both data statements in fetch_bookings() spell it
+	 * identically (BookingsListQueryShapeTest pins that), so the list, its
+	 * pager and the CSV export can never disagree:
+	 *
+	 * - text filters: `( %s = '' OR … )` — an empty value disables them;
+	 * - date bounds: MySQL 8 will not compare a DATETIME with '' even
+	 *   behind a true flag, so every datetime is a REAL bound.
+	 *   created_at is always compared (filter off = the DB min / max);
+	 *   the class date sits behind an INTEGER flag, `( %d = 0 OR … )`,
+	 *   because a booking whose session is gone has no start_datetime and
+	 *   must still list when the class-date filter is off;
+	 * - package: `( %s = '' OR FIND_IN_SET( cp.package_id, %s ) )` over the
+	 *   package the seat draws on — its own, or for a Me + Guests seat
+	 *   (`payment_method = 'group'`, money on the parent) the parent's.
+	 *
+	 * The argument lists are spelled out in full so the placeholder count
+	 * is auditable.
+	 *
+	 * @param array<string, mixed> $f From {@see filter_values()}.
+	 */
+	private function count_bookings( array $f ): int {
 		global $wpdb;
 
-		$per_page = self::PER_PAGE;
-		$offset   = ( $page - 1 ) * $per_page;
-
-		[ $order_alias, $order_col ] = self::ALLOWED_ORDERBY[ $orderby ] ?? [ 'b', 'created_at' ];
-
-		// Every filter is folded into ONE fixed statement via bindable flags:
-		// an empty value disables its clause ( %s = '' OR … ). The date bounds
-		// are the exception — MySQL 8 will not compare a DATETIME with '' even
-		// behind a true flag — so filter_values() binds a real datetime at each
-		// end and created_at is compared directly. The argument
-		// lists are spelled out in full so the placeholder count is auditable.
-
-		// COUNT query for pagination.
-		$total_items = (int) $wpdb->get_var( $wpdb->prepare(
+		return (int) $wpdb->get_var( $wpdb->prepare(
 			"SELECT COUNT(*) FROM %i b
 			 LEFT JOIN %i s ON s.id = b.session_id
 			 LEFT JOIN {$wpdb->posts} p_class ON p_class.ID = s.class_id
 			 LEFT JOIN %i gc ON gc.id = b.client_id
 			 LEFT JOIN {$wpdb->users} u ON u.ID = gc.user_id
+			 LEFT JOIN %i pb ON pb.id = b.parent_booking_id
+			 LEFT JOIN %i cp ON cp.id = CASE WHEN b.payment_method = 'group' AND b.parent_booking_id > 0 THEN pb.client_package_id ELSE b.client_package_id END
 			 WHERE ( %s = '' OR b.status = %s )
 			   AND b.created_at >= %s
 			   AND b.created_at < %s
+			   AND ( %d = 0 OR ( s.start_datetime >= %s AND s.start_datetime < %s ) )
+			   AND ( %s = '' OR FIND_IN_SET( cp.package_id, %s ) > 0 )
 			   AND ( %s = '' OR ( u.display_name LIKE %s OR gc.name LIKE %s OR b.guest_name LIKE %s OR b.guest_email LIKE %s ) )",
 			[
 				DbTables::bookings(),
 				DbTables::sessions(),
 				DbTables::clients(),
-				$status, $status,
-				$from,
-				$to,
-				$like, $like, $like, $like, $like,
+				DbTables::bookings(),
+				DbTables::client_packages(),
+				$f['status'], $f['status'],
+				$f['created_from'],
+				$f['created_to'],
+				$f['class']['active'], $f['class']['utc_from'], $f['class']['utc_to'],
+				$f['package_set'], $f['package_set'],
+				$f['like'], $f['like'], $f['like'], $f['like'], $f['like'],
 			]
 		) );
+	}
 
-		// Data query. The sort direction cannot be bound, so the two
-		// directions are two complete literal statements.
+	/**
+	 * The matching bookings, one row per booking, with every column the list
+	 * cells and the CSV export read. The list asks for one page; the export
+	 * asks for all of them (limit PHP_INT_MAX) and orders them itself.
+	 *
+	 * The sort direction cannot be bound, so the two directions are two
+	 * complete literal statements. Their WHERE is {@see count_bookings()}'s.
+	 *
+	 * @param array<string, mixed> $f           From {@see filter_values()}.
+	 * @param string               $order_alias Table alias of the sort column.
+	 * @param string               $order_col   Sort column.
+	 * @param bool                 $desc        Sort direction.
+	 * @param int                  $limit       Rows to return.
+	 * @param int                  $offset      Rows to skip.
+	 * @return array<int, object>
+	 */
+	private function fetch_bookings( array $f, string $order_alias, string $order_col, bool $desc, int $limit, int $offset ): array {
+		global $wpdb;
+
+		$released = BookingsExport::RELEASED_STATUSES;
+
 		if ( $desc ) {
 			$items = $wpdb->get_results( $wpdb->prepare(
-				"SELECT b.id, b.client_id, b.guest_name, b.guest_email,
+				"SELECT b.id, b.client_id, b.guest_name, b.guest_email, b.guest_phone,
 				        b.booking_type, b.amount_paid, b.total_amount, b.payment_status,
 				        b.payment_method, b.pay_via, b.client_package_id, b.parent_booking_id,
-				        b.status, b.created_at, b.session_id, b.group_size,
-				        s.start_datetime, s.service_id,
+				        b.status, b.created_at, b.session_id, b.group_size, b.booked_by_user_id,
+				        s.start_datetime, s.end_datetime, s.service_id,
 				        COALESCE(p_class.post_title, p_service.post_title) AS class_name,
+				        s.is_substitute, s.sub_instructor_id,
+				        p_instr.post_title AS instructor_name,
+				        p_sub.post_title AS sub_instructor_name,
+				        p_loc.post_title AS location_name,
 				        u.display_name,
+				        u.user_email,
 				        gc.name AS gg_client_name,
+				        gc.email AS gg_client_email,
+				        gc.phone AS gg_client_phone,
 				        gc.user_id AS wp_user_id,
+				        pb.client_id AS parent_client_id,
+				        pb.guest_name AS parent_guest_name,
+				        pgc.name AS parent_gg_client_name,
+				        pu.display_name AS parent_display_name,
+				        bu.display_name AS booker_display_name,
+				        a.status AS attendance_status,
+				        p_pkg.post_title AS package_name,
 				        e.purchase_price AS enrollment_price,
-				        e.total_sessions AS enrollment_sessions
+				        e.total_sessions AS enrollment_sessions,
+				        ( SELECT COUNT(*) FROM %i k WHERE k.parent_booking_id = b.id AND k.status NOT IN ( %s, %s ) ) AS named_live,
+				        ( SELECT COUNT(*) FROM %i k2 WHERE k2.parent_booking_id = b.id AND NOT ( k2.status IN ( %s, %s ) AND k2.cancelled_at IS NOT NULL AND b.cancelled_at IS NOT NULL AND k2.cancelled_at < b.cancelled_at ) ) AS named_held
 				 FROM %i b
 				 LEFT JOIN %i s ON s.id = b.session_id
 				 LEFT JOIN {$wpdb->posts} p_class   ON p_class.ID   = s.class_id
 				 LEFT JOIN {$wpdb->posts} p_service ON p_service.ID = s.service_id
+				 LEFT JOIN {$wpdb->posts} p_instr   ON p_instr.ID   = s.instructor_id
+				 LEFT JOIN {$wpdb->posts} p_sub     ON p_sub.ID     = s.sub_instructor_id
+				 LEFT JOIN {$wpdb->posts} p_loc     ON p_loc.ID     = s.location_id
 				 LEFT JOIN %i gc ON gc.id = b.client_id
 				 LEFT JOIN {$wpdb->users} u ON u.ID = gc.user_id
+				 LEFT JOIN %i pb ON pb.id = b.parent_booking_id
+				 LEFT JOIN %i pgc ON pgc.id = pb.client_id
+				 LEFT JOIN {$wpdb->users} pu ON pu.ID = pgc.user_id
+				 LEFT JOIN {$wpdb->users} bu ON bu.ID = b.booked_by_user_id
+				 LEFT JOIN %i a ON a.booking_id = b.id AND a.session_id = b.session_id
+				 LEFT JOIN %i cp ON cp.id = CASE WHEN b.payment_method = 'group' AND b.parent_booking_id > 0 THEN pb.client_package_id ELSE b.client_package_id END
+				 LEFT JOIN {$wpdb->posts} p_pkg ON p_pkg.ID = cp.package_id
 				 LEFT JOIN %i e ON e.id = b.enrollment_id
 				 WHERE ( %s = '' OR b.status = %s )
 				   AND b.created_at >= %s
 				   AND b.created_at < %s
+				   AND ( %d = 0 OR ( s.start_datetime >= %s AND s.start_datetime < %s ) )
+				   AND ( %s = '' OR FIND_IN_SET( cp.package_id, %s ) > 0 )
 				   AND ( %s = '' OR ( u.display_name LIKE %s OR gc.name LIKE %s OR b.guest_name LIKE %s OR b.guest_email LIKE %s ) )
 				 ORDER BY %i.%i DESC
 				 LIMIT %d OFFSET %d",
 				[
 					DbTables::bookings(),
+					$released[0], $released[1],
+					DbTables::bookings(),
+					$released[0], $released[1],
+					DbTables::bookings(),
 					DbTables::sessions(),
 					DbTables::clients(),
+					DbTables::bookings(),
+					DbTables::clients(),
+					DbTables::attendance(),
+					DbTables::client_packages(),
 					DbTables::enrollments(),
-					$status, $status,
-					$from,
-					$to,
-					$like, $like, $like, $like, $like,
+					$f['status'], $f['status'],
+					$f['created_from'],
+					$f['created_to'],
+					$f['class']['active'], $f['class']['utc_from'], $f['class']['utc_to'],
+					$f['package_set'], $f['package_set'],
+					$f['like'], $f['like'], $f['like'], $f['like'], $f['like'],
 					$order_alias, $order_col,
-					$per_page, $offset,
+					$limit, $offset,
 				]
 			) );
 		} else {
 			$items = $wpdb->get_results( $wpdb->prepare(
-				"SELECT b.id, b.client_id, b.guest_name, b.guest_email,
+				"SELECT b.id, b.client_id, b.guest_name, b.guest_email, b.guest_phone,
 				        b.booking_type, b.amount_paid, b.total_amount, b.payment_status,
 				        b.payment_method, b.pay_via, b.client_package_id, b.parent_booking_id,
-				        b.status, b.created_at, b.session_id, b.group_size,
-				        s.start_datetime, s.service_id,
+				        b.status, b.created_at, b.session_id, b.group_size, b.booked_by_user_id,
+				        s.start_datetime, s.end_datetime, s.service_id,
 				        COALESCE(p_class.post_title, p_service.post_title) AS class_name,
+				        s.is_substitute, s.sub_instructor_id,
+				        p_instr.post_title AS instructor_name,
+				        p_sub.post_title AS sub_instructor_name,
+				        p_loc.post_title AS location_name,
 				        u.display_name,
+				        u.user_email,
 				        gc.name AS gg_client_name,
+				        gc.email AS gg_client_email,
+				        gc.phone AS gg_client_phone,
 				        gc.user_id AS wp_user_id,
+				        pb.client_id AS parent_client_id,
+				        pb.guest_name AS parent_guest_name,
+				        pgc.name AS parent_gg_client_name,
+				        pu.display_name AS parent_display_name,
+				        bu.display_name AS booker_display_name,
+				        a.status AS attendance_status,
+				        p_pkg.post_title AS package_name,
 				        e.purchase_price AS enrollment_price,
-				        e.total_sessions AS enrollment_sessions
+				        e.total_sessions AS enrollment_sessions,
+				        ( SELECT COUNT(*) FROM %i k WHERE k.parent_booking_id = b.id AND k.status NOT IN ( %s, %s ) ) AS named_live,
+				        ( SELECT COUNT(*) FROM %i k2 WHERE k2.parent_booking_id = b.id AND NOT ( k2.status IN ( %s, %s ) AND k2.cancelled_at IS NOT NULL AND b.cancelled_at IS NOT NULL AND k2.cancelled_at < b.cancelled_at ) ) AS named_held
 				 FROM %i b
 				 LEFT JOIN %i s ON s.id = b.session_id
 				 LEFT JOIN {$wpdb->posts} p_class   ON p_class.ID   = s.class_id
 				 LEFT JOIN {$wpdb->posts} p_service ON p_service.ID = s.service_id
+				 LEFT JOIN {$wpdb->posts} p_instr   ON p_instr.ID   = s.instructor_id
+				 LEFT JOIN {$wpdb->posts} p_sub     ON p_sub.ID     = s.sub_instructor_id
+				 LEFT JOIN {$wpdb->posts} p_loc     ON p_loc.ID     = s.location_id
 				 LEFT JOIN %i gc ON gc.id = b.client_id
 				 LEFT JOIN {$wpdb->users} u ON u.ID = gc.user_id
+				 LEFT JOIN %i pb ON pb.id = b.parent_booking_id
+				 LEFT JOIN %i pgc ON pgc.id = pb.client_id
+				 LEFT JOIN {$wpdb->users} pu ON pu.ID = pgc.user_id
+				 LEFT JOIN {$wpdb->users} bu ON bu.ID = b.booked_by_user_id
+				 LEFT JOIN %i a ON a.booking_id = b.id AND a.session_id = b.session_id
+				 LEFT JOIN %i cp ON cp.id = CASE WHEN b.payment_method = 'group' AND b.parent_booking_id > 0 THEN pb.client_package_id ELSE b.client_package_id END
+				 LEFT JOIN {$wpdb->posts} p_pkg ON p_pkg.ID = cp.package_id
 				 LEFT JOIN %i e ON e.id = b.enrollment_id
 				 WHERE ( %s = '' OR b.status = %s )
 				   AND b.created_at >= %s
 				   AND b.created_at < %s
+				   AND ( %d = 0 OR ( s.start_datetime >= %s AND s.start_datetime < %s ) )
+				   AND ( %s = '' OR FIND_IN_SET( cp.package_id, %s ) > 0 )
 				   AND ( %s = '' OR ( u.display_name LIKE %s OR gc.name LIKE %s OR b.guest_name LIKE %s OR b.guest_email LIKE %s ) )
 				 ORDER BY %i.%i ASC
 				 LIMIT %d OFFSET %d",
 				[
 					DbTables::bookings(),
+					$released[0], $released[1],
+					DbTables::bookings(),
+					$released[0], $released[1],
+					DbTables::bookings(),
 					DbTables::sessions(),
 					DbTables::clients(),
+					DbTables::bookings(),
+					DbTables::clients(),
+					DbTables::attendance(),
+					DbTables::client_packages(),
 					DbTables::enrollments(),
-					$status, $status,
-					$from,
-					$to,
-					$like, $like, $like, $like, $like,
+					$f['status'], $f['status'],
+					$f['created_from'],
+					$f['created_to'],
+					$f['class']['active'], $f['class']['utc_from'], $f['class']['utc_to'],
+					$f['package_set'], $f['package_set'],
+					$f['like'], $f['like'], $f['like'], $f['like'], $f['like'],
 					$order_alias, $order_col,
-					$per_page, $offset,
+					$limit, $offset,
 				]
 			) );
 		}
 
-		if ( ! is_array( $items ) ) {
-			$items = [];
-		}
-
-		return [ $total_items, $items ];
+		return is_array( $items ) ? $items : [];
 	}
 
 	/**
-	 * Resolves the list filters into flat, bindable values.
+	 * Resolves the list filters into flat, bindable values — the ONE
+	 * resolver the list, its pager links and the CSV export share.
 	 *
-	 * Each value is '' when its filter is off, which disables the matching
-	 * ( %s = '' OR … ) clause in the fixed statements in query_bookings().
-	 * The raw date-range key and search term ride along for the toolbar
-	 * and the filter-carrying URLs.
+	 * Text values are '' when their filter is off, which disables the
+	 * matching ( %s = '' OR … ) clause; datetime bounds are always real
+	 * (see {@see count_bookings()}). The raw keys ride along for the toolbar
+	 * and the filter-carrying URLs / hidden fields.
 	 *
-	 * @return array{0: string, 1: string, 2: string, 3: string, 4: string, 5: string}
-	 *         [ status, created_from, created_to, search LIKE, date_range, search ].
+	 * @param array<string, mixed> $src Unslashed request values ($_GET for the
+	 *                                  list, $_POST for the export).
+	 * @return array{status: string, date_range: string, created_from: string, created_to: string,
+	 *               search: string, like: string,
+	 *               class: array{active: int, from: string, to: string, utc_from: string, utc_to: string},
+	 *               package_ids: array<int, int>, package_set: string}
 	 */
-	private function filter_values(): array {
+	private function filter_values( array $src ): array {
 		global $wpdb;
 
 		// Status filter.
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$status = sanitize_text_field( wp_unslash( $_GET['status'] ?? '' ) );
+		$status = is_string( $src['status'] ?? null ) ? sanitize_text_field( $src['status'] ) : '';
 		if ( ! in_array( $status, self::ALLOWED_STATUSES, true ) ) {
 			$status = '';
 		}
 
-		// Date range filter → a [ from, to ) pair on b.created_at.
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$date_range = sanitize_text_field( wp_unslash( $_GET['date_range'] ?? 'all' ) );
+		// Date booked → a [ from, to ) pair on b.created_at.
+		$date_range = is_string( $src['date_range'] ?? null ) ? sanitize_text_field( $src['date_range'] ) : 'all';
 		if ( ! in_array( $date_range, self::ALLOWED_DATE_RANGES, true ) ) {
 			$date_range = 'all';
 		}
 
+		$tz   = new \DateTimeZone( $this->timezone );
 		$from = '';
 		$to   = '';
 		if ( 'all' !== $date_range ) {
-			$tz = new \DateTimeZone( $this->timezone );
 			switch ( $date_range ) {
 				case 'today':
 					$from = DateTimeHelper::format_for_db( DateTimeHelper::to_utc( new \DateTimeImmutable( 'today', $tz ) ) );
@@ -543,12 +812,146 @@ final class BookingsPage {
 			}
 		}
 
+		// Class date → a [ from, to ) pair on s.start_datetime, site-local days.
+		$class = BookingsExport::class_date_range( $src['class_from'] ?? '', $src['class_to'] ?? '', $tz );
+
+		// Package → the package post ids the seat may draw on.
+		$package_ids = BookingsExport::package_ids( $src['package'] ?? null );
+
 		// Search.
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$search = sanitize_text_field( wp_unslash( $_GET['s'] ?? '' ) );
+		$search = is_string( $src['s'] ?? null ) ? sanitize_text_field( $src['s'] ) : '';
 		$like   = '' !== $search ? '%' . $wpdb->esc_like( $search ) . '%' : '';
 
-		return [ $status, DateTimeHelper::db_lower_bound( $from ), DateTimeHelper::db_upper_bound( $to ), $like, $date_range, $search ];
+		return [
+			'status'       => $status,
+			'date_range'   => $date_range,
+			'created_from' => DateTimeHelper::db_lower_bound( $from ),
+			'created_to'   => DateTimeHelper::db_upper_bound( $to ),
+			'search'       => $search,
+			'like'         => $like,
+			'class'        => $class,
+			'package_ids'  => $package_ids,
+			'package_set'  => implode( ',', $package_ids ),
+		];
+	}
+
+	// ── CSV export ───────────────────────────────────────────────────────────
+
+	/**
+	 * Export CSV's entry point, on admin_init. Runs before any output so the
+	 * download's headers can be sent. Routing values are read first; the
+	 * nonce and the capability are checked before any filter is read.
+	 */
+	public function maybe_stream_export(): void {
+		// phpcs:disable WordPress.Security.NonceVerification -- routing only; the nonce is verified below, before anything is read or sent.
+		if ( 'gg-booking-bookings' !== sanitize_key( wp_unslash( $_GET['page'] ?? '' ) ) ) {
+			return;
+		}
+		if ( empty( $_POST[ self::EXPORT_ACTION ] ) ) {
+			return;
+		}
+		// phpcs:enable WordPress.Security.NonceVerification
+
+		check_admin_referer( self::EXPORT_ACTION, self::EXPORT_NONCE );
+
+		if ( ! current_user_can( 'gg_manage_bookings' ) ) {
+			wp_die( esc_html__( 'You do not have permission to export bookings.', 'gather-grove-booking' ), 403 );
+		}
+
+		$this->load_formats();
+
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- sanitised key by key in filter_values().
+		$filters = $this->filter_values( wp_unslash( $_POST ) );
+
+		$this->stream_export( $filters );
+	}
+
+	/**
+	 * Streams every booking matching the filters — all pages — as CSV, one
+	 * row per person attending (BookingsExport::rows_for()), ordered by class
+	 * start, then attendee name. Terminates the request (Csv::stream exits).
+	 *
+	 * @param array<string, mixed> $filters From {@see filter_values()}.
+	 */
+	private function stream_export( array $filters ): void {
+		$items = $this->fetch_bookings( $filters, 's', 'start_datetime', false, PHP_INT_MAX, 0 );
+
+		// One package lookup for the whole file (the Payment column reads it).
+		BookingAmountDisplay::prime_rows( $items );
+		self::flag_staff_bookers( $items );
+
+		$items = BookingsExport::sort( $items );
+		$ctx   = [
+			'timezone'    => $this->timezone,
+			'date_format' => $this->date_format,
+			'time_format' => $this->time_format,
+		];
+
+		$people = 0;
+		foreach ( $items as $item ) {
+			$people += BookingsExport::people( $item );
+		}
+
+		Logger::info( 'Bookings exported to CSV.', [
+			'bookings' => count( $items ),
+			'rows'     => $people,
+			'actor'    => get_current_user_id(),
+		] );
+
+		$rows = static function () use ( $items, $ctx ): \Generator {
+			foreach ( $items as $item ) {
+				foreach ( BookingsExport::rows_for( $item, $ctx ) as $row ) {
+					yield $row;
+				}
+			}
+		};
+
+		Csv::stream(
+			BookingsExport::filename(
+				sanitize_title( (string) get_bloginfo( 'name' ) ),
+				(string) $filters['class']['from'],
+				(string) $filters['class']['to'],
+				DateTimeHelper::site_local_date()
+			),
+			BookingsExport::header(),
+			$rows(),
+			// UTF-8 BOM: studios open this in Excel, which garbles "—" and
+			// accented names in a BOM-less UTF-8 file.
+			true
+		);
+	}
+
+	/**
+	 * Marks rows booked by a member of staff, so "Booked by" names the payer
+	 * rather than the desk (a walk-in booked by Front Desk is the client's
+	 * own booking). One user-cache fill for the whole file.
+	 *
+	 * @param array<int, object> $items List rows (mutated: ->booker_is_staff).
+	 */
+	private static function flag_staff_bookers( array $items ): void {
+		$ids = [];
+		foreach ( $items as $item ) {
+			$id = (int) ( $item->booked_by_user_id ?? 0 );
+			if ( $id > 0 ) {
+				$ids[ $id ] = $id;
+			}
+		}
+		if ( [] === $ids ) {
+			return;
+		}
+		if ( function_exists( 'cache_users' ) ) {
+			cache_users( array_values( $ids ) );
+		}
+
+		$staff = [];
+		foreach ( $ids as $id ) {
+			$staff[ $id ] = user_can( $id, 'gg_manage_bookings' ) || user_can( $id, Capabilities::WORK_FRONT_DESK );
+		}
+
+		foreach ( $items as $item ) {
+			$id                    = (int) ( $item->booked_by_user_id ?? 0 );
+			$item->booker_is_staff = $id > 0 && ! empty( $staff[ $id ] );
+		}
 	}
 
 	// ── List cells ───────────────────────────────────────────────────────────
@@ -618,14 +1021,8 @@ final class BookingsPage {
 		if ( ! empty( $item->client_id ) ) {
 			// Prefer the WP display name, fall back to the gg_clients name
 			// (login-less household dependents have no WP user), then a stub.
-			$name = $item->display_name
-				?: ( ! empty( $item->gg_client_name )
-					? $item->gg_client_name
-					: sprintf(
-						/* translators: %d: client ID */
-						__( 'Client #%d', 'gather-grove-booking' ),
-						absint( $item->client_id )
-					) );
+			// BookingsExport::attendee_name() is the one reader (the CSV's too).
+			$name = BookingsExport::attendee_name( $item );
 
 			// Link to the client detail page only when a WP user backs the row
 			// (the detail view is keyed by user_id); dependents render as text.
@@ -650,7 +1047,7 @@ final class BookingsPage {
 
 		// Guest.
 		echo '<div class="gg-booking-table__stack">';
-		echo '<span>' . esc_html( $item->guest_name ?: __( 'Guest', 'gather-grove-booking' ) ) . '</span>';
+		echo '<span>' . esc_html( BookingsExport::attendee_name( $item ) ) . '</span>';
 		if ( ! empty( $item->guest_email ) ) {
 			Ui::muted( (string) $item->guest_email );
 		}
@@ -940,6 +1337,16 @@ final class BookingsPage {
 	}
 
 	/**
+	 * The plain-text label of a pill — what the list shows, for the CSV.
+	 *
+	 * @param string $value Status/method slug.
+	 * @param string $type  One of 'status', 'payment_status', 'payment_method', 'booking_type'.
+	 */
+	public static function badge_label( string $value, string $type = 'status' ): string {
+		return self::get_badge_config( $value, $type )['label'];
+	}
+
+	/**
 	 * Returns badge config (label + CSS modifier class) for a given value
 	 * and type. The class slug always maps to a `.gg-badge--{slug}` rule
 	 * defined in assets/admin/css/gather-grove-admin.css — no inline
@@ -1187,6 +1594,10 @@ final class BookingsPage {
 		// header is output — so the post-action redirect can send headers.
 		// (Called from Admin::init(), which runs before admin_init fires.)
 		add_action( 'admin_init', [ $this, 'maybe_process_bulk_actions' ] );
+
+		// Export CSV streams on admin_init too — a download must send its
+		// headers before the admin header prints.
+		add_action( 'admin_init', [ $this, 'maybe_stream_export' ] );
 	}
 
 	/**
@@ -1240,7 +1651,14 @@ final class BookingsPage {
 		if ( '-1' === $action ) {
 			$action = sanitize_text_field( wp_unslash( $_REQUEST['action2'] ?? '-1' ) );
 		}
+		// Export CSV posts the whole filter form, bulk select included: a
+		// request asking for the file is never a bulk action.
+		$exporting = ! empty( $_REQUEST[ self::EXPORT_ACTION ] );
 		// phpcs:enable WordPress.Security.NonceVerification.Recommended
+
+		if ( $exporting ) {
+			return '';
+		}
 
 		return in_array( $action, self::ALLOWED_BULK_ACTIONS, true ) ? $action : '';
 	}

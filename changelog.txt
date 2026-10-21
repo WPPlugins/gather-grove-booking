@@ -2,6 +2,13 @@
 
 Gather Grove Booking: releases older than those listed in readme.txt.
 
+= 1.240.0 =
+* New: Settings, Payments, "Bill children with their own login to the household payer", on by default. When a parent starts a membership for a child in their household, it is billed to the parent's account and the invoices come to the parent, whether or not the child has a login. A child who signs up themselves still pays for it. Memberships already running don't move.
+* New: "Billed separately" on a household member now also decides who pays for memberships started for them from now on. Adults linked into a household are billed separately unless you choose otherwise.
+* New: the household payer can book for, and start memberships for, a child who has their own login, once the child's date of birth is on file.
+* Fix: a parent's card is no longer saved on their child's account when the parent signs the child up.
+* New: when a household member's birthday is missing, the parent sees why they can't book or pay for them and who can add it, they appear greyed out (not missing) when booking and at checkout, the Household tab marks the row, and staff get one notice linking to a filtered client list.
+
 = 1.239.1 =
 * Security: a person who was given a membership could use the giver's card for their own payments (paying ahead, adding seats, their own memberships). The giver's card is now kept for the gift alone, everywhere. Studios that have sold gifted memberships should run `wp gather-grove billing gifts --list`, then `--tag --yes`.
 * Fix: switching a membership to automatic payments asks the member to add their own card when the only one on file belongs to whoever gave them a membership.

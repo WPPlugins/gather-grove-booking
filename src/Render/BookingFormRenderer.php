@@ -950,10 +950,19 @@ final class BookingFormRenderer {
 	 * Delegates to the shared renderer so the markup matches the appointment
 	 * widget exactly. No-op for guests / solo clients / gated studios.
 	 */
-	private function render_member_selector( int $current_client_id ): void {
+	private function render_member_selector( int $current_client_id, array $gate = [] ): void {
 		// Multi-select (checkboxes) on the booking form — a payer can register
 		// several household members for one class in a single submit (spec §3.1).
-		\GatherGrove\Booking\Frontend\HouseholdSelector::render( $current_client_id, true );
+		// A membership-restricted class the household may book (1.262.0): the
+		// people in the list without a qualifying plan, "Myself" included, are
+		// greyed out with where to get one, rather than offered and refused.
+		$membership_gate = 'access_granted' === ( $gate['gate_type'] ?? '' )
+			? [
+				'ids'   => (array) ( $gate['required_ids'] ?? [] ),
+				'plans' => (array) ( $gate['required_plan_links'] ?? [] ),
+			]
+			: [];
+		\GatherGrove\Booking\Frontend\HouseholdSelector::render( $current_client_id, true, $membership_gate );
 	}
 
 	/**
@@ -2222,7 +2231,7 @@ final class BookingFormRenderer {
 		// off actually hides the picker (was `'no' !== …`, which is always true for
 		// the empty off-value, so the toggle never hid anything).
 		if ( 'yes' === ( $settings['show_household_selector'] ?? 'yes' ) ) {
-			$this->render_member_selector( $current_client_id );
+			$this->render_member_selector( $current_client_id, $gate );
 		}
 
 		// Member pricing (Membership Benefits arc — Phase 1). If the logged-in

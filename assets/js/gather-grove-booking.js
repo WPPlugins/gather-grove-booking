@@ -1781,6 +1781,18 @@
 			return;
 		}
 
+		// Membership-restricted class (1.262.0): "Myself" is greyed out in
+		// "Who is this for?" because the viewer has no qualifying membership,
+		// and nothing else is ticked. Ask for a choice rather than sending a
+		// booking for the viewer the server would refuse. A gift by email is
+		// for its recipient, so it is not held here; the server decides.
+		var selfGate = form.querySelector( '.gg-booking-member-selector[data-self-unavailable="1"]' );
+		var giftBox  = document.getElementById( 'gg-booking-for-someone' );
+		if ( selfGate && ! collectCheckedTargets( selfGate ).length && ! ( giftBox && giftBox.checked ) ) {
+			showInlineError( feedback, getConfig( 'i18n', {} ).chooseMemberToBook || 'Please choose who this booking is for.' );
+			return;
+		}
+
 		setSubmitting( submitBtn, true );
 		clearFeedback( feedback );
 		var prevError = document.getElementById( 'gg-booking-errors' );
@@ -2444,7 +2456,7 @@
 				}
 
 				if ( ! result.ok ) {
-					showInlineError( feedback, ( result.body && result.body.message ) || getConfig( 'i18n', {} ).genericError );
+					showInlineError( feedback, ( result.body && result.body.message ) || getConfig( 'i18n', {} ).genericError, result.body );
 					setSubmitting( submitBtn, false );
 					return;
 				}
@@ -2452,7 +2464,7 @@
 				if ( status === 'confirmed' || status === 'waitlisted' ) {
 					handleBookingSuccess( result.body, formData, form, submitBtn, feedback );
 				} else {
-					showInlineError( feedback, ( result.body && result.body.message ) || getConfig( 'i18n', {} ).genericError );
+					showInlineError( feedback, ( result.body && result.body.message ) || getConfig( 'i18n', {} ).genericError, result.body );
 					setSubmitting( submitBtn, false );
 				}
 			} )
@@ -2494,7 +2506,7 @@
 				}
 
 				if ( ! result.ok ) {
-					showInlineError( feedback, ( result.body && result.body.message ) || getConfig( 'i18n', {} ).genericError );
+					showInlineError( feedback, ( result.body && result.body.message ) || getConfig( 'i18n', {} ).genericError, result.body );
 					setSubmitting( submitBtn, false );
 					return;
 				}
@@ -2525,7 +2537,7 @@
 				if ( result.body.status === 'confirmed' || result.body.status === 'waitlisted' || result.body.status === 'package_only' ) {
 					handleBookingSuccess( result.body, formData, form, submitBtn, feedback );
 				} else {
-					showInlineError( feedback, ( result.body && result.body.message ) || getConfig( 'i18n', {} ).genericError );
+					showInlineError( feedback, ( result.body && result.body.message ) || getConfig( 'i18n', {} ).genericError, result.body );
 					setSubmitting( submitBtn, false );
 				}
 			} )
@@ -2580,7 +2592,7 @@
 				}
 
 				if ( ! result.ok ) {
-					showInlineError( feedback, ( result.body && result.body.message ) || getConfig( 'i18n', {} ).genericError );
+					showInlineError( feedback, ( result.body && result.body.message ) || getConfig( 'i18n', {} ).genericError, result.body );
 					setSubmitting( submitBtn, false );
 					return;
 				}
@@ -2630,7 +2642,7 @@
 			.then( parseResponse )
 			.then( function ( result ) {
 				if ( ! result.ok ) {
-					showInlineError( feedback, ( result.body && result.body.message ) || getConfig( 'i18n', {} ).genericError );
+					showInlineError( feedback, ( result.body && result.body.message ) || getConfig( 'i18n', {} ).genericError, result.body );
 					setSubmitting( submitBtn, false );
 					return;
 				}
@@ -2684,7 +2696,7 @@
 				if ( result.ok && ( result.body.status === 'confirmed' || result.body.status === 'waitlisted' || result.body.status === 'pending_approval' || result.body.status === 'package_only' ) ) {
 					handleBookingSuccess( result.body, formData, form, submitBtn, feedback );
 				} else {
-					showInlineError( feedback, ( result.body && result.body.message ) || getConfig( 'i18n', {} ).genericError );
+					showInlineError( feedback, ( result.body && result.body.message ) || getConfig( 'i18n', {} ).genericError, result.body );
 					setSubmitting( submitBtn, false );
 				}
 			} )
@@ -2755,7 +2767,7 @@
 				}
 
 				if ( ! result.ok ) {
-					showInlineError( feedback, ( result.body && result.body.message ) || getConfig( 'i18n', {} ).genericError );
+					showInlineError( feedback, ( result.body && result.body.message ) || getConfig( 'i18n', {} ).genericError, result.body );
 					setSubmitting( submitBtn, false );
 					return;
 				}
@@ -2787,7 +2799,7 @@
 				if ( result.body.status === 'confirmed' || result.body.status === 'waitlisted' ) {
 					handleBookingSuccess( result.body, payload, form, submitBtn, feedback );
 				} else {
-					showInlineError( feedback, ( result.body && result.body.message ) || getConfig( 'i18n', {} ).genericError );
+					showInlineError( feedback, ( result.body && result.body.message ) || getConfig( 'i18n', {} ).genericError, result.body );
 					setSubmitting( submitBtn, false );
 				}
 			} )
@@ -3004,7 +3016,7 @@
 						return;
 					}
 					var msg = ( result.body && result.body.message ) || getConfig( 'i18n', {} ).genericError;
-					showInlineError( feedback, msg );
+					showInlineError( feedback, msg, result.body );
 					setSubmitting( submitBtn, false );
 					return;
 				}
@@ -4373,6 +4385,34 @@
 		);
 	}
 
+	/**
+	 * "Who is this for?" and "Buying for someone else?" are two answers to
+	 * the same question, so only one may be in play. A household member
+	 * chosen in the picker holds the membership themselves (it is not a gift
+	 * to a new person), so the gift toggle is hidden — and unticked if it was
+	 * ticked, through its own change handler so the recipient fields and the
+	 * phone requirement reset with it. Choosing "Myself" brings it back.
+	 *
+	 * @param {HTMLElement} modal The purchase modal state holder.
+	 */
+	function syncSubjectGiftToggle( modal ) {
+		var check         = document.getElementById( 'gg-booking-for-someone-check' );
+		var toggleWrapper = document.querySelector( '.gg-booking-for-someone-toggle' );
+		var kind          = modal.dataset.subjectBilling || 'self';
+		// "Buy for a Household Member" on an owned plan (1.262.0) is always
+		// for a member — there is no "Myself" — so the gift toggle never
+		// belongs there; the gift by email is its own button on the card.
+		var forMember     = 'self' !== kind || '1' === modal.dataset.subjectRequired;
+
+		if ( forMember && check && check.checked && ! check.disabled ) {
+			check.checked = false;
+			check.dispatchEvent( new Event( 'change' ) );
+		}
+		if ( toggleWrapper ) {
+			toggleWrapper.style.display = forMember ? 'none' : '';
+		}
+	}
+
 	function initPackageShop() {
 		initPackageQtyControls();
 
@@ -4416,13 +4456,25 @@
 				var price      = parseFloat( this.dataset.price || 0 );
 				var title      = this.dataset.title || '';
 				var forSomeone = this.dataset.forSomeone === '1';
-				var forcedFor  = this.dataset.forceForsomeone === '1';
+				// `data-force-for-someone` → `dataset.forceForSomeone` (each
+				// hyphen capitalises the next letter). This read
+				// `forceForsomeone` until 1.262.0, which is always undefined,
+				// so "Buy for Someone Else" opened with the gift box unticked
+				// and unlocked — and a buyer who submitted it unticked was
+				// told they already own the membership.
+				var forcedFor  = this.dataset.forceForSomeone === '1';
 
 				// Set modal data.
 				modal.dataset.packageId   = packageId;
 				modal.dataset.price       = price;
 				modal.dataset.packageType = this.dataset.type || 'class_pack';
 				modal.dataset.forSomeone  = forSomeone ? '1' : '0';
+				// The owned card's "Buy for a Household Member" (1.262.0):
+				// the subjects are household members only, so the picker is
+				// shown even for one, and the checkout says who it is for
+				// rather than quietly choosing the only child.
+				var subjectRequired = this.dataset.subjectRequired === '1';
+				modal.dataset.subjectRequired = subjectRequired ? '1' : '0';
 
 				// Who the membership is for (1.83.0). On a household the approval
 				// sits on the child, so a parent may hold several on one package.
@@ -4443,9 +4495,6 @@
 				// account" for a household child, a heads-up for someone billed
 				// separately, nothing for the viewer's own membership.
 				function showSubjectBilling( id ) {
-					if ( ! billingNote ) {
-						return;
-					}
 					var chosen = null;
 					subjects.forEach( function ( subject ) {
 						if ( String( subject.id ) === String( id ) ) {
@@ -4453,6 +4502,12 @@
 						}
 					} );
 					var kind = chosen && chosen.billing ? chosen.billing : 'self';
+					// Read by syncSubjectGiftToggle(): a household member's
+					// membership is theirs, never a gift.
+					modal.dataset.subjectBilling = kind;
+					if ( ! billingNote ) {
+						return;
+					}
 					var text = 'self' === kind ? '' : ( billingNote.dataset[ kind ] || '' );
 					billingNote.textContent   = text;
 					billingNote.style.display = text ? '' : 'none';
@@ -4475,7 +4530,7 @@
 				if ( subjectSection && subjectSelect ) {
 					subjectSelect.innerHTML = '';
 
-					if ( selectable.length > 1 || ( selectable.length && unavailable.length ) ) {
+					if ( selectable.length > 1 || ( selectable.length && ( unavailable.length || subjectRequired ) ) ) {
 						selectable.concat( unavailable ).forEach( function ( subject ) {
 							var opt   = document.createElement( 'option' );
 							opt.value = String( subject.id );
@@ -4499,9 +4554,12 @@
 						subjectSelect.onchange = function () {
 							modal.dataset.memberClientId = this.value;
 							showSubjectBilling( this.value );
+							syncSubjectGiftToggle( modal );
 						};
+						modal.dataset.subjectPicker = '1';
 					} else {
 						subjectSection.style.display = 'none';
+						modal.dataset.subjectPicker  = '0';
 					}
 				}
 
@@ -4545,6 +4603,12 @@
 				var recipientSection = document.getElementById( 'gg-booking-recipient-section' );
 				var toggleWrapper    = document.querySelector( '.gg-booking-for-someone-toggle' );
 
+				// The buyer phone is required only when the purchase is theirs;
+				// a gift is exempt (server-side too). Set here as well as in the
+				// toggle's change handler, because a forced gift ticks the box
+				// without a change event.
+				var purchaserPhoneEl = document.getElementById( 'gg-booking-purchaser-phone' );
+
 				if ( forcedFor ) {
 					// Pre-check and lock toggle.
 					if ( forSomeoneCheck ) {
@@ -4556,6 +4620,9 @@
 					}
 					if ( toggleWrapper ) {
 						toggleWrapper.style.opacity = '0.6';
+					}
+					if ( purchaserPhoneEl ) {
+						purchaserPhoneEl.removeAttribute( 'required' );
 					}
 				} else {
 					// Reset toggle.
@@ -4569,7 +4636,11 @@
 					if ( toggleWrapper ) {
 						toggleWrapper.style.opacity = '1';
 					}
+					if ( purchaserPhoneEl ) {
+						purchaserPhoneEl.setAttribute( 'required', 'required' );
+					}
 				}
+				syncSubjectGiftToggle( modal );
 
 				// Reset promo state.
 				window.gatherGroveBooking.packageShop.promoId  = 0;
@@ -4777,6 +4848,13 @@
 				var recipientSection = document.getElementById( 'gg-booking-recipient-section' );
 				if ( recipientSection ) {
 					recipientSection.style.display = this.checked ? 'block' : 'none';
+				}
+				// A gift goes to the recipient typed below, so "Who is this
+				// for?" steps aside while it is ticked (the gift endpoint never
+				// reads member_client_id) and comes back when it is unticked.
+				var subjectSectionGift = document.getElementById( 'gg-booking-subject-section' );
+				if ( subjectSectionGift && mGift && '1' === mGift.dataset.subjectPicker ) {
+					subjectSectionGift.style.display = this.checked ? 'none' : '';
 				}
 				// Gift purchases are exempt from the buyer phone requirement
 				// (server-side too) — relax the field's required flag when
@@ -5838,11 +5916,27 @@
 		} );
 	}
 
-	function showInlineError( feedback, message ) {
+	/**
+	 * Shows a booking error. `body` (optional) is the REST error body: when
+	 * it is the membership-required refusal (BookingsController,
+	 * `data.error_code === 'membership_required'`) and the studio has a
+	 * Memberships page, a "Get a membership" link follows the message, so
+	 * the 403 has a next step instead of a dead end (1.262.0).
+	 */
+	function showInlineError( feedback, message, body ) {
 		var errorEl = document.getElementById( 'gg-booking-errors' );
 		if ( errorEl ) {
 			errorEl.textContent = message;
 			errorEl.style.display = 'block';
+			var data = body && body.data ? body.data : null;
+			if ( data && 'membership_required' === data.error_code && data.memberships_url ) {
+				var cta       = document.createElement( 'a' );
+				cta.className = 'gg-booking-btn gg-booking-btn--secondary gg-booking-errors__cta';
+				cta.href      = String( data.memberships_url );
+				cta.textContent = getConfig( 'i18n', {} ).getMembership || 'Get a membership';
+				errorEl.appendChild( document.createTextNode( ' ' ) );
+				errorEl.appendChild( cta );
+			}
 		}
 	}
 

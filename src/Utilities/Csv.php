@@ -49,16 +49,44 @@ final class Csv {
 	 * does not apply to a download. Every exporter (rule 59) shares this one
 	 * loop so the neutralisation cannot be skipped by a new screen.
 	 *
+	 * `$bom` (opt-in, default off) starts the file with a UTF-8 byte-order
+	 * mark. Excel reads a BOM-less CSV in the system code page, so "—" and
+	 * accented names arrive garbled; with the mark it reads UTF-8. Off by
+	 * default because a machine reader that does not expect it sees the three
+	 * bytes glued to the first heading.
+	 *
 	 * @param string                             $filename Attachment filename.
 	 * @param array<int, string>                 $header   Heading row; empty to omit.
 	 * @param iterable<array<int|string, mixed>> $rows     Data rows.
+	 * @param bool                               $bom      Prefix a UTF-8 BOM (for Excel).
 	 */
-	public static function stream( string $filename, array $header, iterable $rows ): void {
+	public static function stream( string $filename, array $header, iterable $rows, bool $bom = false ): void {
 		nocache_headers();
 		header( 'Content-Type: text/csv; charset=utf-8' );
 		header( 'Content-Disposition: attachment; filename=' . sanitize_file_name( $filename ) );
 
 		$out = fopen( 'php://output', 'w' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- response stream, not a file.
+
+		self::write( $out, $header, $rows, $bom );
+
+		fclose( $out ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- response stream, not a file.
+		exit;
+	}
+
+	/**
+	 * Writes the (optional) BOM, the heading row, then every data row
+	 * through {@see row()} to an open stream — {@see stream()}'s loop, apart
+	 * so it can be tested without exiting.
+	 *
+	 * @param resource                           $out    Writable stream.
+	 * @param array<int, string>                 $header Heading row; empty to omit.
+	 * @param iterable<array<int|string, mixed>> $rows   Data rows.
+	 * @param bool                               $bom    Prefix a UTF-8 BOM.
+	 */
+	public static function write( $out, array $header, iterable $rows, bool $bom = false ): void {
+		if ( $bom ) {
+			fwrite( $out, "\xEF\xBB\xBF" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- response stream, not a file.
+		}
 
 		if ( ! empty( $header ) ) {
 			fputcsv( $out, $header );
@@ -67,9 +95,6 @@ final class Csv {
 		foreach ( $rows as $row ) {
 			fputcsv( $out, self::row( (array) $row ) );
 		}
-
-		fclose( $out ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- response stream, not a file.
-		exit;
 	}
 
 	/**
