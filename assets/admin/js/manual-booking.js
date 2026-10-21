@@ -42,6 +42,7 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 		invoiceMode:   false,
 		dropin_price:  '0.00',
 		course_price:  '0.00',
+		sliding:       null,      // the class's sliding-scale band (rule 135), or null
 	};
 
 	var $modal, $contextBar, $clientRow, $sessionRow, $clientSearch, $clientSuggest,
@@ -105,6 +106,7 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 			$invoiceEnrollmentOption.hide();
 		}
 		state.course_price = '0.00';
+		state.sliding      = null;
 
 		$contextBar.hide().empty();
 		$clientSearch.val( '' );
@@ -394,6 +396,8 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 				// Enrollment course → offer comping or invoicing the whole course.
 				state.classMode    = resp.data.class_mode || 'dropin';
 				state.course_price = String( resp.data.course_price || '0.00' );
+				state.sliding      = resp.data.sliding || null;
+				updatePaymentRowVisibility();
 				if ( 'enrollment' === state.classMode && $enrollmentOption.length ) {
 					var n = parseInt( resp.data.enrollment_upcoming_count, 10 ) || 0;
 					$enrollmentHint.text(
@@ -502,6 +506,10 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 			syncCompQtyField();
 		} else if ( 'cash' === pm || 'check' === pm || 'admin_override' === pm ) {
 			$amountRow.show();
+			// Sliding scale: start from the suggested amount (rule 135).
+			if ( state.sliding && ! parseFloat( $amount.val() ) && 'admin_override' !== pm ) {
+				$amount.val( state.dropin_price || '0.00' );
+			}
 		} else if ( 'balance' === pm || 'invoice' === pm ) {
 			// Both debit/bill a concrete amount — prefill the class drop-in
 			// price for the selected session; the admin can adjust.
@@ -513,6 +521,21 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 			// The whole course bills the course price.
 			$amountRow.show();
 			$amount.val( state.course_price || '0.00' );
+		}
+
+		// Sliding scale (rule 135, 1.260.0): say what the amount may be, and
+		// bound the input — Mark as paid is the override, so it is unbounded.
+		// The server re-checks (DeskBooking / ManualBookingAjax).
+		var $band   = $( '#gg-booking-mb-amount-band' );
+		var bounded = !! state.sliding && 'admin_override' !== pm;
+		if ( $band.length ) {
+			$band.text( bounded ? String( ( cfg.i18n && cfg.i18n.slidingHint ) || 'Sliding scale · %s' ).replace( '%s', state.sliding.band ) : '' ).toggle( bounded );
+		}
+		$amount.attr( 'min', bounded && ! state.sliding.allows_free ? String( state.sliding.floor ) : '0' );
+		if ( bounded && Number( state.sliding.max ) > 0 ) {
+			$amount.attr( 'max', String( state.sliding.max ) );
+		} else {
+			$amount.removeAttr( 'max' );
 		}
 
 		// One amount field serves five choices — name what it means for the

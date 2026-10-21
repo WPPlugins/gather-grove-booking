@@ -477,6 +477,23 @@ final class ClassPostType {
 			'sanitize_callback' => [ $this, 'sanitize_price' ],
 		] ) );
 
+		// Sliding scale (rule 135, 1.259.0). Suggested amount: blank = fall
+		// back to the drop-in / course price at read time (ClassPrice::
+		// suggested()), so blank must survive sanitising — a "0.00" would read
+		// as a deliberate $0 suggestion. Note: plain text, {min} / {max} /
+		// {suggested} filled in at render (SlidingBand::note_text()).
+		register_post_meta( $post_type, 'gg_class_pwyw_suggested', array_merge( $common, [
+			'type'              => 'string',
+			'description'       => __( 'Sliding scale: the suggested amount as a decimal string; empty = the drop-in (or course) price.', 'gather-grove-booking' ),
+			'sanitize_callback' => [ $this, 'sanitize_optional_price' ],
+		] ) );
+
+		register_post_meta( $post_type, 'gg_class_pwyw_note', array_merge( $common, [
+			'type'              => 'string',
+			'description'       => __( 'Sliding scale: the note shown under the amount; empty = the default wording.', 'gather-grove-booking' ),
+			'sanitize_callback' => 'sanitize_textarea_field',
+		] ) );
+
 		register_post_meta( $post_type, 'gg_class_location_id', array_merge( $common, [
 			'type'              => 'integer',
 			'description'       => __( 'Post ID of the associated location.', 'gather-grove-booking' ),
@@ -662,6 +679,22 @@ final class ClassPostType {
 	 */
 	public function sanitize_price( mixed $value ): string {
 		return number_format( (float) $value, 2, '.', '' );
+	}
+
+	/**
+	 * Like sanitize_price(), but a blank stays blank — for prices whose
+	 * absence means "use the fallback" (1.259.0, gg_class_pwyw_suggested).
+	 * Negative amounts are stored as 0.00.
+	 *
+	 * @param mixed $value Raw input.
+	 */
+	public function sanitize_optional_price( mixed $value ): string {
+		$value = is_scalar( $value ) ? trim( (string) $value ) : '';
+		if ( '' === $value || ! is_numeric( $value ) ) {
+			return '';
+		}
+
+		return number_format( max( 0.0, (float) $value ), 2, '.', '' );
 	}
 
 	/**

@@ -602,6 +602,17 @@ final class BookingsController {
 					$chosen = max( 0.0, $chosen );
 
 					$amount = $chosen;
+				} elseif ( 'free' !== $booking_type ) {
+					// No amount sent — "accept the suggested amount" (rule 135,
+					// 1.259.0): the class's own Suggested amount, else the
+					// drop-in price through the same filtered reader a fixed
+					// seat uses (never the guest price — a sliding scale ignores
+					// it), fitted into the band. Never trusts the client; the
+					// group_size multiply below still applies.
+					$amount = ClassPrice::suggested(
+						$resolved_class_id,
+						ClassPrice::dropin_for_session( $resolved_class_id, $session_id, get_current_user_id() )
+					);
 				}
 			}
 		}
@@ -2221,7 +2232,8 @@ final class BookingsController {
 				// the booker chose when the class has PWYW enabled.
 				// String here so empty / missing reads naturally as "not
 				// supplied" — the controller then falls back to the
-				// class drop-in price. Float validation happens inside
+				// class's suggested amount (ClassPrice::suggested(),
+				// 1.259.0). Float validation happens inside
 				// the bounds-check (rejected with gg_pwyw_below_min /
 				// gg_pwyw_above_max).
 				'required'          => false,

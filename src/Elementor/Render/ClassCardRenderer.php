@@ -47,7 +47,9 @@ final class ClassCardRenderer {
 		}
 
 		$color         = ClassColorHelper::resolve( $class_id );
-		$price_display = ClassPrice::display( $class_id );
+		// A card has room to name a sliding scale: "Sliding scale · $10 – $30"
+		// (rule 135). Compact cells show the band alone.
+		$price_display = ClassPrice::display( $class_id, null, true );
 		$instructor_id = (int) get_post_meta( $class_id, 'gg_class_instructor_id', true );
 		$duration      = (int) get_post_meta( $class_id, 'gg_class_duration_minutes', true );
 

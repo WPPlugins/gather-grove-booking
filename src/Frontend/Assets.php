@@ -511,6 +511,7 @@ final class Assets {
 				'waiverAgreeContinue'     => __( 'Agree & continue', 'gather-grove-booking' ),
 					// Waiver FIRST (#313): details → waiver → payment.
 					'waiverFirstNote'         => __( 'Next: read and sign the waiver. Payment comes after.', 'gather-grove-booking' ),
+					'waiverFirstNoteFree'     => __( 'Next: read and sign the waiver, then confirm your booking.', 'gather-grove-booking' ),
 					'waiverFirstContinue'     => __( 'Continue to waiver', 'gather-grove-booking' ),
 					'waiverAgreeContinue'     => __( 'Agree & continue', 'gather-grove-booking' ),
 					'waiverFormDone'          => __( 'Thanks — your form is in.', 'gather-grove-booking' ),
@@ -742,6 +743,7 @@ final class Assets {
 				// 1.253.1 only gatherGrove.i18n carried them, so the popup fell
 				// back to English.
 				'waiverFirstNote'         => __( 'Next: read and sign the waiver. Payment comes after.', 'gather-grove-booking' ),
+				'waiverFirstNoteFree'     => __( 'Next: read and sign the waiver, then confirm your booking.', 'gather-grove-booking' ),
 				'waiverFirstContinue'     => __( 'Continue to waiver', 'gather-grove-booking' ),
 				'waiverAgreeContinue'     => __( 'Agree & continue', 'gather-grove-booking' ),
 				'waiverFormDone'          => __( 'Thanks — your form is in.', 'gather-grove-booking' ),
@@ -799,7 +801,7 @@ final class Assets {
 				'promoRefused'       => __( 'That promo code can no longer be used.', 'gather-grove-booking' ),
 				'promoRefusedHint'   => __( 'Nothing was charged. Remove the code to continue.', 'gather-grove-booking' ),
 				// Promo codes on courses (1.218.0) — the enrollment panel's code box.
-				'coursePwywNoPromo'  => __( 'Promo codes can\'t be used on a pay-what-you-want course — just enter the amount that works for you.', 'gather-grove-booking' ),
+				'courseAmountChanged' => __( 'The amount changed — apply your code again.', 'gather-grove-booking' ),
 				/* translators: 1: promo code, 2: discount label e.g. "50% off", 3: new total */
 				'coursePromoApplied' => __( '%1$s applied — %2$s. New total: %3$s', 'gather-grove-booking' ),
 				'coursePromoFree'    => __( 'Your code covers the whole course — no payment needed.', 'gather-grove-booking' ),

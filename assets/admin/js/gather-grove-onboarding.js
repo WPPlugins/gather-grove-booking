@@ -54,7 +54,7 @@
 		},
 		{
 			title:  'Create your first class',
-			body:   'Classes are recurring sessions on your schedule. The Class editor handles recurrence rules, capacity, drop-in price, instructor + location assignments, and class-level rules (approval, group booking, pay-what-you-want, private listing, etc.).',
+			body:   'Classes are recurring sessions on your schedule. The Class editor handles recurrence rules, capacity, drop-in price, instructor + location assignments, and class-level rules (approval, group booking, private listing; the sliding scale sits under Pricing, etc.).',
 			target: null,
 			link:   'edit.php?post_type=ggrove_class',
 			linkLabel: 'Browse Classes',

@@ -845,6 +845,8 @@ final class Admin {
 								<?php // The label follows the payment choice (manual-booking.js, amountLabels). ?>
 								<label for="gg-booking-mb-amount"><strong id="gg-booking-mb-amount-label"><?php esc_html_e( 'Amount Paid ($)', 'gather-grove-booking' ); ?></strong></label>
 								<input type="number" id="gg-booking-mb-amount" step="0.01" min="0" value="0.00" style="width:120px;margin-left:8px;">
+								<?php // Sliding scale (rule 135, 1.260.0): the band, filled by manual-booking.js. ?>
+								<p id="gg-booking-mb-amount-band" class="description" style="display:none;margin:6px 0 0;"></p>
 							</div>
 						</div>
 
@@ -1513,6 +1515,8 @@ final class Admin {
 					'upcomingSessions'  => esc_html__( '(%d upcoming sessions)', 'gather-grove-booking' ),
 					'upcomingSession'   => esc_html__( '(1 upcoming session)', 'gather-grove-booking' ),
 					'noUpcoming'        => esc_html__( '(no upcoming sessions)', 'gather-grove-booking' ),
+					/* translators: %s: the sliding-scale band, e.g. "$10.00 – $30.00" */
+					'slidingHint'       => esc_html__( 'Sliding scale · %s. Any amount in this range; to take less, use Comp or Mark as paid.', 'gather-grove-booking' ),
 					// The single amount field's label follows the payment choice.
 					'amountLabels'      => [
 						'invoice'                   => esc_html__( 'Amount Due ($)', 'gather-grove-booking' ),

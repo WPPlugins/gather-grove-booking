@@ -382,6 +382,37 @@
 		return input ? Math.max( 1, parseInt( input.value, 10 ) || 1 ) : 1;
 	}
 
+	/**
+	 * Sliding scale (rule 135, 1.259.0): "$15.00 × 3 seats = $45.00" under the
+	 * amount input whenever more than one seat is booked, so "per seat" is
+	 * never a sum the booker does in their head. Hidden at one seat, when the
+	 * amount is not a number, or while the amount field itself is hidden
+	 * (a pack or membership pays instead). The server re-derives the charge
+	 * (amount × group_size); this line is only what it will be.
+	 */
+	function ggSlidingSeatsLine( form ) {
+		var line = form ? form.querySelector( '[data-gg-seats-total]' ) : null;
+		if ( ! line ) {
+			return;
+		}
+		var wrap   = line.closest( '.gg-booking-form__field--pwyw' );
+		var input  = wrap ? wrap.querySelector( 'input[name="chosen_amount"]' ) : null;
+		var amount = input ? parseFloat( input.value ) : NaN;
+		var seats  = ggOrderSeats( form );
+		var shown  = seats > 1 && ! isNaN( amount ) && amount >= 0 && ! ( wrap && 'none' === wrap.style.display );
+		if ( ! shown ) {
+			line.hidden      = true;
+			line.textContent = '';
+			return;
+		}
+		var total = Math.round( amount * seats * 100 ) / 100;
+		line.textContent = String( line.getAttribute( 'data-template' ) || '%1$s × %2$s seats = %3$s' )
+			.replace( '%1$s', formatMoney( amount ) )
+			.replace( '%2$s', String( seats ) )
+			.replace( '%3$s', formatMoney( total ) );
+		line.hidden = false;
+	}
+
 	/** The option's price after the applied code (form.ggGetPromoDiscount), for the whole order. */
 	function ggPromoFinal( opt, form ) {
 		var price    = parseFloat( ( opt && opt.dataset.price ) || '0' ) || 0;
@@ -708,6 +739,15 @@
 				// how many of these seats the code covers).
 				var orderSeats     = 'dropin' === promoContext ? ggOrderSeats( form ) : 1;
 				var unitPrice      = parseFloat( currentOpt ? ( currentOpt.dataset.price || getConfig( 'dropinPrice', 0 ) ) : getConfig( 'dropinPrice', 0 ) );
+				// Sliding scale: the code is priced against the amount the
+				// booker chose, which is what the server discounts (rule 135).
+				var slidingWrapNow = document.getElementById( 'gg-booking-pwyw-wrapper' );
+				if ( 'dropin' === promoContext && slidingWrapNow && 'none' !== slidingWrapNow.style.display ) {
+					var slidingChosen = parseFloat( ( slidingWrapNow.querySelector( 'input[name="chosen_amount"]' ) || {} ).value );
+					if ( ! isNaN( slidingChosen ) && slidingChosen >= 0 ) {
+						unitPrice = slidingChosen;
+					}
+				}
 
 				applyPromoCode(
 					promoCodeInput,
@@ -867,6 +907,39 @@
 			};
 			seatsInput.addEventListener( 'input', onSeats );
 			seatsInput.addEventListener( 'change', onSeats );
+		}
+
+		// Sliding scale: a code is priced for the amount it was applied to, so
+		// changing the amount takes a drop-in code off — as changing the seats
+		// does (1.260.0).
+		var slidingAmountForPromo = form.querySelector( '#gg-booking-pwyw-wrapper input[name="chosen_amount"]' );
+		if ( slidingAmountForPromo ) {
+			slidingAmountForPromo.addEventListener( 'input', function () {
+				if ( appliedPromoId > 0 && 'dropin' === appliedPromoKey.split( ':' )[ 0 ] ) {
+					form.ggResetPromo();
+					if ( promoCodeInput ) { promoCodeInput.value = ''; }
+					if ( promoFeedback ) {
+						promoFeedback.textContent = getConfig( 'i18n', {} ).courseAmountChanged || 'The amount changed — apply your code again.';
+						promoFeedback.style.color = '';
+					}
+				}
+			} );
+		}
+
+		// Sliding scale: the live "× seats = total" line (1.259.0).
+		var slidingAmount = form.querySelector( '#gg-booking-pwyw-wrapper input[name="chosen_amount"]' );
+		if ( slidingAmount && form.querySelector( '[data-gg-seats-total]' ) ) {
+			var refreshSeatsLine = function () { ggSlidingSeatsLine( form ); };
+			slidingAmount.addEventListener( 'input', refreshSeatsLine );
+			slidingAmount.addEventListener( 'change', refreshSeatsLine );
+			if ( seatsInput ) {
+				seatsInput.addEventListener( 'input', refreshSeatsLine );
+				seatsInput.addEventListener( 'change', refreshSeatsLine );
+			}
+			if ( select ) {
+				select.addEventListener( 'change', refreshSeatsLine );
+			}
+			refreshSeatsLine();
 		}
 
 		// Toggle recipient section for booking form.
@@ -5374,7 +5447,7 @@
 
 		// Preserve Pay-What-You-Want state (rule 135) before we clear the
 		// select. The server-rendered drop-in option carries data-pwyw="1"
-		// and a "pay what you want" label rather than a fixed price, and the
+		// and a "sliding scale" label rather than a fixed price, and the
 		// payment-select change handler keys the PWYW amount input's
 		// visibility off that flag. Rebuilding the option without it makes
 		// the input flash on load then hide as the package fetch resolves.
@@ -6133,19 +6206,33 @@
 		}
 		var chosenAmountEl = document.getElementById( 'gg-booking-enrollment-chosen-amount' );
 		if ( chosenAmountEl ) {
-			chosenAmountEl.addEventListener( 'input', syncEnrollCredit );
+			chosenAmountEl.addEventListener( 'input', function () {
+				// A code is priced for the amount it was applied to: changing
+				// the amount takes it off, with a word why — the same as
+				// changing the seats on a drop-in — so the total shown is never
+				// one the server will not charge.
+				if ( appliedPromo ) {
+					appliedPromo = null;
+					if ( giftCodeEl ) {
+						giftCodeEl.value = '';
+					}
+					renderEnrollPromo();
+					if ( giftFbEl ) {
+						giftFbEl.textContent = enrollI18n( 'courseAmountChanged', 'The amount changed — apply your code again.' );
+						giftFbEl.style.color = '';
+					}
+				}
+				syncEnrollCredit();
+			} );
 		}
 		if ( giftApplyEl && giftCodeEl && giftFbEl && window.GGGiftCardCode ) {
 			giftApplyEl.addEventListener( 'click', function () {
 				var typedEmailEl = document.getElementById( 'gg-booking-enrollment-email' );
-				window.GGGiftCardCode.apply( giftCodeEl, giftApplyEl, giftFbEl, Math.max( 0.5, enrollBase() ), function ( data ) {
-					// A valid promo code. Pay-what-you-want already lets the
-					// buyer set the price, so the server refuses a code there.
-					if ( pwywEnabled ) {
-						giftFbEl.textContent = enrollI18n( 'coursePwywNoPromo', 'Promo codes can\'t be used on a pay-what-you-want course — just enter the amount that works for you.' );
-						giftFbEl.style.color = '#b91c1c';
-						return;
-					}
+				var base = enrollBase();
+				window.GGGiftCardCode.apply( giftCodeEl, giftApplyEl, giftFbEl, Math.max( 0.5, base ), function ( data ) {
+					// A valid promo code. On a sliding-scale course it discounts
+					// the amount the buyer chose (1.260.0 — it used to be
+					// refused), as on a drop-in; the server re-derives it.
 					var total = Math.max( 0, parseFloat( data.final_amount ) || 0 );
 					// Same rounding as the server: under Stripe's 50¢ floor is free.
 					if ( total > 0 && total < 0.5 ) {
@@ -6154,7 +6241,7 @@
 					appliedPromo = {
 						code:     giftCodeEl.value.trim().toUpperCase(),
 						total:    Math.round( total * 100 ) / 100,
-						discount: Math.max( 0, coursePrice - total ),
+						discount: Math.max( 0, base - total ),
 						label:    data.label || ''
 					};
 					renderEnrollPromo();
@@ -6793,6 +6880,10 @@
 			var pwywLabel = el( 'label', { className: 'gg-booking-booking-form__label' }, t.perSeat || 'Amount per seat' );
 			pwywLabel.appendChild( pwywInput );
 			panel.appendChild( pwywLabel );
+			// The studio's sliding-scale note (1.259.0), as on the booking form.
+			if ( pwyw.note ) {
+				panel.appendChild( el( 'p', { className: 'gg-booking-form__help gg-booking-sliding-note' }, String( pwyw.note ) ) );
+			}
 			pwywInput.addEventListener( 'change', renderPay );
 		}
 		panel.appendChild( payWrap );

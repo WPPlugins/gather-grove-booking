@@ -1924,17 +1924,21 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 		} );
 
 		// Class Mode toggle — switches between the Schedule Blocks (drop-in)
-		// and Course Design (enrollment) sections, AND hides the Pricing
-		// section on enrollment unless allow_dropin_alongside_enrollment is
-		// on (Course Price inside Course Design owns enrollment pricing,
-		// rule 109; both pricing surfaces coexist only when the studio
-		// explicitly allows drop-in bookings on course sessions). DB
-		// values are preserved across mode flips — visibility only.
-		var modeSelect           = document.getElementById( 'gg_class_mode' );
-		var dropinSection        = document.querySelector( '.gg-booking-mode-dropin-section' );
-		var enrollmentSection    = document.querySelector( '.gg-booking-mode-enrollment-section' );
-		var dropinPricingSection = document.querySelector( '.gg-booking-dropin-pricing-section' );
-		var allowDropinAlongside = document.querySelector( 'input[name="gg_class_allow_dropin_alongside_enrollment"]' );
+		// and Course Design (enrollment) sections, AND hides the drop-in /
+		// guest price rows of the Pricing section on enrollment unless
+		// allow_dropin_alongside_enrollment is on (Course Price inside Course
+		// Design owns enrollment pricing, rule 109; both pricing surfaces
+		// coexist only when the studio explicitly allows drop-in bookings on
+		// course sessions). The sliding-scale rows between them stay visible
+		// in every mode (rule 135, 1.258.0) — on a course they apply to the
+		// Course Price. DB values are preserved across mode flips —
+		// visibility only.
+		var modeSelect            = document.getElementById( 'gg_class_mode' );
+		var dropinSection         = document.querySelector( '.gg-booking-mode-dropin-section' );
+		var enrollmentSection     = document.querySelector( '.gg-booking-mode-enrollment-section' );
+		var dropinPricingSections = document.querySelectorAll( '.gg-booking-dropin-pricing-section' );
+		var slidingCourseNote     = document.querySelector( '.gg-booking-sliding-scale-course-note' );
+		var allowDropinAlongside  = document.querySelector( 'input[name="gg_class_allow_dropin_alongside_enrollment"]' );
 		if ( modeSelect && dropinSection && enrollmentSection ) {
 			var applyClassMode = function () {
 				var isEnrollment   = ( modeSelect.value === 'enrollment' );
@@ -1942,8 +1946,11 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 				var showDropinPrice = ! isEnrollment || allowDropin;
 				dropinSection.style.display     = isEnrollment ? 'none' : '';
 				enrollmentSection.style.display = isEnrollment ? '' : 'none';
-				if ( dropinPricingSection ) {
-					dropinPricingSection.style.display = showDropinPrice ? '' : 'none';
+				Array.prototype.forEach.call( dropinPricingSections, function ( section ) {
+					section.style.display = showDropinPrice ? '' : 'none';
+				} );
+				if ( slidingCourseNote ) {
+					slidingCourseNote.style.display = isEnrollment ? '' : 'none';
 				}
 			};
 			modeSelect.addEventListener( 'change', applyClassMode );
@@ -1951,6 +1958,19 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 				allowDropinAlongside.addEventListener( 'change', applyClassMode );
 			}
 			applyClassMode();
+		}
+
+		// Sliding scale (rule 135): the guest price is not used while it is
+		// on, and the drop-in price becomes the fallback suggestion (1.259.0),
+		// so say so beside those fields.
+		var slidingToggle = document.getElementById( 'gg_class_pwyw_enabled' );
+		var slidingNotes  = document.querySelectorAll( '.gg-booking-sliding-scale-guest-note, .gg-booking-sliding-scale-on-note' );
+		if ( slidingToggle && slidingNotes.length ) {
+			slidingToggle.addEventListener( 'change', function () {
+				Array.prototype.forEach.call( slidingNotes, function ( note ) {
+					note.style.display = slidingToggle.checked ? '' : 'none';
+				} );
+			} );
 		}
 
 		// Course Design — toggle byday visibility on freq change.

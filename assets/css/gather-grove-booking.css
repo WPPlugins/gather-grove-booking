@@ -2278,7 +2278,11 @@ img.gg-booking-package-card__img {
 	font-size: 28px;
 	font-weight: 800;
 	color: var(--gg-color-primary);
-	line-height: 1;
+	/* 1.260.1: a long label wraps inside the card instead of running off it
+	   (was line-height: 1 with a nowrap band). */
+	line-height: 1.15;
+	overflow-wrap: anywhere;
+	max-width: 100%;
 }
 
 .gg-booking-package-card__interval {
@@ -2286,6 +2290,8 @@ img.gg-booking-package-card__img {
 	font-weight: 400;
 	color: var(--gg-color-text-muted);
 	margin-left: 2px;
+	/* "/month" never splits; it rides on the price line while it fits. */
+	white-space: nowrap;
 }
 
 /* ---------------------------------------------------------------------------
@@ -2638,10 +2644,10 @@ img.gg-booking-package-card__img {
 }
 
 /* Sliding-scale band (1.75.0). A band is longer than a single figure, so it
-   steps down from the 28px price size to stay on one line in a card column. */
+   steps down from the 28px price size. It may wrap (1.260.1): nowrap pushed a
+   long band straight off the card. */
 .gg-booking-package-card__band {
 	font-size: 22px;
-	white-space: nowrap;
 }
 
 /* Names the pricing model so the band doesn't read as an unexplained range. */

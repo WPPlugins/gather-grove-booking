@@ -28,6 +28,7 @@ defined( 'ABSPATH' ) || exit;
 use GatherGrove\Booking\Admin\Settings\SettingsManager;
 use GatherGrove\Booking\Models\Booking;
 use GatherGrove\Booking\Models\DbTables;
+use GatherGrove\Booking\Utilities\ClassPrice;
 use GatherGrove\Booking\Utilities\DateTimeHelper;
 use GatherGrove\Booking\Utilities\Logger;
 
@@ -45,6 +46,9 @@ final class WalkInService {
 	 *   @type string $email             Required, validated upstream.
 	 *   @type string $phone             Optional.
 	 *   @type bool   $override_capacity Instructor acknowledges the session is full.
+	 *   @type float  $amount            Sliding scale only (rule 135, 1.260.0): the
+	 *                                   amount to invoice, inside the class's band;
+	 *                                   omitted = the suggested amount.
 	 * }
 	 *
 	 * @return array{outcome:string,label:string,booking_id:int,client_id:int,client_name:string}|\WP_Error
@@ -61,6 +65,10 @@ final class WalkInService {
 		if ( '' === $first_name || ! is_email( $email ) ) {
 			return new \WP_Error( 'gg_invalid_walkin', __( 'First name and a valid email are required.', 'gather-grove-booking' ), [ 'status' => 400 ] );
 		}
+
+		$requested_amount = isset( $args['amount'] ) && '' !== (string) $args['amount'] && null !== $args['amount']
+			? round( (float) $args['amount'], 2 )
+			: null;
 
 		// Step 1 — Load session + class context.
 		$session = $wpdb->get_row(
@@ -82,6 +90,15 @@ final class WalkInService {
 
 		if ( 'scheduled' !== (string) $session->status ) {
 			return new \WP_Error( 'gg_session_not_bookable', __( 'This session is not accepting walk-ins.', 'gather-grove-booking' ), [ 'status' => 409 ] );
+		}
+
+		// Sliding scale (rule 135, 1.260.0): an amount staff name must sit
+		// inside the band — refused here, before anyone is created or booked.
+		if ( null !== $requested_amount ) {
+			$refusal = ClassPrice::staff_refusal( (int) $session->class_id, $requested_amount );
+			if ( null !== $refusal ) {
+				return new \WP_Error( $refusal['code'], $refusal['message'], [ 'status' => 400 ] );
+			}
 		}
 
 		// Walk-ins may be recorded during or after a class (an instructor signing
@@ -228,7 +245,7 @@ final class WalkInService {
 		$credit_package = null;
 		
 
-		$drop_in_price = self::resolve_drop_in_price( (int) $session->class_id );
+		$drop_in_price = self::resolve_drop_in_price( (int) $session->class_id, $requested_amount );
 
 		if ( 'comp' === $mode ) {
 			return self::create_comp_booking( $session_id, $client_id, $display_name, $override_capacity );
@@ -243,11 +260,19 @@ final class WalkInService {
 	}
 
 	/**
-	 * Returns the class's configured drop-in price, or 0.0 when not set.
+	 * Returns the class's configured drop-in price, or 0.0 when not set. On a
+	 * sliding scale (rule 135, 1.260.0) the amount staff named (already
+	 * checked against the band), else the class's suggested amount.
 	 */
-	private static function resolve_drop_in_price( int $class_id ): float {
-		$raw = (string) get_post_meta( $class_id, 'gg_class_price_dropin', true );
-		return '' === $raw ? 0.0 : (float) $raw;
+	private static function resolve_drop_in_price( int $class_id, ?float $requested = null ): float {
+		$raw   = (string) get_post_meta( $class_id, 'gg_class_price_dropin', true );
+		$price = '' === $raw ? 0.0 : (float) $raw;
+
+		if ( ClassPrice::is_pwyw( $class_id ) ) {
+			return null !== $requested ? max( 0.0, $requested ) : ClassPrice::suggested( $class_id, $price );
+		}
+
+		return $price;
 	}
 
 	/**

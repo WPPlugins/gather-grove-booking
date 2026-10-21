@@ -18,6 +18,7 @@ namespace GatherGrove\Booking\Services;
 
 use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\PostTypes\ClassPostType;
+use GatherGrove\Booking\Utilities\ClassPrice;
 use GatherGrove\Booking\Utilities\Logger;
 use WP_Error;
 use WP_Query;
@@ -246,7 +247,8 @@ final class ClassService {
 	 *
 	 * Returns an array of associative arrays:
 	 *   id, name, status, mode, capacity, duration_minutes, instructor_id,
-	 *   location_id, price_dropin, next_session_at (ISO 8601 UTC | null).
+	 *   location_id, price_dropin, sliding_scale (null | array, 1.259.0),
+	 *   next_session_at (ISO 8601 UTC | null).
 	 *
 	 * `next_session_at` is the next scheduled session's start_datetime in
 	 * UTC, or null if no future scheduled session exists.
@@ -493,6 +495,10 @@ final class ClassService {
 			'instructor_id'    => (int) get_post_meta( $class_id, 'gg_class_instructor_id', true ) ?: null,
 			'location_id'      => (int) get_post_meta( $class_id, 'gg_class_location_id', true ) ?: null,
 			'price_dropin'     => (string) get_post_meta( $class_id, 'gg_class_price_dropin', true ),
+			// Sliding scale (rule 135, 1.259.0): null on a fixed price, else
+			// {min, max, floor, allows_free, suggested, band, note} — see
+			// ClassPrice::sliding().
+			'sliding_scale'    => ClassPrice::sliding( $class_id ),
 			'next_session_at'  => $next['start_datetime'] ?? null,
 		];
 	}

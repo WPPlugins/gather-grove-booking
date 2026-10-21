@@ -42,6 +42,7 @@ use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\Services\ClientService;
 use GatherGrove\Booking\Services\EnrollmentService;
 use GatherGrove\Booking\Services\RegistrationWindow;
+use GatherGrove\Booking\Utilities\ClassPrice;
 use GatherGrove\Booking\Utilities\CurrencyHelper;
 use GatherGrove\Booking\Utilities\LabelHelper;
 use GatherGrove\Core\Promotable\Promotable;
@@ -613,6 +614,17 @@ final class ClassPromotable implements Promotable, PromotableResults {
 		$currency = strtoupper( (string) SettingsManager::get( 'general.currency', 'USD' ) );
 		$currency = '' !== $currency ? $currency : 'USD';
 
+		// A sliding scale (rule 135, 1.260.0) is promoted by its band —
+		// "Sliding scale · $10 – $30", the class-card wording — never as the
+		// drop-in / course price, which nobody is required to pay. `price`
+		// stays the stored base for Pulse's arithmetic; the band as numbers
+		// rides in extra.sliding_scale (ClassPrice::sliding()).
+		$price_label = self::price_label( $price, $currency );
+		if ( ClassPrice::is_pwyw( $id ) ) {
+			$price_label            = ClassPrice::display( $id, $currency, true );
+			$extra['sliding_scale'] = ClassPrice::sliding( $id );
+		}
+
 		return new PromotableItem(
 			Registrar::TYPE,
 			$id,
@@ -625,7 +637,7 @@ final class ClassPromotable implements Promotable, PromotableResults {
 			$sessions,
 			$price,
 			$currency,
-			self::price_label( $price, $currency ),
+			$price_label,
 			$capacity,
 			$seats_left,
 			$registered,

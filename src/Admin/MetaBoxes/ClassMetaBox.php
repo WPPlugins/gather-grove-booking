@@ -24,8 +24,10 @@ use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\PublicApi\Sessions;
 use GatherGrove\Booking\Services\RoomConflictChecker;
 use GatherGrove\Booking\Utilities\ClassColorHelper;
+use GatherGrove\Booking\Utilities\CurrencyHelper;
 use GatherGrove\Booking\Utilities\DateTimeHelper;
 use GatherGrove\Booking\Utilities\Logger;
+use GatherGrove\Booking\Utilities\SlidingBand;
 use WP_Post;
 
 final class ClassMetaBox {
@@ -669,34 +671,145 @@ final class ClassMetaBox {
 		</details>
 
 		<?php
-		// Pricing section visibility: drop-in price applies when class mode
-		// is `dropin`, OR when mode is `enrollment` AND
-		// `allow_dropin_alongside_enrollment` is on. Hidden otherwise so
-		// studios don't have two pricing inputs competing with the
-		// Course Price field inside Course Design. The DB values are
-		// preserved verbatim regardless of visibility — flipping back to
-		// drop-in mode restores the prior pricing UI.
+		// Pricing section. The drop-in + guest rows apply when class mode is
+		// `dropin`, OR when mode is `enrollment` AND
+		// `allow_dropin_alongside_enrollment` is on; hidden otherwise so
+		// studios don't have two pricing inputs competing with the Course
+		// Price field inside Course Design. The DB values are preserved
+		// verbatim regardless of visibility — flipping back to drop-in mode
+		// restores the prior pricing UI.
+		//
+		// The SLIDING SCALE rows (rule 135) sit directly under Drop-in Price
+		// and stay visible in every mode (since 1.258.0 — they used to live in
+		// Booking Rules, far from the price they replace): on an
+		// enrollment-only course the drop-in rows hide and the sliding scale
+		// remains, applying to the Course Price. Field names / ids are
+		// unchanged, so save() and the booking JS are untouched.
 		$show_dropin_pricing_initially = ( 'enrollment' !== $class_mode ) || $allow_dropin_alongside;
+
+		$pwyw_enabled    = (bool) get_post_meta( $post->ID, 'gg_class_pwyw_enabled', true );
+		$pwyw_min        = (float) get_post_meta( $post->ID, 'gg_class_pwyw_min', true );
+		$pwyw_max        = (float) get_post_meta( $post->ID, 'gg_class_pwyw_max', true );
+		$pwyw_allow_free = (bool) get_post_meta( $post->ID, 'gg_class_pwyw_allow_free', true );
+		$pwyw_suggested  = (string) get_post_meta( $post->ID, 'gg_class_pwyw_suggested', true );
+		$pwyw_note       = (string) get_post_meta( $post->ID, 'gg_class_pwyw_note', true );
 		?>
-		<details class="gg-booking-meta-section gg-booking-dropin-pricing-section" data-section="pricing" open<?php echo $show_dropin_pricing_initially ? '' : ' style="display:none;"'; ?>>
+		<details class="gg-booking-meta-section" data-section="pricing" open>
 		<summary class="gg-booking-meta-section-title"><?php esc_html_e( 'Pricing', 'gather-grove-booking' ); ?></summary>
 		<div class="gg-booking-meta-section__body">
 		<table class="form-table" role="presentation">
+			<tbody class="gg-booking-dropin-pricing-section"<?php echo $show_dropin_pricing_initially ? '' : ' style="display:none;"'; ?>>
 			<tr>
 				<th scope="row"><label for="gg_class_price_dropin"><?php esc_html_e( 'Drop-in Price', 'gather-grove-booking' ); ?></label></th>
 				<td>
 					<input type="number" name="gg_class_price_dropin" id="gg_class_price_dropin"
 						value="<?php echo esc_attr( (string) $price_dropin ); ?>" step="0.01" min="0" placeholder="0.00" class="regular-text">
+					<p class="description gg-booking-sliding-scale-on-note"<?php echo $pwyw_enabled ? '' : ' style="display:none;"'; ?>>
+						<?php esc_html_e( 'On a sliding scale this is not a fixed price: it is the amount suggested to bookers when Suggested amount (below) is left blank.', 'gather-grove-booking' ); ?>
+					</p>
 				</td>
 			</tr>
+			</tbody>
+			<tbody class="gg-booking-sliding-scale-section">
+			<tr>
+				<th scope="row">
+					<?php esc_html_e( 'Sliding scale', 'gather-grove-booking' ); ?>
+				</th>
+				<td>
+					<label for="gg_class_pwyw_enabled">
+						<input type="checkbox"
+							name="gg_class_pwyw_enabled"
+							id="gg_class_pwyw_enabled"
+							value="1"
+							<?php checked( $pwyw_enabled ); ?>>
+						<?php esc_html_e( 'Let people choose what to pay within a range', 'gather-grove-booking' ); ?>
+					</label>
+					<p class="description">
+						<?php esc_html_e( "Bookers choose an amount between your minimum and maximum (Stripe's $0.50 floor still applies). The Suggested amount below is filled in for them to start from (the Drop-in Price, or the Course Price on a course, when left blank). Promo codes apply to the amount they choose. Booking several seats multiplies the amount by the number of seats, the same as a fixed price. Package, membership and comp bookings are not affected: the package covers the seat. On a course (enrollment mode) the range applies to the Course Price, for the whole course.", 'gather-grove-booking' ); ?>
+					</p>
+					<p class="description gg-booking-sliding-scale-course-note"<?php echo 'enrollment' === $class_mode ? '' : ' style="display:none;"'; ?>>
+						<?php esc_html_e( 'This class is a course: the range applies to the Course Price in Course Design below.', 'gather-grove-booking' ); ?>
+					</p>
+					<p style="margin-top:10px;">
+						<label>
+							<?php esc_html_e( 'Minimum ($):', 'gather-grove-booking' ); ?>
+							<input type="number"
+								name="gg_class_pwyw_min"
+								value="<?php echo esc_attr( number_format( max( 0.0, $pwyw_min ), 2, '.', '' ) ); ?>"
+								step="0.01"
+								min="0"
+								style="width:100px;">
+						</label>
+						&nbsp;&nbsp;
+						<label>
+							<?php esc_html_e( 'Maximum ($):', 'gather-grove-booking' ); ?>
+							<input type="number"
+								name="gg_class_pwyw_max"
+								value="<?php echo esc_attr( number_format( max( 0.0, $pwyw_max ), 2, '.', '' ) ); ?>"
+								step="0.01"
+								min="0"
+								style="width:100px;">
+						</label>
+					</p>
+					<p class="description">
+						<?php esc_html_e( 'Leave maximum at 0 for "no cap." Minimum below $0.50 will be clamped server-side to the Stripe floor, unless you tick "Allow $0" below. Both values stored server-side regardless of the toggle state so flipping the toggle off and back on preserves your prior bounds.', 'gather-grove-booking' ); ?>
+					</p>
+					<p style="margin-top:10px;">
+						<label for="gg_class_pwyw_allow_free">
+							<input type="checkbox"
+								name="gg_class_pwyw_allow_free"
+								id="gg_class_pwyw_allow_free"
+								value="1"
+								<?php checked( $pwyw_allow_free ); ?>>
+							<?php esc_html_e( 'Allow $0 — this is a free or donation-based offering', 'gather-grove-booking' ); ?>
+						</label>
+					</p>
+					<p class="description">
+						<?php esc_html_e( 'Bookers can pay nothing at all. A $0 booking takes no card and is recorded as free. Anything they DO choose to pay must still clear Stripe\'s $0.50 floor, so the real range is "$0, or $0.50 and up" — a booker cannot give 25 cents. Leave this off and the minimum behaves as it always has.', 'gather-grove-booking' ); ?>
+					</p>
+					<p style="margin-top:10px;">
+						<label for="gg_class_pwyw_suggested">
+							<?php esc_html_e( 'Suggested amount ($):', 'gather-grove-booking' ); ?>
+							<input type="number"
+								name="gg_class_pwyw_suggested"
+								id="gg_class_pwyw_suggested"
+								value="<?php echo esc_attr( $pwyw_suggested ); ?>"
+								step="0.01"
+								min="0"
+								placeholder="<?php esc_attr_e( 'Drop-in price', 'gather-grove-booking' ); ?>"
+								style="width:120px;">
+						</label>
+					</p>
+					<p class="description">
+						<?php esc_html_e( 'Filled in for bookers to start from, and charged when someone books without changing it. It must sit inside your range; an amount outside it is moved to the nearest end when you save. Leave blank to suggest the Drop-in Price (the Course Price on a course), or nothing at all when "Allow $0" is ticked.', 'gather-grove-booking' ); ?>
+					</p>
+					<p style="margin-top:10px;">
+						<label for="gg_class_pwyw_note"><?php esc_html_e( 'Note for bookers', 'gather-grove-booking' ); ?></label><br>
+						<textarea name="gg_class_pwyw_note"
+							id="gg_class_pwyw_note"
+							rows="3"
+							class="large-text"
+							placeholder="<?php echo esc_attr( SlidingBand::note_text( '', 0.0, 0.0, 0.0 ) ); ?>"><?php echo esc_textarea( $pwyw_note ); ?></textarea>
+					</p>
+					<p class="description">
+						<?php esc_html_e( 'Shown under the amount on the booking form and the course enrollment panel. {min}, {max} and {suggested} are replaced with your amounts. Leave blank for the default wording shown above.', 'gather-grove-booking' ); ?>
+					</p>
+				</td>
+			</tr>
+			</tbody>
+			<tbody class="gg-booking-dropin-pricing-section"<?php echo $show_dropin_pricing_initially ? '' : ' style="display:none;"'; ?>>
 			<tr>
 				<th scope="row"><label for="gg_class_price_guest"><?php esc_html_e( 'Guest Price', 'gather-grove-booking' ); ?></label></th>
 				<td>
 					<input type="number" name="gg_class_price_guest" id="gg_class_price_guest"
 						value="<?php echo esc_attr( (string) $price_guest ); ?>" step="0.01" min="0" placeholder="0.00" class="regular-text">
 					<p class="description"><?php esc_html_e( 'Price for non-account bookings. Leave empty to use drop-in price.', 'gather-grove-booking' ); ?></p>
+					<p class="description gg-booking-sliding-scale-guest-note"<?php echo $pwyw_enabled ? '' : ' style="display:none;"'; ?>>
+						<?php esc_html_e( 'Guest price is ignored on a sliding scale.', 'gather-grove-booking' ); ?>
+					</p>
 				</td>
 			</tr>
+			</tbody>
 		</table>
 		</div>
 		</details>
@@ -810,10 +923,6 @@ final class ClassMetaBox {
 		if ( $max_group_size < 1 ) {
 			$max_group_size = 1;
 		}
-		$pwyw_enabled    = (bool) get_post_meta( $post->ID, 'gg_class_pwyw_enabled', true );
-		$pwyw_min        = (float) get_post_meta( $post->ID, 'gg_class_pwyw_min', true );
-		$pwyw_max        = (float) get_post_meta( $post->ID, 'gg_class_pwyw_max', true );
-		$pwyw_allow_free = (bool) get_post_meta( $post->ID, 'gg_class_pwyw_allow_free', true );
 		?>
 		<table class="form-table" role="presentation">
 			<tr>
@@ -912,61 +1021,6 @@ final class ClassMetaBox {
 					</label>
 					<p class="description">
 						<?php esc_html_e( 'Needs Gather Grove Communities. Thirty minutes before a session starts, everyone with a confirmed booking — plus the instructor — lands in a private room where they can say hello before class. It closes half an hour after the session ends and is deleted a week later, so nothing accumulates. Off by default: a lobby is worth it for a course cohort or a workshop where people arrive as strangers, and is usually noise for a regular drop-in class. Leaving this off changes nothing for anyone booking.', 'gather-grove-booking' ); ?>
-					</p>
-				</td>
-			</tr>
-			<tr>
-				<th scope="row">
-					<?php esc_html_e( 'Pay What You Want', 'gather-grove-booking' ); ?>
-				</th>
-				<td>
-					<label for="gg_class_pwyw_enabled">
-						<input type="checkbox"
-							name="gg_class_pwyw_enabled"
-							id="gg_class_pwyw_enabled"
-							value="1"
-							<?php checked( $pwyw_enabled ); ?>>
-						<?php esc_html_e( 'Let bookers choose what to pay for this class', 'gather-grove-booking' ); ?>
-					</label>
-					<p class="description">
-						<?php esc_html_e( "When enabled, the booking form replaces the fixed drop-in price with a number input. Bookers can type any amount between your minimum and maximum (Stripe's $0.50 floor still applies). The drop-in price stays as the suggested default. Promo codes apply to the chosen amount. Multi-seat group bookings multiply the chosen amount × the number of seats — same as fixed pricing. Package / membership / comp bookings ignore this toggle entirely (the package covers the seat regardless). For enrollment-mode courses, this applies to the Course Price instead — the buyer chooses what to pay for the whole course (group seats don't apply, so there's no per-seat multiply).", 'gather-grove-booking' ); ?>
-					</p>
-					<p style="margin-top:10px;">
-						<label>
-							<?php esc_html_e( 'Minimum ($):', 'gather-grove-booking' ); ?>
-							<input type="number"
-								name="gg_class_pwyw_min"
-								value="<?php echo esc_attr( number_format( max( 0.0, $pwyw_min ), 2, '.', '' ) ); ?>"
-								step="0.01"
-								min="0"
-								style="width:100px;">
-						</label>
-						&nbsp;&nbsp;
-						<label>
-							<?php esc_html_e( 'Maximum ($):', 'gather-grove-booking' ); ?>
-							<input type="number"
-								name="gg_class_pwyw_max"
-								value="<?php echo esc_attr( number_format( max( 0.0, $pwyw_max ), 2, '.', '' ) ); ?>"
-								step="0.01"
-								min="0"
-								style="width:100px;">
-						</label>
-					</p>
-					<p class="description">
-						<?php esc_html_e( 'Leave maximum at 0 for "no cap." Minimum below $0.50 will be clamped server-side to the Stripe floor, unless you tick "Allow $0" below. Both values stored server-side regardless of the toggle state so flipping the toggle off and back on preserves your prior bounds.', 'gather-grove-booking' ); ?>
-					</p>
-					<p style="margin-top:10px;">
-						<label for="gg_class_pwyw_allow_free">
-							<input type="checkbox"
-								name="gg_class_pwyw_allow_free"
-								id="gg_class_pwyw_allow_free"
-								value="1"
-								<?php checked( $pwyw_allow_free ); ?>>
-							<?php esc_html_e( 'Allow $0 — this is a free or donation-based offering', 'gather-grove-booking' ); ?>
-						</label>
-					</p>
-					<p class="description">
-						<?php esc_html_e( 'Bookers can pay nothing at all. A $0 booking takes no card and is recorded as free. Anything they DO choose to pay must still clear Stripe\'s $0.50 floor, so the real range is "$0, or $0.50 and up" — a booker cannot give 25 cents. Leave this off and the minimum behaves as it always has.', 'gather-grove-booking' ); ?>
 					</p>
 				</td>
 			</tr>
@@ -1468,6 +1522,44 @@ final class ClassMetaBox {
 		// bookings on across every studio already using PWYW (rule 135).
 		$pwyw_allow_free = ! empty( $_POST['gg_class_pwyw_allow_free'] ) ? 1 : 0;
 		update_post_meta( $post_id, 'gg_class_pwyw_allow_free', $pwyw_allow_free );
+
+		// Suggested amount (1.259.0). Blank stays blank — the fallback (drop-in
+		// or course price) is resolved at read time by ClassPrice::suggested(),
+		// so no migration and no stale copy of the price. A set amount must sit
+		// inside the band: one outside it is moved to the nearest end and the
+		// studio told, while the scale is on (a stored amount on a scale that is
+		// off is kept as typed — like min / max, it waits for the toggle).
+		$pwyw_suggested_raw = isset( $_POST['gg_class_pwyw_suggested'] )
+			? trim( sanitize_text_field( wp_unslash( $_POST['gg_class_pwyw_suggested'] ) ) )
+			: '';
+		if ( '' === $pwyw_suggested_raw || ! is_numeric( $pwyw_suggested_raw ) ) {
+			update_post_meta( $post_id, 'gg_class_pwyw_suggested', '' );
+		} else {
+			$pwyw_suggested = max( 0.0, round( (float) $pwyw_suggested_raw, 2 ) );
+			if ( $pwyw_enabled ) {
+				$fitted = SlidingBand::clamp( $pwyw_suggested, $pwyw_min, $pwyw_max, (bool) $pwyw_allow_free );
+				if ( abs( $fitted - $pwyw_suggested ) > 0.001 ) {
+					$this->queue_save_notice(
+						'warning',
+						sprintf(
+							/* translators: 1: the suggested amount as typed (e.g. "$5.00"), 2: the amount it was moved to (e.g. "$10.00") */
+							__( 'Sliding scale: the suggested amount %1$s is outside your range, so it was saved as %2$s.', 'gather-grove-booking' ),
+							CurrencyHelper::site( $pwyw_suggested ),
+							CurrencyHelper::site( $fitted )
+						)
+					);
+					$pwyw_suggested = $fitted;
+				}
+			}
+			update_post_meta( $post_id, 'gg_class_pwyw_suggested', number_format( $pwyw_suggested, 2, '.', '' ) );
+		}
+
+		// Note for bookers (1.259.0) — plain text; {min} / {max} / {suggested}
+		// are filled in at render time (SlidingBand::note_text()).
+		$pwyw_note = isset( $_POST['gg_class_pwyw_note'] )
+			? sanitize_textarea_field( wp_unslash( $_POST['gg_class_pwyw_note'] ) )
+			: '';
+		update_post_meta( $post_id, 'gg_class_pwyw_note', $pwyw_note );
 
 		// --- Class Mode ---
 		// Determines whether the schedule-blocks save path or the course-design

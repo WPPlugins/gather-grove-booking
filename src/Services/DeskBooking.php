@@ -29,6 +29,7 @@ namespace GatherGrove\Booking\Services;
 defined( 'ABSPATH' ) || exit;
 
 use GatherGrove\Booking\Models\DbTables;
+use GatherGrove\Booking\Utilities\ClassPrice;
 use GatherGrove\Booking\Utilities\DateTimeHelper;
 use GatherGrove\Booking\Utilities\Logger;
 
@@ -57,6 +58,14 @@ final class DeskBooking {
 	 * The methods that mean money changed hands at the desk (rule 198).
 	 */
 	public const DESK_PAYMENT_METHODS = [ 'cash', 'check', 'card_terminal', 'bank_transfer', 'admin_override' ];
+
+	/**
+	 * The methods whose amount must sit inside a sliding-scale class's band
+	 * (rule 135, 1.260.0). Not admin_override / comp / packages — those are
+	 * the staff override, or cover the seat — and not typed_card, whose
+	 * amount DeskTypedCard checks before the card is authorised.
+	 */
+	public const SLIDING_METHODS = [ 'cash', 'check', 'card_terminal', 'bank_transfer', 'balance', 'saved_card', 'invoice' ];
 
 	/**
 	 * Books a client into a session on staff's say-so.
@@ -212,6 +221,21 @@ final class DeskBooking {
 			$send_confirmation                          = false;
 		}
 
+		// Sliding scale (rule 135, 1.260.0): staff may record any amount
+		// inside the class's band — the typed amount IS the price, so it is
+		// also the booking's total — but not above the maximum, and not below
+		// the floor except through Comp or Mark as paid (admin_override), the
+		// existing staff override. A typed card's amount is checked when the
+		// card form opens (DeskTypedCard::amount_for()).
+		$sliding_class = ClassPrice::is_pwyw( (int) $session_row->class_id );
+		if ( $sliding_class && in_array( $payment_method, self::SLIDING_METHODS, true ) ) {
+			$amount_paid = round( $amount_paid, 2 );
+			$refusal     = ClassPrice::staff_refusal( (int) $session_row->class_id, $amount_paid );
+			if ( null !== $refusal ) {
+				return self::error( $refusal['message'] );
+			}
+		}
+
 		$invoice_user_id = 0;
 		$charged_intent  = '';
 		$typed_card      = false;
@@ -272,6 +296,12 @@ final class DeskBooking {
 					$booking_args['payment_method'] = $payment_method;
 					$booking_args['amount_paid']    = max( 0.0, $amount_paid );
 					$booking_args['transaction_id'] = 'admin_' . $payment_method;
+					// On a sliding scale the amount staff took is the price
+					// (rule 135) — not the drop-in price it would otherwise
+					// default to. Mark as paid keeps the class's own total.
+					if ( $sliding_class && 'admin_override' !== $payment_method ) {
+						$booking_args['total_amount'] = max( 0.0, $amount_paid );
+					}
 					break;
 
 				case 'balance':

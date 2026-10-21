@@ -55,27 +55,25 @@ final class ClassPriceTag extends \Elementor\Core\DynamicTags\Tag {
 			}
 		}
 
+		// A sliding-scale class shows its band, named — "Sliding scale ·
+		// $10.00 – $30.00" — from the canonical reader (rule 135), even when
+		// no drop-in / course price is set: the band IS its price, and the
+		// is_configured() bail below used to blank it.
+		if ( ClassPrice::is_pwyw( $post_id ) ) {
+			echo esc_html( ClassPrice::display( $post_id, null, true ) );
+			return;
+		}
+
 		// Resolve through the canonical reader so enrollment courses (priced
-		// from gg_class_course_price) and Pay-What-You-Want classes display
-		// correctly — reading gg_class_price_dropin alone rendered nothing on
-		// every enrollment class (rule 109 / rule 135).
+		// from gg_class_course_price) display correctly — reading
+		// gg_class_price_dropin alone rendered nothing on every enrollment
+		// class (rule 109).
 		if ( ! ClassPrice::is_configured( $post_id ) ) {
 			return;
 		}
 
 		// Money in the site's language (1.253.0): "22,00 €" on an Italian site.
 		$currency = \GatherGrove\Booking\Utilities\CurrencyHelper::site_currency();
-
-		if ( ClassPrice::is_pwyw( $post_id ) ) {
-			echo esc_html(
-				sprintf(
-					/* translators: %s: minimum/suggested price with currency symbol */
-					__( 'From %s', 'gather-grove-booking' ),
-					\GatherGrove\Booking\Utilities\CurrencyHelper::format( (float) ClassPrice::pwyw_floor( $post_id ), $currency )
-				)
-			);
-			return;
-		}
 
 		echo esc_html( \GatherGrove\Booking\Utilities\CurrencyHelper::format( (float) ClassPrice::amount( $post_id ), $currency ) );
 	}

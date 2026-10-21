@@ -185,6 +185,41 @@ final class CurrencyHelper {
 	}
 
 	/**
+	 * Like {@see self::format()}, but a whole amount drops its cents —
+	 * "$1,000" rather than "$1,000.00", "1.000 €" rather than "1.000,00 €".
+	 * For tight price slots that show a range (a sliding-scale band on a
+	 * card, 1.260.1); an amount with cents keeps them ("$12.50"). Ledgers,
+	 * receipts and messages keep {@see self::format()}.
+	 *
+	 * @param float       $amount   The amount to format.
+	 * @param string      $currency ISO 4217 currency code, e.g. 'USD'.
+	 * @param string|null $locale   WordPress locale; null = the current one.
+	 */
+	public static function format_short( float $amount, string $currency = 'USD', ?string $locale = null ): string {
+		if ( abs( round( $amount, 2 ) - round( $amount ) ) >= 0.005 ) {
+			return self::format( $amount, $currency, $locale );
+		}
+
+		$amount   = round( $amount );
+		$currency = strtoupper( '' !== trim( $currency ) ? trim( $currency ) : 'USD' );
+		$locale   = null !== $locale && '' !== $locale ? $locale : self::locale();
+
+		if ( self::is_english( $locale ) ) {
+			return self::format_legacy( $amount, $currency, 0 );
+		}
+
+		$formatter = self::formatter( $locale, $currency, 0 );
+		if ( $formatter instanceof \NumberFormatter ) {
+			$out = $formatter->format( $amount );
+			if ( is_string( $out ) && '' !== $out ) {
+				return $out;
+			}
+		}
+
+		return self::format_fallback( $amount, $currency, $locale, 0 );
+	}
+
+	/**
 	 * Clears the formatter cache (tests switch locale mid-run).
 	 */
 	public static function reset_for_tests(): void {
@@ -195,13 +230,13 @@ final class CurrencyHelper {
 	 * The pre-1.253.0 formatter, kept for English: symbol first, sign outside
 	 * it, '.' decimals and ',' grouping.
 	 */
-	private static function format_legacy( float $amount, string $currency ): string {
+	private static function format_legacy( float $amount, string $currency, int $decimals = 2 ): string {
 		$symbol = self::SYMBOLS[ $currency ] ?? '';
 
 		// Render the sign outside the symbol so refunds read '-$5.00'
 		// rather than '$-5.00'.
 		$sign      = $amount < 0 ? '-' : '';
-		$formatted = number_format( abs( $amount ), 2 );
+		$formatted = number_format( abs( $amount ), $decimals );
 
 		if ( '' !== $symbol ) {
 			return $sign . $symbol . $formatted;
@@ -216,11 +251,11 @@ final class CurrencyHelper {
 	 * Without intl: WordPress's decimal mark + grouping for the active
 	 * language, and the symbol on the side the language puts it.
 	 */
-	private static function format_fallback( float $amount, string $currency, string $locale ): string {
+	private static function format_fallback( float $amount, string $currency, string $locale, int $decimals = 2 ): string {
 		$sign   = $amount < 0 ? '-' : '';
 		$number = function_exists( 'number_format_i18n' )
-			? (string) number_format_i18n( abs( $amount ), 2 )
-			: number_format( abs( $amount ), 2 );
+			? (string) number_format_i18n( abs( $amount ), $decimals )
+			: number_format( abs( $amount ), $decimals );
 		$symbol = self::SYMBOLS[ $currency ] ?? $currency;
 		$nbsp   = "\u{00A0}";
 
@@ -236,12 +271,13 @@ final class CurrencyHelper {
 
 	/**
 	 * An ICU currency formatter for the locale, printing the studio's symbol
-	 * with two decimals; false when intl is missing or refuses the locale.
+	 * with two decimals (or `$decimals`); false when intl is missing or
+	 * refuses the locale.
 	 *
 	 * @return \NumberFormatter|false
 	 */
-	private static function formatter( string $locale, string $currency ) {
-		$key = $locale . '|' . $currency;
+	private static function formatter( string $locale, string $currency, int $decimals = 2 ) {
+		$key = $locale . '|' . $currency . '|' . $decimals;
 		if ( array_key_exists( $key, self::$formatters ) ) {
 			return self::$formatters[ $key ];
 		}
@@ -254,8 +290,8 @@ final class CurrencyHelper {
 			$formatter = new \NumberFormatter( str_replace( '-', '_', self::bcp47( $locale ) ), \NumberFormatter::CURRENCY );
 			$formatter->setTextAttribute( \NumberFormatter::CURRENCY_CODE, $currency );
 			$formatter->setSymbol( \NumberFormatter::CURRENCY_SYMBOL, self::SYMBOLS[ $currency ] ?? $currency );
-			$formatter->setAttribute( \NumberFormatter::MIN_FRACTION_DIGITS, 2 );
-			$formatter->setAttribute( \NumberFormatter::MAX_FRACTION_DIGITS, 2 );
+			$formatter->setAttribute( \NumberFormatter::MIN_FRACTION_DIGITS, $decimals );
+			$formatter->setAttribute( \NumberFormatter::MAX_FRACTION_DIGITS, $decimals );
 		} catch ( \Throwable ) {
 			$formatter = false;
 		}

@@ -369,7 +369,7 @@ final class AddSeats {
 	 *     pays (membership_covered(); rule 41 — never someone else's);
 	 *   - Pay-What-You-Want (rule 135): the amount the payer names per seat,
 	 *     inside the class's bounds (ClassPrice::pwyw_refusal()), or the
-	 *     suggested price when none is named; member pricing never applies;
+	 *     suggested amount (ClassPrice::suggested()) when none is named; member pricing never applies;
 	 *   - otherwise the drop-in price (ClassPrice::dropin_for_session(), the
 	 *     booking form's reader) less the best member price either the payer
 	 *     or the seat's own person holds (PackageService member discount) —
@@ -395,6 +395,10 @@ final class AddSeats {
 		if ( $pwyw && null !== $chosen ) {
 			$out['refusal'] = ClassPrice::pwyw_refusal( $class_id, $chosen );
 			$unit           = max( 0.0, round( $chosen, 2 ) );
+		} elseif ( $pwyw ) {
+			// No amount named: the class's suggested amount (1.259.0), the
+			// same one the booking form pre-fills and a blank booking charges.
+			$unit = ClassPrice::suggested( $class_id, $base );
 		}
 
 		$payer_price = $unit;

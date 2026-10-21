@@ -33,6 +33,7 @@ namespace GatherGrove\Booking\Seo;
 use GatherGrove\Booking\Admin\Settings\SettingsManager;
 use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\Services\DemoMode;
+use GatherGrove\Booking\Utilities\ClassPrice;
 use GatherGrove\Booking\Utilities\DateTimeHelper;
 
 defined( 'ABSPATH' ) || exit;
@@ -436,6 +437,32 @@ final class ClassSchema {
 	 * @return array<string, mixed>
 	 */
 	private function offer( int $class_id, bool $sold_out ): array {
+		$currency     = strtoupper( (string) SettingsManager::get( 'general.currency', 'USD' ) );
+		$availability = $sold_out ? 'https://schema.org/SoldOut' : 'https://schema.org/InStock';
+
+		// A sliding scale (rule 135, 1.260.0) has no single price: publish the
+		// band as an AggregateOffer — lowPrice the lowest amount the class
+		// accepts (0 when $0 is allowed), highPrice its maximum, omitted when
+		// there is no ceiling. AggregateOffer is an Offer subtype that
+		// schema.org's Event / Course `offers` accept; publishing the
+		// suggested or drop-in amount as `price` would state a price nobody
+		// is required to pay.
+		$sliding = ClassPrice::sliding( $class_id );
+		if ( null !== $sliding ) {
+			$offer = [
+				'@type'         => 'AggregateOffer',
+				'lowPrice'      => number_format( (float) $sliding['floor'], 2, '.', '' ),
+				'priceCurrency' => $currency,
+				'availability'  => $availability,
+				'url'           => get_permalink( $class_id ),
+			];
+			if ( $sliding['max'] > 0 ) {
+				$offer['highPrice'] = number_format( (float) $sliding['max'], 2, '.', '' );
+			}
+
+			return $offer;
+		}
+
 		$raw = get_post_meta( $class_id, 'gg_class_price_dropin', true );
 		if ( '' === $raw || null === $raw ) {
 			return [];
@@ -444,8 +471,8 @@ final class ClassSchema {
 		return [
 			'@type'         => 'Offer',
 			'price'         => number_format( (float) $raw, 2, '.', '' ),
-			'priceCurrency' => strtoupper( (string) SettingsManager::get( 'general.currency', 'USD' ) ),
-			'availability'  => $sold_out ? 'https://schema.org/SoldOut' : 'https://schema.org/InStock',
+			'priceCurrency' => $currency,
+			'availability'  => $availability,
 			'url'           => get_permalink( $class_id ),
 		];
 	}

@@ -19,6 +19,7 @@ defined( 'ABSPATH' ) || exit;
 
 use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\Utilities\BookingAmountDisplay;
+use GatherGrove\Booking\Utilities\ClassPrice;
 
 final class DeskRoster {
 
@@ -116,6 +117,15 @@ final class DeskRoster {
 		}
 
 		BookingAmountDisplay::prime_rows( $rows );
+
+		// Sliding scale (rule 135, 1.260.0): a pay-at-the-door row can be
+		// settled at any amount inside the band, so the desk shows the band
+		// and an amount (the recorded total) beside the settle buttons.
+		global $wpdb;
+		$sliding = ClassPrice::sliding(
+			(int) $wpdb->get_var( $wpdb->prepare( 'SELECT class_id FROM %i WHERE id = %d', DbTables::sessions(), $session_id ) )
+		);
+
 		$owing_waiver = WaiverComplianceService::owing_client_ids(
 			array_map( static fn( object $r ): int => (int) ( $r->client_id ?? 0 ), $rows )
 		);
@@ -150,6 +160,17 @@ final class DeskRoster {
 				'owes_waiver'  => isset( $owing_waiver[ (int) ( $row->client_id ?? 0 ) ] ),
 				// A desk note flags the row; the card shows it in full (DeskNotes).
 				'desk_note'    => trim( (string) ( $row->desk_notes ?? '' ) ),
+				// {band, floor, max, seats, total} on an owed pay-at-the-door
+				// row of a sliding-scale class; null otherwise.
+				'sliding'      => null !== $sliding && $owes > 0 && PayAtDoor::is_owed( $row )
+					? [
+						'band'  => (string) $sliding['band'],
+						'floor' => (float) $sliding['floor'],
+						'max'   => (float) $sliding['max'],
+						'seats' => max( 1, (int) ( $row->package_seats ?? 1 ) ),
+						'total' => round( (float) $row->total_amount, 2 ),
+					]
+					: null,
 			];
 		}
 

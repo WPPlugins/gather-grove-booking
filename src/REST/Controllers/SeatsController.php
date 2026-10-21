@@ -167,9 +167,10 @@ final class SeatsController {
 			$pwyw = [
 				'min'        => ClassPrice::allows_free( $class_id ) ? 0.0 : max( 0.50, (float) get_post_meta( $class_id, 'gg_class_pwyw_min', true ) ),
 				'max'        => (float) get_post_meta( $class_id, 'gg_class_pwyw_max', true ),
-				'suggested'  => (float) $elig['unit_price'],
+				'suggested'  => ClassPrice::suggested( $class_id, (float) $elig['unit_price'] ),
 				'allow_free' => ClassPrice::allows_free( $class_id ),
 			];
+			$pwyw['note'] = ClassPrice::note( $class_id, (float) $pwyw['suggested'] );
 		}
 
 		$class_type      = ( new BookingService() )->session_class_type_id( $session );

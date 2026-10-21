@@ -33,6 +33,7 @@ defined( 'ABSPATH' ) || exit;
 
 use GatherGrove\Booking\Models\DbTables;
 use GatherGrove\Booking\Services\Reports\DemoFilter;
+use GatherGrove\Booking\Utilities\ClassPrice;
 
 final class PayAtDoor {
 
@@ -247,15 +248,28 @@ final class PayAtDoor {
 	 * venmo / zelle / other); a deposit row keeps its card method — the card
 	 * paid the deposit.
 	 *
-	 * @param string $requested_method How the money arrived; ignored for a deposit balance.
+	 * **Sliding scale (rule 135, 1.260.0).** On a pay-at-the-door row of a
+	 * sliding-scale class staff may enter what was actually collected
+	 * (`$amount`, the whole booking — per seat × seats): any amount whose
+	 * per-seat value sits inside the band (ClassPrice::staff_refusal() —
+	 * below the floor is Comp's job). It becomes the booking's total, and the
+	 * ledger row (rule 32) carries what was collected now. Left null, the
+	 * recorded total is settled as before. Ignored off a sliding scale and on
+	 * a deposit balance — those totals are fixed.
+	 *
+	 * @param string     $requested_method How the money arrived; ignored for a deposit balance.
+	 * @param float|null $amount           Staff-entered total collected (sliding scale only); null = the recorded total.
 	 * @return array{ok: bool, status?: int, message?: string, at_door?: bool, total?: float, balance?: float}
 	 */
-	public static function settle( int $booking_id, string $requested_method = '' ): array {
+	public static function settle( int $booking_id, string $requested_method = '', ?float $amount = null ): array {
 		global $wpdb;
 		$row = $wpdb->get_row( $wpdb->prepare(
-			"SELECT id, client_id, amount_paid, total_amount, payment_status, payment_method
-			 FROM %i WHERE id = %d",
+			"SELECT b.id, b.client_id, b.amount_paid, b.total_amount, b.payment_status, b.payment_method,
+			        b.group_size, s.class_id
+			 FROM %i b LEFT JOIN %i s ON s.id = b.session_id
+			 WHERE b.id = %d",
 			DbTables::bookings(),
+			DbTables::sessions(),
 			$booking_id
 		) );
 
@@ -267,25 +281,46 @@ final class PayAtDoor {
 			return self::settle_error( __( 'This booking has no outstanding balance.', 'gather-grove-booking' ) );
 		}
 
-		$paid    = (float) $row->amount_paid;
-		$total   = (float) $row->total_amount;
-		$balance = round( $total - $paid, 2 );
-
-		if ( $balance <= 0 ) {
-			return self::settle_error( __( 'No balance owed on this booking.', 'gather-grove-booking' ) );
-		}
-
 		// Pay at the door (#254): the row's method becomes how the money
 		// actually arrived (cash / check / venmo / zelle / other), matching a
 		// Book a Client cash booking. A deposit row keeps its card method —
 		// the card paid the deposit. `pay_via` (what the booker intended) is
 		// left as it was: intent and fact are recorded separately.
 		$at_door = self::is_owed( $row );
-		$fields  = [
+
+		$paid    = (float) $row->amount_paid;
+		$total   = (float) $row->total_amount;
+		$retotal = false;
+
+		$class_id = (int) ( $row->class_id ?? 0 );
+		if ( null !== $amount && $at_door && $class_id > 0 && ClassPrice::is_pwyw( $class_id ) ) {
+			$amount  = round( max( 0.0, $amount ), 2 );
+			$seats   = max( 1, (int) ( $row->group_size ?? 1 ) );
+			$refusal = ClassPrice::staff_refusal( $class_id, round( $amount / $seats, 2 ) );
+			if ( null !== $refusal ) {
+				return self::settle_error( $refusal['message'] );
+			}
+			if ( $amount < $paid ) {
+				return self::settle_error( __( 'That is less than this booking has already paid.', 'gather-grove-booking' ) );
+			}
+			$retotal = abs( $amount - $total ) > 0.001;
+			$total   = $amount;
+		}
+
+		$balance = round( $total - $paid, 2 );
+
+		if ( $balance <= 0 && ! $retotal ) {
+			return self::settle_error( __( 'No balance owed on this booking.', 'gather-grove-booking' ) );
+		}
+
+		$fields = [
 			'amount_paid'    => number_format( $total, 2, '.', '' ),
 			'payment_status' => 'paid',
 			'updated_at'     => current_time( 'mysql', true ),
 		];
+		if ( $retotal ) {
+			$fields['total_amount'] = number_format( $total, 2, '.', '' );
+		}
 		$settle_method = '';
 		if ( $at_door ) {
 			$settle_method            = self::settle_method( $requested_method );
@@ -308,24 +343,27 @@ final class PayAtDoor {
 		// The money is in: a code held on this booking becomes a use (promo holds).
 		PromoCodeService::redeem_held_for_booking( $booking_id );
 
-		TransactionService::log(
-			'offline_payment',
-			(int) ( $row->client_id ?? 0 ),
-			$balance,
-			$at_door
-				? [
-					'booking_id'     => $booking_id,
-					'payment_method' => $settle_method,
-					'description'    => in_array( $settle_method, self::DESK_METHODS, true )
-						? 'Paid at the door (' . $settle_method . ')'
-						: 'Paid off-platform (' . $settle_method . ')',
-				]
-				: [
-					'booking_id'  => $booking_id,
-					'description' => 'Deposit balance settled offline',
-				]
-		);
-
+		// A sliding-scale settle at $0 (a free-allowed band, nothing taken)
+		// marks the row paid with nothing to put on the ledger.
+		if ( $balance > 0 ) {
+			TransactionService::log(
+				'offline_payment',
+				(int) ( $row->client_id ?? 0 ),
+				$balance,
+				$at_door
+					? [
+						'booking_id'     => $booking_id,
+						'payment_method' => $settle_method,
+						'description'    => in_array( $settle_method, self::DESK_METHODS, true )
+							? 'Paid at the door (' . $settle_method . ')'
+							: 'Paid off-platform (' . $settle_method . ')',
+					]
+					: [
+						'booking_id'  => $booking_id,
+						'description' => 'Deposit balance settled offline',
+					]
+			);
+		}
 
 		return [
 			'ok'      => true,

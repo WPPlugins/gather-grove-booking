@@ -24,6 +24,7 @@ use GatherGrove\Booking\Services\ClientService;
 use GatherGrove\Booking\Services\DeskBooking;
 use GatherGrove\Booking\Services\InvoiceService;
 use GatherGrove\Booking\Services\PackageService;
+use GatherGrove\Booking\Utilities\ClassPrice;
 use GatherGrove\Booking\Utilities\DateTimeHelper;
 use GatherGrove\Booking\Utilities\Logger;
 
@@ -352,9 +353,13 @@ final class ManualBookingAjax {
 		$date_format = get_option( 'date_format', 'M j, Y' );
 		$time_format = get_option( 'time_format', 'g:i a' );
 
-		// Fetch drop-in prices for the class in a single query.
-		$dropin_price = get_post_meta( $class_id, 'gg_class_price_dropin', true );
-		$dropin_price = number_format( (float) $dropin_price, 2, '.', '' );
+		// Fetch drop-in prices for the class in a single query. On a sliding
+		// scale (rule 135, 1.260.0) the amount staff start from is the
+		// suggested amount, and the band rides along so the modal can say
+		// what it accepts (DeskBooking re-checks every amount).
+		$dropin_price = (float) get_post_meta( $class_id, 'gg_class_price_dropin', true );
+		$dropin_price = number_format( ClassPrice::suggested( $class_id, $dropin_price ), 2, '.', '' );
+		$sliding      = ClassPrice::sliding( $class_id );
 
 		// Class mode drives the modal's "Comp entire enrollment" option. For
 		// enrollment courses, report the count of upcoming 'course'-block
@@ -401,9 +406,10 @@ final class ManualBookingAjax {
 			'sessions'                  => $out,
 			'class_mode'                => $class_mode,
 			'enrollment_upcoming_count' => $enroll_upcoming,
+			'sliding'                   => $sliding,
 			// Prefills "Book + Send Invoice" for the whole course (1.187.0).
 			'course_price'              => 'enrollment' === $class_mode
-				? number_format( (float) get_post_meta( $class_id, 'gg_class_course_price', true ), 2, '.', '' )
+				? number_format( ClassPrice::suggested( $class_id, (float) get_post_meta( $class_id, 'gg_class_course_price', true ) ), 2, '.', '' )
 				: '0.00',
 		] );
 	}

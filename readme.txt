@@ -4,7 +4,7 @@ Tags: class booking, yoga, studio, appointments, shortcode
 Requires at least: 6.9
 Tested up to: 7.1
 Requires PHP: 8.2
-Stable tag: 1.257.1
+Stable tag: 1.260.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -149,6 +149,31 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 6. Settings — currency, timezone, formats and page URLs, plus the Booking, Notifications, Brand, Email, Payments and Integrations tabs.
 
 == Changelog ==
+
+= 1.260.2 =
+* Fixed: membership and package cards no longer all say "Sliding scale". Only sliding-scale packages show the label and note again.
+
+= 1.260.1 =
+* Fixed: a sliding-scale membership that allows $0 and has a maximum no longer runs off its card. The price now reads "$0 – $1,000" instead of a full sentence.
+* Fixed: sliding-scale prices on cards, calendars, schedules and the course panel show the short range ("$10 – $30", "$10+", "Up to $30"), and a long price wraps inside the card.
+
+= 1.260.0 =
+* Changed: promo codes now work on sliding-scale courses. They take their discount off the amount the person chose, the same as on a drop-in class.
+* Changed: on a sliding-scale class, staff can take any amount inside your range. This covers the Front Desk, Book a Client and walk-ins, and applies to cash, card, credit and invoices. Each screen starts from the suggested amount and shows the range. To take less than your minimum, use Comp or Mark as paid.
+* Changed: when settling a pay-at-the-door booking on a sliding scale, staff can enter the amount they actually collected.
+* Changed: search engines now see a sliding-scale class's range rather than its drop-in price, and promotions built from the class show "Sliding scale · $10.00 – $30.00".
+
+= 1.259.0 =
+* New: a sliding-scale class can set a **Suggested amount** — filled in on the booking form and the course enrollment form for people to start from — and a **Note for bookers** shown under the amount. Leave Suggested blank to keep suggesting the drop-in (or course) price; leave the Note blank for the default wording.
+* New: booking several seats on a sliding scale shows the total as you go — "$15.00 × 3 seats = $45.00".
+* Changed: a booking made without changing the amount is charged the Suggested amount, never less than your minimum or more than your maximum.
+
+= 1.258.0 =
+* Changed: "pay what you want" is now called a **sliding scale** everywhere — in the class editor, on the booking form and in its messages. Nothing about how it works changes.
+* Changed: a sliding-scale class shows its range wherever its price appears — "$10.00 – $30.00" on the schedule, calendar and session lists, and "Sliding scale · $10.00 – $30.00" on class cards and the class page — instead of "From $10.00". A class with no minimum reads "Up to $30.00", and one that allows $0 says "Free, or pay what you can".
+* Fixed: a sliding-scale class with no drop-in price showed no price at all on its class page.
+* Changed: the sliding-scale settings moved from Booking Rules to the Pricing section, right under Drop-in Price, and stay there for courses too (where they apply to the Course Price).
+* Fixed: on a free class, the waiver step no longer says "Payment comes after", and the seats help no longer mentions package credits or refunds that don't apply.
 
 = 1.257.1 =
 * Fixed: a site running Booking alongside other Gather Grove plugins could stop with a "critical error" on every page when Booking carried the newest shared core. Includes Gather Grove core 0.89.0, which prevents it.
@@ -295,30 +320,6 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 * New: the household payer can book for, and start memberships for, a child who has their own login, once the child's date of birth is on file.
 * Fix: a parent's card is no longer saved on their child's account when the parent signs the child up.
 * New: when a household member's birthday is missing, the parent sees why they can't book or pay for them and who can add it, they appear greyed out (not missing) when booking and at checkout, the Household tab marks the row, and staff get one notice linking to a filtered client list.
-
-= 1.239.1 =
-* Security: a person who was given a membership could use the giver's card for their own payments (paying ahead, adding seats, their own memberships). The giver's card is now kept for the gift alone, everywhere. Studios that have sold gifted memberships should run `wp gather-grove billing gifts --list`, then `--tag --yes`.
-* Fix: switching a membership to automatic payments asks the member to add their own card when the only one on file belongs to whoever gave them a membership.
-* New (developers): `wp gather-grove billing gifts` lists gifted memberships and the giver's card, and tags those cards as the giver's.
-
-= 1.239.0 =
-* New: each membership now records who pays for it, so every billing screen, email and report asks the same question. Nothing about who is charged changes on update.
-* New: a household member who has their own login sees, on the Household panel of their account, where their billing emails go. Only the household payer or the studio can change it.
-* Fix: a child who got their own login after joining keeps their membership on the parent's account, as Stripe has it. The parent now sees and pays it from their account page, and gets its receipts.
-* Fix: Reports, Memberships no longer shows a household payer as "Paid by" for a membership billed to the member's own account.
-* New (developers): `wp gather-grove billing rehome --list` lists household members whose membership is billed to their own account. Read-only.
-
-= 1.238.0 =
-* New: a "Billed separately" checkbox for each household member, on the client's Household tab and in the member's own Household panel. Ticked, that person gets their own billing emails and reminders; unticked, they go to the household payer. It changes who is emailed, not whose card is charged.
-* Changed: nothing moves on update. Until someone ticks or unticks the box, a member's billing emails follow their date of birth as before: 18 or over gets their own, anyone younger or with no birthday on file goes to the payer.
-
-= 1.237.0 =
-* New: Reports, Memberships — members today (active, waiting on a first payment, past due and in grace) and cancellations this period, each a link to the member list behind it, with CSV export.
-* Fix: the Active memberships KPI now counts past-due members; revenue per active member divides by memberships, not by everyone holding a class pack.
-* Fix: the Reports transaction-type filter lists every revenue type (invoices, course enrollments, gift cards, payment plan installments, payments at the desk).
-* Changed: the transactions table on Reports is now free, alongside the transactions CSV.
-* Fix: monthly recurring revenue and renewal amounts take renewal promo codes and Stripe coupons off, until the coupon ends.
-* Fix: the email export's Active members segment includes past-due members and reaches a child's paying parent, matching Reports.
 
 Older releases are listed in changelog.txt, included with the plugin and viewable at https://plugins.svn.wordpress.org/gather-grove-booking/trunk/changelog.txt
 

@@ -535,7 +535,15 @@
 		bar.hidden    = true;
 		var note = document.createElement( 'p' );
 		note.className   = 'gg-booking-waiver-first__note';
-		note.textContent = i18n.waiverFirstNote || 'Next: read and sign the waiver. Payment comes after.';
+		// data-gg-pay="none" (1.258.0): a free class with nothing payable —
+		// promising "Payment comes after" there sends people looking for a
+		// card form that never appears. "maybe" / "required" / absent keep
+		// the payment wording.
+		var payHost = opts.root && opts.root.closest ? opts.root.closest( '[data-gg-pay]' ) : null;
+		var nothingToPay = !! payHost && 'none' === payHost.getAttribute( 'data-gg-pay' );
+		note.textContent = nothingToPay
+			? ( i18n.waiverFirstNoteFree || 'Next: read and sign the waiver, then confirm your booking.' )
+			: ( i18n.waiverFirstNote || 'Next: read and sign the waiver. Payment comes after.' );
 		var msg = document.createElement( 'p' );
 		msg.className = 'gg-booking-waiver-first__blocked';
 		msg.setAttribute( 'role', 'alert' );

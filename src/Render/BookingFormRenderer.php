@@ -33,6 +33,7 @@ use GatherGrove\Booking\Models\Booking;
 use GatherGrove\Booking\Models\Session;
 use GatherGrove\Booking\Models\Waitlist;
 use GatherGrove\Booking\Frontend\AltPaymentChoice;
+use GatherGrove\Booking\Frontend\SlidingAmountField;
 use GatherGrove\Booking\Services\ApplicationGateService;
 use GatherGrove\Booking\Services\CapacityService;
 use GatherGrove\Booking\Services\ClientService;
@@ -43,6 +44,7 @@ use GatherGrove\Booking\Utilities\ClassPrice;
 use GatherGrove\Booking\Utilities\CurrencyHelper;
 use GatherGrove\Booking\Utilities\DateTimeHelper;
 use GatherGrove\Booking\Utilities\LabelHelper;
+use GatherGrove\Booking\Utilities\SlidingBand;
 
 final class BookingFormRenderer {
 
@@ -104,6 +106,86 @@ final class BookingFormRenderer {
 			__( 'Pay for this %s', 'gather-grove-booking' ),
 			true
 		);
+	}
+
+	/**
+	 * What the booking form may ask the booker to pay, stamped on the form as
+	 * `data-gg-pay` so client copy can match it (1.258.0):
+	 *
+	 *   'none'     — a free class with no sliding scale and no package that
+	 *                covers it: nothing is ever payable, so the waiver-first
+	 *                note must not promise a payment step.
+	 *   'maybe'    — $0 is possible but so is paying: a sliding scale that
+	 *                allows free, or a free class a package covers.
+	 *   'required' — a priced class, or a sliding scale whose floor is above $0.
+	 *
+	 * Pure so it can be pinned without WordPress.
+	 *
+	 * @param float $price            The drop-in price of the session.
+	 * @param bool  $sliding          The class is on a sliding scale (rule 135).
+	 * @param bool  $allows_free      The sliding scale allows $0.
+	 * @param bool  $packages_offered A package can pay for this class in this build.
+	 */
+	public static function pay_state( float $price, bool $sliding, bool $allows_free, bool $packages_offered ): string {
+		if ( $sliding ) {
+			return $allows_free ? 'maybe' : 'required';
+		}
+		if ( $price > 0.0 ) {
+			return 'required';
+		}
+
+		return $packages_offered ? 'maybe' : 'none';
+	}
+
+	/**
+	 * The help line under the seats stepper (rule 130), built from what is
+	 * true for this class (1.258.0). Package credits are mentioned only when
+	 * a package can actually pay for the class in this build; per-seat price
+	 * and refunds only when there is a price (or a sliding scale). A free
+	 * class with no packages just says how many seats can be booked.
+	 *
+	 * @param int  $max              Most seats bookable together.
+	 * @param bool $priced           Price > 0, or the class is on a sliding scale.
+	 * @param bool $packages_offered A package can pay for this class in this build.
+	 */
+	public static function seats_hint( int $max, bool $priced, bool $packages_offered ): string {
+		if ( $priced && $packages_offered ) {
+			/* translators: %d: maximum allowed seats per booking on this session */
+			return sprintf( __( 'Book up to %d seats together — the price is per seat, package credits debit per seat, and refunds restore all seats from this booking.', 'gather-grove-booking' ), $max );
+		}
+		if ( $priced ) {
+			/* translators: %d: maximum allowed seats per booking on this session */
+			return sprintf( __( 'Book up to %d seats together — the price is per seat, and refunds restore all seats from this booking.', 'gather-grove-booking' ), $max );
+		}
+		if ( $packages_offered ) {
+			/* translators: %d: maximum allowed seats per booking on this session */
+			return sprintf( __( 'Book up to %d seats together — package credits debit per seat and refunds restore all seats from this booking.', 'gather-grove-booking' ), $max );
+		}
+
+		/* translators: %d: maximum allowed seats per booking on this session */
+		return sprintf( __( 'Book up to %d seats together.', 'gather-grove-booking' ), $max );
+	}
+
+	/**
+	 * Whether any package can pay for this class in this build — true only
+	 * stripped from the free one, where this is always false). Targeting is
+	 * read with no client (`is_valid` is the class targeting, not
+	 * ownership), so a guest and a member get the same answer. Memoised per
+	 * class for the request: the form tag and the seats stepper both ask.
+	 *
+	 * @param int $class_id The ggrove_class post id.
+	 */
+	private static function packages_offered( int $class_id ): bool {
+		static $memo = [];
+		if ( isset( $memo[ $class_id ] ) ) {
+			return $memo[ $class_id ];
+		}
+
+		$offered = false;
+		
+
+		$memo[ $class_id ] = $offered;
+		return $offered;
 	}
 
 	/**
@@ -833,11 +915,15 @@ final class BookingFormRenderer {
 		echo ' data-unit-price="' . esc_attr( (string) $unit_price ) . '"';
 		echo ' />';
 
+		// Built from what is true here (1.258.0): a free class with no
+		// packages has no credits to debit and nothing to refund.
 		echo '<p class="gg-booking-form__help">';
-		printf(
-			/* translators: %d: maximum allowed seats per booking on this session */
-			esc_html__( 'Book up to %d seats together — package credits debit per seat and refunds restore all seats from this booking.', 'gather-grove-booking' ),
-			(int) $effective_max
+		echo esc_html(
+			self::seats_hint(
+				(int) $effective_max,
+				$unit_price > 0.0 || ClassPrice::is_pwyw( $class_id ),
+				self::packages_offered( $class_id )
+			)
 		);
 		echo '</p>';
 
@@ -932,8 +1018,11 @@ final class BookingFormRenderer {
 	 * @param float      $pwyw_max               Studio's PWYW ceiling; 0 means no cap.
 	 * @param array|null $member_price           Resolved member-pricing discount, or null when none applies.
 	 * @param bool       $pwyw_allow_free        Class accepts a genuine $0 (rule 135); floors the input at 0.
+	 * @param int        $viewer_client_id       Viewer's gg_clients.id (0 for guests).
+	 * @param float      $pwyw_suggested         Pre-fill for the amount input — ClassPrice::suggested() (1.259.0).
+	 * @param string     $pwyw_note              The studio's note under the input — ClassPrice::note() (1.259.0).
 	 */
-	private function render_payment_options( array $packages, float $dropin_price, float $viewer_balance = 0.00, bool $is_logged_in = false, bool $class_allows_overdraft = false, bool $pwyw_enabled = false, float $pwyw_min = 0.0, float $pwyw_max = 0.0, ?array $member_price = null, bool $pwyw_allow_free = false, int $viewer_client_id = 0 ): void {
+	private function render_payment_options( array $packages, float $dropin_price, float $viewer_balance = 0.00, bool $is_logged_in = false, bool $class_allows_overdraft = false, bool $pwyw_enabled = false, float $pwyw_min = 0.0, float $pwyw_max = 0.0, ?array $member_price = null, bool $pwyw_allow_free = false, int $viewer_client_id = 0, float $pwyw_suggested = 0.0, string $pwyw_note = '' ): void {
 		echo '<div class="gg-booking-booking-payment-options" data-dropin-price="' . esc_attr( (string) $dropin_price ) . '">';
 		echo '<label for="gg-booking-payment-select">' . esc_html__( 'Payment Method', 'gather-grove-booking' ) . '</label>';
 		echo '<select id="gg-booking-payment-select" class="gg-booking-select" name="gg_payment_method">';
@@ -1123,14 +1212,23 @@ final class BookingFormRenderer {
 		// Group 3 — Pay Now (drop-in).
 		echo '<optgroup label="' . esc_attr__( 'Pay Now', 'gather-grove-booking' ) . '">';
 		if ( $pwyw_enabled ) {
-			// Pay-What-You-Want (v0.7.70). The option label is just
-			// "Drop-in (pay what you want)" — the actual chosen amount
-			// lives in the <input> rendered below the select.
+			// Sliding scale (v0.7.70, rule 135). The option names the band —
+			// "Pay for this class — sliding scale ($10.00 – $30.00)" — and the
+			// actual chosen amount lives in the <input> rendered below the
+			// select. Same band wording as every listing (SlidingBand). Uses
+			// dropin_option_label() like the fixed-price option (1.253.1).
 			printf(
 				'<option value="dropin" data-package-id="0" data-price="%s" data-pwyw="1"%s>%s</option>',
 				esc_attr( (string) $dropin_price ),
 				empty( $owned_valid ) ? ' selected' : '',
-				esc_html__( 'Drop-in — pay what you want', 'gather-grove-booking' )
+				esc_html(
+					sprintf(
+						/* translators: 1: the pay-for-this-class option label (e.g. "Pay for this class"), 2: the sliding-scale band (e.g. "$10.00 – $30.00" or "Up to $30.00") */
+						__( '%1$s — sliding scale (%2$s)', 'gather-grove-booking' ),
+						self::dropin_option_label(),
+						SlidingBand::label( $pwyw_min, $pwyw_max, $pwyw_allow_free, CurrencyHelper::site_currency() )
+					)
+				)
 			);
 		} elseif ( $dropin_price > 0 && null !== $member_price ) {
 			// Member pricing (Membership Benefits arc — Phase 1). The viewer owns
@@ -1166,84 +1264,17 @@ final class BookingFormRenderer {
 
 		$this->render_alt_payment_choice( $dropin_price, $pwyw_enabled, $stripe_available );
 
-		// Pay-What-You-Want chosen-amount input (v0.7.70 / rule 135).
-		// Rendered as a sibling of the select; JS shows/hides based on
-		// the active payment-option. data-min / data-max drive the
-		// HTML5 validation + the helper text. Default value = the
-		// drop-in price (studio's suggested amount).
+		// Sliding-scale amount input (v0.7.70 / rule 135). Rendered as a
+		// sibling of the select; JS shows/hides it with the active payment
+		// option. Since 1.259.0 the markup is SlidingAmountField's — shared
+		// with the enrollment panel — pre-filled with the class's suggested
+		// amount (ClassPrice::suggested(), always inside the band), with the
+		// studio's note beneath it and a live "× seats = total" line.
 		if ( $pwyw_enabled ) {
-			// A free/donation class floors the input at 0 and defaults to 0 —
-			// anything else pre-fills a number the booker has to clear before
-			// they can decline to pay, which is the opposite of the intent.
-			// ⚠ The default must never be BELOW the min attribute: a value the
-			// browser considers invalid blocks submit on a form the booker has
-			// not touched, which reads as the page being broken.
-			$allows_free = $pwyw_allow_free;
-
-			if ( $allows_free ) {
-				$min_attr = '0.00';
-				$default  = '0.00';
-			} else {
-				$min_attr = $pwyw_min > 0 ? number_format( max( 0.50, $pwyw_min ), 2, '.', '' ) : '0.50';
-				$default  = number_format( max( $pwyw_min, $dropin_price ), 2, '.', '' );
-			}
-
-			$max_attr = $pwyw_max > 0 ? number_format( $pwyw_max, 2, '.', '' ) : '';
-
-			if ( $allows_free ) {
-				// State the 50c gap plainly. Silently rejecting 25 cents after
-				// someone types it is a worse experience than saying so first.
-				$helper = $pwyw_max > 0
-					? sprintf(
-						/* translators: 1: maximum amount with currency (e.g. "$40.00"), 2: smallest card payment with currency (e.g. "$0.50") */
-						__( 'Free, or pay what you can up to %1$s per seat. Any amount you do give must be at least %2$s.', 'gather-grove-booking' ),
-						CurrencyHelper::site( (float) $pwyw_max ),
-						CurrencyHelper::site( 0.50 )
-					)
-					: sprintf(
-						/* translators: %s: smallest card payment with currency, e.g. "$0.50" */
-						__( 'Free, or pay what you can per seat. Any amount you do give must be at least %s.', 'gather-grove-booking' ),
-						CurrencyHelper::site( 0.50 )
-					);
-			} elseif ( $pwyw_max > 0 ) {
-				$helper = sprintf(
-					/* translators: 1: minimum amount with currency (e.g. "$10.00"), 2: maximum amount with currency */
-					__( 'Pay between %1$s and %2$s per seat.', 'gather-grove-booking' ),
-					CurrencyHelper::site( max( 0.50, (float) $pwyw_min ) ),
-					CurrencyHelper::site( (float) $pwyw_max )
-				);
-			} else {
-				$helper = sprintf(
-					/* translators: %s: minimum amount with currency, e.g. "$10.00" */
-					__( 'Pay %s or more per seat.', 'gather-grove-booking' ),
-					CurrencyHelper::site( max( 0.50, (float) $pwyw_min ) )
-				);
-			}
-
-			echo '<div class="gg-booking-booking-form__field gg-booking-form__field--pwyw" id="gg-booking-pwyw-wrapper">';
-			echo '<label class="gg-booking-booking-form__label" for="gg-booking-chosen-amount">';
-			echo esc_html(
-				sprintf(
-					/* translators: %s: currency symbol, e.g. "$" or "€" */
-					__( 'Amount per seat (%s)', 'gather-grove-booking' ),
-					trim( CurrencyHelper::symbol( CurrencyHelper::site_currency() ) )
-				)
+			echo wp_kses(
+				SlidingAmountField::html( SlidingAmountField::SCOPE_SEAT, $pwyw_min, $pwyw_max, $pwyw_allow_free, $pwyw_suggested, $pwyw_note ),
+				SlidingAmountField::ALLOWED_HTML
 			);
-			echo '</label>';
-			echo '<input type="number"';
-			echo ' id="gg-booking-chosen-amount"';
-			echo ' name="chosen_amount"';
-			echo ' class="gg-booking-booking-form__input gg-booking-form__input--pwyw"';
-			echo ' value="' . esc_attr( $default ) . '"';
-			echo ' step="0.01"';
-			echo ' min="' . esc_attr( $min_attr ) . '"';
-			if ( '' !== $max_attr ) {
-				echo ' max="' . esc_attr( $max_attr ) . '"';
-			}
-			echo ' inputmode="decimal"';
-			echo ' />';
-			echo '<p class="gg-booking-form__help">' . esc_html( $helper ) . '</p>';
-			echo '</div>';
 		}
 
 		echo '</div>';
@@ -2041,7 +2072,20 @@ final class BookingFormRenderer {
 		// Waiver FIRST (#313, rule 175): mark a class that requires a waiver so
 		// the JS puts it between the details and payment (GET waivers/owed).
 		$waiver_first = [] !== \GatherGrove\Booking\Services\WaiverService::get_required_waiver_ids( (int) $session->class_id );
+		// data-gg-pay (1.258.0): none | maybe | required — lets the
+		// waiver-first note stop promising a payment step on a free class.
+		$pay_class_id = (int) $session->class_id;
+		$pay_price    = (float) ( $session->class_price ?? 0 );
+		$pay_sliding  = ClassPrice::is_pwyw( $pay_class_id );
+		$pay_state    = self::pay_state(
+			$pay_price,
+			$pay_sliding,
+			ClassPrice::allows_free( $pay_class_id ),
+			// Only asked when it can change the answer (a free, fixed class).
+			! $pay_sliding && $pay_price <= 0.0 && self::packages_offered( $pay_class_id )
+		);
 		echo '<form id="gg-booking-booking-form" class="gg-booking-booking-form" data-session-id="' . esc_attr( (string) $session_id ) . '"'
+			. ' data-gg-pay="' . esc_attr( $pay_state ) . '"'
 			. ( $waiver_first ? ' data-gg-waiver-first="1"' : '' )
 			. ( is_user_logged_in() ? ' data-current-user-email="' . esc_attr( (string) wp_get_current_user()->user_email ) . '"' : '' ) . '>';
 
@@ -2195,7 +2239,12 @@ final class BookingFormRenderer {
 
 		// Always render payment options — JS will populate dynamically for
 		// guests after email entry.
-		$this->render_payment_options( $packages ?? [], $dropin_price, $viewer_balance, $current_client_id > 0, $class_allows_overdraft, $pwyw_enabled, $pwyw_min, $pwyw_max, $member_price, ClassPrice::allows_free( (int) $session->class_id ), $current_client_id );
+		// Sliding scale (1.259.0): the suggested amount pre-fills the input and
+		// the studio's note sits under it — both from ClassPrice, so the form
+		// and the server's blank-amount fallback agree.
+		$pwyw_suggested = $pwyw_enabled ? ClassPrice::suggested( (int) $session->class_id, $dropin_price ) : 0.0;
+		$pwyw_note      = $pwyw_enabled ? ClassPrice::note( (int) $session->class_id, $pwyw_suggested ) : '';
+		$this->render_payment_options( $packages ?? [], $dropin_price, $viewer_balance, $current_client_id > 0, $class_allows_overdraft, $pwyw_enabled, $pwyw_min, $pwyw_max, $member_price, ClassPrice::allows_free( (int) $session->class_id ), $current_client_id, $pwyw_suggested, $pwyw_note );
 
 		// Membership-suggestion signpost (v1.19.0): on a NON-restricted class that
 		// a membership would cover, tell the viewer such a membership exists. They

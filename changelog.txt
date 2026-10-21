@@ -2,6 +2,30 @@
 
 Gather Grove Booking: releases older than those listed in readme.txt.
 
+= 1.239.1 =
+* Security: a person who was given a membership could use the giver's card for their own payments (paying ahead, adding seats, their own memberships). The giver's card is now kept for the gift alone, everywhere. Studios that have sold gifted memberships should run `wp gather-grove billing gifts --list`, then `--tag --yes`.
+* Fix: switching a membership to automatic payments asks the member to add their own card when the only one on file belongs to whoever gave them a membership.
+* New (developers): `wp gather-grove billing gifts` lists gifted memberships and the giver's card, and tags those cards as the giver's.
+
+= 1.239.0 =
+* New: each membership now records who pays for it, so every billing screen, email and report asks the same question. Nothing about who is charged changes on update.
+* New: a household member who has their own login sees, on the Household panel of their account, where their billing emails go. Only the household payer or the studio can change it.
+* Fix: a child who got their own login after joining keeps their membership on the parent's account, as Stripe has it. The parent now sees and pays it from their account page, and gets its receipts.
+* Fix: Reports, Memberships no longer shows a household payer as "Paid by" for a membership billed to the member's own account.
+* New (developers): `wp gather-grove billing rehome --list` lists household members whose membership is billed to their own account. Read-only.
+
+= 1.238.0 =
+* New: a "Billed separately" checkbox for each household member, on the client's Household tab and in the member's own Household panel. Ticked, that person gets their own billing emails and reminders; unticked, they go to the household payer. It changes who is emailed, not whose card is charged.
+* Changed: nothing moves on update. Until someone ticks or unticks the box, a member's billing emails follow their date of birth as before: 18 or over gets their own, anyone younger or with no birthday on file goes to the payer.
+
+= 1.237.0 =
+* New: Reports, Memberships — members today (active, waiting on a first payment, past due and in grace) and cancellations this period, each a link to the member list behind it, with CSV export.
+* Fix: the Active memberships KPI now counts past-due members; revenue per active member divides by memberships, not by everyone holding a class pack.
+* Fix: the Reports transaction-type filter lists every revenue type (invoices, course enrollments, gift cards, payment plan installments, payments at the desk).
+* Changed: the transactions table on Reports is now free, alongside the transactions CSV.
+* Fix: monthly recurring revenue and renewal amounts take renewal promo codes and Stripe coupons off, until the coupon ends.
+* Fix: the email export's Active members segment includes past-due members and reaches a child's paying parent, matching Reports.
+
 = 1.236.0 =
 * New: for memberships paid by invoice on a set day, a reminder 2 days before the due date if it is still unpaid, an email the day before a late fee ("pay today to avoid it") and one each time a fee is added. One email per family, all editable under Settings, Emails.
 * New: late fees can be sent as their own invoice instead of riding the next one. The membership settings show the terms as members read them and what the cap allows.
