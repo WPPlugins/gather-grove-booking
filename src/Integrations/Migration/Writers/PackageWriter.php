@@ -52,6 +52,21 @@ final class PackageWriter {
 			);
 		}
 
+		$linked = $this->linked_package_id( $record );
+		if ( null !== $linked ) {
+			return new TargetPlan(
+				self::TARGET_ID,
+				self::ENTITY_TYPE,
+				TargetPlan::ACTION_UPDATE,
+				array(
+					'title'     => (string) ( $record->data['name'] ?? '' ),
+					'linked_to' => $linked,
+				),
+				'',
+				$linked
+			);
+		}
+
 		$credits = (int) ( $record->data['credits'] ?? 0 );
 
 		return new TargetPlan(
@@ -82,6 +97,21 @@ final class PackageWriter {
 				TargetResult::STATUS_SKIPPED,
 				$existing_id,
 				'Already migrated'
+			);
+		}
+
+		// The studio already set this package up in Booking and linked the
+		// imported pack to it: record the link and create nothing, so the
+		// clients' remaining classes land on the real package.
+		$linked = $this->linked_package_id( $record );
+		if ( null !== $linked ) {
+			$context->record_commit( self::TARGET_ID, self::ENTITY_TYPE, $record, $linked );
+			return new TargetResult(
+				self::TARGET_ID,
+				self::ENTITY_TYPE,
+				TargetResult::STATUS_COMMITTED,
+				$linked,
+				sprintf( 'Linked to existing ggrove_package #%d', $linked )
 			);
 		}
 
@@ -161,6 +191,20 @@ final class PackageWriter {
 			TargetResult::STATUS_COMMITTED,
 			$post_id
 		);
+	}
+
+	/**
+	 * The existing package a record asks to be linked to, when it is a real
+	 * Booking package (`existing_id`, set by Migrate's CSV source when the
+	 * studio picks "Use …" for an imported pack). Anything else is ignored and
+	 * the package is created as before.
+	 */
+	private function linked_package_id( MigrationRecord $record ): ?int {
+		$id = (int) ( $record->data['existing_id'] ?? 0 );
+		if ( $id <= 0 || 'ggrove_package' !== get_post_type( $id ) ) {
+			return null;
+		}
+		return $id;
 	}
 
 	private function already_migrated_id( MigrationRecord $record, MigrationContext $context ): ?int {

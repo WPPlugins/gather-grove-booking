@@ -3,7 +3,7 @@
  * Plugin Name: Gather Grove Booking
  * Plugin URI:  https://gathergrove.io/docs/booking
  * Description: Class scheduling and booking for studios, wellness centers, and community programs.
- * Version:     1.262.1
+ * Version:     1.263.0
  * Author:      Rob Hewitt / Gather Grove
  * Author URI:  https://gathergrove.io
  * Text Domain: gather-grove-booking
@@ -19,7 +19,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'GATHER_GROVE_VERSION',          '1.262.1' );
+define( 'GATHER_GROVE_VERSION',          '1.263.0' );
 // Bump this whenever any CPT/taxonomy/rewrite registration changes — every
 // install will flush its rule cache on next admin page load. Existing studios
 // hit a "page not found" on /classes/{slug}/ when WP's rule cache was built

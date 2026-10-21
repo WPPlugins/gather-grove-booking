@@ -6,7 +6,7 @@ msgstr ""
 "Project-Id-Version: Gather Grove Booking 1.256.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/gather-grove-"
 "booking\n"
-"POT-Creation-Date: 2026-10-21T18:59:13+00:00\n"
+"POT-Creation-Date: 2026-10-21T19:21:24+00:00\n"
 "PO-Revision-Date: 2026-10-18 12:00+0000\n"
 "Last-Translator: Gather Grove\n"
 "Language-Team: Italian\n"
@@ -764,6 +764,8 @@ msgid ""
 "Sliding scale · %s. Any amount in this range; to take less, use Comp or Mark "
 "as paid."
 msgstr ""
+"Tariffa flessibile · %s. Qualsiasi importo in questo intervallo; per "
+"incassare meno usa Omaggio o Segna come pagato."
 
 #: src/Admin/Admin.php:1522
 msgid "Amount Due ($)"
@@ -1049,7 +1051,7 @@ msgstr "Ospite"
 
 #: src/Admin/BookingsExport.php:282 src/Admin/Pages/BookingsPage.php:372
 msgid "Class date"
-msgstr ""
+msgstr "Data della lezione"
 
 #: src/Admin/BookingsExport.php:283 src/Admin/MetaBoxes/ServiceMetaBox.php:651
 #: src/Admin/MetaBoxes/ServiceMetaBox.php:751
@@ -1120,15 +1122,15 @@ msgstr "Partecipante"
 
 #: src/Admin/BookingsExport.php:289
 msgid "Attendee email"
-msgstr ""
+msgstr "Email del partecipante"
 
 #: src/Admin/BookingsExport.php:290
 msgid "Attendee phone"
-msgstr ""
+msgstr "Telefono del partecipante"
 
 #: src/Admin/BookingsExport.php:291
 msgid "Booked by"
-msgstr ""
+msgstr "Prenotato da"
 
 #: src/Admin/BookingsExport.php:292 src/Admin/Pages/BookingsPage.php:430
 #: src/Admin/Pages/BookingsPage.php:1388 src/Admin/Pages/BookingsPage.php:1396
@@ -1144,7 +1146,7 @@ msgstr "Metodo di pagamento"
 
 #: src/Admin/BookingsExport.php:294
 msgid "Payment status"
-msgstr ""
+msgstr "Stato del pagamento"
 
 #: src/Admin/BookingsExport.php:295 templates/appointment-confirmed.php:141
 #: templates/booking-confirmed.php:164 templates/enrollment-confirmed.php:157
@@ -1153,7 +1155,7 @@ msgstr "Importo pagato"
 
 #: src/Admin/BookingsExport.php:296
 msgid "Booking status"
-msgstr ""
+msgstr "Stato della prenotazione"
 
 #: src/Admin/BookingsExport.php:298 src/Admin/Pages/BookingsPage.php:2264
 msgid "Booking ID"
@@ -1161,7 +1163,7 @@ msgstr "ID prenotazione"
 
 #: src/Admin/BookingsExport.php:366
 msgid "Unnamed guest"
-msgstr ""
+msgstr "Ospite senza nome"
 
 #. translators: %s: the original class title
 #: src/Admin/ClassDuplicate/ClassDuplicateService.php:88
@@ -1616,6 +1618,8 @@ msgid ""
 "On a sliding scale this is not a fixed price: it is the amount suggested to "
 "bookers when Suggested amount (below) is left blank."
 msgstr ""
+"Con la tariffa flessibile questo non è un prezzo fisso: è l'importo "
+"suggerito a chi prenota quando l'Importo suggerito (qui sotto) è vuoto."
 
 #: src/Admin/MetaBoxes/ClassMetaBox.php:716
 msgid "Sliding scale"
@@ -1623,7 +1627,7 @@ msgstr "Tariffa flessibile"
 
 #: src/Admin/MetaBoxes/ClassMetaBox.php:725
 msgid "Let people choose what to pay within a range"
-msgstr ""
+msgstr "Lascia scegliere quanto pagare entro un intervallo"
 
 #: src/Admin/MetaBoxes/ClassMetaBox.php:728
 msgid ""
@@ -1636,12 +1640,22 @@ msgid ""
 "the seat. On a course (enrollment mode) the range applies to the Course "
 "Price, for the whole course."
 msgstr ""
+"Chi prenota sceglie un importo tra il tuo minimo e il tuo massimo (resta il "
+"minimo di $0.50 di Stripe). L'Importo suggerito qui sotto è già inserito "
+"come punto di partenza (se vuoto, il Prezzo lezione singola, o il Prezzo del "
+"corso per un corso). I codici promozionali si applicano all'importo scelto. "
+"Prenotando più posti l'importo si moltiplica per il numero di posti, come "
+"per un prezzo fisso. Le prenotazioni con pacchetto, abbonamento o omaggio "
+"non cambiano: il pacchetto copre il posto. Per un corso (modalità "
+"iscrizione) l'intervallo vale per il Prezzo del corso, per l'intero corso."
 
 #: src/Admin/MetaBoxes/ClassMetaBox.php:731
 msgid ""
 "This class is a course: the range applies to the Course Price in Course "
 "Design below."
 msgstr ""
+"Questa lezione è un corso: l'intervallo vale per il Prezzo del corso in "
+"Struttura del corso qui sotto."
 
 #: src/Admin/MetaBoxes/ClassMetaBox.php:735
 msgid "Minimum ($):"
@@ -1683,11 +1697,11 @@ msgstr ""
 
 #: src/Admin/MetaBoxes/ClassMetaBox.php:772
 msgid "Suggested amount ($):"
-msgstr ""
+msgstr "Importo suggerito ($):"
 
 #: src/Admin/MetaBoxes/ClassMetaBox.php:779
 msgid "Drop-in price"
-msgstr ""
+msgstr "Prezzo lezione singola"
 
 #: src/Admin/MetaBoxes/ClassMetaBox.php:784
 msgid ""
@@ -1696,10 +1710,15 @@ msgid ""
 "the nearest end when you save. Leave blank to suggest the Drop-in Price (the "
 "Course Price on a course), or nothing at all when \"Allow $0\" is ticked."
 msgstr ""
+"Già inserito come punto di partenza per chi prenota, e addebitato se "
+"qualcuno prenota senza cambiarlo. Deve stare nel tuo intervallo; un importo "
+"fuori viene portato all'estremo più vicino quando salvi. Lascia vuoto per "
+"suggerire il Prezzo lezione singola (il Prezzo del corso per un corso), "
+"oppure nessun importo se \"Consenti $0\" è spuntato."
 
 #: src/Admin/MetaBoxes/ClassMetaBox.php:787
 msgid "Note for bookers"
-msgstr ""
+msgstr "Nota per chi prenota"
 
 #: src/Admin/MetaBoxes/ClassMetaBox.php:795
 msgid ""
@@ -1707,6 +1726,9 @@ msgid ""
 "{min}, {max} and {suggested} are replaced with your amounts. Leave blank for "
 "the default wording shown above."
 msgstr ""
+"Mostrata sotto l'importo nel modulo di prenotazione e nel pannello di "
+"iscrizione al corso. {min}, {max} e {suggested} vengono sostituiti con i "
+"tuoi importi. Lascia vuoto per il testo predefinito mostrato sopra."
 
 #: src/Admin/MetaBoxes/ClassMetaBox.php:802
 msgid "Guest Price"
@@ -1720,7 +1742,7 @@ msgstr ""
 
 #: src/Admin/MetaBoxes/ClassMetaBox.php:808
 msgid "Guest price is ignored on a sliding scale."
-msgstr ""
+msgstr "Con la tariffa flessibile il prezzo ospite non viene usato."
 
 #: src/Admin/MetaBoxes/ClassMetaBox.php:818
 msgid "Assignment"
@@ -2054,6 +2076,8 @@ msgid ""
 "Sliding scale: the suggested amount %1$s is outside your range, so it was "
 "saved as %2$s."
 msgstr ""
+"Tariffa flessibile: l'importo suggerito %1$s è fuori dal tuo intervallo, "
+"quindi è stato salvato come %2$s."
 
 #. translators: %s: comma-separated list of "Day at HH:MM" strings
 #: src/Admin/MetaBoxes/ClassMetaBox.php:1655
@@ -5045,11 +5069,11 @@ msgstr "Filtra per stato"
 
 #: src/Admin/Pages/BookingsPage.php:358
 msgid "Date booked"
-msgstr ""
+msgstr "Data di prenotazione"
 
 #: src/Admin/Pages/BookingsPage.php:377
 msgid "Class date to"
-msgstr ""
+msgstr "Data della lezione fino al"
 
 #: src/Admin/Pages/BookingsPage.php:387
 msgid "Search Bookings"
@@ -5072,25 +5096,27 @@ msgstr "Filtra"
 
 #: src/Admin/Pages/BookingsPage.php:418
 msgid "All packages"
-msgstr ""
+msgstr "Tutti i pacchetti"
 
 #. translators: %d: number of packages selected
 #: src/Admin/Pages/BookingsPage.php:424
 #, php-format
 msgid "%d package"
 msgid_plural "%d packages"
-msgstr[0] ""
-msgstr[1] ""
+msgstr[0] "%d pacchetto"
+msgstr[1] "%d pacchetti"
 
 #: src/Admin/Pages/BookingsPage.php:437
 msgid "Filter by package"
-msgstr ""
+msgstr "Filtra per pacchetto"
 
 #: src/Admin/Pages/BookingsPage.php:448
 msgid ""
 "Bookings that draw on any of the ticked packages. A guest seat counts under "
 "the package that paid for it."
 msgstr ""
+"Prenotazioni che usano uno dei pacchetti spuntati. Il posto di un ospite "
+"conta sotto il pacchetto che lo ha pagato."
 
 #: src/Admin/Pages/BookingsPage.php:491 src/Admin/Pages/ClientsPage.php:1228
 #: src/Admin/Pages/WaiversPage.php:243
@@ -5099,7 +5125,7 @@ msgstr "Esporta CSV"
 
 #: src/Admin/Pages/BookingsPage.php:858
 msgid "You do not have permission to export bookings."
-msgstr ""
+msgstr "Non hai il permesso di esportare le prenotazioni."
 
 #. translators: %d: booking ID
 #: src/Admin/Pages/BookingsPage.php:974
@@ -5757,7 +5783,7 @@ msgstr "Cliente eliminato."
 
 #: src/Admin/Pages/ClientsPage.php:991
 msgid "You do not have permission to export clients."
-msgstr ""
+msgstr "Non hai il permesso di esportare i clienti."
 
 #: src/Admin/Pages/ClientsPage.php:1063 src/Admin/Pages/ClientsPage.php:1911
 #: src/Admin/Pages/ClientsPage.php:2104
@@ -8629,8 +8655,10 @@ msgstr "Solo: %s"
 
 #. translators: %d: number of restricted classes
 #. translators: %d: number of classes with this tag.
+#. translators: %d: number of classes in the pack.
 #: src/Admin/Pages/PromoCodesPage.php:374
 #: src/Elementor/Widgets/DiscoveryWidget.php:873
+#: src/Integrations/Migration/Registrar.php:127
 #, php-format
 msgid "%d class"
 msgid_plural "%d classes"
@@ -22781,7 +22809,7 @@ msgstr "Accetta e continua"
 
 #: src/Frontend/Assets.php:514 src/Frontend/Assets.php:746
 msgid "Next: read and sign the waiver, then confirm your booking."
-msgstr ""
+msgstr "Ora leggi e firma la liberatoria, poi conferma la prenotazione."
 
 #: src/Frontend/Assets.php:517 src/Frontend/Assets.php:749
 msgid "Thanks — your form is in."
@@ -23351,7 +23379,7 @@ msgstr "Non è stato addebitato nulla. Rimuovi il codice per continuare."
 
 #: src/Frontend/Assets.php:804
 msgid "The amount changed — apply your code again."
-msgstr ""
+msgstr "L'importo è cambiato: applica di nuovo il codice."
 
 #. translators: 1: promo code, 2: discount label e.g. "50% off", 3: new total
 #: src/Frontend/Assets.php:806
@@ -23488,11 +23516,11 @@ msgstr "Accetta i Termini e condizioni per continuare."
 
 #: src/Frontend/Assets.php:858
 msgid "Please choose who this booking is for."
-msgstr ""
+msgstr "Scegli per chi è questa prenotazione."
 
 #: src/Frontend/Assets.php:859 src/Frontend/HouseholdSelector.php:249
 msgid "Get a membership"
-msgstr ""
+msgstr "Prendi un abbonamento"
 
 #: src/Frontend/Assets.php:860
 msgid "Please agree to the terms before completing your purchase."
@@ -23905,7 +23933,7 @@ msgstr "+ Aggiungi un familiare"
 #: src/Frontend/HouseholdSelector.php:212
 #, php-format
 msgid "Needs a %s membership for this class."
-msgstr ""
+msgstr "Per questa lezione serve un abbonamento %s."
 
 #: src/Frontend/HouseholdSelector.php:213
 #: src/Render/BookingFormRenderer.php:1409
@@ -23916,7 +23944,7 @@ msgstr "oppure"
 
 #: src/Frontend/HouseholdSelector.php:215
 msgid "Needs a membership for this class."
-msgstr ""
+msgstr "Per questa lezione serve un abbonamento."
 
 #: src/Frontend/HouseholdSelector.php:281
 msgid "…or link an adult who already has an account:"
@@ -24756,7 +24784,7 @@ msgstr "Importo a posto (%s)"
 #: src/Frontend/SlidingAmountField.php:125
 #, php-format
 msgid "%1$s × %2$s seats = %3$s"
-msgstr ""
+msgstr "%1$s × %2$s posti = %3$s"
 
 #. translators: 1: maximum amount with currency (e.g. "$400.00"), 2: smallest card payment with currency (e.g. "$0.50")
 #: src/Frontend/SlidingAmountField.php:146
@@ -25146,6 +25174,10 @@ msgstr ""
 #: src/Integrations/Messages/UnsubscribeHandler.php:158
 msgid "Stop all marketing email from this studio?"
 msgstr "Interrompere tutte le email promozionali da questo studio?"
+
+#: src/Integrations/Migration/Registrar.php:124 src/Services/Disputes.php:699
+msgid "membership"
+msgstr "abbonamento"
 
 #: src/Integrations/Promotable/ClassPromotable.php:377
 msgid "Took an earlier run"
@@ -26947,11 +26979,15 @@ msgid ""
 "Sliding scale: the suggested amount as a decimal string; empty = the drop-in "
 "(or course) price."
 msgstr ""
+"Tariffa flessibile: l'importo suggerito come stringa decimale; vuoto = il "
+"prezzo della lezione singola (o del corso)."
 
 #: src/PostTypes/ClassPostType.php:493
 msgid ""
 "Sliding scale: the note shown under the amount; empty = the default wording."
 msgstr ""
+"Tariffa flessibile: la nota mostrata sotto l'importo; vuoto = il testo "
+"predefinito."
 
 #: src/PostTypes/ClassPostType.php:499
 msgid "Post ID of the associated location."
@@ -28091,6 +28127,9 @@ msgid ""
 "Book up to %d seats together — the price is per seat, package credits debit "
 "per seat, and refunds restore all seats from this booking."
 msgstr ""
+"Prenota fino a %d posti insieme: il prezzo è a posto, i crediti del "
+"pacchetto si scalano a posto e i rimborsi restituiscono tutti i posti di "
+"questa prenotazione."
 
 #. translators: %d: maximum allowed seats per booking on this session
 #: src/Render/BookingFormRenderer.php:158
@@ -28099,6 +28138,8 @@ msgid ""
 "Book up to %d seats together — the price is per seat, and refunds restore "
 "all seats from this booking."
 msgstr ""
+"Prenota fino a %d posti insieme: il prezzo è a posto e i rimborsi "
+"restituiscono tutti i posti di questa prenotazione."
 
 #. translators: %d: maximum allowed seats per booking on this session
 #: src/Render/BookingFormRenderer.php:162
@@ -28114,7 +28155,7 @@ msgstr ""
 #: src/Render/BookingFormRenderer.php:166
 #, php-format
 msgid "Book up to %d seats together."
-msgstr ""
+msgstr "Prenota fino a %d posti insieme."
 
 #. translators: the word that marks a form field as one the person may leave blank, as in "Phone (optional)"
 #: src/Render/BookingFormRenderer.php:210
@@ -28439,7 +28480,7 @@ msgstr "Acquista un pacchetto"
 #: src/Render/BookingFormRenderer.php:1236
 #, php-format
 msgid "%1$s — sliding scale (%2$s)"
-msgstr ""
+msgstr "%1$s · tariffa flessibile (%2$s)"
 
 #: src/Render/BookingFormRenderer.php:1253
 msgid "member price"
@@ -33389,10 +33430,6 @@ msgstr "Un pacchetto di lezioni"
 msgid "A %s membership payment"
 msgstr "Un pagamento dell'abbonamento %s"
 
-#: src/Services/Disputes.php:699
-msgid "membership"
-msgstr "abbonamento"
-
 #. translators: %s: gift card code
 #: src/Services/Disputes.php:705
 #, php-format
@@ -34657,7 +34694,7 @@ msgstr "Questa prenotazione non ha saldo in sospeso."
 
 #: src/Services/PayAtDoor.php:304
 msgid "That is less than this booking has already paid."
-msgstr ""
+msgstr "È meno di quanto questa prenotazione ha già pagato."
 
 #: src/Services/PayAtDoor.php:313
 msgid "No balance owed on this booking."
@@ -35848,6 +35885,8 @@ msgstr "Automatico (volantino se impostato, altrimenti immagine in evidenza)"
 #: src/Utilities/ClassPrice.php:272
 msgid "To take less on this sliding scale, book it as Comp or Mark as paid."
 msgstr ""
+"Per incassare meno con questa tariffa flessibile, registrala come Omaggio o "
+"Segna come pagato."
 
 #: src/Utilities/ClassPrice.php:351
 msgid "Members only"
@@ -35857,7 +35896,7 @@ msgstr "Solo iscritti"
 #: src/Utilities/ClassPrice.php:377
 #, php-format
 msgid "%s drop-in"
-msgstr ""
+msgstr "%s lezione singola"
 
 #. translators: 1: formatted full-course price  2: formatted single-session price
 #: src/Utilities/ClassPrice.php:384
@@ -36101,7 +36140,7 @@ msgstr "%s+"
 #: src/Utilities/SlidingBand.php:185
 #, php-format
 msgid "Sliding scale · %s"
-msgstr ""
+msgstr "Tariffa flessibile · %s"
 
 #. translators: %s: minimum amount with currency, e.g. "$0.50"
 #: src/Utilities/SlidingBand.php:222

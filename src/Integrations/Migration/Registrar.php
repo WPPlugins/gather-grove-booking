@@ -34,6 +34,7 @@ use GatherGrove\Booking\Integrations\Migration\Writers\PackagePurchaseWriter;
 use GatherGrove\Booking\Integrations\Migration\Writers\PackageWriter;
 use GatherGrove\Booking\Integrations\Migration\Writers\SessionWriter;
 use GatherGrove\Booking\Plugin;
+use GatherGrove\Booking\Utilities\CurrencyHelper;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -82,8 +83,62 @@ final class Registrar {
 		// migration-contract.md §8 + ecosystem-conventions.md §11.
 		do_action( 'gather_grove/migrate/register_target', $target );
 
+		// Migrate's CSV import asks which packages already exist (to link an
+		// imported pack instead of creating a duplicate) and what currency the
+		// studio sells in. Both answered here, only when Migrate is present.
+		add_filter( 'gather_grove/migrate/existing_entities', array( self::class, 'existing_entities' ), 10, 2 );
+		add_filter( 'gather_grove/migrate/default_currency', array( self::class, 'default_currency' ) );
+
 		// Wire the silencing + state-gate lifecycle.
 		$this->container->get( NotificationSilencer::class )->register_hooks();
 		$this->container->get( MigrationStateGate::class )->register_hooks();
+	}
+
+	/**
+	 * Booking packages an imported pack can be linked to: id → label.
+	 *
+	 * @param mixed  $entities    What earlier listeners answered.
+	 * @param string $entity_type Entity type Migrate asks about.
+	 * @return array<int, string>
+	 */
+	public static function existing_entities( $entities, string $entity_type ): array {
+		$entities = is_array( $entities ) ? $entities : array();
+		if ( 'package' !== $entity_type ) {
+			return $entities;
+		}
+
+		$posts = get_posts(
+			array(
+				'post_type'      => 'ggrove_package',
+				'post_status'    => array( 'publish', 'private', 'draft' ),
+				'posts_per_page' => 200,
+				'orderby'        => 'title',
+				'order'          => 'ASC',
+			)
+		);
+		foreach ( $posts as $post ) {
+			$sessions = (int) get_post_meta( $post->ID, 'gg_package_sessions', true );
+			$type     = (string) get_post_meta( $post->ID, 'gg_package_type', true );
+			$title    = html_entity_decode( get_the_title( $post ), ENT_QUOTES, 'UTF-8' );
+			$detail   = 'membership' === $type
+				? __( 'membership', 'gather-grove-booking' )
+				: sprintf(
+					/* translators: %d: number of classes in the pack. */
+					_n( '%d class', '%d classes', $sessions, 'gather-grove-booking' ),
+					$sessions
+				);
+			$entities[ (int) $post->ID ] = sprintf( '%1$s (%2$s)', $title, $detail );
+		}
+		return $entities;
+	}
+
+	/**
+	 * The studio's currency, so an import is priced in it.
+	 *
+	 * @param mixed $currency What earlier listeners answered.
+	 */
+	public static function default_currency( $currency ): string {
+		unset( $currency );
+		return CurrencyHelper::site_currency();
 	}
 }

@@ -4,7 +4,7 @@ Tags: class booking, yoga, studio, appointments, shortcode
 Requires at least: 6.9
 Tested up to: 7.1
 Requires PHP: 8.2
-Stable tag: 1.262.1
+Stable tag: 1.263.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -149,6 +149,11 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 6. Settings — currency, timezone, formats and page URLs, plus the Booking, Notifications, Brand, Email, Payments and Integrations tabs.
 
 == Changelog ==
+
+= 1.263.0 =
+* Added: importing from a spreadsheet with Gather Grove Migrate (0.4.0-alpha or later) can put clients' remaining classes onto a pack or membership you already set up in Booking, instead of creating a copy of it.
+* Changed: Migrate's import wizard starts with your studio's currency.
+* Changed: more of Booking is translated into Italian (sliding scale, bookings export, seats, the waiver step).
 
 = 1.262.1 =
 * Fixed: free build packaging (no user-facing change).
@@ -324,11 +329,6 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 * New (developers): `wp gather-grove billing rehome --household=<id>` or `--membership=<id>` moves a running membership's billing to another account, usually a child's membership onto the household payer. It previews the exact plan and changes nothing unless you add `--yes`. The member keeps the membership, its due day, price, discount, trial, pending late fees and paid-ahead credit; nothing is charged before the next due date, and no "membership ended" email goes out. A membership with an open invoice, or on automatic payments when the payer has no card of their own yet, is queued and moves by itself once that is sorted. `--status` shows every move, `--resume` finishes one that was interrupted.
 * New (developers): a gifted membership can be moved to the giver's own account with `--reason=gift`; the giver's card is then removed from the recipient's account.
 * New: Pulse and other plugins hear `payment.payer_changed` when a membership's billing moves.
-
-= 1.240.1 =
-* Security: when a co-parent signed a child up for a membership, their card was saved on the paying parent's account, where the paying parent could use it. A co-parent now pays for a membership they start from their own account, with their own card, and gets its invoices, receipts and reminders. Studios using co-parents should run `wp gather-grove billing cards --list`, then `--tag --yes`.
-* Fix: the person who pays for a household member's membership can now cancel it from their account page (they got "Membership not found").
-* New (developers): `wp gather-grove billing cards` lists memberships a co-parent started before 1.240.1 and tags the co-parent's card as theirs.
 
 Older releases are listed in changelog.txt, included with the plugin and viewable at https://plugins.svn.wordpress.org/gather-grove-booking/trunk/changelog.txt
 

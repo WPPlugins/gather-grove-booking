@@ -26,6 +26,17 @@ src/Integrations/Migration/
     └── MigrationStateGate.php                 # Static is_migration_active() flag for unrelated code to check
 ```
 
+## Linking to existing packages (1.263.0)
+
+A `package` record may carry `existing_id`: the id of a `ggrove_package` the
+studio already set up (Migrate's CSV import asks via the
+`gather_grove/migrate/existing_entities` filter, which `Registrar` answers).
+`PackageWriter` then records the link in the migration log and creates
+nothing, so `PackagePurchaseWriter` puts clients' remaining classes on the
+real package. A missing or non-package id is ignored and the package is
+created as before. `Registrar` also answers
+`gather_grove/migrate/default_currency` with the studio's currency.
+
 ## Design
 
 ### One writer per record type
