@@ -1,10 +1,10 @@
 === Gather Grove Booking ===
 Contributors: gturtle108
-Tags: class booking, yoga, studio, appointments, shortcode
+Tags: class booking, yoga, pilates, studio, appointments
 Requires at least: 6.9
 Tested up to: 7.1
 Requires PHP: 8.2
-Stable tag: 1.264.0
+Stable tag: 1.266.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -149,6 +149,11 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 6. Settings — currency, timezone, formats and page URLs, plus the Booking, Notifications, Brand, Email, Payments and Integrations tabs.
 
 == Changelog ==
+
+= 1.266.0 =
+* Fixed: studio credit used on a membership's first payment now covers only what is charged that day; the rest stays in the member's credit.
+
+= 1.265.0 =
 
 = 1.264.0 =
 * Added: parents can add their child right in the membership checkout ("+ Add a family member" under "Who is this for?") and buy the membership for them without leaving the page.

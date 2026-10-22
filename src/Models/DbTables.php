@@ -240,6 +240,14 @@ final class DbTables {
 		return self::resolve( 'disputes' );
 	}
 
+	/**
+	 * Space rentals (rule 232) — a renter's request for a room, and once
+	 * approved the hold that blocks the room until it is paid or released.
+	 */
+	public static function space_rentals(): string {
+		return self::resolve( 'space_rentals' );
+	}
+
 	public static function is_renamed(): bool {
 		return '1' === (string) get_option( self::RENAME_MIGRATION_FLAG, '' );
 	}
@@ -286,6 +294,7 @@ final class DbTables {
 			'billing_rehomes'    => self::billing_rehomes(),
 			'refund_requests'    => self::refund_requests(),
 			'disputes'           => self::disputes(),
+			'space_rentals'      => self::space_rentals(),
 		);
 	}
 

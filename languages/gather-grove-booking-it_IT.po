@@ -6,7 +6,7 @@ msgstr ""
 "Project-Id-Version: Gather Grove Booking 1.256.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/gather-grove-"
 "booking\n"
-"POT-Creation-Date: 2026-10-22T19:25:06+00:00\n"
+"POT-Creation-Date: 2026-10-22T20:15:59+00:00\n"
 "PO-Revision-Date: 2026-10-18 12:00+0000\n"
 "Last-Translator: Gather Grove\n"
 "Language-Team: Italian\n"
@@ -15,15 +15,15 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
-"X-Generator: Gather Grove translation script\n"
 "X-Domain: gather-grove-booking\n"
+"X-Generator: Gather Grove translation script\n"
 
 #. Plugin Name of the plugin
-#: gather-grove-booking.php src/Admin/Admin.php:339 src/Admin/Admin.php:340
+#: gather-grove-booking.php src/Admin/Admin.php:344 src/Admin/Admin.php:345
 #: src/Admin/Notices/ElementorRequiredNotice.php:106
 #: src/Admin/Notices/ElementorRequiredNotice.php:133
 #: src/Elementor/ElementorManager.php:263
-#: src/Elementor/ElementorManager.php:306
+#: src/Elementor/ElementorManager.php:308
 #: src/Integrations/Migration/BookingTarget.php:62
 msgid "Gather Grove Booking"
 msgstr "Gather Grove Booking"
@@ -52,11 +52,11 @@ msgstr "Rob Hewitt / Gather Grove"
 msgid "https://gathergrove.io"
 msgstr "https://gathergrove.io"
 
-#: src/Admin/Admin.php:361 src/Admin/Admin.php:362
+#: src/Admin/Admin.php:366 src/Admin/Admin.php:367
 msgid "Dashboard"
 msgstr "Bacheca"
 
-#: src/Admin/Admin.php:373 src/Admin/Admin.php:374
+#: src/Admin/Admin.php:378 src/Admin/Admin.php:379
 #: src/Admin/Pages/ClosuresPage.php:210 src/Admin/Pages/ClosuresPage.php:867
 #: src/Admin/Pages/FactoryResetPage.php:76 src/Admin/Pages/SessionsPage.php:121
 #: src/Admin/Pages/SessionsPage.php:190
@@ -67,13 +67,13 @@ msgstr "Bacheca"
 msgid "Sessions"
 msgstr "Sessioni"
 
-#: src/Admin/Admin.php:387 src/Admin/Admin.php:388
+#: src/Admin/Admin.php:392 src/Admin/Admin.php:393
 #: src/Admin/Pages/ClosuresPage.php:184
 msgid "Closures & Bulk Cancels"
 msgstr "Chiusure e annullamenti in blocco"
 
 #. translators: %d: sessions unticked
-#: src/Admin/Admin.php:397 src/Admin/Admin.php:398
+#: src/Admin/Admin.php:402 src/Admin/Admin.php:403
 #: src/Admin/BookingModule.php:89 src/Admin/BookingModule.php:121
 #: src/Admin/BookingModule.php:162 src/Admin/Pages/BookingsPage.php:161
 #: src/Admin/Pages/BookingsPage.php:209 src/Admin/Pages/ClientsPage.php:1278
@@ -84,35 +84,35 @@ msgstr "Chiusure e annullamenti in blocco"
 msgid "Bookings"
 msgstr "Prenotazioni"
 
-#: src/Admin/Admin.php:414 src/Admin/Admin.php:415
+#: src/Admin/Admin.php:419 src/Admin/Admin.php:420
 #: src/Admin/BookingsExport.php:297 src/Admin/Pages/AttendancePage.php:264
 #: src/Admin/Pages/AttendancePage.php:316 src/Admin/Pages/BookingsPage.php:2429
 msgid "Attendance"
 msgstr "Presenze"
 
-#: src/Admin/Admin.php:424 src/Admin/Admin.php:425
+#: src/Admin/Admin.php:429 src/Admin/Admin.php:430
 #: src/Admin/Pages/ClientsPage.php:1172 src/Admin/Pages/FactoryResetPage.php:74
 msgid "Clients"
 msgstr "Clienti"
 
-#: src/Admin/Admin.php:466 src/Admin/Admin.php:467
+#: src/Admin/Admin.php:471 src/Admin/Admin.php:472
 #: src/Admin/Pages/ClientsPage.php:1280 src/Admin/Pages/ClientsPage.php:1819
 #: src/Admin/Pages/ClientsPage.php:2579 src/Admin/Pages/FactoryResetPage.php:89
 msgid "Packages"
 msgstr "Pacchetti"
 
-#: src/Admin/Admin.php:486 src/Admin/Admin.php:487
+#: src/Admin/Admin.php:491 src/Admin/Admin.php:492
 #: src/Admin/Pages/FactoryResetPage.php:88
 #: src/Admin/StarterPageImporter.php:1124 src/PostTypes/LocationPostType.php:74
 msgid "Locations"
 msgstr "Sedi"
 
-#: src/Admin/Admin.php:499 src/Admin/Admin.php:500
+#: src/Admin/Admin.php:504 src/Admin/Admin.php:505
 #: src/PostTypes/RoomPostType.php:83
 msgid "Rooms"
 msgstr "Sale"
 
-#: src/Admin/Admin.php:509 src/Admin/Admin.php:510
+#: src/Admin/Admin.php:514 src/Admin/Admin.php:515
 #: src/Admin/Notices/OnboardingNotice.php:301
 #: src/Admin/Pages/FactoryResetPage.php:91
 #: src/Admin/Settings/GeneralSettings.php:465
@@ -123,12 +123,12 @@ msgstr "Sale"
 msgid "Waivers"
 msgstr "Liberatorie"
 
-#: src/Admin/Admin.php:525 src/Admin/Admin.php:526
+#: src/Admin/Admin.php:530 src/Admin/Admin.php:531
 #: src/Admin/Pages/WaiversPage.php:150 src/Admin/Pages/WaiversPage.php:820
 msgid "Waiver Compliance"
 msgstr "Stato liberatorie"
 
-#: src/Admin/Admin.php:537 src/Admin/Admin.php:538
+#: src/Admin/Admin.php:542 src/Admin/Admin.php:543
 #: src/Admin/Pages/ClientsPage.php:1822 src/Admin/Pages/ClientsPage.php:3859
 #: src/Admin/Pages/FactoryResetPage.php:90 src/Admin/Pages/InvoicesPage.php:117
 #: src/Admin/Pages/InvoicesPage.php:183
@@ -137,35 +137,35 @@ msgstr "Stato liberatorie"
 msgid "Invoices"
 msgstr "Fatture"
 
-#: src/Admin/Admin.php:547 src/Admin/Admin.php:548
+#: src/Admin/Admin.php:552 src/Admin/Admin.php:553
 #: src/Admin/Pages/PromoCodesPage.php:94 src/Admin/Pages/PromoCodesPage.php:112
 msgid "Promo Codes"
 msgstr "Codici promozionali"
 
-#: src/Admin/Admin.php:574 src/Admin/Admin.php:575
+#: src/Admin/Admin.php:583 src/Admin/Admin.php:584
 #: src/Admin/Pages/ReportsPage.php:117
 msgid "Reports"
 msgstr "Report"
 
-#: src/Admin/Admin.php:587
+#: src/Admin/Admin.php:596
 msgid "Gather Grove Booking Settings"
 msgstr "Impostazioni di Gather Grove Booking"
 
-#: src/Admin/Admin.php:588 src/Admin/MetaBoxes/LocationMetaBox.php:153
+#: src/Admin/Admin.php:597 src/Admin/MetaBoxes/LocationMetaBox.php:153
 msgid "Settings"
 msgstr "Impostazioni"
 
-#: src/Admin/Admin.php:602 src/Admin/Admin.php:603
+#: src/Admin/Admin.php:611 src/Admin/Admin.php:612
 #: src/Admin/Pages/FactoryResetPage.php:55
 #: src/Admin/Settings/GeneralSettings.php:564
 msgid "Factory Reset"
 msgstr "Ripristino di fabbrica"
 
-#: src/Admin/Admin.php:664 src/Admin/Pages/SessionsPage.php:1060
+#: src/Admin/Admin.php:673 src/Admin/Pages/SessionsPage.php:1060
 msgid "Message Participants"
 msgstr "Scrivi ai partecipanti"
 
-#: src/Admin/Admin.php:665 src/Admin/Admin.php:735
+#: src/Admin/Admin.php:674 src/Admin/Admin.php:744
 #: src/Admin/MetaBoxes/ClassMetaBox.php:1103
 #: src/Admin/MetaBoxes/ClassMetaBox.php:1134
 #: src/Admin/MetaBoxes/ServiceMetaBox.php:577
@@ -173,37 +173,37 @@ msgstr "Scrivi ai partecipanti"
 #: src/Admin/Pages/ClientsPage.php:4113 src/Admin/Pages/SessionsPage.php:1273
 #: src/Admin/Pages/SessionsPage.php:1327 src/Admin/Pages/SessionsPage.php:1379
 #: src/Admin/Pages/SessionsPage.php:1489 src/Admin/SessionCourseLink.php:239
-#: src/Frontend/Assets.php:277 src/Frontend/Assets.php:532
-#: src/Frontend/Assets.php:825 src/Render/LoginRenderer.php:1362
+#: src/Frontend/Assets.php:277 src/Frontend/Assets.php:534
+#: src/Frontend/Assets.php:827 src/Render/LoginRenderer.php:1362
 #: src/Render/ScheduleRenderer.php:388 src/Render/ScheduleRenderer.php:813
 msgid "Close"
 msgstr "Chiudi"
 
-#: src/Admin/Admin.php:675 src/Admin/Settings/EmailSettings.php:1698
+#: src/Admin/Admin.php:684 src/Admin/Settings/EmailSettings.php:1698
 #: src/Integrations/Messages/BookingMessages.php:182
 #: src/Render/InstructorDashboardRenderer.php:1295
 msgid "Subject"
 msgstr "Oggetto"
 
-#: src/Admin/Admin.php:683 src/Integrations/Messages/BookingMessages.php:184
+#: src/Admin/Admin.php:692 src/Integrations/Messages/BookingMessages.php:184
 #: src/Render/InstructorDashboardRenderer.php:1299
 #: src/Services/MemberPrivacy.php:294
 msgid "Message"
 msgstr "Messaggio"
 
-#: src/Admin/Admin.php:690
+#: src/Admin/Admin.php:699
 msgid "Send copy to me"
 msgstr "Inviami una copia"
 
-#: src/Admin/Admin.php:694
+#: src/Admin/Admin.php:703
 msgid "Send a copy to my email"
 msgstr "Invia una copia alla mia email"
 
-#: src/Admin/Admin.php:706
+#: src/Admin/Admin.php:715
 msgid "Send Message"
 msgstr "Invia messaggio"
 
-#: src/Admin/Admin.php:709 src/Admin/Admin.php:886
+#: src/Admin/Admin.php:718 src/Admin/Admin.php:895
 #: src/Admin/MetaBoxes/ClassMetaBox.php:1118
 #: src/Admin/MetaBoxes/ServiceMetaBox.php:588
 #: src/Admin/Pages/BookingsPage.php:1253 src/Admin/Pages/ClientsPage.php:1664
@@ -215,20 +215,20 @@ msgstr "Invia messaggio"
 #: src/Admin/Pages/SessionsPage.php:1298 src/Admin/Pages/SessionsPage.php:1352
 #: src/Admin/Pages/SessionsPage.php:1614 src/Admin/Pages/WaiversPage.php:676
 #: src/Admin/Pages/WaiversPage.php:859 src/Admin/SessionCourseLink.php:316
-#: src/Frontend/Assets.php:558 src/Render/ClientDashboardRenderer.php:2633
+#: src/Frontend/Assets.php:560 src/Render/ClientDashboardRenderer.php:2633
 #: src/Render/ClientDashboardRenderer.php:3128
 msgid "Cancel"
 msgstr "Annulla"
 
-#: src/Admin/Admin.php:734
+#: src/Admin/Admin.php:743
 msgid "Book a Client"
 msgstr "Prenota per un cliente"
 
-#: src/Admin/Admin.php:743 src/Admin/Pages/AttendancePage.php:336
+#: src/Admin/Admin.php:752 src/Admin/Pages/AttendancePage.php:336
 #: src/Admin/Pages/AttendancePage.php:491 src/Admin/Pages/BookingsPage.php:247
 #: src/Admin/Pages/ClientsPage.php:1076 src/Admin/Pages/DashboardPage.php:149
-#: src/Admin/Pages/InvoicesPage.php:222 src/Admin/Pages/InvoicesPage.php:426
-#: src/Admin/Pages/InvoicesPage.php:531 src/Admin/Pages/WaiversPage.php:259
+#: src/Admin/Pages/InvoicesPage.php:222 src/Admin/Pages/InvoicesPage.php:434
+#: src/Admin/Pages/InvoicesPage.php:539 src/Admin/Pages/WaiversPage.php:259
 #: src/Admin/Settings/PaymentSettings.php:415 src/Capabilities.php:395
 #: src/Frontend/InstructorClassesTab.php:233 src/Reports/Sections.php:417
 #: templates/booking-approval-request.php:86 templates/dispute-opened.php:31
@@ -237,17 +237,17 @@ msgstr "Prenota per un cliente"
 msgid "Client"
 msgstr "Cliente"
 
-#: src/Admin/Admin.php:744
+#: src/Admin/Admin.php:753
 msgid "Search by name or email…"
 msgstr "Cerca per nome o email…"
 
-#: src/Admin/Admin.php:748
+#: src/Admin/Admin.php:757
 msgid "Search clients and household members (dependents included)."
 msgstr ""
 "Cerca tra clienti e componenti del nucleo familiare (familiari a carico "
 "inclusi)."
 
-#: src/Admin/Admin.php:752 src/Admin/BookingsExport.php:285
+#: src/Admin/Admin.php:761 src/Admin/BookingsExport.php:285
 #: src/Admin/Pages/BookingsPage.php:2382 src/Admin/Pages/ClientsPage.php:2065
 #: src/Admin/Pages/ClientsPage.php:2464 src/Admin/Pages/ClosuresPage.php:630
 #: src/Admin/Pages/ClosuresPage.php:1135 src/Admin/Pages/ClosuresPage.php:1174
@@ -269,23 +269,23 @@ msgstr ""
 msgid "Class"
 msgstr "Lezione"
 
-#: src/Admin/Admin.php:754 src/Elementor/Widgets/BookNowButtonWidget.php:528
+#: src/Admin/Admin.php:763 src/Elementor/Widgets/BookNowButtonWidget.php:528
 #: src/Elementor/Widgets/ClassCardWidget.php:943
 msgid "— Select a class —"
 msgstr "— Seleziona una lezione —"
 
-#: src/Admin/Admin.php:756 src/Admin/Pages/ClientsPage.php:2066
+#: src/Admin/Admin.php:765 src/Admin/Pages/ClientsPage.php:2066
 #: src/Admin/Pages/ClientsPage.php:2465 src/Admin/Pages/ClosuresPage.php:837
 #: src/Admin/Pages/ClosuresPage.php:868 src/Admin/Pages/DashboardPage.php:151
 #: src/Services/Zoom/ZoomMeetingService.php:639
 msgid "Session"
 msgstr "Sessione"
 
-#: src/Admin/Admin.php:758
+#: src/Admin/Admin.php:767
 msgid "— Select a session —"
 msgstr "— Seleziona una sessione —"
 
-#: src/Admin/Admin.php:763
+#: src/Admin/Admin.php:772
 msgid ""
 "Show past sessions (last 90 days) — for adding a client to a class that "
 "already happened"
@@ -293,7 +293,7 @@ msgstr ""
 "Mostra sessioni passate (ultimi 90 giorni) — per aggiungere un cliente a una "
 "lezione già svolta"
 
-#: src/Admin/Admin.php:773
+#: src/Admin/Admin.php:782
 msgid ""
 "This session already happened. The client will be marked as attended on the "
 "roster, and no booking-confirmation email will be sent."
@@ -302,7 +302,7 @@ msgstr ""
 "nell'elenco partecipanti e non verrà inviata alcuna email di conferma della "
 "prenotazione."
 
-#: src/Admin/Admin.php:777 src/Admin/Pages/BookingsPage.php:2317
+#: src/Admin/Admin.php:786 src/Admin/Pages/BookingsPage.php:2317
 #: src/Render/AppointmentBookingRenderer.php:812
 #: src/Render/AppointmentBookingRenderer.php:1628
 #: src/Render/BookingFormRenderer.php:479
@@ -310,58 +310,58 @@ msgstr ""
 msgid "Payment Method"
 msgstr "Metodo di pagamento"
 
-#: src/Admin/Admin.php:782
+#: src/Admin/Admin.php:791
 msgid "Use Existing Package"
 msgstr "Usa un pacchetto esistente"
 
-#: src/Admin/Admin.php:784
+#: src/Admin/Admin.php:793
 msgid "— loading —"
 msgstr "— caricamento —"
 
-#: src/Admin/Admin.php:790
+#: src/Admin/Admin.php:799
 msgid "Single Comp (one session, no package)"
 msgstr "Omaggio singolo (una sessione, nessun pacchetto)"
 
-#: src/Admin/Admin.php:795
+#: src/Admin/Admin.php:804
 msgid "Assign Comp Package"
 msgstr "Assegna pacchetto omaggio"
 
-#: src/Admin/Admin.php:797
+#: src/Admin/Admin.php:806
 msgid "— select package —"
 msgstr "— seleziona pacchetto —"
 
-#: src/Admin/Admin.php:801
+#: src/Admin/Admin.php:810
 msgid "Quantity"
 msgstr "Quantità"
 
-#: src/Admin/Admin.php:808 src/Admin/Pages/BookingsPage.php:1390
+#: src/Admin/Admin.php:817 src/Admin/Pages/BookingsPage.php:1390
 #: src/Services/PayAtDoor.php:194
 msgid "Cash"
 msgstr "Contanti"
 
-#: src/Admin/Admin.php:813 src/Services/PayAtDoor.php:196
+#: src/Admin/Admin.php:822 src/Services/PayAtDoor.php:196
 msgid "Check"
 msgstr "Assegno"
 
-#: src/Admin/Admin.php:818
+#: src/Admin/Admin.php:827
 msgid "Mark as Paid (no payment record)"
 msgstr "Segna come pagato (nessuna registrazione di pagamento)"
 
-#: src/Admin/Admin.php:823
+#: src/Admin/Admin.php:832
 msgid "Studio Credit Balance (debits the client's balance)"
 msgstr "Credito dello studio (scalato dal saldo del cliente)"
 
-#: src/Admin/Admin.php:828
+#: src/Admin/Admin.php:837
 msgid "Book + Send Invoice (books now, emails a payment link)"
 msgstr ""
 "Prenota e invia fattura (prenota subito, invia un link di pagamento via "
 "email)"
 
-#: src/Admin/Admin.php:833
+#: src/Admin/Admin.php:842
 msgid "Comp entire enrollment (whole course)"
 msgstr "Iscrizione completa in omaggio (intero corso)"
 
-#: src/Admin/Admin.php:839
+#: src/Admin/Admin.php:848
 msgid ""
 "Book + Send Invoice for the whole course (enrolls now, emails one payment "
 "link)"
@@ -369,11 +369,11 @@ msgstr ""
 "Prenota e invia fattura per l'intero corso (iscrive subito, invia un unico "
 "link di pagamento via email)"
 
-#: src/Admin/Admin.php:846 src/Admin/Admin.php:1527
+#: src/Admin/Admin.php:855 src/Admin/Admin.php:1536
 msgid "Amount Paid ($)"
 msgstr "Importo pagato ($)"
 
-#: src/Admin/Admin.php:855
+#: src/Admin/Admin.php:864
 msgid ""
 "An invoice will be created in draft status. No booking will be made. You can "
 "review and send it from the Invoices page."
@@ -381,16 +381,16 @@ msgstr ""
 "Verrà creata una fattura in bozza. Non verrà effettuata alcuna prenotazione. "
 "Puoi controllarla e inviarla dalla pagina Fatture."
 
-#: src/Admin/Admin.php:858 src/Render/BookingFormRenderer.php:557
+#: src/Admin/Admin.php:867 src/Render/BookingFormRenderer.php:557
 msgid "Amount ($)"
 msgstr "Importo ($)"
 
-#: src/Admin/Admin.php:863 src/Admin/MetaBoxes/ClassMetaBox.php:424
+#: src/Admin/Admin.php:872 src/Admin/MetaBoxes/ClassMetaBox.php:424
 #: src/Admin/MetaBoxes/LocationMetaBox.php:96
 #: src/Admin/MetaBoxes/RoomMetaBox.php:126
 #: src/Admin/MetaBoxes/ServiceMetaBox.php:166
-#: src/Admin/Pages/ClientsPage.php:2937 src/Admin/Pages/InvoicesPage.php:446
-#: src/Admin/Pages/InvoicesPage.php:545
+#: src/Admin/Pages/ClientsPage.php:2937 src/Admin/Pages/InvoicesPage.php:454
+#: src/Admin/Pages/InvoicesPage.php:553
 #: src/Admin/QuickEdit/QuickEditService.php:138
 #: src/Elementor/Widgets/AppointmentBookingWidget.php:416
 #: src/Elementor/Widgets/AppointmentBookingWidget.php:607
@@ -410,25 +410,25 @@ msgstr "Importo ($)"
 msgid "Description"
 msgstr "Descrizione"
 
-#: src/Admin/Admin.php:866
+#: src/Admin/Admin.php:875
 msgid "e.g. Drop-in class — May 3rd"
 msgstr "es. Lezione singola — 3 maggio"
 
-#: src/Admin/Admin.php:873
+#: src/Admin/Admin.php:882
 msgid "Send booking confirmation email to client"
 msgstr "Invia al cliente l'email di conferma della prenotazione"
 
-#: src/Admin/Admin.php:884 src/Admin/Admin.php:1506
+#: src/Admin/Admin.php:893 src/Admin/Admin.php:1515
 msgid "Create Invoice Instead"
 msgstr "Crea invece una fattura"
 
-#: src/Admin/Admin.php:887 src/Admin/Admin.php:1502
+#: src/Admin/Admin.php:896 src/Admin/Admin.php:1511
 #: src/Admin/Pages/BookingsPage.php:147 src/Admin/Pages/SessionsPage.php:1042
 msgid "Book Client"
 msgstr "Prenota cliente"
 
-#: src/Admin/Admin.php:942 src/Admin/Admin.php:1580 src/Admin/Admin.php:1621
-#: src/Admin/Admin.php:1627 src/Admin/Ajax/AdminAddSeatsAjax.php:124
+#: src/Admin/Admin.php:951 src/Admin/Admin.php:1589 src/Admin/Admin.php:1630
+#: src/Admin/Admin.php:1636 src/Admin/Ajax/AdminAddSeatsAjax.php:124
 #: src/Admin/Ajax/DocumentsAjax.php:26 src/Admin/Ajax/DocumentsAjax.php:69
 #: src/Admin/Ajax/DocumentsAjax.php:96 src/Admin/Ajax/ManualBookingAjax.php:48
 #: src/Admin/Ajax/ManualBookingAjax.php:175
@@ -442,17 +442,17 @@ msgstr "Prenota cliente"
 #: src/Admin/Pages/AttendancePage.php:956
 #: src/Admin/Pages/AttendancePage.php:1080
 #: src/Admin/Pages/BookingsPage.php:1680 src/Admin/Pages/BookingsPage.php:1723
-#: src/Admin/Pages/ClientsPage.php:646 src/Admin/Pages/InvoicesPage.php:757
-#: src/Admin/Pages/InvoicesPage.php:817 src/Admin/Pages/InvoicesPage.php:839
-#: src/Admin/Pages/InvoicesPage.php:864 src/Admin/Pages/InvoicesPage.php:897
+#: src/Admin/Pages/ClientsPage.php:646 src/Admin/Pages/InvoicesPage.php:771
+#: src/Admin/Pages/InvoicesPage.php:831 src/Admin/Pages/InvoicesPage.php:853
+#: src/Admin/Pages/InvoicesPage.php:878 src/Admin/Pages/InvoicesPage.php:911
 #: src/Admin/Pages/SessionsPage.php:1637 src/Admin/Pages/SessionsPage.php:1690
 #: src/Admin/Pages/SessionsPage.php:1760 src/Admin/Pages/SessionsPage.php:1867
 #: src/Admin/Pages/WaiversPage.php:749 src/Frontend/Frontend.php:299
 msgid "Security check failed."
 msgstr "Controllo di sicurezza non riuscito."
 
-#: src/Admin/Admin.php:948 src/Admin/Admin.php:1585 src/Admin/Admin.php:1632
-#: src/Admin/Admin.php:1693 src/Admin/Admin.php:1726 src/Admin/Admin.php:1801
+#: src/Admin/Admin.php:957 src/Admin/Admin.php:1594 src/Admin/Admin.php:1641
+#: src/Admin/Admin.php:1702 src/Admin/Admin.php:1735 src/Admin/Admin.php:1810
 #: src/Admin/Ajax/AdminAddSeatsAjax.php:127 src/Admin/Ajax/DocumentsAjax.php:30
 #: src/Admin/Ajax/DocumentsAjax.php:73 src/Admin/Ajax/DocumentsAjax.php:100
 #: src/Admin/Ajax/ManualBookingAjax.php:52
@@ -479,9 +479,9 @@ msgstr "Controllo di sicurezza non riuscito."
 #: src/Admin/Pages/ClientsPage.php:3111 src/Admin/Pages/ClientsPage.php:3202
 #: src/Admin/Pages/ClientsPage.php:3240
 #: src/Admin/Pages/FactoryResetPage.php:334
-#: src/Admin/Pages/InvoicesPage.php:761 src/Admin/Pages/InvoicesPage.php:821
-#: src/Admin/Pages/InvoicesPage.php:843 src/Admin/Pages/InvoicesPage.php:868
-#: src/Admin/Pages/InvoicesPage.php:901 src/Admin/Pages/PromoCodesPage.php:1276
+#: src/Admin/Pages/InvoicesPage.php:775 src/Admin/Pages/InvoicesPage.php:835
+#: src/Admin/Pages/InvoicesPage.php:857 src/Admin/Pages/InvoicesPage.php:882
+#: src/Admin/Pages/InvoicesPage.php:915 src/Admin/Pages/PromoCodesPage.php:1276
 #: src/Admin/Pages/PromoCodesPage.php:1475 src/Admin/Pages/ReportsPage.php:108
 #: src/Admin/Pages/SessionsPage.php:1641 src/Admin/Pages/SessionsPage.php:1694
 #: src/Admin/Pages/SessionsPage.php:1764 src/Admin/Pages/SessionsPage.php:1871
@@ -490,53 +490,53 @@ msgstr "Controllo di sicurezza non riuscito."
 msgid "Permission denied."
 msgstr "Permesso negato."
 
-#: src/Admin/Admin.php:955
+#: src/Admin/Admin.php:964
 msgid "Name is required."
 msgstr "Il nome è obbligatorio."
 
-#: src/Admin/Admin.php:960
+#: src/Admin/Admin.php:969
 msgid "Invalid type."
 msgstr "Tipo non valido."
 
-#: src/Admin/Admin.php:1015
+#: src/Admin/Admin.php:1024
 msgid "Please pick a Location on the form before adding a Room."
 msgstr "Seleziona una sede nel modulo prima di aggiungere una sala."
 
-#: src/Admin/Admin.php:1046
+#: src/Admin/Admin.php:1055
 msgid "Could not create record. It may already exist."
 msgstr "Impossibile creare il record. Potrebbe esistere già."
 
 #. translators: %s: record name
-#: src/Admin/Admin.php:1052
+#: src/Admin/Admin.php:1061
 #, php-format
 msgid "\"%s\" created successfully."
 msgstr "\"%s\" creato correttamente."
 
-#: src/Admin/Admin.php:1141 src/Taxonomies/ClassTypeTaxonomy.php:34
+#: src/Admin/Admin.php:1150 src/Taxonomies/ClassTypeTaxonomy.php:34
 #: src/Taxonomies/ClassTypeTaxonomy.php:41
 msgid "Class Types"
 msgstr "Tipi di lezione"
 
-#: src/Admin/Admin.php:1145 src/Taxonomies/ClassCategoryTaxonomy.php:86
+#: src/Admin/Admin.php:1154 src/Taxonomies/ClassCategoryTaxonomy.php:86
 msgid "Class Categories"
 msgstr "Categorie di lezione"
 
-#: src/Admin/Admin.php:1149 src/Taxonomies/ClassLevelTaxonomy.php:34
+#: src/Admin/Admin.php:1158 src/Taxonomies/ClassLevelTaxonomy.php:34
 #: src/Taxonomies/ClassLevelTaxonomy.php:41
 msgid "Class Levels"
 msgstr "Livelli di lezione"
 
-#: src/Admin/Admin.php:1156
+#: src/Admin/Admin.php:1165
 msgid "Manage:"
 msgstr "Gestisci:"
 
 #. translators: %s: the plural label of the post type, e.g. "Classes".
-#: src/Admin/Admin.php:1199
+#: src/Admin/Admin.php:1208
 #, php-format
 msgid "Back to %s"
 msgstr "Torna a %s"
 
-#: src/Admin/Admin.php:1374
+#: src/Admin/Admin.php:1383
 msgid ""
 "Are you sure you want to cancel this session? All confirmed clients will be "
 "notified."
@@ -544,7 +544,7 @@ msgstr ""
 "Vuoi davvero annullare questa sessione? Tutti i clienti confermati "
 "riceveranno una notifica."
 
-#: src/Admin/Admin.php:1375
+#: src/Admin/Admin.php:1384
 msgid ""
 "Mark this session as complete? All confirmed bookings will be marked as "
 "attended."
@@ -552,15 +552,15 @@ msgstr ""
 "Segnare questa sessione come completata? Tutte le prenotazioni confermate "
 "verranno segnate come presenti."
 
-#: src/Admin/Admin.php:1376
+#: src/Admin/Admin.php:1385
 msgid "Are you sure you want to cancel this booking?"
 msgstr "Vuoi davvero annullare questa prenotazione?"
 
-#: src/Admin/Admin.php:1377 src/Admin/Pages/BookingsPage.php:331
+#: src/Admin/Admin.php:1386 src/Admin/Pages/BookingsPage.php:331
 #: src/Admin/Pages/BookingsPage.php:1364 src/Admin/Pages/ClosuresPage.php:881
 #: src/Admin/Pages/SessionsPage.php:549
 #: src/Elementor/DynamicTags/ClassNextSessionStatusTag.php:64
-#: src/Frontend/Assets.php:487 src/Notifications/ClosureNoticeEmail.php:106
+#: src/Frontend/Assets.php:489 src/Notifications/ClosureNoticeEmail.php:106
 #: src/Render/ClientDashboardRenderer.php:3215
 #: src/Render/InstructorDashboardRenderer.php:639
 #: src/Render/InstructorDashboardRenderer.php:1769
@@ -584,16 +584,16 @@ msgstr "Vuoi davvero annullare questa prenotazione?"
 msgid "Cancelled"
 msgstr "Annullata"
 
-#: src/Admin/Admin.php:1378 src/Admin/Admin.php:1479
-#: src/Frontend/Assets.php:692
+#: src/Admin/Admin.php:1387 src/Admin/Admin.php:1488
+#: src/Frontend/Assets.php:694
 msgid "Processing…"
 msgstr "Elaborazione…"
 
-#: src/Admin/Admin.php:1379 src/Admin/Admin.php:1481
+#: src/Admin/Admin.php:1388 src/Admin/Admin.php:1490
 msgid "An error occurred. Please try again."
 msgstr "Si è verificato un errore. Riprova."
 
-#: src/Admin/Admin.php:1380
+#: src/Admin/Admin.php:1389
 msgid ""
 "Permanently delete all demo data? Your real bookings, clients, and history "
 "are not touched."
@@ -601,15 +601,15 @@ msgstr ""
 "Eliminare definitivamente tutti i dati demo? Prenotazioni, clienti e "
 "cronologia reali non verranno toccati."
 
-#: src/Admin/Admin.php:1381
+#: src/Admin/Admin.php:1390
 msgid "Purging…"
 msgstr "Eliminazione…"
 
-#: src/Admin/Admin.php:1382
+#: src/Admin/Admin.php:1391
 msgid "Could not purge demo data. Please try again."
 msgstr "Impossibile eliminare i dati demo. Riprova."
 
-#: src/Admin/Admin.php:1383
+#: src/Admin/Admin.php:1392
 msgid ""
 "You're turning off Demo Mode and have demo data on file.\n"
 "\n"
@@ -621,7 +621,7 @@ msgstr ""
 "OK — disattiva ed elimina definitivamente i dati demo.\n"
 "Annulla — vedi un'altra opzione."
 
-#: src/Admin/Admin.php:1384
+#: src/Admin/Admin.php:1393
 msgid ""
 "Keep the demo data but still turn Demo Mode off?\n"
 "\n"
@@ -633,27 +633,27 @@ msgstr ""
 "OK — disattiva e mantieni i dati demo.\n"
 "Annulla — lascia invariata la modalità demo."
 
-#: src/Admin/Admin.php:1385
+#: src/Admin/Admin.php:1394
 msgid "Expand all"
 msgstr "Espandi tutto"
 
-#: src/Admin/Admin.php:1386
+#: src/Admin/Admin.php:1395
 msgid "Collapse all"
 msgstr "Comprimi tutto"
 
-#: src/Admin/Admin.php:1427
+#: src/Admin/Admin.php:1436
 msgid "Updated"
 msgstr "Aggiornato"
 
-#: src/Admin/Admin.php:1428
+#: src/Admin/Admin.php:1437
 msgid "Rendering…"
 msgstr "Generazione…"
 
-#: src/Admin/Admin.php:1429
+#: src/Admin/Admin.php:1438
 msgid "Preview failed to load."
 msgstr "Impossibile caricare l'anteprima."
 
-#: src/Admin/Admin.php:1430
+#: src/Admin/Admin.php:1439
 msgid ""
 "Reset every template back to its default subject and body? You will still "
 "need to click Save Settings to apply."
@@ -662,103 +662,103 @@ msgstr ""
 "fare clic su Salva impostazioni per applicare le modifiche."
 
 #. translators: 1: sessions done, 2: total sessions
-#: src/Admin/Admin.php:1453 src/Admin/Pages/ClosuresPage.php:766
+#: src/Admin/Admin.php:1462 src/Admin/Pages/ClosuresPage.php:766
 #, php-format
 msgid "%1$d of %2$d sessions cancelled"
 msgstr "%1$d di %2$d sessioni annullate"
 
-#: src/Admin/Admin.php:1454
+#: src/Admin/Admin.php:1463
 msgid "All sessions cancelled — sending the emails…"
 msgstr "Tutte le sessioni sono state annullate — invio delle email in corso…"
 
-#: src/Admin/Admin.php:1477
+#: src/Admin/Admin.php:1486
 msgid "Send this invoice email to the client?"
 msgstr "Inviare questa fattura via email al cliente?"
 
-#: src/Admin/Admin.php:1478
+#: src/Admin/Admin.php:1487
 msgid "Are you sure you want to void this invoice?"
 msgstr "Vuoi davvero annullare questa fattura?"
 
-#: src/Admin/Admin.php:1480
+#: src/Admin/Admin.php:1489
 msgid "Copied!"
 msgstr "Copiato!"
 
-#: src/Admin/Admin.php:1497 src/Admin/Pages/DashboardPage.php:417
-#: src/Frontend/Assets.php:340 src/Frontend/Assets.php:468
-#: src/Frontend/Assets.php:725
+#: src/Admin/Admin.php:1506 src/Admin/Pages/DashboardPage.php:417
+#: src/Frontend/Assets.php:342 src/Frontend/Assets.php:470
+#: src/Frontend/Assets.php:727
 msgid "Something went wrong. Please try again."
 msgstr "Qualcosa è andato storto. Riprova."
 
-#: src/Admin/Admin.php:1498
+#: src/Admin/Admin.php:1507
 msgid "Please select a client."
 msgstr "Seleziona un cliente."
 
-#: src/Admin/Admin.php:1499
+#: src/Admin/Admin.php:1508
 msgid "Please select a session."
 msgstr "Seleziona una sessione."
 
-#: src/Admin/Admin.php:1500 src/Services/DeskBooking.php:248
+#: src/Admin/Admin.php:1509 src/Services/DeskBooking.php:248
 msgid "Please select a package."
 msgstr "Seleziona un pacchetto."
 
-#: src/Admin/Admin.php:1501
+#: src/Admin/Admin.php:1510
 msgid "Booking…"
 msgstr "Prenotazione in corso…"
 
-#: src/Admin/Admin.php:1503
+#: src/Admin/Admin.php:1512
 msgid "No owned packages valid for this class."
 msgstr "Nessun pacchetto posseduto valido per questa lezione."
 
-#: src/Admin/Admin.php:1504
+#: src/Admin/Admin.php:1513
 msgid "Session:"
 msgstr "Sessione:"
 
-#: src/Admin/Admin.php:1505
+#: src/Admin/Admin.php:1514
 msgid "Client:"
 msgstr "Cliente:"
 
-#: src/Admin/Admin.php:1507
+#: src/Admin/Admin.php:1516
 msgid "Creating…"
 msgstr "Creazione…"
 
-#: src/Admin/Admin.php:1508
+#: src/Admin/Admin.php:1517
 msgid "Invoice created! Redirecting…"
 msgstr "Fattura creata! Reindirizzamento…"
 
-#: src/Admin/Admin.php:1509
+#: src/Admin/Admin.php:1518
 msgid "← Back to Booking"
 msgstr "← Torna a Booking"
 
 #. translators: %d: booking ID number.
-#: src/Admin/Admin.php:1511
+#: src/Admin/Admin.php:1520
 #, php-format
 msgid "Booking #%d."
 msgstr "Prenotazione n. %d."
 
-#: src/Admin/Admin.php:1512 src/Services/DeskBooking.php:474
+#: src/Admin/Admin.php:1521 src/Services/DeskBooking.php:474
 msgid "Booking created successfully."
 msgstr "Prenotazione creata correttamente."
 
-#: src/Admin/Admin.php:1513
+#: src/Admin/Admin.php:1522
 msgid "Enrollment created."
 msgstr "Iscrizione creata."
 
 #. translators: %d: number of upcoming sessions in the course.
-#: src/Admin/Admin.php:1515
+#: src/Admin/Admin.php:1524
 #, php-format
 msgid "(%d upcoming sessions)"
 msgstr "(%d sessioni in programma)"
 
-#: src/Admin/Admin.php:1516
+#: src/Admin/Admin.php:1525
 msgid "(1 upcoming session)"
 msgstr "(1 sessione in programma)"
 
-#: src/Admin/Admin.php:1517
+#: src/Admin/Admin.php:1526
 msgid "(no upcoming sessions)"
 msgstr "(nessuna sessione in programma)"
 
 #. translators: %s: the sliding-scale band, e.g. "$10.00 – $30.00"
-#: src/Admin/Admin.php:1519
+#: src/Admin/Admin.php:1528
 #, php-format
 msgid ""
 "Sliding scale · %s. Any amount in this range; to take less, use Comp or Mark "
@@ -767,35 +767,35 @@ msgstr ""
 "Tariffa flessibile · %s. Qualsiasi importo in questo intervallo; per "
 "incassare meno usa Omaggio o Segna come pagato."
 
-#: src/Admin/Admin.php:1522
+#: src/Admin/Admin.php:1531
 msgid "Amount Due ($)"
 msgstr "Importo dovuto ($)"
 
-#: src/Admin/Admin.php:1523
+#: src/Admin/Admin.php:1532
 msgid "Amount Due for the Course ($)"
 msgstr "Importo dovuto per il corso ($)"
 
-#: src/Admin/Admin.php:1524
+#: src/Admin/Admin.php:1533
 msgid "Amount to Debit ($)"
 msgstr "Importo da addebitare ($)"
 
-#: src/Admin/Admin.php:1525 src/Admin/Admin.php:1526
+#: src/Admin/Admin.php:1534 src/Admin/Admin.php:1535
 msgid "Amount Collected ($)"
 msgstr "Importo incassato ($)"
 
-#: src/Admin/Admin.php:1593
+#: src/Admin/Admin.php:1602
 msgid "Invalid post."
 msgstr "Contenuto non valido."
 
-#: src/Admin/Admin.php:1637
+#: src/Admin/Admin.php:1646
 msgid "That account has already been removed."
 msgstr "Questo account è già stato rimosso."
 
-#: src/Admin/Admin.php:1655
+#: src/Admin/Admin.php:1664
 msgid "That account is not linked to an instructor record."
 msgstr "Questo account non è collegato a una scheda insegnante."
 
-#: src/Admin/Admin.php:1659
+#: src/Admin/Admin.php:1668
 msgid ""
 "This account also has a WordPress role, so it cannot be removed from here. "
 "Use the WordPress Users screen if that is really what you want."
@@ -803,27 +803,27 @@ msgstr ""
 "Questo account ha anche un ruolo WordPress, quindi non può essere rimosso da "
 "qui. Usa la schermata Utenti di WordPress se è davvero ciò che vuoi."
 
-#: src/Admin/Admin.php:1668
+#: src/Admin/Admin.php:1677
 msgid "Failed to remove the account. Please try again from the Users screen."
 msgstr "Impossibile rimuovere l'account. Riprova dalla schermata Utenti."
 
 #. translators: %s: email address of the removed account
-#: src/Admin/Admin.php:1679
+#: src/Admin/Admin.php:1688
 #, php-format
 msgid "Login account for %s was removed."
 msgstr "L'account di accesso per %s è stato rimosso."
 
-#: src/Admin/Admin.php:1733
+#: src/Admin/Admin.php:1742
 msgid "Your account has no valid email address to send the test to."
 msgstr "Il tuo account non ha un indirizzo email valido a cui inviare il test."
 
 #. translators: %s: studio name
-#: src/Admin/Admin.php:1739
+#: src/Admin/Admin.php:1748
 #, php-format
 msgid "%s — test email"
 msgstr "%s — email di prova"
 
-#: src/Admin/Admin.php:1742
+#: src/Admin/Admin.php:1751
 msgid ""
 "This is a test email from your Gather Grove Booking plugin.\n"
 "\n"
@@ -837,7 +837,7 @@ msgstr ""
 "nome e indirizzo del mittente siano corretti e che il messaggio sia arrivato "
 "nella posta in arrivo e non nello spam."
 
-#: src/Admin/Admin.php:1760
+#: src/Admin/Admin.php:1769
 msgid ""
 "WordPress could not hand off the email. This usually means your server's "
 "mail function is disabled or your SMTP plugin settings are incorrect. "
@@ -849,16 +849,16 @@ msgstr ""
 "risolverà il problema."
 
 #. translators: %s: SMTP host
-#: src/Admin/Admin.php:1769
+#: src/Admin/Admin.php:1778
 #, php-format
 msgid "over SMTP (%s)"
 msgstr "tramite SMTP (%s)"
 
-#: src/Admin/Admin.php:1770
+#: src/Admin/Admin.php:1779
 msgid "configured host"
 msgstr "host configurato"
 
-#: src/Admin/Admin.php:1773
+#: src/Admin/Admin.php:1782
 msgid ""
 "with the server's built-in PHP mailer (no SMTP service) — this is the setup "
 "most likely to land in spam"
@@ -867,13 +867,13 @@ msgstr ""
 "configurazione con più probabilità di finire nello spam"
 
 #. translators: %s: PHPMailer transport name (e.g. sendmail)
-#: src/Admin/Admin.php:1776
+#: src/Admin/Admin.php:1785
 #, php-format
 msgid "via %s"
 msgstr "tramite %s"
 
 #. translators: 1: recipient email, 2: sender "Name <email>", 3: delivery-method phrase
-#: src/Admin/Admin.php:1784
+#: src/Admin/Admin.php:1793
 #, php-format
 msgid ""
 "Test email sent to %1$s. It was sent from %2$s, %3$s. Check your inbox (and "
@@ -882,18 +882,18 @@ msgstr ""
 "Email di prova inviata a %1$s. È stata inviata da %2$s, %3$s. Controlla la "
 "posta in arrivo (e la cartella spam) per verificare che sia arrivata."
 
-#: src/Admin/Admin.php:1843
+#: src/Admin/Admin.php:1852
 msgid "A valid email address is required to create a login account."
 msgstr "Per creare un account di accesso serve un indirizzo email valido."
 
 #. translators: %s: user login
-#: src/Admin/Admin.php:1864
+#: src/Admin/Admin.php:1873
 #, php-format
 msgid "Existing account \"%s\" linked to this instructor."
 msgstr "Account esistente \"%s\" collegato a questo insegnante."
 
 #. translators: %s: email address
-#: src/Admin/Admin.php:1947
+#: src/Admin/Admin.php:1956
 #, php-format
 msgid "Account created and password-set email sent to %s."
 msgstr "Account creato ed email per impostare la password inviata a %s."
@@ -1135,7 +1135,7 @@ msgstr "Prenotato da"
 #: src/Admin/BookingsExport.php:292 src/Admin/Pages/BookingsPage.php:430
 #: src/Admin/Pages/BookingsPage.php:1388 src/Admin/Pages/BookingsPage.php:1396
 #: src/Admin/Pages/ClientsPage.php:2110 src/Admin/Pages/ClientsPage.php:2589
-#: src/Admin/Pages/ClientsPage.php:2760 src/Admin/Pages/InvoicesPage.php:456
+#: src/Admin/Pages/ClientsPage.php:2760 src/Admin/Pages/InvoicesPage.php:464
 #: src/Reports/Sections.php:421
 msgid "Package"
 msgstr "Pacchetto"
@@ -1215,7 +1215,7 @@ msgid "Active"
 msgstr "Attivo"
 
 #: src/Admin/MetaBoxes/ClassMetaBox.php:307
-#: src/Automations/MessageHandshake.php:689
+#: src/Automations/MessageHandshake.php:698
 #: src/Elementor/DynamicTags/ClassStatusTag.php:75
 msgid "Paused"
 msgstr "In pausa"
@@ -1343,7 +1343,7 @@ msgstr ""
 #: src/Admin/Pages/ClientsPage.php:2941 src/Admin/Pages/ClientsPage.php:3871
 #: src/Admin/Pages/ClosuresPage.php:209 src/Admin/Pages/ClosuresPage.php:868
 #: src/Admin/Pages/DashboardPage.php:96 src/Admin/Pages/DashboardPage.php:153
-#: src/Admin/Pages/InvoicesPage.php:224 src/Admin/Pages/InvoicesPage.php:527
+#: src/Admin/Pages/InvoicesPage.php:224 src/Admin/Pages/InvoicesPage.php:535
 #: src/Admin/Pages/PromoCodesPage.php:134 src/Admin/Pages/SessionsPage.php:233
 #: src/Admin/Pages/SystemStatusPage.php:177 src/Admin/Pages/WaiversPage.php:260
 #: src/Admin/Pages/WaiversPage.php:790
@@ -1535,8 +1535,8 @@ msgstr "Imposta immagine in evidenza"
 #: src/Admin/Pages/PromoCodesPage.php:1089
 #: src/Admin/Pages/PromoCodesPage.php:1249
 #: src/Admin/QuickEdit/QuickEditService.php:155
-#: src/Admin/Settings/PaymentSettings.php:518 src/Frontend/Assets.php:560
-#: src/Frontend/Assets.php:808 src/Render/ClientDashboardRenderer.php:2793
+#: src/Admin/Settings/PaymentSettings.php:518 src/Frontend/Assets.php:562
+#: src/Frontend/Assets.php:810 src/Render/ClientDashboardRenderer.php:2793
 #: src/Render/InstructorDashboardRenderer.php:835
 #: src/Render/InstructorDashboardRenderer.php:863
 #: src/Render/InstructorDashboardRenderer.php:984
@@ -3490,7 +3490,7 @@ msgid "Let clients choose who they book with"
 msgstr "Consenti ai clienti di scegliere con chi prenotare"
 
 #: src/Admin/MetaBoxes/ServiceMetaBox.php:397
-#: src/Admin/Pages/InvoicesPage.php:455
+#: src/Admin/Pages/InvoicesPage.php:463
 #: src/Admin/Settings/BookingSettings.php:243
 #: src/Admin/Settings/GeneralSettings.php:1280
 msgid "— None —"
@@ -4149,7 +4149,7 @@ msgstr "Nome dello studio"
 msgid "Save studio basics"
 msgstr "Salva informazioni di base"
 
-#: src/Admin/Notices/OnboardingNotice.php:202 src/Frontend/Assets.php:477
+#: src/Admin/Notices/OnboardingNotice.php:202 src/Frontend/Assets.php:479
 msgid "Saving…"
 msgstr "Salvataggio…"
 
@@ -4444,7 +4444,7 @@ msgstr "Fatto — nascondi"
 
 #: src/Admin/Notices/PrefixRenameNotice.php:289
 #: src/Admin/Pages/BookingsPage.php:1429 src/Admin/Pages/BookingsPage.php:1637
-#: src/Admin/Pages/InvoicesPage.php:702
+#: src/Admin/Pages/InvoicesPage.php:716
 msgid "You do not have permission to perform this action."
 msgstr "Non hai i permessi per eseguire questa azione."
 
@@ -4465,7 +4465,7 @@ msgstr ""
 "da questi clienti nella Dashboard di Stripe: %s"
 
 #: src/Admin/Notices/PrivacyStripeNotice.php:49
-#: src/Admin/Pages/ClosuresPage.php:1373 src/Frontend/Assets.php:777
+#: src/Admin/Pages/ClosuresPage.php:1373 src/Frontend/Assets.php:779
 msgid "Done"
 msgstr "Fatto"
 
@@ -4719,7 +4719,7 @@ msgstr "Nome"
 #: src/Admin/Pages/WaiversPage.php:789
 #: src/Elementor/Widgets/LoginWidget.php:374
 #: src/Elementor/Widgets/PasswordResetWidget.php:125
-#: src/Frontend/Assets.php:628 src/Frontend/WaiverSignAheadShortcode.php:329
+#: src/Frontend/Assets.php:630 src/Frontend/WaiverSignAheadShortcode.php:329
 #: src/Render/ClientDashboardRenderer.php:282
 #: src/Render/ClientDashboardRenderer.php:1048
 #: src/Render/Defaults/PasswordResetDefaults.php:31
@@ -4759,7 +4759,7 @@ msgstr "Check-in effettuato"
 #: src/Admin/Pages/ClientsPage.php:2471 src/Admin/Pages/ClientsPage.php:2597
 #: src/Admin/Pages/ClientsPage.php:2766 src/Admin/Pages/ClientsPage.php:2942
 #: src/Admin/Pages/ClientsPage.php:3873 src/Admin/Pages/ClientsPage.php:4065
-#: src/Admin/Pages/InvoicesPage.php:633 src/Admin/Pages/SessionsPage.php:238
+#: src/Admin/Pages/InvoicesPage.php:647 src/Admin/Pages/SessionsPage.php:238
 #: src/Admin/Pages/WaiversPage.php:264
 msgid "Actions"
 msgstr "Azioni"
@@ -4783,7 +4783,7 @@ msgid "Added"
 msgstr "Aggiunto"
 
 #: src/Admin/Pages/AttendancePage.php:486 src/Admin/Pages/BookingsPage.php:1398
-#: src/Admin/Pages/ClosuresPage.php:635 src/Automations/MessageCatalog.php:301
+#: src/Admin/Pages/ClosuresPage.php:635 src/Automations/MessageCatalog.php:311
 msgid "Waitlist"
 msgstr "Lista d'attesa"
 
@@ -4970,9 +4970,9 @@ msgstr "Lezione e sessione"
 #: src/Admin/Pages/ClientsPage.php:2221 src/Admin/Pages/ClientsPage.php:2467
 #: src/Admin/Pages/ClientsPage.php:2940 src/Admin/Pages/ClientsPage.php:3870
 #: src/Admin/Pages/DashboardPage.php:152 src/Admin/Pages/InvoicesPage.php:223
-#: src/Admin/Pages/InvoicesPage.php:440 src/Admin/Pages/InvoicesPage.php:541
+#: src/Admin/Pages/InvoicesPage.php:448 src/Admin/Pages/InvoicesPage.php:549
 #: src/Admin/Pages/PromoCodesPage.php:793
-#: src/Admin/Settings/PaymentSettings.php:417 src/Frontend/Assets.php:765
+#: src/Admin/Settings/PaymentSettings.php:417 src/Frontend/Assets.php:767
 #: src/Reports/Sections.php:423 src/Services/AccountNotice.php:565
 #: src/Services/MemberPrivacy.php:259 src/Services/MemberPrivacy.php:268
 #: src/Services/Reports/MembershipsReport.php:511
@@ -5028,7 +5028,7 @@ msgstr "In lista d'attesa"
 #: src/Admin/Pages/BookingsPage.php:333 src/Admin/Pages/BookingsPage.php:1368
 #: src/Admin/Pages/BookingsPage.php:2462
 #: src/Elementor/Widgets/InstructorDashboardWidget.php:911
-#: src/Frontend/Assets.php:584 src/Render/ClientDashboardRenderer.php:924
+#: src/Frontend/Assets.php:586 src/Render/ClientDashboardRenderer.php:924
 #: src/Render/ClientDashboardRenderer.php:3212
 #: src/Render/InstructorDashboardRenderer.php:741
 #: src/Render/InstructorDashboardRenderer.php:1242
@@ -5159,7 +5159,7 @@ msgstr "%1$s da saldare (su %2$s)"
 
 #: src/Admin/Pages/BookingsPage.php:1236 src/Admin/Pages/ClientsPage.php:1323
 #: src/Admin/Pages/ClientsPage.php:3915 src/Admin/Pages/ClientsPage.php:4092
-#: src/Admin/Pages/DashboardPage.php:423 src/Admin/Pages/InvoicesPage.php:389
+#: src/Admin/Pages/DashboardPage.php:423 src/Admin/Pages/InvoicesPage.php:397
 #: src/Frontend/Shortcodes/ScheduleShortcode.php:49
 #: src/Frontend/Shortcodes/SessionsListShortcode.php:52
 msgid "View"
@@ -5197,14 +5197,14 @@ msgid "Scheduled"
 msgstr "In programma"
 
 #: src/Admin/Pages/BookingsPage.php:1373 src/Admin/Pages/BookingsPage.php:1374
-#: src/Admin/Pages/BookingsPage.php:1704 src/Admin/Pages/InvoicesPage.php:601
+#: src/Admin/Pages/BookingsPage.php:1704 src/Admin/Pages/InvoicesPage.php:615
 #: src/Models/Invoice.php:450 src/Render/InstructorDashboardRenderer.php:722
 #: src/Services/PayAtDoor.php:184 src/Utilities/BookingAmountDisplay.php:349
 msgid "Paid"
 msgstr "Pagata"
 
 #: src/Admin/Pages/BookingsPage.php:1375 src/Admin/Pages/BookingsPage.php:1389
-#: src/Elementor/DynamicTags/ServicePriceTag.php:54 src/Frontend/Assets.php:761
+#: src/Elementor/DynamicTags/ServicePriceTag.php:54 src/Frontend/Assets.php:763
 #: src/Integrations/Promotable/ClassPromotable.php:1134
 #: src/Render/AppointmentBookingRenderer.php:532
 #: src/Render/AppointmentBookingRenderer.php:569
@@ -5247,7 +5247,7 @@ msgid "Pack"
 msgstr "Pacchetto"
 
 #: src/Admin/Pages/BookingsPage.php:1383 src/Admin/Pages/BookingsPage.php:1392
-#: src/Admin/Pages/InvoicesPage.php:457
+#: src/Admin/Pages/InvoicesPage.php:465
 #: src/Automations/Senders/MembershipGraceEndingSender.php:148
 #: src/Automations/Senders/MembershipGraceExpiredSender.php:149
 #: src/Notifications/PurchaseReceiptEmail.php:79
@@ -5388,7 +5388,7 @@ msgstr "Torna alle prenotazioni"
 #. translators: %d: booking ID number
 #. translators: %d: booking reference number
 #: src/Admin/Pages/BookingsPage.php:2241 src/Admin/Pages/InvoicesPage.php:335
-#: src/Admin/Pages/InvoicesPage.php:558
+#: src/Admin/Pages/InvoicesPage.php:566
 #: src/Notifications/BookingConfirmedEmail.php:199
 #: src/Notifications/InvoiceEmail.php:82
 #: src/REST/Controllers/BookingApprovalController.php:246
@@ -5475,7 +5475,7 @@ msgstr "Dettagli cliente"
 #: src/Admin/Pages/BookingsPage.php:2413 src/Admin/Pages/BookingsPage.php:2419
 #: src/Admin/Pages/ClientsPage.php:1061 src/Admin/Pages/ClientsPage.php:1277
 #: src/Admin/Pages/ClientsPage.php:1648 src/Admin/Pages/ClientsPage.php:3293
-#: src/Admin/Pages/ClientsPage.php:3389 src/Frontend/Assets.php:646
+#: src/Admin/Pages/ClientsPage.php:3389 src/Frontend/Assets.php:648
 #: src/Frontend/WaiverSignAheadShortcode.php:332
 #: src/Render/AppointmentBookingRenderer.php:790
 #: src/Render/BookingFormRenderer.php:711
@@ -5551,7 +5551,7 @@ msgstr "già prenotato"
 msgid "Guest name"
 msgstr "Nome dell'ospite"
 
-#: src/Admin/Pages/BookingsPage.php:2548 src/Frontend/Assets.php:842
+#: src/Admin/Pages/BookingsPage.php:2548 src/Frontend/Assets.php:844
 #: src/Render/BookingFormRenderer.php:463
 #: src/Render/BookingFormRenderer.php:836
 msgid "Guest email (optional)"
@@ -5574,7 +5574,7 @@ msgstr "illimitate"
 #. translators: %s: studio credit available
 #. translators: %s: formatted credit balance
 #. translators: %s: available studio credit
-#: src/Admin/Pages/BookingsPage.php:2570 src/Frontend/Assets.php:945
+#: src/Admin/Pages/BookingsPage.php:2570 src/Frontend/Assets.php:947
 #: src/Render/BookingFormRenderer.php:844
 #, php-format
 msgid "Studio credit (%s available)"
@@ -6053,7 +6053,7 @@ msgid "Sessions Remaining"
 msgstr "Sessioni rimanenti"
 
 #: src/Admin/Pages/ClientsPage.php:2112 src/Admin/Pages/ClientsPage.php:2298
-#: src/Admin/Pages/ClientsPage.php:2595 src/Admin/Pages/InvoicesPage.php:606
+#: src/Admin/Pages/ClientsPage.php:2595 src/Admin/Pages/InvoicesPage.php:620
 #: src/Admin/Pages/PromoCodesPage.php:133
 #: src/Admin/Pages/PromoCodesPage.php:1056 src/Services/MemberPrivacy.php:242
 msgid "Expires"
@@ -6062,7 +6062,7 @@ msgstr "Scadenza"
 #: src/Admin/Pages/ClientsPage.php:2117 src/Admin/Pages/ClientsPage.php:2604
 #: src/Admin/Pages/ClientsPage.php:2784
 #: src/Admin/Pages/PromoSeatsNotice.php:279
-#: src/Admin/Pages/SessionsPage.php:897 src/Frontend/Assets.php:891
+#: src/Admin/Pages/SessionsPage.php:897 src/Frontend/Assets.php:893
 #: src/Render/BookingFormRenderer.php:1077
 #: src/Render/ClientDashboardRenderer.php:1752
 msgid "Unlimited"
@@ -6410,7 +6410,7 @@ msgstr "CAP"
 msgid "Emergency Contact"
 msgstr "Contatto di emergenza"
 
-#: src/Admin/Pages/ClientsPage.php:3403 src/Frontend/Assets.php:478
+#: src/Admin/Pages/ClientsPage.php:3403 src/Frontend/Assets.php:480
 #: src/Render/ClientDashboardRenderer.php:378
 #: src/Render/ClientDashboardRenderer.php:1061
 #: src/Render/InstructorDashboardRenderer.php:884
@@ -6508,7 +6508,7 @@ msgstr ""
 "email. I clienti possono modificarle dalla pagina del proprio account."
 
 #: src/Admin/Pages/ClientsPage.php:3856 src/Admin/Pages/InvoicesPage.php:103
-#: src/Admin/Pages/InvoicesPage.php:420
+#: src/Admin/Pages/InvoicesPage.php:428
 msgid "Create Invoice"
 msgstr "Crea fattura"
 
@@ -6521,12 +6521,12 @@ msgid "Invoice #"
 msgstr "Fattura n."
 
 #: src/Admin/Pages/ClientsPage.php:3872 src/Admin/Pages/DashboardPage.php:418
-#: src/Admin/Pages/InvoicesPage.php:227 src/Admin/Pages/InvoicesPage.php:590
+#: src/Admin/Pages/InvoicesPage.php:227 src/Admin/Pages/InvoicesPage.php:604
 #: src/Admin/Pages/PromoCodesPage.php:135
 msgid "Created"
 msgstr "Creata"
 
-#: src/Admin/Pages/ClientsPage.php:3921 src/Admin/Pages/InvoicesPage.php:400
+#: src/Admin/Pages/ClientsPage.php:3921 src/Admin/Pages/InvoicesPage.php:408
 msgid "Copy URL"
 msgstr "Copia URL"
 
@@ -6558,7 +6558,7 @@ msgstr "Liberatoria"
 msgid "Version"
 msgstr "Versione"
 
-#: src/Admin/Pages/ClientsPage.php:3993 src/Frontend/Assets.php:496
+#: src/Admin/Pages/ClientsPage.php:3993 src/Frontend/Assets.php:498
 #: src/Render/ClientDashboardRenderer.php:2224
 #: src/Render/ClientDashboardRenderer.php:2235
 #: src/Services/MemberPrivacy.php:277
@@ -6750,7 +6750,7 @@ msgstr ""
 "collega un adulto qui sotto."
 
 #: src/Admin/Pages/ClientsPage.php:4326 src/Admin/Pages/WaiversPage.php:796
-#: src/Frontend/Assets.php:564 src/Render/ClientDashboardRenderer.php:2716
+#: src/Frontend/Assets.php:566 src/Render/ClientDashboardRenderer.php:2716
 msgid "Dependent"
 msgstr "Familiare a carico"
 
@@ -7350,7 +7350,7 @@ msgstr "Cosa ha fatto la chiusura"
 msgid "Day-before reminder"
 msgstr "Promemoria del giorno prima"
 
-#: src/Admin/Pages/ClosuresPage.php:790 src/Admin/Pages/InvoicesPage.php:595
+#: src/Admin/Pages/ClosuresPage.php:790 src/Admin/Pages/InvoicesPage.php:609
 #: src/Models/Invoice.php:449 src/Services/MemberPrivacy.php:293
 msgid "Sent"
 msgstr "Inviato"
@@ -7432,7 +7432,7 @@ msgstr ""
 "contanti, con assegno o in altro modo). Ai clienti è stato comunicato che lo "
 "studio li rimborserà."
 
-#: src/Admin/Pages/ClosuresPage.php:857 src/Admin/Pages/InvoicesPage.php:458
+#: src/Admin/Pages/ClosuresPage.php:857 src/Admin/Pages/InvoicesPage.php:466
 #: src/Elementor/Widgets/SessionsListWidget.php:461
 #: src/Services/AltPayments.php:282
 msgid "Booking"
@@ -7785,8 +7785,8 @@ msgstr "Bozza"
 msgid "Previewed"
 msgstr "Anteprima visualizzata"
 
-#: src/Admin/Pages/ClosuresPage.php:1371 src/Frontend/Assets.php:543
-#: src/Frontend/Assets.php:916
+#: src/Admin/Pages/ClosuresPage.php:1371 src/Frontend/Assets.php:545
+#: src/Frontend/Assets.php:918
 msgid "Cancelling…"
 msgstr "Annullamento…"
 
@@ -8318,8 +8318,8 @@ msgstr "Ripristino completato."
 msgid "Reset failed. Please try again."
 msgstr "Ripristino non riuscito. Riprova."
 
-#: src/Admin/Pages/FactoryResetPage.php:246 src/Frontend/Assets.php:537
-#: src/Frontend/Assets.php:849 src/Render/BookingFormRenderer.php:870
+#: src/Admin/Pages/FactoryResetPage.php:246 src/Frontend/Assets.php:539
+#: src/Frontend/Assets.php:851 src/Render/BookingFormRenderer.php:870
 msgid "Network error. Please try again."
 msgstr "Errore di rete. Riprova."
 
@@ -8379,7 +8379,7 @@ msgstr "Cerca fatture"
 msgid "Search invoices…"
 msgstr "Cerca fatture…"
 
-#: src/Admin/Pages/InvoicesPage.php:225 src/Admin/Pages/InvoicesPage.php:550
+#: src/Admin/Pages/InvoicesPage.php:225 src/Admin/Pages/InvoicesPage.php:558
 msgid "Linked To"
 msgstr "Collegata a"
 
@@ -8397,57 +8397,63 @@ msgstr "Seleziona fattura %s"
 msgid "Mark Void"
 msgstr "Segna come annullata"
 
-#: src/Admin/Pages/InvoicesPage.php:310 src/Admin/Pages/InvoicesPage.php:536
+#: src/Admin/Pages/InvoicesPage.php:310 src/Admin/Pages/InvoicesPage.php:544
 msgid "Unknown"
 msgstr "Sconosciuto"
 
+#. translators: %d: rental request number
+#: src/Admin/Pages/InvoicesPage.php:347 src/Admin/Pages/InvoicesPage.php:580
+#, php-format
+msgid "Space rental #%d"
+msgstr ""
+
 #. translators: %d: booking ID number
-#: src/Admin/Pages/InvoicesPage.php:347 src/Admin/Pages/InvoicesPage.php:566
+#: src/Admin/Pages/InvoicesPage.php:355 src/Admin/Pages/InvoicesPage.php:574
 #, php-format
 msgid "Added seats on booking #%d"
 msgstr "Posti aggiunti alla prenotazione #%d"
 
-#: src/Admin/Pages/InvoicesPage.php:393
+#: src/Admin/Pages/InvoicesPage.php:401
 #: src/Render/InstructorDashboardRenderer.php:1309
 msgid "Send"
 msgstr "Invia"
 
-#: src/Admin/Pages/InvoicesPage.php:421 src/Admin/Pages/InvoicesPage.php:518
+#: src/Admin/Pages/InvoicesPage.php:429 src/Admin/Pages/InvoicesPage.php:526
 msgid "Back to Invoices"
 msgstr "Torna alle fatture"
 
-#: src/Admin/Pages/InvoicesPage.php:430
+#: src/Admin/Pages/InvoicesPage.php:438
 msgid "Search by name or email..."
 msgstr "Cerca per nome o email..."
 
-#: src/Admin/Pages/InvoicesPage.php:452
+#: src/Admin/Pages/InvoicesPage.php:460
 msgid "Link to (optional)"
 msgstr "Collega a (facoltativo)"
 
-#: src/Admin/Pages/InvoicesPage.php:463
+#: src/Admin/Pages/InvoicesPage.php:471
 msgid "Linked Object ID"
 msgstr "ID oggetto collegato"
 
-#: src/Admin/Pages/InvoicesPage.php:466
+#: src/Admin/Pages/InvoicesPage.php:474
 msgid ""
 "Enter the post ID of the package/membership or the row ID of the booking."
 msgstr ""
 "Inserisci l'ID del contenuto del pacchetto/abbonamento o l'ID di riga della "
 "prenotazione."
 
-#: src/Admin/Pages/InvoicesPage.php:470
+#: src/Admin/Pages/InvoicesPage.php:478
 msgid "Expires in (days)"
 msgstr "Scade tra (giorni)"
 
-#: src/Admin/Pages/InvoicesPage.php:481
+#: src/Admin/Pages/InvoicesPage.php:489
 msgid "Save Draft"
 msgstr "Salva bozza"
 
-#: src/Admin/Pages/InvoicesPage.php:485
+#: src/Admin/Pages/InvoicesPage.php:493
 msgid "Save & Send"
 msgstr "Salva e invia"
 
-#: src/Admin/Pages/InvoicesPage.php:502 src/Frontend/Frontend.php:660
+#: src/Admin/Pages/InvoicesPage.php:510 src/Frontend/Frontend.php:660
 #: src/REST/Controllers/InvoicesController.php:161
 #: src/REST/Controllers/InvoicesController.php:170
 #: src/REST/Controllers/InvoicesController.php:232
@@ -8457,77 +8463,77 @@ msgid "Invoice not found."
 msgstr "Fattura non trovata."
 
 #. translators: %s: invoice number
-#: src/Admin/Pages/InvoicesPage.php:515 src/Services/InvoiceService.php:322
+#: src/Admin/Pages/InvoicesPage.php:523 src/Services/InvoiceService.php:322
 #, php-format
 msgid "Invoice %s"
 msgstr "Fattura %s"
 
-#: src/Admin/Pages/InvoicesPage.php:523
+#: src/Admin/Pages/InvoicesPage.php:531
 #: src/Elementor/Widgets/AppointmentBookingWidget.php:1214
 msgid "Details"
 msgstr "Dettagli"
 
-#: src/Admin/Pages/InvoicesPage.php:586
+#: src/Admin/Pages/InvoicesPage.php:600
 msgid "Timeline"
 msgstr "Cronologia"
 
-#: src/Admin/Pages/InvoicesPage.php:617
+#: src/Admin/Pages/InvoicesPage.php:631
 msgid "Payment Link"
 msgstr "Link di pagamento"
 
-#: src/Admin/Pages/InvoicesPage.php:622 src/Frontend/Assets.php:775
+#: src/Admin/Pages/InvoicesPage.php:636 src/Frontend/Assets.php:777
 msgid "Copy"
 msgstr "Copia"
 
-#: src/Admin/Pages/InvoicesPage.php:641
+#: src/Admin/Pages/InvoicesPage.php:655
 msgid "Generate Payment Link"
 msgstr "Genera link di pagamento"
 
-#: src/Admin/Pages/InvoicesPage.php:647
+#: src/Admin/Pages/InvoicesPage.php:661
 msgid "Send Email"
 msgstr "Invia email"
 
-#: src/Admin/Pages/InvoicesPage.php:655
+#: src/Admin/Pages/InvoicesPage.php:669
 msgid "Void Invoice"
 msgstr "Annulla fattura"
 
-#: src/Admin/Pages/InvoicesPage.php:660
+#: src/Admin/Pages/InvoicesPage.php:674
 msgid "No actions apply to this invoice in its current status."
 msgstr "Nessuna azione disponibile per questa fattura nel suo stato attuale."
 
 #. translators: %d: number of invoices
-#: src/Admin/Pages/InvoicesPage.php:723
+#: src/Admin/Pages/InvoicesPage.php:737
 #, php-format
 msgid "%d invoice voided."
 msgid_plural "%d invoices voided."
 msgstr[0] "%d fattura annullata."
 msgstr[1] "%d fatture annullate."
 
-#: src/Admin/Pages/InvoicesPage.php:791
+#: src/Admin/Pages/InvoicesPage.php:805
 msgid "Invoice created but email send failed: "
 msgstr "Fattura creata, ma l'invio dell'email non è riuscito: "
 
-#: src/Admin/Pages/InvoicesPage.php:807
+#: src/Admin/Pages/InvoicesPage.php:821
 msgid "Invoice created and sent."
 msgstr "Fattura creata e inviata."
 
-#: src/Admin/Pages/InvoicesPage.php:808
+#: src/Admin/Pages/InvoicesPage.php:822
 msgid "Invoice draft saved."
 msgstr "Bozza della fattura salvata."
 
-#: src/Admin/Pages/InvoicesPage.php:831
+#: src/Admin/Pages/InvoicesPage.php:845
 msgid "Invoice email sent."
 msgstr "Email della fattura inviata."
 
-#: src/Admin/Pages/InvoicesPage.php:855
+#: src/Admin/Pages/InvoicesPage.php:869
 msgid "Payment link generated."
 msgstr "Link di pagamento generato."
 
-#: src/Admin/Pages/InvoicesPage.php:877
+#: src/Admin/Pages/InvoicesPage.php:891
 msgid "Invalid status transition."
 msgstr "Cambio di stato non valido."
 
-#: src/Admin/Pages/InvoicesPage.php:889
+#: src/Admin/Pages/InvoicesPage.php:903
 msgid "Invoice status updated."
 msgstr "Stato della fattura aggiornato."
 
@@ -8639,7 +8645,7 @@ msgid "Appointments"
 msgstr "Appuntamenti"
 
 #: src/Admin/Pages/PromoCodesPage.php:261
-#: src/Automations/MessageCatalog.php:300
+#: src/Automations/MessageCatalog.php:310
 msgid "Courses"
 msgstr "Corsi"
 
@@ -9746,7 +9752,7 @@ msgid_plural "%d archived sessions deleted."
 msgstr[0] "%d sessione archiviata eliminata."
 msgstr[1] "%d sessioni archiviate eliminate."
 
-#: src/Admin/Pages/SessionsPage.php:1969 src/Frontend/Assets.php:490
+#: src/Admin/Pages/SessionsPage.php:1969 src/Frontend/Assets.php:492
 #: src/REST/Controllers/InstructorController.php:700
 msgid "Subject and message are required."
 msgstr "Oggetto e messaggio sono obbligatori."
@@ -10541,7 +10547,7 @@ msgstr ""
 "Invia un messaggio di prova al tuo account (%s) e riporta esattamente come è "
 "stato recapitato."
 
-#: src/Admin/Pages/SystemStatusPage.php:514 src/Frontend/Assets.php:489
+#: src/Admin/Pages/SystemStatusPage.php:514 src/Frontend/Assets.php:491
 msgid "Sending…"
 msgstr "Invio in corso…"
 
@@ -10690,8 +10696,8 @@ msgstr ""
 msgid "You do not have permission to email clients."
 msgstr "Non hai i permessi per inviare email ai clienti."
 
-#: src/Admin/Pages/WaiversPage.php:602 src/Frontend/Assets.php:502
-#: src/Frontend/Assets.php:735
+#: src/Admin/Pages/WaiversPage.php:602 src/Frontend/Assets.php:504
+#: src/Frontend/Assets.php:737
 msgid "Back"
 msgstr "Indietro"
 
@@ -11999,11 +12005,11 @@ msgstr ""
 "pulsante per completare il pagamento."
 
 #: src/Admin/Settings/EmailSettings.php:1066
-#: src/Services/NotificationService.php:1765
+#: src/Services/NotificationService.php:1769
 msgid "Thank you."
 msgstr "Grazie."
 
-#: src/Admin/Settings/EmailSettings.php:1067 src/Frontend/Assets.php:760
+#: src/Admin/Settings/EmailSettings.php:1067 src/Frontend/Assets.php:762
 #: src/Notifications/InvoiceEmail.php:121
 #: src/Render/BookingFormRenderer.php:484
 #: src/Render/BookingFormRenderer.php:1222
@@ -15339,7 +15345,7 @@ msgstr "(include tutto ciò che contiene)"
 msgid "Select all"
 msgstr "Seleziona tutto"
 
-#: src/Admin/Ui.php:356 src/Frontend/Assets.php:827
+#: src/Admin/Ui.php:356 src/Frontend/Assets.php:829
 #: src/Render/AppointmentBookingRenderer.php:1016
 #: src/Render/AppointmentBookingRenderer.php:1242
 #: src/Render/BookingFormRenderer.php:495
@@ -15619,60 +15625,60 @@ msgstr "Promozioni e novità"
 msgid "Win-back offers, new class announcements."
 msgstr "Offerte di ritorno, annunci di nuove lezioni."
 
-#: src/Automations/MessageCatalog.php:299 src/Services/ClientChannels.php:253
+#: src/Automations/MessageCatalog.php:309 src/Services/ClientChannels.php:253
 msgid "Bookings & reminders"
 msgstr "Prenotazioni e promemoria"
 
-#: src/Automations/MessageCatalog.php:302 src/Services/ClientChannels.php:257
+#: src/Automations/MessageCatalog.php:312 src/Services/ClientChannels.php:257
 msgid "Payments & receipts"
 msgstr "Pagamenti e ricevute"
 
-#: src/Automations/MessageCatalog.php:303 src/Services/ClientChannels.php:265
+#: src/Automations/MessageCatalog.php:313 src/Services/ClientChannels.php:265
 msgid "Memberships & passes"
 msgstr "Abbonamenti e pass"
 
-#: src/Automations/MessageCatalog.php:304
+#: src/Automations/MessageCatalog.php:314
 msgid "Account & sign-in"
 msgstr "Account e accesso"
 
-#: src/Automations/MessageCatalog.php:305
+#: src/Automations/MessageCatalog.php:315
 msgid "Closures"
 msgstr "Chiusure"
 
-#: src/Automations/MessageCatalog.php:346
+#: src/Automations/MessageCatalog.php:356
 msgid "Filled in by Booking — each person gets their own link."
 msgstr "Compilato da Booking: ogni persona riceve il proprio link."
 
-#: src/Automations/MessageCatalog.php:361
+#: src/Automations/MessageCatalog.php:371
 msgid "the details box (what, when and where)"
 msgstr "il riquadro dei dettagli (cosa, quando e dove)"
 
-#: src/Automations/MessageCatalog.php:363
+#: src/Automations/MessageCatalog.php:373
 msgid "the list of affected bookings and what happens to each"
 msgstr "l'elenco delle prenotazioni interessate e cosa succede a ciascuna"
 
-#: src/Automations/MessageCatalog.php:365
+#: src/Automations/MessageCatalog.php:375
 msgid "the amounts, items and payment details"
 msgstr "gli importi, gli articoli e i dettagli del pagamento"
 
-#: src/Automations/MessageCatalog.php:367
+#: src/Automations/MessageCatalog.php:377
 msgid "the class details table (class, date, time, location, instructor)"
 msgstr ""
 "la tabella dei dettagli della lezione (lezione, data, ora, sede, insegnante)"
 
-#: src/Automations/MessageCatalog.php:371
+#: src/Automations/MessageCatalog.php:381
 msgid "the cancellation terms"
 msgstr "le condizioni di cancellazione"
 
-#: src/Automations/MessageCatalog.php:374
+#: src/Automations/MessageCatalog.php:384
 msgid "the personal link in the button"
 msgstr "il link personale nel pulsante"
 
-#: src/Automations/MessageCatalog.php:377
+#: src/Automations/MessageCatalog.php:387
 msgid "the unsubscribe link in the footer"
 msgstr "il link per annullare l'iscrizione nel piè di pagina"
 
-#: src/Automations/MessageCatalog.php:379
+#: src/Automations/MessageCatalog.php:389
 msgid "the studio header and footer"
 msgstr "l'intestazione e il piè di pagina dello studio"
 
@@ -15696,7 +15702,7 @@ msgstr "Appuntamento spostato"
 msgid "Booking cancellation"
 msgstr "Annullamento della prenotazione"
 
-#: src/Automations/MessageHandshake.php:252 src/Frontend/Assets.php:586
+#: src/Automations/MessageHandshake.php:252 src/Frontend/Assets.php:588
 #: src/Render/ClientDashboardRenderer.php:3214
 #: src/Render/InstructorDashboardRenderer.php:745
 #: src/Render/InstructorDashboardRenderer.php:1244
@@ -15868,63 +15874,91 @@ msgstr "Abbonamento annullato"
 msgid "Sessions changed by the studio"
 msgstr "Sessioni modificate dallo studio"
 
-#: src/Automations/MessageHandshake.php:309
+#: src/Automations/MessageHandshake.php:310
+msgid "Space rental request (staff)"
+msgstr ""
+
+#: src/Automations/MessageHandshake.php:311
+msgid "Space rental paid (staff)"
+msgstr ""
+
+#: src/Automations/MessageHandshake.php:312
+msgid "Space rental request received"
+msgstr ""
+
+#: src/Automations/MessageHandshake.php:313
+msgid "Space rental booked"
+msgstr ""
+
+#: src/Automations/MessageHandshake.php:314
+msgid "Space rental request declined"
+msgstr ""
+
+#: src/Automations/MessageHandshake.php:315
+msgid "Space rental hold ended unpaid"
+msgstr ""
+
+#: src/Automations/MessageHandshake.php:316
+msgid "Space rental cancelled"
+msgstr ""
+
+#: src/Automations/MessageHandshake.php:318
 msgid "New booking (instructor)"
 msgstr "Nuova prenotazione (insegnante)"
 
-#: src/Automations/MessageHandshake.php:310
+#: src/Automations/MessageHandshake.php:319
 msgid "New enrollment (instructor)"
 msgstr "Nuova iscrizione (insegnante)"
 
-#: src/Automations/MessageHandshake.php:311
+#: src/Automations/MessageHandshake.php:320
 msgid "Instructor daily digest"
 msgstr "Riepilogo giornaliero insegnante"
 
-#: src/Automations/MessageHandshake.php:312
+#: src/Automations/MessageHandshake.php:321
 msgid "Monthly instructor report"
 msgstr "Report mensile insegnante"
 
-#: src/Automations/MessageHandshake.php:313
+#: src/Automations/MessageHandshake.php:322
 msgid "Substitute request"
 msgstr "Richiesta di sostituzione"
 
-#: src/Automations/MessageHandshake.php:315
+#: src/Automations/MessageHandshake.php:324
 msgid "Refund request (staff)"
 msgstr "Richiesta di rimborso (staff)"
 
-#: src/Automations/MessageHandshake.php:316
+#: src/Automations/MessageHandshake.php:325
 msgid "Substitute assigned (instructor)"
 msgstr "Sostituto assegnato (insegnante)"
 
-#: src/Automations/MessageHandshake.php:317
+#: src/Automations/MessageHandshake.php:326
 msgid "Substitute cleared (instructor)"
 msgstr "Sostituto rimosso (insegnante)"
 
-#: src/Automations/MessageHandshake.php:319
+#: src/Automations/MessageHandshake.php:328
 msgid "Email verification"
 msgstr "Verifica email"
 
-#: src/Automations/MessageHandshake.php:320
+#: src/Automations/MessageHandshake.php:329
 msgid "Sign-in link"
 msgstr "Link di accesso"
 
-#: src/Automations/MessageHandshake.php:321
+#: src/Automations/MessageHandshake.php:330
 msgid "Password reset"
 msgstr "Reimpostazione password"
 
-#: src/Automations/MessageHandshake.php:322
+#: src/Automations/MessageHandshake.php:331
 msgid "Email address changed by the studio"
 msgstr "Indirizzo email modificato dallo studio"
 
-#: src/Automations/MessageHandshake.php:323
+#: src/Automations/MessageHandshake.php:332
 msgid "Guest account welcome"
 msgstr "Benvenuto account ospite"
 
-#: src/Automations/MessageHandshake.php:324
+#: src/Automations/MessageHandshake.php:333
 msgid "Household invitation"
 msgstr "Invito al nucleo familiare"
 
-#: src/Automations/MessageHandshake.php:325
+#: src/Automations/MessageHandshake.php:334
 msgid "Waiver reminder"
 msgstr "Promemoria liberatoria"
 
@@ -16552,11 +16586,11 @@ msgstr ""
 msgid "Payment did not complete within the grace window."
 msgstr "Il pagamento non è stato completato entro il periodo di tolleranza."
 
-#: src/Cron/CronManager.php:292
+#: src/Cron/CronManager.php:299
 msgid "Every 12 Hours"
 msgstr "Ogni 12 ore"
 
-#: src/Cron/CronManager.php:297
+#: src/Cron/CronManager.php:304
 msgid "Every 5 Minutes"
 msgstr "Ogni 5 minuti"
 
@@ -16772,7 +16806,7 @@ msgstr "Lezione: insegnante"
 
 #: src/Elementor/DynamicTags/ClassInstructorTag.php:32
 #: src/Elementor/DynamicTags/InstructorNameTag.php:31
-#: src/Frontend/Assets.php:627 src/Render/InstructorDashboardRenderer.php:813
+#: src/Frontend/Assets.php:629 src/Render/InstructorDashboardRenderer.php:813
 #: src/Render/ScheduleRenderer.php:623 src/Render/SessionsListRenderer.php:120
 #: src/Render/SessionsListRenderer.php:153
 #: src/Render/SessionsListRenderer.php:172
@@ -17787,7 +17821,7 @@ msgstr "Nessuna lezione in programma"
 #: src/Elementor/Render/ClassCardRenderer.php:219
 #: src/Elementor/Widgets/ClassCardWidget.php:686
 #: src/Elementor/Widgets/ClassCardWidget.php:1178
-#: src/Elementor/Widgets/DiscoveryWidget.php:500 src/Frontend/Assets.php:533
+#: src/Elementor/Widgets/DiscoveryWidget.php:500 src/Frontend/Assets.php:535
 #: src/Integrations/Communities/ScheduleStrip.php:313
 #: src/Render/ScheduleRenderer.php:384 src/Render/ScheduleRenderer.php:561
 #: src/Render/ScheduleRenderer.php:986 src/Render/ScheduleRenderer.php:1940
@@ -20261,7 +20295,7 @@ msgid "Attendance Status Badges"
 msgstr "Badge stato presenze"
 
 #: src/Elementor/Widgets/InstructorDashboardWidget.php:922
-#: src/Frontend/Assets.php:585 src/Render/ClientDashboardRenderer.php:3213
+#: src/Frontend/Assets.php:587 src/Render/ClientDashboardRenderer.php:3213
 #: src/Render/InstructorDashboardRenderer.php:743
 #: src/Render/InstructorDashboardRenderer.php:1243
 #: src/Render/InstructorDashboardRenderer.php:1428
@@ -20587,8 +20621,8 @@ msgid "Sign-in Method"
 msgstr "Metodo di accesso"
 
 #: src/Elementor/Widgets/LoginWidget.php:218
-#: src/Elementor/Widgets/LoginWidget.php:295 src/Frontend/Assets.php:605
-#: src/Frontend/Assets.php:630 src/Frontend/Frontend.php:938
+#: src/Elementor/Widgets/LoginWidget.php:295 src/Frontend/Assets.php:607
+#: src/Frontend/Assets.php:632 src/Frontend/Frontend.php:938
 #: src/Frontend/Shortcodes/LoginShortcode.php:67
 #: src/Render/Defaults/LoginDefaults.php:40 src/Render/LoginRenderer.php:215
 #: src/Render/LoginRenderer.php:393
@@ -20641,7 +20675,7 @@ msgstr ""
 msgid "Username / Email Field Label"
 msgstr "Etichetta del campo Nome utente / Email"
 
-#: src/Elementor/Widgets/LoginWidget.php:277 src/Frontend/Assets.php:603
+#: src/Elementor/Widgets/LoginWidget.php:277 src/Frontend/Assets.php:605
 #: src/Render/Defaults/LoginDefaults.php:38 src/Render/LoginRenderer.php:213
 msgid "Username or Email"
 msgstr "Nome utente o email"
@@ -20650,7 +20684,7 @@ msgstr "Nome utente o email"
 msgid "Username / Email Placeholder"
 msgstr "Segnaposto Nome utente / Email"
 
-#: src/Elementor/Widgets/LoginWidget.php:286 src/Frontend/Assets.php:604
+#: src/Elementor/Widgets/LoginWidget.php:286 src/Frontend/Assets.php:606
 #: src/Render/Defaults/LoginDefaults.php:39
 msgid "you@example.com or your username"
 msgstr "tu@esempio.com o il tuo nome utente"
@@ -20667,14 +20701,14 @@ msgstr "Mostra \"Ricordami\""
 msgid "\"Remember Me\" Label"
 msgstr "Etichetta \"Ricordami\""
 
-#: src/Elementor/Widgets/LoginWidget.php:314 src/Frontend/Assets.php:606
+#: src/Elementor/Widgets/LoginWidget.php:314 src/Frontend/Assets.php:608
 #: src/Render/Defaults/LoginDefaults.php:42 src/Render/LoginRenderer.php:216
 msgid "Keep me signed in"
 msgstr "Ricordami"
 
 #: src/Elementor/Widgets/LoginWidget.php:324
 #: src/Elementor/Widgets/PasswordResetWidget.php:238
-#: src/Frontend/Assets.php:607 src/Render/Defaults/LoginDefaults.php:43
+#: src/Frontend/Assets.php:609 src/Render/Defaults/LoginDefaults.php:43
 #: src/Render/Defaults/PasswordResetDefaults.php:42
 #: src/Render/LoginRenderer.php:217
 msgid "Sign In"
@@ -20782,7 +20816,7 @@ msgstr "Mostra link \"Password dimenticata?\""
 msgid "\"Forgot Password?\" Text"
 msgstr "Testo \"Password dimenticata?\""
 
-#: src/Elementor/Widgets/LoginWidget.php:445 src/Frontend/Assets.php:608
+#: src/Elementor/Widgets/LoginWidget.php:445 src/Frontend/Assets.php:610
 #: src/Render/Defaults/LoginDefaults.php:53 src/Render/LoginRenderer.php:218
 msgid "Forgot password?"
 msgstr "Password dimenticata?"
@@ -20817,7 +20851,7 @@ msgstr ""
 msgid "\"Switch to Register\" Link Text"
 msgstr "Testo del link \"Passa alla registrazione\""
 
-#: src/Elementor/Widgets/LoginWidget.php:479 src/Frontend/Assets.php:618
+#: src/Elementor/Widgets/LoginWidget.php:479 src/Frontend/Assets.php:620
 #: src/Render/LoginRenderer.php:219
 msgid "Don't have an account? Sign up"
 msgstr "Non hai un account? Registrati"
@@ -20857,7 +20891,7 @@ msgstr ""
 msgid "Register Heading"
 msgstr "Titolo della registrazione"
 
-#: src/Elementor/Widgets/LoginWidget.php:532 src/Frontend/Assets.php:625
+#: src/Elementor/Widgets/LoginWidget.php:532 src/Frontend/Assets.php:627
 #: src/Render/LoginRenderer.php:388
 msgid "Create your account"
 msgstr "Crea il tuo account"
@@ -20880,7 +20914,7 @@ msgstr "Il tuo nome"
 msgid "Register Button Text"
 msgstr "Testo del pulsante Registrati"
 
-#: src/Elementor/Widgets/LoginWidget.php:562 src/Frontend/Assets.php:632
+#: src/Elementor/Widgets/LoginWidget.php:562 src/Frontend/Assets.php:634
 #: src/Render/LoginRenderer.php:394
 msgid "Create Account"
 msgstr "Crea account"
@@ -20889,7 +20923,7 @@ msgstr "Crea account"
 msgid "\"Back to Log In\" Link Text"
 msgstr "Testo del link \"Torna all'accesso\""
 
-#: src/Elementor/Widgets/LoginWidget.php:572 src/Frontend/Assets.php:619
+#: src/Elementor/Widgets/LoginWidget.php:572 src/Frontend/Assets.php:621
 #: src/Render/LoginRenderer.php:395
 msgid "Already have an account? Log in"
 msgstr "Hai già un account? Accedi"
@@ -22607,47 +22641,47 @@ msgstr ""
 msgid "Login failed. Please try again."
 msgstr "Accesso non riuscito. Riprova."
 
-#: src/Frontend/Assets.php:275 src/Frontend/Assets.php:341
-#: src/Frontend/Assets.php:613 src/Frontend/Assets.php:635
+#: src/Frontend/Assets.php:275 src/Frontend/Assets.php:343
+#: src/Frontend/Assets.php:615 src/Frontend/Assets.php:637
 msgid "Network error. Please check your connection and try again."
 msgstr "Errore di rete. Controlla la connessione e riprova."
 
-#: src/Frontend/Assets.php:278 src/Frontend/Assets.php:647
-#: src/Frontend/Assets.php:866 src/Frontend/Assets.php:870
+#: src/Frontend/Assets.php:278 src/Frontend/Assets.php:649
+#: src/Frontend/Assets.php:868 src/Frontend/Assets.php:872
 #: src/REST/Controllers/AuthController.php:476
 msgid "Please enter a phone number."
 msgstr "Inserisci un numero di telefono."
 
-#: src/Frontend/Assets.php:342
+#: src/Frontend/Assets.php:344
 msgid "Passwords don't match. Please try again."
 msgstr "Le password non coincidono. Riprova."
 
-#: src/Frontend/Assets.php:343 src/Frontend/Assets.php:633
+#: src/Frontend/Assets.php:345 src/Frontend/Assets.php:635
 #: src/REST/Controllers/AuthController.php:465
 #: src/REST/Controllers/AuthController.php:632
 #: src/Services/InstructorSetupService.php:127
 msgid "Password must be at least 8 characters."
 msgstr "La password deve contenere almeno 8 caratteri."
 
-#: src/Frontend/Assets.php:344
+#: src/Frontend/Assets.php:346
 msgid "Success."
 msgstr "Fatto."
 
-#: src/Frontend/Assets.php:455
+#: src/Frontend/Assets.php:457
 msgid "Cancel this booking?"
 msgstr "Vuoi annullare questa prenotazione?"
 
-#: src/Frontend/Assets.php:458
+#: src/Frontend/Assets.php:460
 msgid "Remove this payment method?"
 msgstr "Vuoi rimuovere questo metodo di pagamento?"
 
-#: src/Frontend/Assets.php:459 src/Frontend/Assets.php:873
-#: src/Frontend/Assets.php:874
+#: src/Frontend/Assets.php:461 src/Frontend/Assets.php:875
+#: src/Frontend/Assets.php:876
 msgid "Card payments are not available right now. Please try again later."
 msgstr ""
 "I pagamenti con carta non sono disponibili al momento. Riprova più tardi."
 
-#: src/Frontend/Assets.php:462
+#: src/Frontend/Assets.php:464
 msgid ""
 "Adding a bank account is not available in this browser. Please try a "
 "different one, or add a card instead."
@@ -22655,104 +22689,104 @@ msgstr ""
 "Non è possibile aggiungere un conto bancario da questo browser. Prova con un "
 "altro browser oppure aggiungi una carta."
 
-#: src/Frontend/Assets.php:463 src/Frontend/Assets.php:466
+#: src/Frontend/Assets.php:465 src/Frontend/Assets.php:468
 msgid "We could not save that. Please try again."
 msgstr "Non è stato possibile salvare. Riprova."
 
-#: src/Frontend/Assets.php:464
+#: src/Frontend/Assets.php:466
 msgid "Opening secure payment…"
 msgstr "Apertura del pagamento sicuro…"
 
-#: src/Frontend/Assets.php:465
+#: src/Frontend/Assets.php:467
 msgid "We could not start the payment. Please try again."
 msgstr "Non è stato possibile avviare il pagamento. Riprova."
 
-#: src/Frontend/Assets.php:467
+#: src/Frontend/Assets.php:469
 msgid "Please enter an amount."
 msgstr "Inserisci un importo."
 
-#: src/Frontend/Assets.php:469
+#: src/Frontend/Assets.php:471
 msgid "Cancellation failed. Please try again."
 msgstr "Annullamento non riuscito. Riprova."
 
-#: src/Frontend/Assets.php:471
+#: src/Frontend/Assets.php:473
 msgid "Studio credit for my next class"
 msgstr "Credito dello studio per la mia prossima lezione"
 
-#: src/Frontend/Assets.php:472 templates/manage-booking.php:133
+#: src/Frontend/Assets.php:474 templates/manage-booking.php:133
 msgid "A refund to my card"
 msgstr "Un rimborso sulla mia carta"
 
-#: src/Frontend/Assets.php:473
+#: src/Frontend/Assets.php:475
 msgid "Cancel booking"
 msgstr "Annulla prenotazione"
 
-#: src/Frontend/Assets.php:474 templates/manage-booking.php:137
+#: src/Frontend/Assets.php:476 templates/manage-booking.php:137
 msgid "Keep it"
 msgstr "Mantienila"
 
-#: src/Frontend/Assets.php:479
+#: src/Frontend/Assets.php:481
 msgid "Profile saved!"
 msgstr "Profilo salvato!"
 
-#: src/Frontend/Assets.php:480 src/REST/Controllers/SeatsController.php:426
+#: src/Frontend/Assets.php:482 src/REST/Controllers/SeatsController.php:426
 msgid "Something went wrong."
 msgstr "Si è verificato un errore."
 
-#: src/Frontend/Assets.php:481
+#: src/Frontend/Assets.php:483
 msgid "Photo upload failed."
 msgstr "Caricamento della foto non riuscito."
 
-#: src/Frontend/Assets.php:482
+#: src/Frontend/Assets.php:484
 msgid "Leave the waitlist for this class?"
 msgstr "Vuoi uscire dalla lista d'attesa di questa lezione?"
 
-#: src/Frontend/Assets.php:483
+#: src/Frontend/Assets.php:485
 msgid "Leaving…"
 msgstr "Uscita in corso…"
 
-#: src/Frontend/Assets.php:484
+#: src/Frontend/Assets.php:486
 msgid "Could not leave the waitlist. Please try again."
 msgstr "Impossibile uscire dalla lista d'attesa. Riprova."
 
-#: src/Frontend/Assets.php:486
+#: src/Frontend/Assets.php:488
 msgid ""
 "Cancel this class? Booked clients will be notified. This cannot be undone."
 msgstr ""
 "Annullare questa lezione? I clienti prenotati riceveranno una notifica. "
 "L'operazione non può essere annullata."
 
-#: src/Frontend/Assets.php:493 src/Frontend/Assets.php:727
+#: src/Frontend/Assets.php:495 src/Frontend/Assets.php:729
 msgid "I have read and agree to this waiver."
 msgstr "Ho letto e accetto questa liberatoria."
 
-#: src/Frontend/Assets.php:494
+#: src/Frontend/Assets.php:496
 msgid "Agree & Sign"
 msgstr "Accetta e firma"
 
-#: src/Frontend/Assets.php:495 src/Frontend/Assets.php:729
+#: src/Frontend/Assets.php:497 src/Frontend/Assets.php:731
 msgid "Signing…"
 msgstr "Firma in corso…"
 
-#: src/Frontend/Assets.php:497 src/Render/ClientDashboardRenderer.php:1138
+#: src/Frontend/Assets.php:499 src/Render/ClientDashboardRenderer.php:1138
 #: src/Render/ClientDashboardRenderer.php:2251
 msgid "View / Re-sign"
 msgstr "Visualizza / Firma di nuovo"
 
-#: src/Frontend/Assets.php:498
+#: src/Frontend/Assets.php:500
 msgid "Could not record your signature. Please try again."
 msgstr "Impossibile registrare la tua firma. Riprova."
 
-#: src/Frontend/Assets.php:500 src/Frontend/Assets.php:733
+#: src/Frontend/Assets.php:502 src/Frontend/Assets.php:735
 msgid ""
 "Please complete this form. Your booking carries on as soon as you submit it."
 msgstr "Compila questo modulo. La prenotazione prosegue non appena lo invii."
 
-#: src/Frontend/Assets.php:501 src/Frontend/Assets.php:734
+#: src/Frontend/Assets.php:503 src/Frontend/Assets.php:736
 msgid "Loading the form…"
 msgstr "Caricamento del modulo…"
 
-#: src/Frontend/Assets.php:503 src/Frontend/Assets.php:736
+#: src/Frontend/Assets.php:505 src/Frontend/Assets.php:738
 #: src/Services/FormsBridge.php:174
 msgid ""
 "This class needs a waiver we can't show right now. Please contact the studio."
@@ -22760,7 +22794,7 @@ msgstr ""
 "Questa lezione richiede una liberatoria che al momento non possiamo "
 "mostrare. Contatta lo studio."
 
-#: src/Frontend/Assets.php:504 src/Frontend/Assets.php:737
+#: src/Frontend/Assets.php:506 src/Frontend/Assets.php:739
 msgid ""
 "We couldn't accept that form for this booking. Please go back and try again, "
 "or contact the studio."
@@ -22768,7 +22802,7 @@ msgstr ""
 "Non è stato possibile accettare il modulo per questa prenotazione. Torna "
 "indietro e riprova, oppure contatta lo studio."
 
-#: src/Frontend/Assets.php:505 src/Frontend/Assets.php:738
+#: src/Frontend/Assets.php:507 src/Frontend/Assets.php:740
 msgid ""
 "The email on the form has to match the email you are booking with. Go back, "
 "check both, and try again."
@@ -22776,7 +22810,7 @@ msgstr ""
 "L'email nel modulo deve coincidere con quella usata per prenotare. Torna "
 "indietro, controllale entrambe e riprova."
 
-#: src/Frontend/Assets.php:506 src/Frontend/Assets.php:739
+#: src/Frontend/Assets.php:508 src/Frontend/Assets.php:741
 msgid ""
 "That form was filled in too long ago. Please go back and book again to fill "
 "it in fresh."
@@ -22784,7 +22818,7 @@ msgstr ""
 "Il modulo è stato compilato troppo tempo fa. Torna indietro e prenota di "
 "nuovo per compilarlo da capo."
 
-#: src/Frontend/Assets.php:507 src/Frontend/Assets.php:740
+#: src/Frontend/Assets.php:509 src/Frontend/Assets.php:742
 msgid ""
 "We couldn't find your form submission. Please go back and complete the form "
 "again."
@@ -22792,35 +22826,35 @@ msgstr ""
 "Non troviamo il modulo che hai inviato. Torna indietro e compila di nuovo il "
 "modulo."
 
-#: src/Frontend/Assets.php:509 src/Frontend/Assets.php:513
-#: src/Frontend/Assets.php:745
+#: src/Frontend/Assets.php:511 src/Frontend/Assets.php:515
+#: src/Frontend/Assets.php:747
 msgid "Next: read and sign the waiver. Payment comes after."
 msgstr "Prossimo passo: leggi e firma la liberatoria. Il pagamento viene dopo."
 
-#: src/Frontend/Assets.php:510 src/Frontend/Assets.php:515
-#: src/Frontend/Assets.php:747
+#: src/Frontend/Assets.php:512 src/Frontend/Assets.php:517
+#: src/Frontend/Assets.php:749
 msgid "Continue to waiver"
 msgstr "Vai alla liberatoria"
 
-#: src/Frontend/Assets.php:511 src/Frontend/Assets.php:516
-#: src/Frontend/Assets.php:748
+#: src/Frontend/Assets.php:513 src/Frontend/Assets.php:518
+#: src/Frontend/Assets.php:750
 msgid "Agree & continue"
 msgstr "Accetta e continua"
 
-#: src/Frontend/Assets.php:514 src/Frontend/Assets.php:746
+#: src/Frontend/Assets.php:516 src/Frontend/Assets.php:748
 msgid "Next: read and sign the waiver, then confirm your booking."
 msgstr "Ora leggi e firma la liberatoria, poi conferma la prenotazione."
 
-#: src/Frontend/Assets.php:517 src/Frontend/Assets.php:749
+#: src/Frontend/Assets.php:519 src/Frontend/Assets.php:751
 msgid "Thanks — your form is in."
 msgstr "Grazie — abbiamo ricevuto il tuo modulo."
 
-#: src/Frontend/Assets.php:520 src/Frontend/Assets.php:901
+#: src/Frontend/Assets.php:522 src/Frontend/Assets.php:903
 msgid "Request membership"
 msgstr "Richiedi abbonamento"
 
 #. translators: %s: the studio with its determiner (e.g. "The studio"), or its name alone when the studio is a name (e.g. "Alana")
-#: src/Frontend/Assets.php:521 src/Frontend/Assets.php:902
+#: src/Frontend/Assets.php:523 src/Frontend/Assets.php:904
 #, php-format
 msgid ""
 "Request this membership. %s will review it and email you — you won’t be "
@@ -22830,58 +22864,58 @@ msgstr ""
 "ti verrà addebitato nulla finché non sarà approvato."
 
 #. translators: %s: the studio with its determiner (e.g. "The studio"), or its name alone when the studio is a name (e.g. "Alana")
-#: src/Frontend/Assets.php:522 src/Frontend/Assets.php:907
+#: src/Frontend/Assets.php:524 src/Frontend/Assets.php:909
 msgid "Sliding scale: "
 msgstr "Tariffa flessibile: "
 
-#: src/Frontend/Assets.php:523 src/Frontend/Assets.php:908
+#: src/Frontend/Assets.php:525 src/Frontend/Assets.php:910
 msgid "Leave blank to pay your agreed rate."
 msgstr "Lascia vuoto per pagare la tariffa concordata."
 
 #. translators: %s: the studio with its determiner (e.g. "the studio"), or its name alone when the studio is a name (e.g. "Alana")
-#: src/Frontend/Assets.php:524 src/Frontend/Assets.php:903
+#: src/Frontend/Assets.php:526 src/Frontend/Assets.php:905
 #, php-format
 msgid "Anything you’d like %s to know? (optional)"
 msgstr "C'è qualcosa che vuoi far sapere a %s? (facoltativo)"
 
 #. translators: %s: the studio with its determiner (e.g. "the studio"), or its name alone when the studio is a name (e.g. "Alana")
-#: src/Frontend/Assets.php:525 src/Frontend/Assets.php:904
+#: src/Frontend/Assets.php:527 src/Frontend/Assets.php:906
 msgid "Phone number"
 msgstr "Numero di telefono"
 
-#: src/Frontend/Assets.php:526 src/Frontend/Assets.php:905
+#: src/Frontend/Assets.php:528 src/Frontend/Assets.php:907
 msgid "Submit request"
 msgstr "Invia richiesta"
 
-#: src/Frontend/Assets.php:527 src/Frontend/Assets.php:906
+#: src/Frontend/Assets.php:529 src/Frontend/Assets.php:908
 msgid "Your request has been submitted."
 msgstr "La tua richiesta è stata inviata."
 
-#: src/Frontend/Assets.php:534
+#: src/Frontend/Assets.php:536
 msgid "Saved."
 msgstr "Salvato."
 
-#: src/Frontend/Assets.php:535
+#: src/Frontend/Assets.php:537
 msgid "Turned off."
 msgstr "Disattivato."
 
-#: src/Frontend/Assets.php:536 src/Frontend/Assets.php:848
+#: src/Frontend/Assets.php:538 src/Frontend/Assets.php:850
 msgid "Connection error. Please try again."
 msgstr "Errore di connessione. Riprova."
 
-#: src/Frontend/Assets.php:538
+#: src/Frontend/Assets.php:540
 msgid "Request failed. Please try again."
 msgstr "Richiesta non riuscita. Riprova."
 
-#: src/Frontend/Assets.php:539 src/Frontend/Assets.php:851
+#: src/Frontend/Assets.php:541 src/Frontend/Assets.php:853
 msgid "Sorry — the booking form could not load. Please try again."
 msgstr "Spiacenti, il modulo di prenotazione non si è caricato. Riprova."
 
-#: src/Frontend/Assets.php:540 src/Render/ClientDashboardRenderer.php:970
+#: src/Frontend/Assets.php:542 src/Render/ClientDashboardRenderer.php:970
 msgid "Cancel Membership"
 msgstr "Annulla abbonamento"
 
-#: src/Frontend/Assets.php:541
+#: src/Frontend/Assets.php:543
 msgid ""
 "Cancel your membership? You will keep access until the end of your current "
 "billing period."
@@ -22889,114 +22923,114 @@ msgstr ""
 "Vuoi annullare il tuo abbonamento? Manterrai l'accesso fino alla fine del "
 "periodo di fatturazione in corso."
 
-#: src/Frontend/Assets.php:542 src/Frontend/Assets.php:918
+#: src/Frontend/Assets.php:544 src/Frontend/Assets.php:920
 msgid "Cancellation failed."
 msgstr "Annullamento non riuscito."
 
-#: src/Frontend/Assets.php:544
+#: src/Frontend/Assets.php:546
 #: src/REST/Controllers/GiftCardRedeemController.php:333
 msgid "Please enter a gift card code."
 msgstr "Inserisci il codice della carta regalo."
 
-#: src/Frontend/Assets.php:545
+#: src/Frontend/Assets.php:547
 msgid "Could not redeem that code."
 msgstr "Impossibile riscattare il codice."
 
-#: src/Frontend/Assets.php:546
+#: src/Frontend/Assets.php:548
 #: src/REST/Controllers/GiftCardRedeemController.php:535
 msgid "Redeeming…"
 msgstr "Riscatto in corso…"
 
-#: src/Frontend/Assets.php:547
+#: src/Frontend/Assets.php:549
 msgid "Enter a name to add a dependent, or an email to invite an adult."
 msgstr ""
 "Inserisci un nome per aggiungere un familiare a carico, oppure un'email per "
 "invitare un adulto."
 
-#: src/Frontend/Assets.php:548
+#: src/Frontend/Assets.php:550
 msgid "Sending invitation…"
 msgstr "Invio dell'invito…"
 
-#: src/Frontend/Assets.php:549 src/Frontend/Assets.php:846
-#: src/Frontend/Assets.php:847
+#: src/Frontend/Assets.php:551 src/Frontend/Assets.php:848
+#: src/Frontend/Assets.php:849
 msgid "Adding…"
 msgstr "Aggiunta in corso…"
 
 #. translators: %s: email address the invitation went to
-#: src/Frontend/Assets.php:551
+#: src/Frontend/Assets.php:553
 #, php-format
 msgid "Invitation sent to %s."
 msgstr "Invito inviato a %s."
 
-#: src/Frontend/Assets.php:552
+#: src/Frontend/Assets.php:554
 msgid "Cancel this invitation?"
 msgstr "Vuoi annullare questo invito?"
 
-#: src/Frontend/Assets.php:553
+#: src/Frontend/Assets.php:555
 msgid "Re-sending…"
 msgstr "Nuovo invio in corso…"
 
-#: src/Frontend/Assets.php:554
+#: src/Frontend/Assets.php:556
 msgid "Invitation re-sent."
 msgstr "Invito inviato di nuovo."
 
-#: src/Frontend/Assets.php:555
+#: src/Frontend/Assets.php:557
 msgid "Could not re-send."
 msgstr "Impossibile inviarlo di nuovo."
 
-#: src/Frontend/Assets.php:556 src/Render/ClientDashboardRenderer.php:2627
+#: src/Frontend/Assets.php:558 src/Render/ClientDashboardRenderer.php:2627
 msgid "Invited"
 msgstr "Invitato"
 
-#: src/Frontend/Assets.php:557 src/Render/ClientDashboardRenderer.php:2631
+#: src/Frontend/Assets.php:559 src/Render/ClientDashboardRenderer.php:2631
 msgid "Resend"
 msgstr "Invia di nuovo"
 
-#: src/Frontend/Assets.php:559 src/Render/ClientDashboardRenderer.php:2755
+#: src/Frontend/Assets.php:561 src/Render/ClientDashboardRenderer.php:2755
 msgid "Rename"
 msgstr "Rinomina"
 
 #. translators: %s: date of birth, YYYY-MM-DD
 #. translators: %s: the member's date of birth, already formatted
-#: src/Frontend/Assets.php:562 src/Render/ClientDashboardRenderer.php:2767
+#: src/Frontend/Assets.php:564 src/Render/ClientDashboardRenderer.php:2767
 #, php-format
 msgid "Born %s"
 msgstr "Nato/a il %s"
 
-#: src/Frontend/Assets.php:563 src/Render/ClientDashboardRenderer.php:2764
+#: src/Frontend/Assets.php:565 src/Render/ClientDashboardRenderer.php:2764
 msgid "Add date of birth"
 msgstr "Aggiungi data di nascita"
 
-#: src/Frontend/Assets.php:565 src/Render/ClientDashboardRenderer.php:2717
+#: src/Frontend/Assets.php:567 src/Render/ClientDashboardRenderer.php:2717
 msgid "Linked account"
 msgstr "Account collegato"
 
-#: src/Frontend/Assets.php:566 src/Render/ClientDashboardRenderer.php:2888
+#: src/Frontend/Assets.php:568 src/Render/ClientDashboardRenderer.php:2888
 msgid "No upcoming bookings."
 msgstr "Nessuna prenotazione in programma."
 
-#: src/Frontend/Assets.php:567
+#: src/Frontend/Assets.php:569
 msgid "New name for this member:"
 msgstr "Nuovo nome per questo familiare:"
 
-#: src/Frontend/Assets.php:568
+#: src/Frontend/Assets.php:570
 msgid "Date of birth (YYYY-MM-DD). Leave blank to clear:"
 msgstr "Data di nascita (AAAA-MM-GG). Lascia vuoto per cancellarla:"
 
-#: src/Frontend/Assets.php:569
+#: src/Frontend/Assets.php:571
 msgid "Please use the format YYYY-MM-DD, for example 2018-04-09."
 msgstr "Usa il formato AAAA-MM-GG, ad esempio 2018-04-09."
 
-#: src/Frontend/Assets.php:570 src/Services/ClientService.php:2702
+#: src/Frontend/Assets.php:572 src/Services/ClientService.php:2702
 msgid "this person"
 msgstr "questa persona"
 
-#: src/Frontend/Assets.php:571
+#: src/Frontend/Assets.php:573
 msgid "this member"
 msgstr "questo familiare"
 
 #. translators: %s: the household member's name
-#: src/Frontend/Assets.php:573
+#: src/Frontend/Assets.php:575
 #, php-format
 msgid ""
 "Let %s book, cancel and sign for the children in your household? They will "
@@ -23005,19 +23039,19 @@ msgstr ""
 "Vuoi permettere a %s di prenotare, annullare e firmare per i bambini del tuo "
 "nucleo familiare? Non potrà vedere né modificare quello che paghi."
 
-#: src/Frontend/Assets.php:574 src/Render/ClientDashboardRenderer.php:2787
+#: src/Frontend/Assets.php:576 src/Render/ClientDashboardRenderer.php:2787
 msgid "Let them manage children"
 msgstr "Permetti di gestire i bambini"
 
-#: src/Frontend/Assets.php:575 src/Render/ClientDashboardRenderer.php:2786
+#: src/Frontend/Assets.php:577 src/Render/ClientDashboardRenderer.php:2786
 msgid "Remove child access"
 msgstr "Rimuovi accesso ai bambini"
 
-#: src/Frontend/Assets.php:576 src/Render/ClientDashboardRenderer.php:2726
+#: src/Frontend/Assets.php:578 src/Render/ClientDashboardRenderer.php:2726
 msgid "Can manage children"
 msgstr "Può gestire i bambini"
 
-#: src/Frontend/Assets.php:577
+#: src/Frontend/Assets.php:579
 msgid ""
 "Let the adults in your household book classes and appointments for you? You "
 "can turn this off again at any time."
@@ -23025,21 +23059,21 @@ msgstr ""
 "Vuoi permettere agli adulti del tuo nucleo familiare di prenotare lezioni e "
 "appuntamenti per te? Puoi disattivare questa opzione in qualsiasi momento."
 
-#: src/Frontend/Assets.php:578 src/Render/ClientDashboardRenderer.php:2687
+#: src/Frontend/Assets.php:580 src/Render/ClientDashboardRenderer.php:2687
 msgid "Stop letting them book for me"
 msgstr "Non permettere più che prenotino per me"
 
-#: src/Frontend/Assets.php:579 src/Render/ClientDashboardRenderer.php:2688
+#: src/Frontend/Assets.php:581 src/Render/ClientDashboardRenderer.php:2688
 msgid "Let my household book for me"
 msgstr "Permetti al mio nucleo familiare di prenotare per me"
 
-#: src/Frontend/Assets.php:580 src/Render/ClientDashboardRenderer.php:2674
+#: src/Frontend/Assets.php:582 src/Render/ClientDashboardRenderer.php:2674
 msgid "The adults in your household can book classes and appointments for you."
 msgstr ""
 "Gli adulti del tuo nucleo familiare possono prenotare lezioni e appuntamenti "
 "per te."
 
-#: src/Frontend/Assets.php:581 src/Render/ClientDashboardRenderer.php:2678
+#: src/Frontend/Assets.php:583 src/Render/ClientDashboardRenderer.php:2678
 msgid ""
 "Right now you book for yourself. If you would like the adults in your "
 "household to be able to book for you, you can turn that on here — and turn "
@@ -23050,106 +23084,106 @@ msgstr ""
 "nuovo quando vuoi."
 
 #. translators: %s: the household member's name
-#: src/Frontend/Assets.php:583
+#: src/Frontend/Assets.php:585
 #, php-format
 msgid "Remove %s from your household? Their booking history is kept."
 msgstr ""
 "Vuoi rimuovere %s dal tuo nucleo familiare? Lo storico delle prenotazioni "
 "viene conservato."
 
-#: src/Frontend/Assets.php:587 src/Render/InstructorDashboardRenderer.php:1436
+#: src/Frontend/Assets.php:589 src/Render/InstructorDashboardRenderer.php:1436
 msgid "Not checked in"
 msgstr "Check-in non effettuato"
 
-#: src/Frontend/Assets.php:588
+#: src/Frontend/Assets.php:590
 msgid "The class could not be cancelled."
 msgstr "Non è stato possibile annullare la lezione."
 
-#: src/Frontend/Assets.php:589
+#: src/Frontend/Assets.php:591
 msgid "First name and email are required."
 msgstr "Nome ed email sono obbligatori."
 
-#: src/Frontend/Assets.php:590
+#: src/Frontend/Assets.php:592
 msgid "Session is full. Check the override box to proceed."
 msgstr ""
 "La sessione è al completo. Seleziona la casella di forzatura per procedere."
 
-#: src/Frontend/Assets.php:591 src/Render/InstructorDashboardRenderer.php:1365
+#: src/Frontend/Assets.php:593 src/Render/InstructorDashboardRenderer.php:1365
 #: src/Render/InstructorDashboardRenderer.php:1412
 msgid "Add to Class"
 msgstr "Aggiungi alla lezione"
 
-#: src/Frontend/Assets.php:592 src/Render/InstructorDashboardRenderer.php:681
+#: src/Frontend/Assets.php:594 src/Render/InstructorDashboardRenderer.php:681
 #: src/Render/InstructorDashboardRenderer.php:1121
 msgid "Find a Sub"
 msgstr "Trova un sostituto"
 
-#: src/Frontend/Assets.php:593
+#: src/Frontend/Assets.php:595
 msgid "Ask the teaching team to cover this class?"
 msgstr "Vuoi chiedere al team degli insegnanti di coprire questa lezione?"
 
-#: src/Frontend/Assets.php:594
+#: src/Frontend/Assets.php:596
 msgid "Take this class? You will be teaching it."
 msgstr "Vuoi prendere questa lezione? Sarai tu a tenerla."
 
-#: src/Frontend/Assets.php:595 src/Render/InstructorDashboardRenderer.php:684
+#: src/Frontend/Assets.php:597 src/Render/InstructorDashboardRenderer.php:684
 #: src/Render/InstructorDashboardRenderer.php:1125
 msgid "Sub requested — waiting for a taker"
 msgstr "Sostituto richiesto: in attesa che qualcuno accetti"
 
-#: src/Frontend/Assets.php:596 src/Render/InstructorDashboardRenderer.php:687
+#: src/Frontend/Assets.php:598 src/Render/InstructorDashboardRenderer.php:687
 #: src/Render/InstructorDashboardRenderer.php:1128
 msgid "Withdraw"
 msgstr "Ritira"
 
-#: src/Frontend/Assets.php:602
+#: src/Frontend/Assets.php:604
 msgid "Log in to continue"
 msgstr "Accedi per continuare"
 
-#: src/Frontend/Assets.php:612
+#: src/Frontend/Assets.php:614
 msgid "Login failed. Please check your details and try again."
 msgstr "Accesso non riuscito. Controlla i tuoi dati e riprova."
 
-#: src/Frontend/Assets.php:626
+#: src/Frontend/Assets.php:628
 msgid "Full Name"
 msgstr "Nome e cognome"
 
-#: src/Frontend/Assets.php:629
+#: src/Frontend/Assets.php:631
 msgid "you@example.com"
 msgstr "tu@esempio.com"
 
-#: src/Frontend/Assets.php:631 src/Frontend/Frontend.php:940
+#: src/Frontend/Assets.php:633 src/Frontend/Frontend.php:940
 msgid "At least 8 characters."
 msgstr "Almeno 8 caratteri."
 
-#: src/Frontend/Assets.php:634
+#: src/Frontend/Assets.php:636
 msgid "Sign-up failed. Please check your details and try again."
 msgstr "Registrazione non riuscita. Controlla i tuoi dati e riprova."
 
-#: src/Frontend/Assets.php:688 src/Render/AppointmentBookingRenderer.php:1023
+#: src/Frontend/Assets.php:690 src/Render/AppointmentBookingRenderer.php:1023
 #: templates/appointment-confirmed.php:160
 msgid "Total"
 msgstr "Totale"
 
-#: src/Frontend/Assets.php:689
+#: src/Frontend/Assets.php:691
 msgctxt "as in \"Total: $333 for 3 sessions\""
 msgid "for"
 msgstr "per"
 
-#: src/Frontend/Assets.php:690
+#: src/Frontend/Assets.php:692
 msgid "session"
 msgstr "lezione"
 
-#: src/Frontend/Assets.php:691
+#: src/Frontend/Assets.php:693
 msgid "sessions"
 msgstr "lezioni"
 
-#: src/Frontend/Assets.php:693
+#: src/Frontend/Assets.php:695
 msgid "Booking confirmed!"
 msgstr "Prenotazione confermata!"
 
 #. translators: 1: the studio's word for a class, lowercase (e.g. "class"), 2: the studio with its determiner (e.g. "the studio"), or its name alone when the studio is a name (e.g. "Alana")
-#: src/Frontend/Assets.php:699 src/Services/BookingService.php:1405
+#: src/Frontend/Assets.php:701 src/Services/BookingService.php:1405
 #, php-format
 msgid ""
 "Booking received — this %1$s requires approval from %2$s. You'll get an "
@@ -23159,7 +23193,7 @@ msgstr ""
 "Riceverai un'email non appena sarà esaminata."
 
 #. translators: 1: placeholder token {name} kept literally for the script, 2: the studio with its determiner (e.g. "the studio"), or its name alone when the studio is a name (e.g. "Alana")
-#: src/Frontend/Assets.php:705
+#: src/Frontend/Assets.php:707
 #, php-format
 msgid ""
 "%1$s has been added to your household. Because they have their own account, "
@@ -23171,7 +23205,7 @@ msgstr ""
 "Nucleo familiare del suo account, oppure può farlo %2$s."
 
 #. translators: %s: the studio with its determiner (e.g. "the studio"), or its name alone when the studio is a name (e.g. "Alana")
-#: src/Frontend/Assets.php:711
+#: src/Frontend/Assets.php:713
 #, php-format
 msgid ""
 "Your enrollment request has been received and is awaiting approval from %s. "
@@ -23184,13 +23218,13 @@ msgstr ""
 "automaticamente per intero."
 
 #. translators: %s: placeholder token {title} kept literally for the script
-#: src/Frontend/Assets.php:716
+#: src/Frontend/Assets.php:718
 #, php-format
 msgid "Cancel your enrollment in \"%s\"?"
 msgstr "Annullare la tua iscrizione a \"%s\"?"
 
 #. translators: %s: the studio's possessive (e.g. "the studio’s", or "Alana’s" when the studio is a name)
-#: src/Frontend/Assets.php:720
+#: src/Frontend/Assets.php:722
 #, php-format
 msgid ""
 "Your remaining sessions will be released and any refund will be issued per "
@@ -23199,52 +23233,52 @@ msgstr ""
 "Le lezioni rimanenti verranno liberate e l'eventuale rimborso sarà emesso "
 "secondo le condizioni %s."
 
-#: src/Frontend/Assets.php:723
+#: src/Frontend/Assets.php:725
 msgid "You've been added to the waitlist. We'll notify you if a spot opens up."
 msgstr ""
 "Sei stato aggiunto alla lista d'attesa. Ti avviseremo se si libera un posto."
 
-#: src/Frontend/Assets.php:724
+#: src/Frontend/Assets.php:726
 msgid "Taking you to your account page…"
 msgstr "Ti stiamo portando alla pagina del tuo account…"
 
-#: src/Frontend/Assets.php:726 src/Render/BookingFormRenderer.php:868
+#: src/Frontend/Assets.php:728 src/Render/BookingFormRenderer.php:868
 msgid "Please complete your card details."
 msgstr "Completa i dati della tua carta."
 
-#: src/Frontend/Assets.php:728
+#: src/Frontend/Assets.php:730
 msgid "Sign & Continue"
 msgstr "Firma e continua"
 
 #. translators: %s: sessions left on the pack, e.g. "4 left"
-#: src/Frontend/Assets.php:752
+#: src/Frontend/Assets.php:754
 #, php-format
 msgctxt "sessions remaining on a pack"
 msgid "%s left"
 msgstr "%s rimaste"
 
 #. translators: 1: sessions left in total, 2: number of packs, e.g. "5 left across 2 packs"
-#: src/Frontend/Assets.php:754
+#: src/Frontend/Assets.php:756
 #, php-format
 msgctxt "sessions remaining over several packs"
 msgid "%1$s left across %2$s packs"
 msgstr "%1$s rimaste in %2$s pacchetti"
 
-#: src/Frontend/Assets.php:755 src/Render/BookingFormRenderer.php:481
+#: src/Frontend/Assets.php:757 src/Render/BookingFormRenderer.php:481
 #: src/Render/BookingFormRenderer.php:1069
 #: src/Render/BookingFormRenderer.php:2467
 msgid "Your Credits"
 msgstr "I tuoi crediti"
 
-#: src/Frontend/Assets.php:756 src/Render/BookingFormRenderer.php:2468
+#: src/Frontend/Assets.php:758 src/Render/BookingFormRenderer.php:2468
 msgid "Buy a Package"
 msgstr "Acquista un pacchetto"
 
-#: src/Frontend/Assets.php:758 src/Render/BookingFormRenderer.php:2469
+#: src/Frontend/Assets.php:760 src/Render/BookingFormRenderer.php:2469
 msgid "Subscribe"
 msgstr "Abbonati"
 
-#: src/Frontend/Assets.php:759
+#: src/Frontend/Assets.php:761
 msgid ""
 "Your membership is being set up. Once the first payment settles you can book "
 "this class from the schedule."
@@ -23252,11 +23286,11 @@ msgstr ""
 "Stiamo attivando il tuo abbonamento. Appena il primo pagamento sarà "
 "accreditato potrai prenotare questa lezione dall'orario."
 
-#: src/Frontend/Assets.php:763
+#: src/Frontend/Assets.php:765
 msgid "One more step: send your payment"
 msgstr "Ancora un passo: invia il pagamento"
 
-#: src/Frontend/Assets.php:764
+#: src/Frontend/Assets.php:766
 msgid ""
 "Your spot is held. Please pay now so we can confirm it — the same details "
 "are in your confirmation email."
@@ -23264,74 +23298,74 @@ msgstr ""
 "Il tuo posto è riservato. Paga ora così possiamo confermarlo: trovi gli "
 "stessi dati nella tua email di conferma."
 
-#: src/Frontend/Assets.php:766
+#: src/Frontend/Assets.php:768
 msgid "Send to"
 msgstr "Invia a"
 
-#: src/Frontend/Assets.php:767
+#: src/Frontend/Assets.php:769
 msgid "Include this note"
 msgstr "Includi questa nota"
 
 #. translators: %s: payment method name, e.g. "Venmo"
-#: src/Frontend/Assets.php:769
+#: src/Frontend/Assets.php:771
 #, php-format
 msgid "Open %s"
 msgstr "Apri %s"
 
 #. translators: %s: payment method name, e.g. "Venmo"
-#: src/Frontend/Assets.php:771
+#: src/Frontend/Assets.php:773
 #, php-format
 msgid "Scan with your phone camera to pay with %s"
 msgstr "Inquadra con la fotocamera del telefono per pagare con %s"
 
-#: src/Frontend/Assets.php:772
+#: src/Frontend/Assets.php:774
 msgid "Or open the payment page on this device"
 msgstr "Oppure apri la pagina di pagamento su questo dispositivo"
 
-#: src/Frontend/Assets.php:773
+#: src/Frontend/Assets.php:775
 msgid ""
 "Scan in your banking app. It fills in who to pay — enter the amount yourself."
 msgstr ""
 "Inquadra con l'app della tua banca. Compila automaticamente il destinatario: "
 "l'importo inseriscilo tu."
 
-#: src/Frontend/Assets.php:774 templates/booking-confirmed.php:223
+#: src/Frontend/Assets.php:776 templates/booking-confirmed.php:223
 msgid "Open your banking app, choose Zelle, and send the amount above."
 msgstr ""
 "Apri l'app della tua banca, scegli Zelle e invia l'importo indicato sopra."
 
-#: src/Frontend/Assets.php:776
+#: src/Frontend/Assets.php:778
 msgid "Copied"
 msgstr "Copiato"
 
 #. translators: %s: amount owed, e.g. "$40.00"
-#: src/Frontend/Assets.php:779
+#: src/Frontend/Assets.php:781
 #, php-format
 msgid "You're booked — %s due when you arrive."
 msgstr "Prenotazione fatta — %s da pagare all'arrivo."
 
-#: src/Frontend/Assets.php:781 src/Render/BookingFormRenderer.php:2474
+#: src/Frontend/Assets.php:783 src/Render/BookingFormRenderer.php:2474
 msgid "Credits"
 msgstr "Crediti"
 
-#: src/Frontend/Assets.php:782 src/Render/BookingFormRenderer.php:2475
+#: src/Frontend/Assets.php:784 src/Render/BookingFormRenderer.php:2475
 msgid "use on"
 msgstr "usa per"
 
-#: src/Frontend/Assets.php:783 src/Render/BookingFormRenderer.php:2476
+#: src/Frontend/Assets.php:785 src/Render/BookingFormRenderer.php:2476
 msgid "Account Balance"
 msgstr "Saldo account"
 
-#: src/Frontend/Assets.php:785
+#: src/Frontend/Assets.php:787
 msgid "Use my studio credit"
 msgstr "Usa il mio credito dello studio"
 
-#: src/Frontend/Assets.php:786
+#: src/Frontend/Assets.php:788
 msgid "available"
 msgstr "disponibile"
 
 #. translators: %s: credit amount applied to the first payment
-#: src/Frontend/Assets.php:788
+#: src/Frontend/Assets.php:790
 #, php-format
 msgid ""
 "Your credit covers %s of your first payment. Renewals are charged to your "
@@ -23341,285 +23375,285 @@ msgstr ""
 "sulla tua carta."
 
 #. translators: %s: the total
-#: src/Frontend/Assets.php:790
+#: src/Frontend/Assets.php:792
 #, php-format
 msgid "Your credit covers the whole %s — no card needed."
 msgstr ""
 "Il tuo credito copre l'intero importo di %s — nessuna carta necessaria."
 
-#: src/Frontend/Assets.php:792
+#: src/Frontend/Assets.php:794
 msgid "The number of seats changed — apply your code again."
 msgstr "Il numero di posti è cambiato: applica di nuovo il codice."
 
 #. translators: 1: credit applied, 2: amount charged to the card
-#: src/Frontend/Assets.php:794
+#: src/Frontend/Assets.php:796
 #, php-format
 msgid "Credit −%1$s · Card %2$s"
 msgstr "Credito −%1$s · Carta %2$s"
 
 #. translators: 1: credit applied, 2: amount still owed
-#: src/Frontend/Assets.php:797
+#: src/Frontend/Assets.php:799
 #, php-format
 msgid "Credit −%1$s · %2$s due after booking"
 msgstr "Credito −%1$s · %2$s da pagare dopo la prenotazione"
 
 #. translators: %s: amount owed
-#: src/Frontend/Assets.php:799
+#: src/Frontend/Assets.php:801
 #, php-format
 msgid "%s due after booking"
 msgstr "%s da pagare dopo la prenotazione"
 
-#: src/Frontend/Assets.php:801
+#: src/Frontend/Assets.php:803
 msgid "That promo code can no longer be used."
 msgstr "Questo codice promozionale non è più utilizzabile."
 
-#: src/Frontend/Assets.php:802
+#: src/Frontend/Assets.php:804
 msgid "Nothing was charged. Remove the code to continue."
 msgstr "Non è stato addebitato nulla. Rimuovi il codice per continuare."
 
-#: src/Frontend/Assets.php:804
+#: src/Frontend/Assets.php:806
 msgid "The amount changed — apply your code again."
 msgstr "L'importo è cambiato: applica di nuovo il codice."
 
 #. translators: 1: promo code, 2: discount label e.g. "50% off", 3: new total
-#: src/Frontend/Assets.php:806
+#: src/Frontend/Assets.php:808
 #, php-format
 msgid "%1$s applied — %2$s. New total: %3$s"
 msgstr "%1$s applicato — %2$s. Nuovo totale: %3$s"
 
-#: src/Frontend/Assets.php:807
+#: src/Frontend/Assets.php:809
 msgid "Your code covers the whole course — no payment needed."
 msgstr "Il tuo codice copre l'intero corso: nessun pagamento necessario."
 
 #. translators: %s: price (already formatted)
-#: src/Frontend/Assets.php:810
+#: src/Frontend/Assets.php:812
 #, php-format
 msgid "Enroll — %s"
 msgstr "Iscriviti — %s"
 
-#: src/Frontend/Assets.php:811
+#: src/Frontend/Assets.php:813
 msgid "Enroll for Free"
 msgstr "Iscriviti gratis"
 
-#: src/Frontend/Assets.php:812 src/Render/BookingFormRenderer.php:2477
+#: src/Frontend/Assets.php:814 src/Render/BookingFormRenderer.php:2477
 msgid "buy for"
 msgstr "acquista per"
 
-#: src/Frontend/Assets.php:813 src/Render/BookingFormRenderer.php:2478
+#: src/Frontend/Assets.php:815 src/Render/BookingFormRenderer.php:2478
 msgid "buy for yourself"
 msgstr "acquista per te"
 
-#: src/Frontend/Assets.php:815 src/Frontend/HouseholdSelector.php:125
+#: src/Frontend/Assets.php:817 src/Frontend/HouseholdSelector.php:125
 #: src/Frontend/HouseholdSelector.php:183
 msgid "Myself"
 msgstr "Me stesso"
 
-#: src/Frontend/Assets.php:816
+#: src/Frontend/Assets.php:818
 msgid "member"
 msgstr "membro"
 
-#: src/Frontend/Assets.php:817
+#: src/Frontend/Assets.php:819
 msgid "Bookings complete:"
 msgstr "Prenotazioni completate:"
 
-#: src/Frontend/Assets.php:818
+#: src/Frontend/Assets.php:820
 msgid "booked"
 msgstr "prenotato"
 
-#: src/Frontend/Assets.php:819
+#: src/Frontend/Assets.php:821
 msgid "waitlisted"
 msgstr "in lista d'attesa"
 
-#: src/Frontend/Assets.php:820
+#: src/Frontend/Assets.php:822
 msgid "needs a waiver — book them on their own to sign it."
 msgstr "serve una liberatoria: prenotalo separatamente per farla firmare."
 
-#: src/Frontend/Assets.php:826
+#: src/Frontend/Assets.php:828
 msgid "Loading…"
 msgstr "Caricamento…"
 
-#: src/Frontend/Assets.php:828
+#: src/Frontend/Assets.php:830
 msgid "Applying…"
 msgstr "Applicazione in corso…"
 
-#: src/Frontend/Assets.php:829 src/Frontend/Assets.php:836
+#: src/Frontend/Assets.php:831 src/Frontend/Assets.php:838
 msgid "Checking…"
 msgstr "Verifica in corso…"
 
-#: src/Frontend/Assets.php:830
+#: src/Frontend/Assets.php:832
 msgctxt "after a promo code label, e.g. \"SUMMER20 applied!\""
 msgid "applied!"
 msgstr "applicato!"
 
-#: src/Frontend/Assets.php:831
+#: src/Frontend/Assets.php:833
 msgctxt "promo discount per person, e.g. \"−$5.00 each\""
 msgid "each"
 msgstr "a persona"
 
-#: src/Frontend/Assets.php:832
+#: src/Frontend/Assets.php:834
 msgctxt "promo discount in all, e.g. \"−$15.00 total\""
 msgid "total"
 msgstr "in totale"
 
-#: src/Frontend/Assets.php:833 src/REST/Controllers/PromoController.php:298
+#: src/Frontend/Assets.php:835 src/REST/Controllers/PromoController.php:298
 #: src/Services/PromoCodeService.php:90 src/Services/PromoCodeService.php:833
 msgid "Invalid promo code."
 msgstr "Codice promozionale non valido."
 
-#: src/Frontend/Assets.php:834
+#: src/Frontend/Assets.php:836
 msgid "Could not apply code. Please try again."
 msgstr "Impossibile applicare il codice. Riprova."
 
-#: src/Frontend/Assets.php:835
+#: src/Frontend/Assets.php:837
 msgid "Enter a promo code."
 msgstr "Inserisci un codice promozionale."
 
-#: src/Frontend/Assets.php:837
+#: src/Frontend/Assets.php:839
 msgid "New client — account will be created automatically"
 msgstr "Nuovo cliente: l'account verrà creato automaticamente"
 
 #. translators: %s: the client's name or email
-#: src/Frontend/Assets.php:839
+#: src/Frontend/Assets.php:841
 #, php-format
 msgid "Existing client: %s"
 msgstr "Cliente esistente: %s"
 
 #. translators: %s: seat number (2, 3, …)
-#: src/Frontend/Assets.php:841
+#: src/Frontend/Assets.php:843
 #, php-format
 msgid "Seat %s — guest name (required)"
 msgstr "Posto %s: nome dell'ospite (obbligatorio)"
 
-#: src/Frontend/Assets.php:843
+#: src/Frontend/Assets.php:845
 msgid "That person"
 msgstr "Questa persona"
 
-#: src/Frontend/Assets.php:844 src/Frontend/Assets.php:845
+#: src/Frontend/Assets.php:846 src/Frontend/Assets.php:847
 msgid "Enter a name, or an email to link an adult."
 msgstr "Inserisci un nome, oppure un'email per collegare un adulto."
 
-#: src/Frontend/Assets.php:850
+#: src/Frontend/Assets.php:852
 msgid "Unexpected response from the server."
 msgstr "Risposta inattesa dal server."
 
-#: src/Frontend/Assets.php:852
+#: src/Frontend/Assets.php:854
 msgid "Please answer the questions above before booking."
 msgstr "Rispondi alle domande qui sopra prima di prenotare."
 
-#: src/Frontend/Assets.php:853
+#: src/Frontend/Assets.php:855
 msgid "Please answer the questions above before purchasing."
 msgstr "Rispondi alle domande qui sopra prima di acquistare."
 
-#: src/Frontend/Assets.php:854
+#: src/Frontend/Assets.php:856
 msgid "Please accept the Terms & Conditions to continue."
 msgstr "Accetta i Termini e condizioni per continuare."
 
-#: src/Frontend/Assets.php:858
+#: src/Frontend/Assets.php:860
 msgid "Please choose who this booking is for."
 msgstr "Scegli per chi è questa prenotazione."
 
-#: src/Frontend/Assets.php:860
+#: src/Frontend/Assets.php:862
 msgid "Add a family member below"
 msgstr "Aggiungi un familiare qui sotto"
 
-#: src/Frontend/Assets.php:861
+#: src/Frontend/Assets.php:863
 msgid "Enter their name and date of birth."
 msgstr "Inserisci nome e data di nascita."
 
-#: src/Frontend/Assets.php:862
+#: src/Frontend/Assets.php:864
 msgid "Could not add that family member."
 msgstr "Impossibile aggiungere questo familiare."
 
-#: src/Frontend/Assets.php:863
+#: src/Frontend/Assets.php:865
 msgid "Please add or choose the family member this membership is for."
 msgstr "Aggiungi o scegli il familiare a cui è destinato questo abbonamento."
 
-#: src/Frontend/Assets.php:864 src/Frontend/HouseholdSelector.php:249
+#: src/Frontend/Assets.php:866 src/Frontend/HouseholdSelector.php:249
 msgid "Get a membership"
 msgstr "Prendi un abbonamento"
 
-#: src/Frontend/Assets.php:865
+#: src/Frontend/Assets.php:867
 msgid "Please agree to the terms before completing your purchase."
 msgstr "Accetta i termini prima di completare l'acquisto."
 
-#: src/Frontend/Assets.php:867
+#: src/Frontend/Assets.php:869
 msgid "Please enter a phone number to continue."
 msgstr "Inserisci un numero di telefono per continuare."
 
-#: src/Frontend/Assets.php:868
+#: src/Frontend/Assets.php:870
 #: src/REST/Controllers/AppointmentsController.php:465
 #: src/REST/Controllers/AppointmentsController.php:579
 #: src/REST/Controllers/BookingsController.php:451
 msgid "Please enter a phone number to book."
 msgstr "Inserisci un numero di telefono per prenotare."
 
-#: src/Frontend/Assets.php:869
+#: src/Frontend/Assets.php:871
 msgid "Please enter your email address."
 msgstr "Inserisci il tuo indirizzo email."
 
-#: src/Frontend/Assets.php:871
+#: src/Frontend/Assets.php:873
 msgid "Please enter your name and email to book."
 msgstr "Inserisci nome ed email per prenotare."
 
-#: src/Frontend/Assets.php:872
+#: src/Frontend/Assets.php:874
 msgid "Please enter the recipient's email."
 msgstr "Inserisci l'email del destinatario."
 
-#: src/Frontend/Assets.php:875
+#: src/Frontend/Assets.php:877
 msgid "Card error. Please try again."
 msgstr "Errore della carta. Riprova."
 
-#: src/Frontend/Assets.php:876
+#: src/Frontend/Assets.php:878
 msgid "Please complete your card details before booking."
 msgstr "Completa i dati della carta prima di prenotare."
 
-#: src/Frontend/Assets.php:877
+#: src/Frontend/Assets.php:879
 msgid "Your card details are incomplete."
 msgstr "I dati della carta sono incompleti."
 
-#: src/Frontend/Assets.php:878
+#: src/Frontend/Assets.php:880
 msgid "The card field is not ready yet. Please try again."
 msgstr "Il campo della carta non è ancora pronto. Riprova."
 
-#: src/Frontend/Assets.php:879
+#: src/Frontend/Assets.php:881
 msgid "Card field is not ready. Please refresh and try again."
 msgstr "Il campo della carta non è pronto. Aggiorna la pagina e riprova."
 
-#: src/Frontend/Assets.php:880
+#: src/Frontend/Assets.php:882
 msgid "Card payment failed."
 msgstr "Pagamento con carta non riuscito."
 
-#: src/Frontend/Assets.php:881
+#: src/Frontend/Assets.php:883
 msgid "Payment confirmation was interrupted. Please try again."
 msgstr "La conferma del pagamento è stata interrotta. Riprova."
 
-#: src/Frontend/Assets.php:882
+#: src/Frontend/Assets.php:884
 msgid "Complete Purchase"
 msgstr "Completa l'acquisto"
 
-#: src/Frontend/Assets.php:883
+#: src/Frontend/Assets.php:885
 msgid "Purchase successful! Your credits are ready."
 msgstr "Acquisto completato! I tuoi crediti sono pronti."
 
 #. translators: %s: the recipient's name or email
-#: src/Frontend/Assets.php:885
+#: src/Frontend/Assets.php:887
 #, php-format
 msgid "Package purchased for %s! They will receive a welcome email shortly."
 msgstr "Pacchetto acquistato per %s! Riceverà a breve un'email di benvenuto."
 
-#: src/Frontend/Assets.php:886
+#: src/Frontend/Assets.php:888
 msgid "the recipient"
 msgstr "il destinatario"
 
-#: src/Frontend/Assets.php:887
+#: src/Frontend/Assets.php:889
 msgid "Taking you to your account…"
 msgstr "Ti stiamo portando al tuo account…"
 
-#: src/Frontend/Assets.php:888
+#: src/Frontend/Assets.php:890
 msgid "Could not submit your request. Please try again."
 msgstr "Impossibile inviare la tua richiesta. Riprova."
 
-#: src/Frontend/Assets.php:889
+#: src/Frontend/Assets.php:891
 msgid ""
 "Your pack is ready, but we couldn't book this class. Use your pack to book "
 "another class anytime."
@@ -23627,17 +23661,17 @@ msgstr ""
 "Il tuo pacchetto è pronto, ma non siamo riusciti a prenotare questa lezione. "
 "Usa il pacchetto per prenotare un'altra lezione quando vuoi."
 
-#: src/Frontend/Assets.php:890 src/Render/BookingFormRenderer.php:2470
+#: src/Frontend/Assets.php:892 src/Render/BookingFormRenderer.php:2470
 msgid "Available Packages"
 msgstr "Pacchetti disponibili"
 
-#: src/Frontend/Assets.php:892
+#: src/Frontend/Assets.php:894
 msgctxt "sessions remaining on a pack, e.g. \"4 left\""
 msgid "left"
 msgstr "rimanenti"
 
 #. translators: {days} is replaced with the number of days the member has to pay
-#: src/Frontend/Assets.php:894
+#: src/Frontend/Assets.php:896
 msgid ""
 "We'll email you an invoice each time. No card is stored, and nothing is "
 "charged automatically. You'll have {days} days to pay it."
@@ -23645,7 +23679,7 @@ msgstr ""
 "Ti invieremo ogni volta una fattura via email. Nessuna carta viene salvata e "
 "non viene addebitato nulla automaticamente. Avrai {days} giorni per pagarla."
 
-#: src/Frontend/Assets.php:895
+#: src/Frontend/Assets.php:897
 msgid ""
 "We'll email you an invoice each time. No card is stored, and nothing is "
 "charged automatically."
@@ -23653,20 +23687,20 @@ msgstr ""
 "Ti invieremo ogni volta una fattura via email. Nessuna carta viene salvata e "
 "non viene addebitato nulla automaticamente."
 
-#: src/Frontend/Assets.php:896
+#: src/Frontend/Assets.php:898
 msgid "Good news — you already have credit for this class!"
 msgstr "Buone notizie: hai già un credito per questa lezione!"
 
-#: src/Frontend/Assets.php:897
+#: src/Frontend/Assets.php:899
 msgctxt "button: use a credit you own"
 msgid "Use"
 msgstr "Usa"
 
-#: src/Frontend/Assets.php:898
+#: src/Frontend/Assets.php:900
 msgid "Log In & Use My Credit"
 msgstr "Accedi e usa il mio credito"
 
-#: src/Frontend/Assets.php:899
+#: src/Frontend/Assets.php:901
 msgid ""
 "Log in to book with it — you’ll come straight back to this booking. Or pay "
 "by card if you prefer."
@@ -23674,19 +23708,19 @@ msgstr ""
 "Accedi per prenotare con il credito: tornerai direttamente a questa "
 "prenotazione. Oppure, se preferisci, paga con carta."
 
-#: src/Frontend/Assets.php:900
+#: src/Frontend/Assets.php:902
 msgid "Pay by Card Instead"
 msgstr "Paga invece con carta"
 
-#: src/Frontend/Assets.php:910
+#: src/Frontend/Assets.php:912
 msgid "this course"
 msgstr "questo corso"
 
-#: src/Frontend/Assets.php:911
+#: src/Frontend/Assets.php:913
 msgid "Enrollment failed. Please try again."
 msgstr "Iscrizione non riuscita. Riprova."
 
-#: src/Frontend/Assets.php:912
+#: src/Frontend/Assets.php:914
 msgid ""
 "Payment confirmed — your enrollment is processing. You'll receive a "
 "confirmation email shortly."
@@ -23694,130 +23728,130 @@ msgstr ""
 "Pagamento confermato: la tua iscrizione è in elaborazione. Riceverai a breve "
 "un'email di conferma."
 
-#: src/Frontend/Assets.php:913
+#: src/Frontend/Assets.php:915
 msgid "You're enrolled!"
 msgstr "Sei iscritto/a!"
 
 #. translators: %s: number of sessions booked
-#: src/Frontend/Assets.php:915
+#: src/Frontend/Assets.php:917
 #, php-format
 msgid "Sessions booked: %s."
 msgstr "Sessioni prenotate: %s."
 
-#: src/Frontend/Assets.php:917 src/Render/ClientDashboardRenderer.php:953
+#: src/Frontend/Assets.php:919 src/Render/ClientDashboardRenderer.php:953
 #: src/Render/ClientDashboardRenderer.php:1498
 msgid "Cancel enrollment"
 msgstr "Annulla iscrizione"
 
-#: src/Frontend/Assets.php:919
+#: src/Frontend/Assets.php:921
 msgid "Enrollment cancelled."
 msgstr "Iscrizione annullata."
 
 #. translators: %s: refund amount, already formatted (e.g. "22,00 €")
-#: src/Frontend/Assets.php:921
+#: src/Frontend/Assets.php:923
 #, php-format
 msgid "A refund of %s is being processed."
 msgstr "È in corso l'elaborazione di un rimborso di %s."
 
-#: src/Frontend/Assets.php:923
+#: src/Frontend/Assets.php:925
 msgid "Could not load this service. Please try again."
 msgstr "Impossibile caricare questo servizio. Riprova."
 
-#: src/Frontend/Assets.php:924
+#: src/Frontend/Assets.php:926
 msgid "Times shown in studio time"
 msgstr "Orari mostrati nel fuso orario dello studio"
 
-#: src/Frontend/Assets.php:925
+#: src/Frontend/Assets.php:927
 msgid "Times shown in your timezone"
 msgstr "Orari mostrati nel tuo fuso orario"
 
-#: src/Frontend/Assets.php:926
+#: src/Frontend/Assets.php:928
 msgid "Show my time"
 msgstr "Mostra il mio orario"
 
-#: src/Frontend/Assets.php:927
+#: src/Frontend/Assets.php:929
 msgid "Show studio time"
 msgstr "Mostra l'orario dello studio"
 
-#: src/Frontend/Assets.php:928 src/Render/AppointmentBookingRenderer.php:749
+#: src/Frontend/Assets.php:930 src/Render/AppointmentBookingRenderer.php:749
 msgid "Loading slots…"
 msgstr "Caricamento orari…"
 
-#: src/Frontend/Assets.php:929
+#: src/Frontend/Assets.php:931
 msgid "Could not load slots."
 msgstr "Impossibile caricare le fasce orarie."
 
-#: src/Frontend/Assets.php:930
+#: src/Frontend/Assets.php:932
 msgid "Network error loading slots. Please try again."
 msgstr "Errore di rete durante il caricamento delle fasce orarie. Riprova."
 
-#: src/Frontend/Assets.php:931
+#: src/Frontend/Assets.php:933
 msgid "No availability on this date."
 msgstr "Nessuna disponibilità in questa data."
 
-#: src/Frontend/Assets.php:932
+#: src/Frontend/Assets.php:934
 msgid "Pick a slot first."
 msgstr "Prima scegli una fascia oraria."
 
-#: src/Frontend/Assets.php:933
+#: src/Frontend/Assets.php:935
 msgid "Please choose a session bundle."
 msgstr "Scegli un pacchetto di sessioni."
 
-#: src/Frontend/Assets.php:934
+#: src/Frontend/Assets.php:936
 msgid "Choose another time"
 msgstr "Scegli un altro orario"
 
 #. translators: %s: booking reference, e.g. "#123"
-#: src/Frontend/Assets.php:936
+#: src/Frontend/Assets.php:938
 #, php-format
 msgid "Reference: %s"
 msgstr "Riferimento: %s"
 
-#: src/Frontend/Assets.php:937
+#: src/Frontend/Assets.php:939
 msgid "Your bundle: unlimited sessions remaining"
 msgstr "Il tuo pacchetto: sessioni illimitate rimaste"
 
 #. translators: 1: number of sessions, 2: the word "session" or "sessions"
-#: src/Frontend/Assets.php:939
+#: src/Frontend/Assets.php:941
 #, php-format
 msgid "Your bundle: %1$s %2$s remaining"
 msgstr "Il tuo pacchetto: %1$s %2$s rimanenti"
 
 #. translators: 1: number of sessions, 2: formatted price
-#: src/Frontend/Assets.php:941
+#: src/Frontend/Assets.php:943
 #, php-format
 msgid "%1$s sessions for %2$s"
 msgstr "%1$s sessioni a %2$s"
 
 #. translators: 1: number of sessions, 2: the word "session" or "sessions"
-#: src/Frontend/Assets.php:943
+#: src/Frontend/Assets.php:945
 #, php-format
 msgid "1 used for this appointment, %1$s %2$s saved for later"
 msgstr "1 usata per questo appuntamento, %1$s %2$s rimanenti per dopo"
 
 #. translators: 1: smallest amount, 2: largest amount (both formatted)
-#: src/Frontend/Assets.php:948
+#: src/Frontend/Assets.php:950
 #, php-format
 msgid "Please choose an amount between %1$s and %2$s."
 msgstr "Scegli un importo compreso tra %1$s e %2$s."
 
-#: src/Frontend/Assets.php:949
+#: src/Frontend/Assets.php:951
 msgid "Gift card purchased!"
 msgstr "Carta regalo acquistata!"
 
 #. translators: %s: recipient email address
-#: src/Frontend/Assets.php:951
+#: src/Frontend/Assets.php:953
 #, php-format
 msgid "We've emailed the code to %s."
 msgstr "Abbiamo inviato il codice via email a %s."
 
 #. translators: %s: the gift card code
-#: src/Frontend/Assets.php:953
+#: src/Frontend/Assets.php:955
 #, php-format
 msgid "We've emailed you the code: %s"
 msgstr "Ti abbiamo inviato il codice via email: %s"
 
-#: src/Frontend/Assets.php:954
+#: src/Frontend/Assets.php:956
 msgid "We've emailed you the code."
 msgstr "Ti abbiamo inviato il codice via email."
 
@@ -27483,7 +27517,19 @@ msgstr "Descrizione pubblica della sala."
 msgid "WP attachment ID for the room photo."
 msgstr "ID dell'allegato WP per la foto della sala."
 
-#: src/PostTypes/RoomPostType.php:132
+#: src/PostTypes/RoomPostType.php:131
+msgid "\"1\" when the room can be requested for rent on the website."
+msgstr ""
+
+#: src/PostTypes/RoomPostType.php:137
+msgid "Hourly rental rate (the estimate shown to renters)."
+msgstr ""
+
+#: src/PostTypes/RoomPostType.php:143
+msgid "Minimum hours billed for a rental (0 = none)."
+msgstr ""
+
+#: src/PostTypes/RoomPostType.php:151
 msgid "Newline-separated equipment / amenities list."
 msgstr "Elenco di attrezzature / servizi, uno per riga."
 
@@ -34282,7 +34328,7 @@ msgid "Access is paused until the payment is cured."
 msgstr "L'accesso è sospeso finché il pagamento non viene regolarizzato."
 
 #: src/Services/MembershipGraceInAppNotifier.php:106
-#: src/Services/NotificationService.php:1551
+#: src/Services/NotificationService.php:1555
 msgid "All sorted — your membership payment went through"
 msgstr "Tutto a posto — il pagamento del tuo abbonamento è andato a buon fine"
 
@@ -34349,7 +34395,7 @@ msgid "%1$d × %2$s (%3$s each)"
 msgstr "%1$d × %2$s (%3$s ciascuno)"
 
 #. translators: %s: membership name
-#: src/Services/NotificationService.php:1390
+#: src/Services/NotificationService.php:1394
 #, php-format
 msgid "Your %s purchase didn't complete — you were not charged"
 msgstr ""
@@ -34357,7 +34403,7 @@ msgstr ""
 "nulla"
 
 #. translators: 1: buyer name, 2: membership name
-#: src/Services/NotificationService.php:1396
+#: src/Services/NotificationService.php:1400
 #, php-format
 msgid ""
 "Hi %1$s,\n"
@@ -34388,7 +34434,7 @@ msgstr ""
 "Grazie."
 
 #. translators: %s: date the grace window ends
-#: src/Services/NotificationService.php:1458
+#: src/Services/NotificationService.php:1462
 #, php-format
 msgid ""
 "No rush and no interruption yet: your booking access continues as normal "
@@ -34399,12 +34445,12 @@ msgstr ""
 "prenotazioni continua normalmente fino al %s mentre la situazione si "
 "risolve. I problemi con la carta dipendono quasi sempre dalla banca."
 
-#: src/Services/NotificationService.php:1464
+#: src/Services/NotificationService.php:1468
 msgid "Action required: payment plan installment failed"
 msgstr "Azione richiesta: rata del piano di pagamento non riuscita"
 
 #. translators: %s: user name
-#: src/Services/NotificationService.php:1468
+#: src/Services/NotificationService.php:1472
 #, php-format
 msgid ""
 "Hi %s,\n"
@@ -34427,12 +34473,12 @@ msgstr ""
 "\n"
 "Grazie."
 
-#: src/Services/NotificationService.php:1472
+#: src/Services/NotificationService.php:1476
 msgid "Action required: membership payment failed"
 msgstr "Azione richiesta: pagamento dell'abbonamento non riuscito"
 
 #. translators: %s: user name
-#: src/Services/NotificationService.php:1476
+#: src/Services/NotificationService.php:1480
 #, php-format
 msgid ""
 "Hi %s,\n"
@@ -34454,14 +34500,14 @@ msgstr ""
 "Grazie."
 
 #. translators: 1: member name, 2: membership/package name
-#: src/Services/NotificationService.php:1509
+#: src/Services/NotificationService.php:1513
 #, php-format
 msgid "A membership payment failed for %1$s (%2$s)."
 msgstr ""
 "Un pagamento dell'abbonamento non è andato a buon fine per %1$s (%2$s)."
 
 #. translators: %s: date the grace window ends
-#: src/Services/NotificationService.php:1516
+#: src/Services/NotificationService.php:1520
 #, php-format
 msgid ""
 "Their booking access continues until %s under the package's grace period; "
@@ -34470,7 +34516,7 @@ msgstr ""
 "Il suo accesso alle prenotazioni continua fino al %s grazie al periodo di "
 "tolleranza del pacchetto; Stripe ritenterà l'addebito automaticamente."
 
-#: src/Services/NotificationService.php:1520
+#: src/Services/NotificationService.php:1524
 msgid ""
 "Their booking access is paused until the payment is cured; Stripe will retry "
 "the charge automatically."
@@ -34478,12 +34524,12 @@ msgstr ""
 "Il suo accesso alle prenotazioni è sospeso finché il pagamento non viene "
 "regolarizzato; Stripe ritenterà l'addebito automaticamente."
 
-#: src/Services/NotificationService.php:1523
+#: src/Services/NotificationService.php:1527
 msgid "Membership payment failed"
 msgstr "Pagamento dell'abbonamento non riuscito"
 
 #. translators: 1: user name, 2: membership/package name
-#: src/Services/NotificationService.php:1554
+#: src/Services/NotificationService.php:1558
 #, php-format
 msgid ""
 "Hi %1$s,\n"
@@ -34502,12 +34548,12 @@ msgstr ""
 "Grazie per averlo sistemato, e scrivici in qualsiasi momento se qualcosa non "
 "ti torna."
 
-#: src/Services/NotificationService.php:1578
+#: src/Services/NotificationService.php:1582
 msgid "Membership payment cured"
 msgstr "Pagamento dell'abbonamento regolarizzato"
 
 #. translators: 1: member name, 2: membership/package name
-#: src/Services/NotificationService.php:1581
+#: src/Services/NotificationService.php:1585
 #, php-format
 msgid ""
 "The failed payment for %1$s (%2$s) has been cured — access is fully restored "
@@ -34516,12 +34562,12 @@ msgstr ""
 "Il pagamento non riuscito di %1$s (%2$s) è stato regolarizzato — l'accesso è "
 "completamente ripristinato e non serve altro."
 
-#: src/Services/NotificationService.php:1627
+#: src/Services/NotificationService.php:1631
 msgid "Your rate change is saved"
 msgstr "La modifica della tua tariffa è salvata"
 
 #. translators: 1: user name, 2: membership/package name, 3: formatted new rate, 4: date the change takes effect
-#: src/Services/NotificationService.php:1630
+#: src/Services/NotificationService.php:1634
 #, php-format
 msgid ""
 "Hi %1$s,\n"
@@ -34539,16 +34585,16 @@ msgstr ""
 "\n"
 "Non ti chiederemo mai di giustificare la cifra scelta. Grazie di essere qui."
 
-#: src/Services/NotificationService.php:1634
+#: src/Services/NotificationService.php:1638
 msgid "your next renewal"
 msgstr "il tuo prossimo rinnovo"
 
-#: src/Services/NotificationService.php:1656
+#: src/Services/NotificationService.php:1660
 msgid "Sliding-scale rate changed"
 msgstr "Tariffa flessibile modificata"
 
 #. translators: 1: member name, 2: membership/package name, 3: formatted new rate, 4: date the change takes effect
-#: src/Services/NotificationService.php:1659
+#: src/Services/NotificationService.php:1663
 #, php-format
 msgid ""
 "%1$s changed their %2$s rate to %3$s, effective %4$s. In-band changes need "
@@ -34558,18 +34604,18 @@ msgstr ""
 "Le modifiche entro la fascia non richiedono approvazione — è solo un avviso, "
 "non una richiesta."
 
-#: src/Services/NotificationService.php:1663
+#: src/Services/NotificationService.php:1667
 msgid "next renewal"
 msgstr "prossimo rinnovo"
 
 #. translators: 1: installment number, 2: total installments, 3: package title
-#: src/Services/NotificationService.php:1747
+#: src/Services/NotificationService.php:1751
 #, php-format
 msgid "Payment %1$d of %2$d received — %3$s"
 msgstr "Pagamento %1$d di %2$d ricevuto — %3$s"
 
 #. translators: 1: user name, 2: amount with currency (e.g. "$40.00"), 3: installment number, 4: total installments, 5: package title
-#: src/Services/NotificationService.php:1755
+#: src/Services/NotificationService.php:1759
 #, php-format
 msgid ""
 "Hi %1$s,\n"
@@ -34582,7 +34628,7 @@ msgstr ""
 "Abbiamo ricevuto il tuo pagamento di %2$s — è il pagamento %3$d di %4$d del "
 "tuo piano di pagamento per %5$s."
 
-#: src/Services/NotificationService.php:1763
+#: src/Services/NotificationService.php:1767
 msgid ""
 "That was your final installment — your plan is paid in full. Nothing more to "
 "do!"
@@ -34590,24 +34636,24 @@ msgstr ""
 "Era la tua ultima rata — il tuo piano è stato pagato per intero. Non devi "
 "fare altro!"
 
-#: src/Services/NotificationService.php:1764
+#: src/Services/NotificationService.php:1768
 msgid "Your next installment will be collected automatically next month."
 msgstr "La prossima rata verrà riscossa automaticamente il mese prossimo."
 
 #. translators: %s: studio name
-#: src/Services/NotificationService.php:1814
+#: src/Services/NotificationService.php:1818
 #, php-format
 msgid "A class has been booked for you at %s"
 msgstr "È stata prenotata una lezione per te presso %s"
 
 #. translators: %s: studio name
-#: src/Services/NotificationService.php:1820
+#: src/Services/NotificationService.php:1824
 #, php-format
 msgid "You have been gifted a membership at %s"
 msgstr "Ti è stato regalato un abbonamento presso %s"
 
 #. translators: %s: studio name
-#: src/Services/NotificationService.php:1826
+#: src/Services/NotificationService.php:1830
 #, php-format
 msgid "You have been gifted a package at %s"
 msgstr "Ti è stato regalato un pacchetto presso %s"
@@ -35826,12 +35872,12 @@ msgstr ""
 "Studio aperto."
 
 #. translators: %s: package title
-#: src/Upgrader.php:3664
+#: src/Upgrader.php:3688
 #, php-format
 msgid "Backfilled: %s"
 msgstr "Recuperato: %s"
 
-#: src/Upgrader.php:3682
+#: src/Upgrader.php:3706
 msgid "Backfilled cancellation"
 msgstr "Annullamento recuperato"
 

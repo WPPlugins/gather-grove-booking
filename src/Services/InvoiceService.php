@@ -769,6 +769,11 @@ final class InvoiceService {
 				AddSeatsInvoice::settle( $invoice, $linked_id );
 				break;
 
+			case 'rental':
+				// A space rental's one invoice (rule 232): paid = booked.
+				
+				break;
+
 			default:
 				Logger::warning( 'Unknown invoice linked type', [
 					'invoice_id'  => $invoice->id,

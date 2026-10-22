@@ -70,6 +70,8 @@ final class MessageCatalog {
 		'substitute_assigned',
 		'substitute_cleared',
 		'refund_request',
+		'rental_requested',
+		'rental_paid',
 	];
 
 	/** Transactional ids with their own on/off setting (MessageHandshake::transactional_enabled()). */
@@ -154,6 +156,14 @@ final class MessageCatalog {
 		'credit_adjusted'              => 'payments',
 		'invoice_voided'               => 'payments',
 		'monthly_instructor_report'    => 'payments',
+		// Space rentals (rule 232).
+		'rental_requested'             => 'bookings',
+		'rental_paid'                  => 'payments',
+		'rental_received'              => 'bookings',
+		'rental_confirmed'             => 'bookings',
+		'rental_declined'              => 'bookings',
+		'rental_released'              => 'bookings',
+		'rental_cancelled'             => 'bookings',
 		// Memberships & passes.
 		'membership_requested'         => 'memberships',
 		'membership_approved'          => 'memberships',

@@ -93,6 +93,7 @@ final class RestApi {
 		'/gift-cards/',        // config, purchase, redeem-landing.
 		'/promo/validate',     // promo code check before checkout.
 		'/invoices',           // public invoice view.
+		'/rentals/',           // space rental request form (rule 232).
 	];
 
 	/**
@@ -196,6 +197,8 @@ final class RestApi {
 		// Redemption is UNGATED + always registered — a downgraded studio's
 		// outstanding cards must still redeem (Own-Your-Data, Phase 2).
 		( new GiftCardRedeemController() )->register_routes();
+		// Space rentals (rule 232). The controller is not part of every build.
+		
 		( new WebhookController() )->register_routes();
 		( new InvoicesController() )->register_routes();
 		( new PromoController() )->register_routes();

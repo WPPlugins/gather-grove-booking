@@ -87,6 +87,11 @@ final class SettingsManager {
 		// household payer for NEW memberships unless the studio turns it off.
 		'payments.bill_household_children_to_payer' => '1',
 		'general.invoice_expiry_days'          => 30,
+		// Space rentals (rule 232): an approved rental holds the room this
+		// many hours for payment (never past its start), and a request must
+		// be at least this many hours ahead. Edited on Rental Requests.
+		'rentals.hold_hours'                   => 72,
+		'rentals.lead_hours'                   => 24,
 		// Waiver reminders (1.188.0): the daily sweep that emails a signing
 		// link to clients booked in the next N days without a valid waiver.
 		'general.waiver_auto_reminders'        => '1',

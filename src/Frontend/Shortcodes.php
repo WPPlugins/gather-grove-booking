@@ -51,6 +51,8 @@ final class Shortcodes {
 
 		// Memberships & packs: the shop shortcode file is not part of every build.
 		
+		// Space rentals (rule 232): the request-form shortcode file is not part of every build.
+		
 		// Gift cards for sale: the purchase shortcode file is not part of every build.
 		
 

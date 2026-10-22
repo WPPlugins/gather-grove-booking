@@ -977,6 +977,14 @@ final class Upgrader {
 			update_option( 'gather_grove_migration_disputes_v1', '1' );
 		}
 
+		// Space rentals (rule 232): gg_space_rentals on existing installs.
+		// dbDelta is idempotent; nothing to backfill — no room was rented
+		// through Booking before this release.
+		if ( ! get_option( 'gather_grove_migration_space_rentals_v1' ) ) {
+			Installer::install_tables();
+			update_option( 'gather_grove_migration_space_rentals_v1', '1' );
+		}
+
 		// Sessions the generator rolled forward for a demo class before
 		// 1.242.1 carry is_demo = 0 (rule 195). Re-flag that tail to match
 		// the class's own demo sessions. Never touches a live-flagged class
@@ -1018,6 +1026,15 @@ final class Upgrader {
 		if ( ! get_option( 'gather_grove_migration_client_member_deleted_v1' ) ) {
 			if ( self::add_client_member_deleted_column() ) {
 				update_option( 'gather_grove_migration_client_member_deleted_v1', '1' );
+			}
+		}
+
+		// Ongoing class memberships (1.266.0): the session a member chose to
+		// start at, so auto-enroll books nothing before it. NULL = from the
+		// day they joined, which is every membership sold before this.
+		if ( ! get_option( 'gather_grove_migration_client_package_starts_on_v1' ) ) {
+			if ( self::add_client_package_starts_on_column() ) {
+				update_option( 'gather_grove_migration_client_package_starts_on_v1', '1' );
 			}
 		}
 
@@ -2466,6 +2483,13 @@ final class Upgrader {
 		}
 
 		return true;
+	}
+
+	/** gg_client_packages.starts_on (1.266.0) — see OngoingMembership. */
+	private static function add_client_package_starts_on_column(): bool {
+		return self::apply_column_migration( DbTables::client_packages(), [
+			'starts_on' => 'DATETIME NULL AFTER `attend_days`',
+		], 'Ongoing membership start' );
 	}
 
 	public static function add_grace_window_column(): bool {

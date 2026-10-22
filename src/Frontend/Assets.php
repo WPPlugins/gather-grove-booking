@@ -304,6 +304,8 @@ final class Assets {
 		
 		
 
+		
+
 		// Services Showcase widget (Modal Arc PR-A2) — card grid that dispatches
 		// open-appointment-modal events to the appointment modal host. Depends
 		// on the modal host so window.GGModal exists for the isOpen() sync.

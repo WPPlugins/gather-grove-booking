@@ -4414,6 +4414,59 @@
 	}
 
 	/**
+	 * Fills the purchase modal's start picker (1.266.0) and keeps
+	 * `modal.dataset.startSessionId` and the charge note in step with it.
+	 * The server re-validates the session; this is the member's choice only.
+	 *
+	 * @param {HTMLElement} modal   The purchase modal state holder.
+	 * @param {Array<{id:number,label:string,note:string}>} choices
+	 */
+	function fillStartPicker( modal, choices ) {
+		var section = document.getElementById( 'gg-booking-start-section' );
+		var select  = document.getElementById( 'gg-booking-start-select' );
+		var note    = document.getElementById( 'gg-booking-start-note' );
+
+		modal.dataset.startSessionId = '';
+		if ( ! section || ! select ) {
+			return;
+		}
+
+		select.innerHTML = '';
+		if ( ! choices.length ) {
+			section.style.display = 'none';
+			select.onchange       = null;
+			return;
+		}
+
+		choices.forEach( function ( choice ) {
+			var opt         = document.createElement( 'option' );
+			opt.value       = String( choice.id );
+			opt.textContent = choice.label;
+			select.appendChild( opt );
+		} );
+
+		function sync() {
+			var chosen = null;
+			choices.forEach( function ( choice ) {
+				if ( String( choice.id ) === select.value ) {
+					chosen = choice;
+				}
+			} );
+			modal.dataset.startSessionId = select.value;
+			if ( note ) {
+				note.textContent   = chosen && chosen.note ? chosen.note : '';
+				note.style.display = chosen && chosen.note ? '' : 'none';
+			}
+		}
+
+		select.selectedIndex  = 0;
+		section.style.display = '';
+		// Assigned, not added: the modal is reopened for every package.
+		select.onchange = sync;
+		sync();
+	}
+
+	/**
 	 * The purchase modal's "+ Add a family member" (1.264.0): creates a
 	 * login-less dependent through POST household/members — the endpoint the
 	 * class form's control uses — and hands the new member to `onAdded`,
@@ -4586,6 +4639,18 @@
 				// "+ Add a family member" right here (1.264.0): the household
 				// payer can add the child without leaving the checkout.
 				var canAddMember = this.dataset.canAddMember === '1';
+
+				// "When would you like to start?" (1.266.0): the next sessions
+				// of the group, each with what is charged today if the member
+				// starts there (a prorated first period). Hidden when the
+				// package does not ask.
+				var startChoices = [];
+				try {
+					startChoices = JSON.parse( this.dataset.startSessions || '[]' ) || [];
+				} catch ( e ) {
+					startChoices = [];
+				}
+				fillStartPicker( modal, startChoices );
 
 				// Who the membership is for (1.83.0). On a household the approval
 				// sits on the child, so a parent may hold several on one package.
@@ -5004,6 +5069,13 @@
 				if ( subjectSectionGift && mGift && '1' === mGift.dataset.subjectPicker ) {
 					subjectSectionGift.style.display = this.checked ? 'none' : '';
 				}
+				// The start picker too (1.266.0): the gift endpoint never reads
+				// a start, so a gift membership is enrolled from today.
+				var startSectionGift = document.getElementById( 'gg-booking-start-section' );
+				var startSelectGift  = document.getElementById( 'gg-booking-start-select' );
+				if ( startSectionGift && startSelectGift && startSelectGift.options.length ) {
+					startSectionGift.style.display = this.checked ? 'none' : '';
+				}
 				// Gift purchases are exempt from the buyer phone requirement
 				// (server-side too) — relax the field's required flag when
 				// "buying for someone else" is ticked.
@@ -5290,6 +5362,10 @@
 							// solo buyer, where the server defaults to them.
 							if ( modal.dataset.memberClientId ) {
 								body.member_client_id = modal.dataset.memberClientId;
+							}
+							// The session they chose to start at (1.266.0).
+							if ( modal.dataset.startSessionId ) {
+								body.start_session_id = parseInt( modal.dataset.startSessionId, 10 );
 							}
 						}
 

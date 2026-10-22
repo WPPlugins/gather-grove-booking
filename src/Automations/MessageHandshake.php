@@ -305,6 +305,15 @@ final class MessageHandshake {
 			'membership_rejected'          => __( 'Membership request declined', 'gather-grove-booking' ),
 			'membership_cancelled'         => __( 'Membership cancelled', 'gather-grove-booking' ),
 			'sessions_adjusted'            => __( 'Sessions changed by the studio', 'gather-grove-booking' ),
+			// Space rentals (rule 232). Approval has no email of its own —
+			// the invoice is the approval.
+			'rental_requested'             => __( 'Space rental request (staff)', 'gather-grove-booking' ),
+			'rental_paid'                  => __( 'Space rental paid (staff)', 'gather-grove-booking' ),
+			'rental_received'              => __( 'Space rental request received', 'gather-grove-booking' ),
+			'rental_confirmed'             => __( 'Space rental booked', 'gather-grove-booking' ),
+			'rental_declined'              => __( 'Space rental request declined', 'gather-grove-booking' ),
+			'rental_released'              => __( 'Space rental hold ended unpaid', 'gather-grove-booking' ),
+			'rental_cancelled'             => __( 'Space rental cancelled', 'gather-grove-booking' ),
 			// Instructors + staff.
 			'instructor_booking'           => __( 'New booking (instructor)', 'gather-grove-booking' ),
 			'instructor_enrollment'        => __( 'New enrollment (instructor)', 'gather-grove-booking' ),

@@ -125,6 +125,25 @@ final class RoomPostType {
 			'sanitize_callback' => 'absint',
 		] ) );
 
+		// Space rentals (rule 232): offered for rent, hourly rate, minimum hours.
+		register_post_meta( $post_type, 'gg_room_rentable', array_merge( $common, [
+			'type'              => 'string',
+			'description'       => __( '"1" when the room can be requested for rent on the website.', 'gather-grove-booking' ),
+			'sanitize_callback' => static fn( $v ): string => '1' === (string) $v ? '1' : '',
+		] ) );
+
+		register_post_meta( $post_type, 'gg_room_hourly_rate', array_merge( $common, [
+			'type'              => 'string',
+			'description'       => __( 'Hourly rental rate (the estimate shown to renters).', 'gather-grove-booking' ),
+			'sanitize_callback' => static fn( $v ): string => number_format( max( 0.0, (float) $v ), 2, '.', '' ),
+		] ) );
+
+		register_post_meta( $post_type, 'gg_room_min_hours', array_merge( $common, [
+			'type'              => 'string',
+			'description'       => __( 'Minimum hours billed for a rental (0 = none).', 'gather-grove-booking' ),
+			'sanitize_callback' => static fn( $v ): string => (string) round( max( 0.0, min( 24.0, (float) $v ) ), 2 ),
+		] ) );
+
 		// Equipment list as free-form text. Newline-separated for easy display
 		// as a bulleted list on room pages without a structured editor.
 		register_post_meta( $post_type, 'gg_room_equipment', array_merge( $common, [

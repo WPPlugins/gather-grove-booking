@@ -82,7 +82,7 @@ final class InvoiceEmail extends EmailNotification {
 			$linked_name = sprintf( __( 'Booking #%d', 'gather-grove-booking' ), $linked_id );
 			} elseif ( 'enrollment' === $linked_type ) {
 				$linked_name = \GatherGrove\Booking\Models\Invoice::enrollment_link_label( $linked_id, false );
-			} elseif ( 'seats' === $linked_type ) {
+			} elseif ( 'seats' === $linked_type || 'rental' === $linked_type ) {
 				$linked_name = (string) $this->invoice->post_content;
 			} else {
 				$linked_post = get_post( $linked_id );

@@ -75,6 +75,13 @@ final class CronManager {
 	private const HOOK_ESCALATE_SUBS = 'gather_grove_escalate_sub_requests';
 
 	/**
+	 * Hourly release of space-rental holds left unpaid (rule 232). Handler:
+	 * SpaceRentals::register_hooks(); keep in sync with SpaceRentals::HOOK_RELEASE
+	 * (a literal so this class never names a class some builds lack).
+	 */
+	private const HOOK_RELEASE_RENTAL_HOLDS = 'gather_grove_release_rental_holds';
+
+	/**
 	 * WP-Cron hook: 5-minute sweep of stuck 'pending' bookings.
 	 */
 	private const HOOK_CLEANUP_PENDING = BookingCleanupJob::HOOK;
@@ -355,6 +362,11 @@ final class CronManager {
 			wp_schedule_event( time(), 'hourly', self::HOOK_RELEASE_ALT_PAYMENTS );
 		}
 
+		// Space rentals (rule 232): a hold whose payment window ran out is
+		// released within the hour. The handler is not part of every build,
+		// so scheduling it there would queue a handler-less event.
+		
+
 		if ( ! wp_next_scheduled( self::HOOK_SESSION_REMINDERS ) ) {
 			wp_schedule_event( time(), self::SCHEDULE_FIVE_MINUTES, self::HOOK_SESSION_REMINDERS );
 		}
@@ -449,6 +461,7 @@ final class CronManager {
 		wp_clear_scheduled_hook( self::HOOK_MONTHLY_INSTRUCTOR_REPORT );
 		wp_clear_scheduled_hook( self::HOOK_WAIVER_REMINDERS );
 		wp_clear_scheduled_hook( self::HOOK_RELEASE_ALT_PAYMENTS );
+		wp_clear_scheduled_hook( self::HOOK_RELEASE_RENTAL_HOLDS );
 		ReminderDispatcher::deactivate();
 		InstructorDigestDispatcher::deactivate();
 		if ( class_exists( \GatherGrove\Core\Async\JobRunner::class ) ) {

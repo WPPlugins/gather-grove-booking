@@ -30,7 +30,7 @@ final class InvoicePostType {
 	 * (1.187.0) settles a whole invoiced course; 'seats' settles the seats
 	 * added to a booking (rule 182 — AddSeatsInvoice, linked id = the booking).
 	 */
-	public const LINKED_TYPES = [ 'package', 'membership', 'booking', 'enrollment', 'seats', '' ];
+	public const LINKED_TYPES = [ 'package', 'membership', 'booking', 'enrollment', 'seats', 'rental', '' ];
 
 	/**
 	 * Registers hooks. Called by Plugin::init().

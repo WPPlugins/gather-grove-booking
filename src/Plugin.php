@@ -380,6 +380,9 @@ final class Plugin {
 		// Added seats paid by invoice: release them when the invoice is
 		// voided / expires before the class (rule 182).
 		\GatherGrove\Booking\Services\AddSeatsInvoice::register_hooks();
+		// Space rentals (rule 232): invoice void/expiry releases a hold; the
+		// hourly hold sweep; who is emailed at each step.
+		
 		// Zoom v1 — auto meetings for virtual bookings. Listens at priority 5
 		// on booking_payment_confirmed (before NotificationService's emails at
 		// 10) so {virtual_url} is populated when the confirmation renders.

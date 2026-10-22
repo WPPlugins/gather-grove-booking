@@ -10062,6 +10062,97 @@ body.gg-starter-page .gg-starter-cta__sub {
 }
 
 
+/* ==========================================================================
+   Space rental request form (rule 232) — SpaceRentalWidget /
+   [gather_grove_space_rental]. Token-driven like the gift card form.
+   ========================================================================== */
+.gg-booking-space-rental {
+	max-width: var(--gg-space-rental-max-width, 36rem);
+	margin-inline: auto;
+	display: flex;
+	flex-direction: column;
+	gap: 1rem;
+	padding: 1.75rem;
+	background: var(--gg-color-surface, #fff);
+	border: 1px solid var(--gg-color-border, #e0e0e0);
+	border-radius: 12px;
+	color: var(--gg-color-text, #2c2c2c);
+}
+
+.gg-booking-space-rental__heading {
+	margin: 0;
+	font-family: var(--gg-font-heading, inherit);
+	font-size: 1.4rem;
+	color: var(--gg-color-text, #2c2c2c);
+}
+
+.gg-booking-space-rental__intro {
+	margin: 0;
+	color: var(--gg-color-text-light, #6b6b6b);
+}
+
+.gg-booking-space-rental__when {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+	gap: 0.75rem;
+}
+
+.gg-booking-space-rental__field {
+	display: flex;
+	flex-direction: column;
+	gap: 0.35rem;
+}
+
+.gg-booking-space-rental__label {
+	font-size: 0.85rem;
+	color: var(--gg-color-text-light, #6b6b6b);
+}
+
+.gg-booking-space-rental__input {
+	width: 100%;
+	padding: 0.6rem 0.75rem;
+	border: 1px solid var(--gg-color-border, #e0e0e0);
+	border-radius: 8px;
+	background: var(--gg-color-background, #fff);
+	color: var(--gg-color-text, #2c2c2c);
+	font: inherit;
+	box-sizing: border-box;
+}
+
+.gg-booking-space-rental__availability p {
+	margin: 0 0 0.25rem;
+	font-size: 0.9rem;
+	color: var(--gg-color-text-light, #6b6b6b);
+}
+
+.gg-booking-space-rental__availability .is-ok {
+	color: var(--gg-color-success, #2e7d32);
+}
+
+.gg-booking-space-rental__availability .is-error,
+.gg-booking-space-rental__feedback.is-error {
+	color: var(--gg-color-error, #c0392b);
+}
+
+.gg-booking-space-rental__estimate {
+	font-weight: 600;
+}
+
+.gg-booking-space-rental__feedback {
+	min-height: 1em;
+	font-size: 0.9rem;
+}
+
+.gg-booking-space-rental__done {
+	max-width: var(--gg-space-rental-max-width, 36rem);
+	margin-inline: auto;
+	padding: 1.5rem 1.75rem;
+	border: 1px solid var(--gg-color-border, #e0e0e0);
+	border-radius: 12px;
+	background: var(--gg-color-surface, #fff);
+	color: var(--gg-color-text, #2c2c2c);
+}
+
 /* ----------------------------------------------------------------------- */
 /* Classic-theme button armor (1.253.1)                                    */
 /* ----------------------------------------------------------------------- */

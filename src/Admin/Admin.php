@@ -48,6 +48,7 @@ use GatherGrove\Booking\Admin\Pages\InvoicesPage;
 use GatherGrove\Booking\Admin\Pages\PromoCodesPage;
 use GatherGrove\Booking\Admin\Pages\GiftCardsPage;
 use GatherGrove\Booking\Admin\Pages\MembershipRequestsPage;
+use GatherGrove\Booking\Admin\Pages\RentalRequestsPage;
 use GatherGrove\Booking\Admin\Pages\RefundRequestsPage;
 use GatherGrove\Booking\Admin\Pages\SessionsPage;
 use GatherGrove\Booking\Admin\Pages\ReportsPage;
@@ -89,6 +90,7 @@ final class Admin {
 	private ?GiftCardsPage     $gift_cards_page = null;
 	private ?MembershipRequestsPage $membership_requests_page = null;
 	private ?RefundRequestsPage $refund_requests_page = null;
+	private ?RentalRequestsPage $rental_requests_page = null;
 	private FactoryResetPage   $factory_reset_page;
 	private ManualBookingAjax          $manual_booking_ajax;
 	private ?EmailExportAjax           $email_export_ajax = null;
@@ -143,6 +145,9 @@ final class Admin {
 
 		$this->promo_codes_page = new PromoCodesPage();
 		$this->promo_codes_page->register_ajax_hooks(); // wp_ajax_gather_grove_save/delete_promo_code
+
+		// Space rentals (rule 232). RentalRequestsPage is not part of every build.
+		
 
 		
 		// WordPress.org build, so it is only instantiated — and its menu
@@ -563,6 +568,10 @@ final class Admin {
 
 		
 		// only, with a waiting-count bubble like Membership Requests.
+		
+
+		// Rental Requests (space rentals, rule 232), with a waiting-count
+		// bubble like Membership Requests. Not part of every build.
 		
 
 		// ── Analysis + config ───────────────────────────────────────────────

@@ -175,8 +175,12 @@ final class RoomMetaBox {
 					<p class="description"><?php esc_html_e( 'One item per line. Surfaced via dynamic tag for class pages.', 'gather-grove-booking' ); ?></p>
 				</td>
 			</tr>
+			<?php
+			
+			?>
 		</table>
 		<?php
+		
 	}
 
 	/**
@@ -244,5 +248,8 @@ final class RoomMetaBox {
 
 		$equipment = sanitize_textarea_field( wp_unslash( $_POST['gg_room_equipment'] ?? '' ) );
 		update_post_meta( $post_id, 'gg_room_equipment', $equipment );
+
+		// Space rentals (rule 232).
+		
 	}
 }

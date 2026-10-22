@@ -581,6 +581,10 @@ final class NotificationService {
 			return;
 		}
 
+		// A booked space rental's own "you're booked" email is its receipt
+		// (rule 232 — one email, rule 157).
+		
+
 		$user_id = (int) $invoice->gg_invoice_client_id;
 		$user    = $user_id > 0 ? get_userdata( $user_id ) : null;
 		if ( ! $user || '' === (string) $user->user_email ) {

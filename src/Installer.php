@@ -297,6 +297,7 @@ final class Installer {
 				billing_interval_count TINYINT UNSIGNED NOT NULL DEFAULT 1,
 				collection_method VARCHAR(20) NULL,
 				attend_days VARCHAR(20) NULL,
+				starts_on DATETIME NULL,
 				next_billing_date DATETIME NULL,
 				sessions_monthly_allowance SMALLINT UNSIGNED NULL,
 				sessions_used_this_period SMALLINT UNSIGNED NOT NULL DEFAULT 0,
@@ -1232,6 +1233,54 @@ final class Installer {
 				UNIQUE KEY stripe_dispute_id (stripe_dispute_id),
 				KEY payment_intent_id (payment_intent_id),
 				KEY outcome_due (outcome,evidence_due_by),
+				KEY client (client_id)
+			) ENGINE=InnoDB {$charset_collate};"
+		);
+
+		// -----------------------------------------------------------------------
+		// {prefix}gg_space_rentals — space rentals (rule 232). A renter (no
+		// account needed; a client row is attached by email) asks for a room
+		// for a window; staff approve or decline. Approval HOLDS the room —
+		// an `approved` or `confirmed` row blocks it in RoomConflictChecker
+		// exactly like a scheduled session — and bills the agreed `amount`
+		// on one invoice (`gg_invoice_linked_type = 'rental'`). Paid →
+		// `confirmed`; unpaid by `hold_expires_at` (or the invoice voided) →
+		// `released`. `start_datetime` / `end_datetime` are UTC (rule 5).
+		// Contact fields are kept on the row because the request is the
+		// record of who asked, whatever later happens to the client row.
+		// Rows are never deleted (audit trail; status carries the state).
+		// -----------------------------------------------------------------------
+		dbDelta(
+			"CREATE TABLE " . DbTables::space_rentals() . " (
+				id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+				uuid CHAR(36) NOT NULL DEFAULT '',
+				room_id BIGINT UNSIGNED NOT NULL,
+				location_id BIGINT UNSIGNED NOT NULL DEFAULT 0,
+				client_id BIGINT UNSIGNED NOT NULL DEFAULT 0,
+				contact_name VARCHAR(191) NOT NULL DEFAULT '',
+				organization VARCHAR(191) NOT NULL DEFAULT '',
+				email VARCHAR(191) NOT NULL DEFAULT '',
+				phone VARCHAR(50) NOT NULL DEFAULT '',
+				headcount INT UNSIGNED NULL,
+				notes TEXT NULL,
+				start_datetime DATETIME NOT NULL,
+				end_datetime DATETIME NOT NULL,
+				status VARCHAR(20) NOT NULL DEFAULT 'pending',
+				quoted_amount DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+				amount DECIMAL(10,2) NULL,
+				invoice_id BIGINT UNSIGNED NULL,
+				hold_expires_at DATETIME NULL,
+				studio_note TEXT NULL,
+				decided_by BIGINT UNSIGNED NULL,
+				decided_at DATETIME NULL,
+				paid_at DATETIME NULL,
+				closed_at DATETIME NULL,
+				created_at DATETIME NOT NULL,
+				updated_at DATETIME NOT NULL,
+				PRIMARY KEY  (id),
+				UNIQUE KEY uuid (uuid),
+				KEY room_window (room_id,start_datetime),
+				KEY status_hold (status,hold_expires_at),
 				KEY client (client_id)
 			) ENGINE=InnoDB {$charset_collate};"
 		);

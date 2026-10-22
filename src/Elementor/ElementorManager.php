@@ -281,6 +281,8 @@ final class ElementorManager {
 		$widgets_manager->register( new ClassCardWidget() );
 		$widgets_manager->register( new InstructorProfileWidget() );
 		$widgets_manager->register( new SessionsListWidget() );
+		// Space rentals (rule 232). The widget is not part of every build.
+		
 		
 		// from the free WordPress.org build.
 		

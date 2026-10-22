@@ -22,6 +22,12 @@
  *   - Manual edits (ajax_edit_session) BLOCK with a 409 confirmation
  *     dialog unless `gg_override_conflict=1`. Studio judgement wins.
  *
+ * Space rentals (rule 232), where the build has them: a rental HOLDING the room (`approved` or
+ * `confirmed` in gg_space_rentals) blocks it exactly like a scheduled
+ * session. Its row comes back with `id` 0, `class_id` 0, `kind` 'rental',
+ * `rental_id`, and `class_name` "Space rental: <renter>", so every caller's
+ * existing message lists it without knowing rentals exist.
+ *
  * NOT scoped here:
  *   - Instructor double-booking (Phase 3 follow-on; see ROADMAP).
  *   - Capacity / seat conflicts (BookingService handles those under a
@@ -58,6 +64,8 @@ final class RoomConflictChecker {
 	 *                                     session, pass its ID so the
 	 *                                     row isn't reported as
 	 *                                     conflicting with itself.
+	 * @param int      $exclude_rental_id  The same, for a space rental
+	 *                                     being approved (rule 232).
 	 *
 	 * @return array<int, object>
 	 */
@@ -65,7 +73,8 @@ final class RoomConflictChecker {
 		int $room_id,
 		string $start_utc,
 		string $end_utc,
-		?int $exclude_session_id = null
+		?int $exclude_session_id = null,
+		int $exclude_rental_id = 0
 	): array {
 		// Rule 122: NULL / 0 room_id never participates in conflicts.
 		if ( $room_id <= 0 ) {
@@ -117,7 +126,20 @@ final class RoomConflictChecker {
 				$exclude
 			)
 		);
-		return is_array( $rows ) ? $rows : [];
+		$rows = is_array( $rows ) ? $rows : [];
+
+		// Space rentals (rule 232). In a build without them nothing is held,
+		// and the lookup is not made at all.
+		$holds = [];
+		
+		if ( [] === $holds ) {
+			return $rows;
+		}
+
+		$merged = array_merge( $rows, $holds );
+		usort( $merged, static fn( $a, $b ): int => strcmp( (string) $a->start_datetime, (string) $b->start_datetime ) );
+
+		return $merged;
 	}
 
 	/**
