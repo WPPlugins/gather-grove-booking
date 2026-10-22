@@ -4,7 +4,7 @@
 
 namespace Composer\Autoload;
 
-class ComposerStaticInitd9bf211f75ff5f9551424b5f78bae3db
+class ComposerStaticInit1ed4c25ec8b341768d01baa85ab6a054
 {
     public static $files = array (
         'd92f49fe138fde4e7a3ec6f988960524' => __DIR__ . '/..' . '/stripe/stripe-php/lib/version_check.php',
@@ -1102,9 +1102,9 @@ class ComposerStaticInitd9bf211f75ff5f9551424b5f78bae3db
     public static function getInitializer(ClassLoader $loader)
     {
         return \Closure::bind(function () use ($loader) {
-            $loader->prefixLengthsPsr4 = ComposerStaticInitd9bf211f75ff5f9551424b5f78bae3db::$prefixLengthsPsr4;
-            $loader->prefixDirsPsr4 = ComposerStaticInitd9bf211f75ff5f9551424b5f78bae3db::$prefixDirsPsr4;
-            $loader->classMap = ComposerStaticInitd9bf211f75ff5f9551424b5f78bae3db::$classMap;
+            $loader->prefixLengthsPsr4 = ComposerStaticInit1ed4c25ec8b341768d01baa85ab6a054::$prefixLengthsPsr4;
+            $loader->prefixDirsPsr4 = ComposerStaticInit1ed4c25ec8b341768d01baa85ab6a054::$prefixDirsPsr4;
+            $loader->classMap = ComposerStaticInit1ed4c25ec8b341768d01baa85ab6a054::$classMap;
 
         }, null, ClassLoader::class);
     }

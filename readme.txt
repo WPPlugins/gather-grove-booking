@@ -4,7 +4,7 @@ Tags: class booking, yoga, studio, appointments, shortcode
 Requires at least: 6.9
 Tested up to: 7.1
 Requires PHP: 8.2
-Stable tag: 1.263.0
+Stable tag: 1.264.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -149,6 +149,9 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 6. Settings — currency, timezone, formats and page URLs, plus the Booking, Notifications, Brand, Email, Payments and Integrations tabs.
 
 == Changelog ==
+
+= 1.264.0 =
+* Added: parents can add their child right in the membership checkout ("+ Add a family member" under "Who is this for?") and buy the membership for them without leaving the page.
 
 = 1.263.0 =
 * Added: importing from a spreadsheet with Gather Grove Migrate (0.4.0-alpha or later) can put clients' remaining classes onto a pack or membership you already set up in Booking, instead of creating a copy of it.

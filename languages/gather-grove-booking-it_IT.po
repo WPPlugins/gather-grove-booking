@@ -6,7 +6,7 @@ msgstr ""
 "Project-Id-Version: Gather Grove Booking 1.256.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/gather-grove-"
 "booking\n"
-"POT-Creation-Date: 2026-10-21T19:21:24+00:00\n"
+"POT-Creation-Date: 2026-10-22T19:25:06+00:00\n"
 "PO-Revision-Date: 2026-10-18 12:00+0000\n"
 "Last-Translator: Gather Grove\n"
 "Language-Team: Italian\n"
@@ -5574,7 +5574,7 @@ msgstr "illimitate"
 #. translators: %s: studio credit available
 #. translators: %s: formatted credit balance
 #. translators: %s: available studio credit
-#: src/Admin/Pages/BookingsPage.php:2570 src/Frontend/Assets.php:940
+#: src/Admin/Pages/BookingsPage.php:2570 src/Frontend/Assets.php:945
 #: src/Render/BookingFormRenderer.php:844
 #, php-format
 msgid "Studio credit (%s available)"
@@ -6062,7 +6062,7 @@ msgstr "Scadenza"
 #: src/Admin/Pages/ClientsPage.php:2117 src/Admin/Pages/ClientsPage.php:2604
 #: src/Admin/Pages/ClientsPage.php:2784
 #: src/Admin/Pages/PromoSeatsNotice.php:279
-#: src/Admin/Pages/SessionsPage.php:897 src/Frontend/Assets.php:886
+#: src/Admin/Pages/SessionsPage.php:897 src/Frontend/Assets.php:891
 #: src/Render/BookingFormRenderer.php:1077
 #: src/Render/ClientDashboardRenderer.php:1752
 msgid "Unlimited"
@@ -7786,7 +7786,7 @@ msgid "Previewed"
 msgstr "Anteprima visualizzata"
 
 #: src/Admin/Pages/ClosuresPage.php:1371 src/Frontend/Assets.php:543
-#: src/Frontend/Assets.php:911
+#: src/Frontend/Assets.php:916
 msgid "Cancelling…"
 msgstr "Annullamento…"
 
@@ -22613,7 +22613,7 @@ msgid "Network error. Please check your connection and try again."
 msgstr "Errore di rete. Controlla la connessione e riprova."
 
 #: src/Frontend/Assets.php:278 src/Frontend/Assets.php:647
-#: src/Frontend/Assets.php:861 src/Frontend/Assets.php:865
+#: src/Frontend/Assets.php:866 src/Frontend/Assets.php:870
 #: src/REST/Controllers/AuthController.php:476
 msgid "Please enter a phone number."
 msgstr "Inserisci un numero di telefono."
@@ -22641,8 +22641,8 @@ msgstr "Vuoi annullare questa prenotazione?"
 msgid "Remove this payment method?"
 msgstr "Vuoi rimuovere questo metodo di pagamento?"
 
-#: src/Frontend/Assets.php:459 src/Frontend/Assets.php:868
-#: src/Frontend/Assets.php:869
+#: src/Frontend/Assets.php:459 src/Frontend/Assets.php:873
+#: src/Frontend/Assets.php:874
 msgid "Card payments are not available right now. Please try again later."
 msgstr ""
 "I pagamenti con carta non sono disponibili al momento. Riprova più tardi."
@@ -22815,12 +22815,12 @@ msgstr "Ora leggi e firma la liberatoria, poi conferma la prenotazione."
 msgid "Thanks — your form is in."
 msgstr "Grazie — abbiamo ricevuto il tuo modulo."
 
-#: src/Frontend/Assets.php:520 src/Frontend/Assets.php:896
+#: src/Frontend/Assets.php:520 src/Frontend/Assets.php:901
 msgid "Request membership"
 msgstr "Richiedi abbonamento"
 
 #. translators: %s: the studio with its determiner (e.g. "The studio"), or its name alone when the studio is a name (e.g. "Alana")
-#: src/Frontend/Assets.php:521 src/Frontend/Assets.php:897
+#: src/Frontend/Assets.php:521 src/Frontend/Assets.php:902
 #, php-format
 msgid ""
 "Request this membership. %s will review it and email you — you won’t be "
@@ -22830,30 +22830,30 @@ msgstr ""
 "ti verrà addebitato nulla finché non sarà approvato."
 
 #. translators: %s: the studio with its determiner (e.g. "The studio"), or its name alone when the studio is a name (e.g. "Alana")
-#: src/Frontend/Assets.php:522 src/Frontend/Assets.php:902
+#: src/Frontend/Assets.php:522 src/Frontend/Assets.php:907
 msgid "Sliding scale: "
 msgstr "Tariffa flessibile: "
 
-#: src/Frontend/Assets.php:523 src/Frontend/Assets.php:903
+#: src/Frontend/Assets.php:523 src/Frontend/Assets.php:908
 msgid "Leave blank to pay your agreed rate."
 msgstr "Lascia vuoto per pagare la tariffa concordata."
 
 #. translators: %s: the studio with its determiner (e.g. "the studio"), or its name alone when the studio is a name (e.g. "Alana")
-#: src/Frontend/Assets.php:524 src/Frontend/Assets.php:898
+#: src/Frontend/Assets.php:524 src/Frontend/Assets.php:903
 #, php-format
 msgid "Anything you’d like %s to know? (optional)"
 msgstr "C'è qualcosa che vuoi far sapere a %s? (facoltativo)"
 
 #. translators: %s: the studio with its determiner (e.g. "the studio"), or its name alone when the studio is a name (e.g. "Alana")
-#: src/Frontend/Assets.php:525 src/Frontend/Assets.php:899
+#: src/Frontend/Assets.php:525 src/Frontend/Assets.php:904
 msgid "Phone number"
 msgstr "Numero di telefono"
 
-#: src/Frontend/Assets.php:526 src/Frontend/Assets.php:900
+#: src/Frontend/Assets.php:526 src/Frontend/Assets.php:905
 msgid "Submit request"
 msgstr "Invia richiesta"
 
-#: src/Frontend/Assets.php:527 src/Frontend/Assets.php:901
+#: src/Frontend/Assets.php:527 src/Frontend/Assets.php:906
 msgid "Your request has been submitted."
 msgstr "La tua richiesta è stata inviata."
 
@@ -22889,7 +22889,7 @@ msgstr ""
 "Vuoi annullare il tuo abbonamento? Manterrai l'accesso fino alla fine del "
 "periodo di fatturazione in corso."
 
-#: src/Frontend/Assets.php:542 src/Frontend/Assets.php:913
+#: src/Frontend/Assets.php:542 src/Frontend/Assets.php:918
 msgid "Cancellation failed."
 msgstr "Annullamento non riuscito."
 
@@ -23518,92 +23518,108 @@ msgstr "Accetta i Termini e condizioni per continuare."
 msgid "Please choose who this booking is for."
 msgstr "Scegli per chi è questa prenotazione."
 
-#: src/Frontend/Assets.php:859 src/Frontend/HouseholdSelector.php:249
+#: src/Frontend/Assets.php:860
+msgid "Add a family member below"
+msgstr "Aggiungi un familiare qui sotto"
+
+#: src/Frontend/Assets.php:861
+msgid "Enter their name and date of birth."
+msgstr "Inserisci nome e data di nascita."
+
+#: src/Frontend/Assets.php:862
+msgid "Could not add that family member."
+msgstr "Impossibile aggiungere questo familiare."
+
+#: src/Frontend/Assets.php:863
+msgid "Please add or choose the family member this membership is for."
+msgstr "Aggiungi o scegli il familiare a cui è destinato questo abbonamento."
+
+#: src/Frontend/Assets.php:864 src/Frontend/HouseholdSelector.php:249
 msgid "Get a membership"
 msgstr "Prendi un abbonamento"
 
-#: src/Frontend/Assets.php:860
+#: src/Frontend/Assets.php:865
 msgid "Please agree to the terms before completing your purchase."
 msgstr "Accetta i termini prima di completare l'acquisto."
 
-#: src/Frontend/Assets.php:862
+#: src/Frontend/Assets.php:867
 msgid "Please enter a phone number to continue."
 msgstr "Inserisci un numero di telefono per continuare."
 
-#: src/Frontend/Assets.php:863
+#: src/Frontend/Assets.php:868
 #: src/REST/Controllers/AppointmentsController.php:465
 #: src/REST/Controllers/AppointmentsController.php:579
 #: src/REST/Controllers/BookingsController.php:451
 msgid "Please enter a phone number to book."
 msgstr "Inserisci un numero di telefono per prenotare."
 
-#: src/Frontend/Assets.php:864
+#: src/Frontend/Assets.php:869
 msgid "Please enter your email address."
 msgstr "Inserisci il tuo indirizzo email."
 
-#: src/Frontend/Assets.php:866
+#: src/Frontend/Assets.php:871
 msgid "Please enter your name and email to book."
 msgstr "Inserisci nome ed email per prenotare."
 
-#: src/Frontend/Assets.php:867
+#: src/Frontend/Assets.php:872
 msgid "Please enter the recipient's email."
 msgstr "Inserisci l'email del destinatario."
 
-#: src/Frontend/Assets.php:870
+#: src/Frontend/Assets.php:875
 msgid "Card error. Please try again."
 msgstr "Errore della carta. Riprova."
 
-#: src/Frontend/Assets.php:871
+#: src/Frontend/Assets.php:876
 msgid "Please complete your card details before booking."
 msgstr "Completa i dati della carta prima di prenotare."
 
-#: src/Frontend/Assets.php:872
+#: src/Frontend/Assets.php:877
 msgid "Your card details are incomplete."
 msgstr "I dati della carta sono incompleti."
 
-#: src/Frontend/Assets.php:873
+#: src/Frontend/Assets.php:878
 msgid "The card field is not ready yet. Please try again."
 msgstr "Il campo della carta non è ancora pronto. Riprova."
 
-#: src/Frontend/Assets.php:874
+#: src/Frontend/Assets.php:879
 msgid "Card field is not ready. Please refresh and try again."
 msgstr "Il campo della carta non è pronto. Aggiorna la pagina e riprova."
 
-#: src/Frontend/Assets.php:875
+#: src/Frontend/Assets.php:880
 msgid "Card payment failed."
 msgstr "Pagamento con carta non riuscito."
 
-#: src/Frontend/Assets.php:876
+#: src/Frontend/Assets.php:881
 msgid "Payment confirmation was interrupted. Please try again."
 msgstr "La conferma del pagamento è stata interrotta. Riprova."
 
-#: src/Frontend/Assets.php:877
+#: src/Frontend/Assets.php:882
 msgid "Complete Purchase"
 msgstr "Completa l'acquisto"
 
-#: src/Frontend/Assets.php:878
+#: src/Frontend/Assets.php:883
 msgid "Purchase successful! Your credits are ready."
 msgstr "Acquisto completato! I tuoi crediti sono pronti."
 
 #. translators: %s: the recipient's name or email
-#: src/Frontend/Assets.php:880
+#: src/Frontend/Assets.php:885
 #, php-format
 msgid "Package purchased for %s! They will receive a welcome email shortly."
 msgstr "Pacchetto acquistato per %s! Riceverà a breve un'email di benvenuto."
 
-#: src/Frontend/Assets.php:881
+#: src/Frontend/Assets.php:886
 msgid "the recipient"
 msgstr "il destinatario"
 
-#: src/Frontend/Assets.php:882
+#: src/Frontend/Assets.php:887
 msgid "Taking you to your account…"
 msgstr "Ti stiamo portando al tuo account…"
 
-#: src/Frontend/Assets.php:883
+#: src/Frontend/Assets.php:888
 msgid "Could not submit your request. Please try again."
 msgstr "Impossibile inviare la tua richiesta. Riprova."
 
-#: src/Frontend/Assets.php:884
+#: src/Frontend/Assets.php:889
 msgid ""
 "Your pack is ready, but we couldn't book this class. Use your pack to book "
 "another class anytime."
@@ -23611,17 +23627,17 @@ msgstr ""
 "Il tuo pacchetto è pronto, ma non siamo riusciti a prenotare questa lezione. "
 "Usa il pacchetto per prenotare un'altra lezione quando vuoi."
 
-#: src/Frontend/Assets.php:885 src/Render/BookingFormRenderer.php:2470
+#: src/Frontend/Assets.php:890 src/Render/BookingFormRenderer.php:2470
 msgid "Available Packages"
 msgstr "Pacchetti disponibili"
 
-#: src/Frontend/Assets.php:887
+#: src/Frontend/Assets.php:892
 msgctxt "sessions remaining on a pack, e.g. \"4 left\""
 msgid "left"
 msgstr "rimanenti"
 
 #. translators: {days} is replaced with the number of days the member has to pay
-#: src/Frontend/Assets.php:889
+#: src/Frontend/Assets.php:894
 msgid ""
 "We'll email you an invoice each time. No card is stored, and nothing is "
 "charged automatically. You'll have {days} days to pay it."
@@ -23629,7 +23645,7 @@ msgstr ""
 "Ti invieremo ogni volta una fattura via email. Nessuna carta viene salvata e "
 "non viene addebitato nulla automaticamente. Avrai {days} giorni per pagarla."
 
-#: src/Frontend/Assets.php:890
+#: src/Frontend/Assets.php:895
 msgid ""
 "We'll email you an invoice each time. No card is stored, and nothing is "
 "charged automatically."
@@ -23637,20 +23653,20 @@ msgstr ""
 "Ti invieremo ogni volta una fattura via email. Nessuna carta viene salvata e "
 "non viene addebitato nulla automaticamente."
 
-#: src/Frontend/Assets.php:891
+#: src/Frontend/Assets.php:896
 msgid "Good news — you already have credit for this class!"
 msgstr "Buone notizie: hai già un credito per questa lezione!"
 
-#: src/Frontend/Assets.php:892
+#: src/Frontend/Assets.php:897
 msgctxt "button: use a credit you own"
 msgid "Use"
 msgstr "Usa"
 
-#: src/Frontend/Assets.php:893
+#: src/Frontend/Assets.php:898
 msgid "Log In & Use My Credit"
 msgstr "Accedi e usa il mio credito"
 
-#: src/Frontend/Assets.php:894
+#: src/Frontend/Assets.php:899
 msgid ""
 "Log in to book with it — you’ll come straight back to this booking. Or pay "
 "by card if you prefer."
@@ -23658,19 +23674,19 @@ msgstr ""
 "Accedi per prenotare con il credito: tornerai direttamente a questa "
 "prenotazione. Oppure, se preferisci, paga con carta."
 
-#: src/Frontend/Assets.php:895
+#: src/Frontend/Assets.php:900
 msgid "Pay by Card Instead"
 msgstr "Paga invece con carta"
 
-#: src/Frontend/Assets.php:905
+#: src/Frontend/Assets.php:910
 msgid "this course"
 msgstr "questo corso"
 
-#: src/Frontend/Assets.php:906
+#: src/Frontend/Assets.php:911
 msgid "Enrollment failed. Please try again."
 msgstr "Iscrizione non riuscita. Riprova."
 
-#: src/Frontend/Assets.php:907
+#: src/Frontend/Assets.php:912
 msgid ""
 "Payment confirmed — your enrollment is processing. You'll receive a "
 "confirmation email shortly."
@@ -23678,130 +23694,130 @@ msgstr ""
 "Pagamento confermato: la tua iscrizione è in elaborazione. Riceverai a breve "
 "un'email di conferma."
 
-#: src/Frontend/Assets.php:908
+#: src/Frontend/Assets.php:913
 msgid "You're enrolled!"
 msgstr "Sei iscritto/a!"
 
 #. translators: %s: number of sessions booked
-#: src/Frontend/Assets.php:910
+#: src/Frontend/Assets.php:915
 #, php-format
 msgid "Sessions booked: %s."
 msgstr "Sessioni prenotate: %s."
 
-#: src/Frontend/Assets.php:912 src/Render/ClientDashboardRenderer.php:953
+#: src/Frontend/Assets.php:917 src/Render/ClientDashboardRenderer.php:953
 #: src/Render/ClientDashboardRenderer.php:1498
 msgid "Cancel enrollment"
 msgstr "Annulla iscrizione"
 
-#: src/Frontend/Assets.php:914
+#: src/Frontend/Assets.php:919
 msgid "Enrollment cancelled."
 msgstr "Iscrizione annullata."
 
 #. translators: %s: refund amount, already formatted (e.g. "22,00 €")
-#: src/Frontend/Assets.php:916
+#: src/Frontend/Assets.php:921
 #, php-format
 msgid "A refund of %s is being processed."
 msgstr "È in corso l'elaborazione di un rimborso di %s."
 
-#: src/Frontend/Assets.php:918
+#: src/Frontend/Assets.php:923
 msgid "Could not load this service. Please try again."
 msgstr "Impossibile caricare questo servizio. Riprova."
 
-#: src/Frontend/Assets.php:919
+#: src/Frontend/Assets.php:924
 msgid "Times shown in studio time"
 msgstr "Orari mostrati nel fuso orario dello studio"
 
-#: src/Frontend/Assets.php:920
+#: src/Frontend/Assets.php:925
 msgid "Times shown in your timezone"
 msgstr "Orari mostrati nel tuo fuso orario"
 
-#: src/Frontend/Assets.php:921
+#: src/Frontend/Assets.php:926
 msgid "Show my time"
 msgstr "Mostra il mio orario"
 
-#: src/Frontend/Assets.php:922
+#: src/Frontend/Assets.php:927
 msgid "Show studio time"
 msgstr "Mostra l'orario dello studio"
 
-#: src/Frontend/Assets.php:923 src/Render/AppointmentBookingRenderer.php:749
+#: src/Frontend/Assets.php:928 src/Render/AppointmentBookingRenderer.php:749
 msgid "Loading slots…"
 msgstr "Caricamento orari…"
 
-#: src/Frontend/Assets.php:924
+#: src/Frontend/Assets.php:929
 msgid "Could not load slots."
 msgstr "Impossibile caricare le fasce orarie."
 
-#: src/Frontend/Assets.php:925
+#: src/Frontend/Assets.php:930
 msgid "Network error loading slots. Please try again."
 msgstr "Errore di rete durante il caricamento delle fasce orarie. Riprova."
 
-#: src/Frontend/Assets.php:926
+#: src/Frontend/Assets.php:931
 msgid "No availability on this date."
 msgstr "Nessuna disponibilità in questa data."
 
-#: src/Frontend/Assets.php:927
+#: src/Frontend/Assets.php:932
 msgid "Pick a slot first."
 msgstr "Prima scegli una fascia oraria."
 
-#: src/Frontend/Assets.php:928
+#: src/Frontend/Assets.php:933
 msgid "Please choose a session bundle."
 msgstr "Scegli un pacchetto di sessioni."
 
-#: src/Frontend/Assets.php:929
+#: src/Frontend/Assets.php:934
 msgid "Choose another time"
 msgstr "Scegli un altro orario"
 
 #. translators: %s: booking reference, e.g. "#123"
-#: src/Frontend/Assets.php:931
+#: src/Frontend/Assets.php:936
 #, php-format
 msgid "Reference: %s"
 msgstr "Riferimento: %s"
 
-#: src/Frontend/Assets.php:932
+#: src/Frontend/Assets.php:937
 msgid "Your bundle: unlimited sessions remaining"
 msgstr "Il tuo pacchetto: sessioni illimitate rimaste"
 
 #. translators: 1: number of sessions, 2: the word "session" or "sessions"
-#: src/Frontend/Assets.php:934
+#: src/Frontend/Assets.php:939
 #, php-format
 msgid "Your bundle: %1$s %2$s remaining"
 msgstr "Il tuo pacchetto: %1$s %2$s rimanenti"
 
 #. translators: 1: number of sessions, 2: formatted price
-#: src/Frontend/Assets.php:936
+#: src/Frontend/Assets.php:941
 #, php-format
 msgid "%1$s sessions for %2$s"
 msgstr "%1$s sessioni a %2$s"
 
 #. translators: 1: number of sessions, 2: the word "session" or "sessions"
-#: src/Frontend/Assets.php:938
+#: src/Frontend/Assets.php:943
 #, php-format
 msgid "1 used for this appointment, %1$s %2$s saved for later"
 msgstr "1 usata per questo appuntamento, %1$s %2$s rimanenti per dopo"
 
 #. translators: 1: smallest amount, 2: largest amount (both formatted)
-#: src/Frontend/Assets.php:943
+#: src/Frontend/Assets.php:948
 #, php-format
 msgid "Please choose an amount between %1$s and %2$s."
 msgstr "Scegli un importo compreso tra %1$s e %2$s."
 
-#: src/Frontend/Assets.php:944
+#: src/Frontend/Assets.php:949
 msgid "Gift card purchased!"
 msgstr "Carta regalo acquistata!"
 
 #. translators: %s: recipient email address
-#: src/Frontend/Assets.php:946
+#: src/Frontend/Assets.php:951
 #, php-format
 msgid "We've emailed the code to %s."
 msgstr "Abbiamo inviato il codice via email a %s."
 
 #. translators: %s: the gift card code
-#: src/Frontend/Assets.php:948
+#: src/Frontend/Assets.php:953
 #, php-format
 msgid "We've emailed you the code: %s"
 msgstr "Ti abbiamo inviato il codice via email: %s"
 
-#: src/Frontend/Assets.php:949
+#: src/Frontend/Assets.php:954
 msgid "We've emailed you the code."
 msgstr "Ti abbiamo inviato il codice via email."
 

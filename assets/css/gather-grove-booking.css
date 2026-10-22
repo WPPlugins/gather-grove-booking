@@ -3490,7 +3490,8 @@ body.gg-modal-lock {
    every property the Kit's (0,2,1) hover rule sets. See
    [[elementor-kit-button-bodymounted-gotcha]]. Per-instance Style controls
    ({{WRAPPER}} …, higher still) override this. */
-.gg-booking-member-selector .gg-booking-member-add__toggle {
+.gg-booking-member-selector .gg-booking-member-add__toggle,
+#gg-booking-subject-add .gg-booking-member-add__toggle {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
@@ -3511,7 +3512,9 @@ body.gg-modal-lock {
 }
 
 .gg-booking-member-selector .gg-booking-member-add .gg-booking-member-add__toggle:hover,
-.gg-booking-member-selector .gg-booking-member-add .gg-booking-member-add__toggle:focus {
+.gg-booking-member-selector .gg-booking-member-add .gg-booking-member-add__toggle:focus,
+#gg-booking-subject-add .gg-booking-member-add__toggle:hover,
+#gg-booking-subject-add .gg-booking-member-add__toggle:focus {
 	background-color: var(--gg-primary, var(--gg-color-primary));
 	color: var(--gg-surface, var(--gg-color-surface));
 	border-color: var(--gg-primary, var(--gg-color-primary));

@@ -4413,6 +4413,114 @@
 		}
 	}
 
+	/**
+	 * The purchase modal's "+ Add a family member" (1.264.0): creates a
+	 * login-less dependent through POST household/members — the endpoint the
+	 * class form's control uses — and hands the new member to `onAdded`,
+	 * which adds and selects them in "Who is this for?".
+	 *
+	 * Handlers are ASSIGNED, not added: the modal is a page-level singleton
+	 * reopened for every package, and `onAdded` closes over that opening's
+	 * subjects, so a stacked listener would write into a stale list.
+	 *
+	 * @param {{enabled: boolean, openNow: boolean, onAdded: Function}} opts
+	 */
+	function bindSubjectAdd( opts ) {
+		var wrap     = document.getElementById( 'gg-booking-subject-add' );
+		var toggle   = document.getElementById( 'gg-booking-subject-add-toggle' );
+		var form     = document.getElementById( 'gg-booking-subject-add-form' );
+		var save     = document.getElementById( 'gg-booking-subject-add-save' );
+		var nameEl   = document.getElementById( 'gg-booking-subject-add-name' );
+		var dobEl    = document.getElementById( 'gg-booking-subject-add-dob' );
+		var feedback = document.getElementById( 'gg-booking-subject-add-feedback' );
+		if ( ! wrap || ! toggle || ! form || ! save || ! nameEl || ! dobEl ) {
+			return;
+		}
+
+		function setFeedback( msg, ok ) {
+			if ( feedback ) {
+				feedback.textContent = msg || '';
+				feedback.className   = 'gg-booking-member-add__feedback' + ( ok ? ' gg-booking-member-add__feedback--ok' : '' );
+			}
+		}
+
+		function setOpen( open ) {
+			if ( open ) {
+				form.removeAttribute( 'hidden' );
+			} else {
+				form.setAttribute( 'hidden', '' );
+			}
+			toggle.setAttribute( 'aria-expanded', open ? 'true' : 'false' );
+		}
+
+		// Every opening starts clean: nothing typed for the last package
+		// carries over to this one.
+		nameEl.value  = '';
+		dobEl.value   = '';
+		save.disabled = false;
+		setFeedback( '', true );
+		wrap.style.display = opts.enabled ? '' : 'none';
+		setOpen( !! ( opts.enabled && opts.openNow ) );
+
+		if ( ! opts.enabled ) {
+			toggle.onclick = null;
+			save.onclick   = null;
+			return;
+		}
+
+		toggle.onclick = function () {
+			setOpen( form.hasAttribute( 'hidden' ) );
+		};
+
+		save.onclick = function () {
+			var name = nameEl.value.trim();
+			var dob  = dobEl.value.trim();
+
+			// Both, unlike the class form: a child's membership needs the
+			// birthday (MembershipCheckoutSubjects::resolve() refuses one
+			// without), so asking now saves a refusal at "Complete Purchase".
+			if ( ! name || ! dob ) {
+				setFeedback( ggPackageI18n( 'addMemberNeedsNameDob', 'Enter their name and date of birth.' ), false );
+				return;
+			}
+
+			save.disabled = true;
+			setFeedback( ggPackageI18n( 'adding', 'Adding…' ), true );
+
+			fetch( getConfig( 'restUrl', '' ) + 'household/members', {
+				method: 'POST',
+				credentials: 'same-origin',
+				headers: {
+					'Content-Type': 'application/json',
+					'X-WP-Nonce':   getConfig( 'nonce', '' )
+				},
+				body: JSON.stringify( { name: name, date_of_birth: dob } )
+			} )
+				.then( function ( r ) {
+					return r.json().then( function ( b ) { return { ok: r.ok, body: b }; } );
+				} )
+				.then( function ( res ) {
+					save.disabled = false;
+					if ( ! res.ok || ! res.body || ! res.body.client_id ) {
+						setFeedback( ( res.body && res.body.message ) || ggPackageI18n( 'addMemberFailed', 'Could not add that family member.' ), false );
+						return;
+					}
+					nameEl.value = '';
+					dobEl.value  = '';
+					setFeedback( '', true );
+					setOpen( false );
+					opts.onAdded( {
+						client_id: parseInt( res.body.client_id, 10 ),
+						name:      String( res.body.name || name )
+					} );
+				} )
+				.catch( function () {
+					save.disabled = false;
+					setFeedback( ggPackageI18n( 'connectionError', 'Connection error. Please try again.' ), false );
+				} );
+		};
+	}
+
 	function initPackageShop() {
 		initPackageQtyControls();
 
@@ -4475,6 +4583,9 @@
 				// rather than quietly choosing the only child.
 				var subjectRequired = this.dataset.subjectRequired === '1';
 				modal.dataset.subjectRequired = subjectRequired ? '1' : '0';
+				// "+ Add a family member" right here (1.264.0): the household
+				// payer can add the child without leaving the checkout.
+				var canAddMember = this.dataset.canAddMember === '1';
 
 				// Who the membership is for (1.83.0). On a household the approval
 				// sits on the child, so a parent may hold several on one package.
@@ -4530,7 +4641,7 @@
 				if ( subjectSection && subjectSelect ) {
 					subjectSelect.innerHTML = '';
 
-					if ( selectable.length > 1 || ( selectable.length && ( unavailable.length || subjectRequired ) ) ) {
+					if ( selectable.length > 1 || ( selectable.length && ( unavailable.length || subjectRequired ) ) || canAddMember ) {
 						selectable.concat( unavailable ).forEach( function ( subject ) {
 							var opt   = document.createElement( 'option' );
 							opt.value = String( subject.id );
@@ -4540,6 +4651,17 @@
 							opt.disabled    = !! subject.unavailable;
 							subjectSelect.appendChild( opt );
 						} );
+
+						// "Buy for a Household Member" with nobody added yet:
+						// there is no one to preselect, so the select says what
+						// to do and the add form opens (bindSubjectAdd below).
+						if ( ! selectable.length ) {
+							var placeholder = document.createElement( 'option' );
+							placeholder.value       = '';
+							placeholder.disabled    = true;
+							placeholder.textContent = ggPackageI18n( 'addMemberFirst', 'Add a family member below' );
+							subjectSelect.insertBefore( placeholder, subjectSelect.firstChild );
+						}
 
 						// Preselect the first so the field is never empty, and
 						// keep the dataset in step with what is on screen.
@@ -4561,6 +4683,32 @@
 						subjectSection.style.display = 'none';
 						modal.dataset.subjectPicker  = '0';
 					}
+
+					bindSubjectAdd( {
+						enabled:  canAddMember,
+						openNow:  canAddMember && ! selectable.length,
+						onAdded:  function ( member ) {
+							// A child the payer just added is billed to them —
+							// can_add_member() offers this to the payer only.
+							var subject = { id: member.client_id, name: member.name, billing: 'you' };
+							subjects.push( subject );
+
+							Array.prototype.slice.call( subjectSelect.options ).forEach( function ( opt ) {
+								if ( '' === opt.value ) {
+									subjectSelect.removeChild( opt );
+								}
+							} );
+
+							var opt         = document.createElement( 'option' );
+							opt.value       = String( subject.id );
+							opt.textContent = subject.name;
+							subjectSelect.appendChild( opt );
+							subjectSelect.value          = opt.value;
+							modal.dataset.memberClientId = opt.value;
+							showSubjectBilling( opt.value );
+							syncSubjectGiftToggle( modal );
+						}
+					} );
 				}
 
 				// Mount the form into the shared GGModal primitive (moves the live
@@ -5001,6 +5149,13 @@
 						if ( ! agreeCheck || ! agreeCheck.checked ) {
 							throw new Error( ggPackageI18n( 'agreeTerms', 'Please agree to the terms before completing your purchase.' ) );
 						}
+					}
+
+					// "Buy for a Household Member" opened with nobody added
+					// yet: without a member the server would start it for the
+					// buyer, who already holds it. Ask for the child instead.
+					if ( ! isForSomeone && '1' === modal.dataset.subjectRequired && ! modal.dataset.memberClientId ) {
+						throw new Error( ggPackageI18n( 'chooseMemberToBuy', 'Please add or choose the family member this membership is for.' ) );
 					}
 
 					// Phone gate (self-purchase only; gift buyers are exempt server-side and

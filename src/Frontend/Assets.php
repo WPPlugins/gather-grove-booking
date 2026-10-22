@@ -856,6 +856,11 @@ final class Assets {
 				// in "Who is this for?" and nobody chosen, and the 403's
 				// next step.
 				'chooseMemberToBook'       => __( 'Please choose who this booking is for.', 'gather-grove-booking' ),
+				// Package Shop "+ Add a family member" (1.264.0).
+				'addMemberFirst'           => __( 'Add a family member below', 'gather-grove-booking' ),
+				'addMemberNeedsNameDob'    => __( 'Enter their name and date of birth.', 'gather-grove-booking' ),
+				'addMemberFailed'          => __( 'Could not add that family member.', 'gather-grove-booking' ),
+				'chooseMemberToBuy'        => __( 'Please add or choose the family member this membership is for.', 'gather-grove-booking' ),
 				'getMembership'            => __( 'Get a membership', 'gather-grove-booking' ),
 				'agreeTerms'               => __( 'Please agree to the terms before completing your purchase.', 'gather-grove-booking' ),
 				'phoneRequired'            => __( 'Please enter a phone number.', 'gather-grove-booking' ),
