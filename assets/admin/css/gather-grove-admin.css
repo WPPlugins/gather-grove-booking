@@ -3715,3 +3715,53 @@ select.large-text {
 	color: var( --gg-color-error, #b32d2e );
 	font-weight: 600;
 }
+
+/* Client record → part-paid packages (1.267.0, rule 234): the plan summary
+   on the Overview card and under the pack's row on the Packages tab. */
+.gg-booking-plan-summary-wrap .gg-badge {
+	margin-bottom: var( --gg-space-2, 8px );
+}
+
+.gg-booking-plan-summary {
+	display: grid;
+	gap: var( --gg-space-1, 4px );
+	margin: 0;
+	max-width: 760px;
+}
+
+.gg-booking-plan-summary__row {
+	display: grid;
+	grid-template-columns: minmax( 9em, 14em ) 1fr;
+	gap: var( --gg-space-3, 12px );
+}
+
+.gg-booking-plan-summary dt {
+	color: var( --gg-color-text-muted );
+}
+
+.gg-booking-plan-summary dd {
+	margin: 0;
+}
+
+.gg-booking-plan-summary__row--total dd,
+.gg-booking-plan-summary__row--remaining dd,
+.gg-booking-plan-summary__row--next dd {
+	font-weight: var( --gg-type-weight-semibold, 600 );
+}
+
+.gg-booking-plan-summary__row--schedule dd,
+.gg-booking-plan-summary__row--note dd {
+	color: var( --gg-color-text-muted );
+}
+
+.gg-booking-plan-row > td {
+	background: var( --gg-color-surface-alt, #f6f5f2 );
+	padding-left: var( --gg-space-6, 24px );
+}
+
+@media ( max-width: 600px ) {
+	.gg-booking-plan-summary__row {
+		grid-template-columns: 1fr;
+		gap: 0;
+	}
+}

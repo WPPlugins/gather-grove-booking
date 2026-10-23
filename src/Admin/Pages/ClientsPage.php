@@ -2042,6 +2042,9 @@ final class ClientsPage {
 		);
 
 		if ( $gg_client_id > 0 ) {
+			// Part-paid packages first (1.267.0, rule 234): what the client
+			// still owes, and when, is the first thing staff look for.
+			
 			$this->render_overview_balance( $gg_client_id, $currency, $date_format, $time_format, $timezone );
 			
 			$this->render_overview_session_credits( $gg_client_id, $date_format, $timezone );
@@ -2705,6 +2708,10 @@ final class ClientsPage {
 			echo '</td>';
 
 			echo '</tr>';
+
+			// A pack on a payment plan (1.267.0, rule 234): its summary sits
+			// on an always-open row under it.
+			
 
 			if ( $show_history ) {
 				printf( '<tr id="%s" class="gg-booking-pack-history-row" hidden><td colspan="9">', esc_attr( $history_id ) );

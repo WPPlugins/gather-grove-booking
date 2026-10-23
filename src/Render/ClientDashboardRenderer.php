@@ -1641,12 +1641,21 @@ final class ClientDashboardRenderer {
 	 * One active pack, on its own card.
 	 */
 	private function render_package_card( object $row, int $client_id ): void {
-		echo '<div class="gg-booking-dashboard__booking-card gg-booking-dashboard__package-card">';
+		// A pack bought on a payment plan (1.267.0, rule 234): the plan
+		// summary — total, paid, balance, next payment, entries left — is
+		// part of this card instead of a separate "Payment Plans" card.
+		$plan = $this->plan_summary( $row );
+
+		echo '<div class="gg-booking-dashboard__booking-card gg-booking-dashboard__package-card' . ( null !== $plan ? ' gg-booking-dashboard__package-card--plan' : '' ) . '">';
 		echo '<strong>' . esc_html( (string) $row->package_name ) . '</strong>';
 		$this->render_member_badge( $row, $client_id );
-		echo '<br />';
+		if ( null === $plan ) {
+			echo '<br />';
+		}
 
-		if ( null === $row->sessions_remaining ) {
+		if ( null !== $plan ) {
+			$this->render_plan_summary( $plan );
+		} elseif ( null === $row->sessions_remaining ) {
 			echo '<span>' . esc_html__( 'Unlimited sessions', 'gather-grove-booking' ) . '</span>';
 		} else {
 			echo '<span>' . esc_html(
@@ -1691,7 +1700,11 @@ final class ClientDashboardRenderer {
 			}
 		}
 
-		echo ' <span class="gg-badge gg-badge--success">' . esc_html__( 'Active', 'gather-grove-booking' ) . '</span>';
+		if ( null !== $plan ) {
+			$this->render_plan_badge( $plan );
+		} else {
+			echo ' <span class="gg-badge gg-badge--success">' . esc_html__( 'Active', 'gather-grove-booking' ) . '</span>';
+		}
 		echo '</div>';
 	}
 
@@ -1772,7 +1785,13 @@ final class ClientDashboardRenderer {
 				}
 			}
 
-			echo '<li>' . esc_html( implode( ' · ', $parts ) ) . '</li>';
+			$plan = $this->plan_summary( $row );
+			echo '<li>' . esc_html( implode( ' · ', $parts ) );
+			if ( null !== $plan ) {
+				$this->render_plan_badge( $plan );
+				$this->render_plan_summary( $plan );
+			}
+			echo '</li>';
 		}
 		echo '</ul>';
 
@@ -1812,6 +1831,23 @@ final class ClientDashboardRenderer {
 			return;
 		}
 
+		// 1.267.0 (rule 234): a plan pack that is active and still in date is
+		// already summarised on its card under Active Packages; this section
+		// keeps the plans that card doesn't show — past due (the row's status
+		// moves off 'active'), defaulted, or past the pack's expiry.
+		$cards = [];
+		foreach ( $rows as $row ) {
+			$plan = $this->plan_summary( $row );
+			if ( null !== $plan && 'active' === (string) $row->status && [] === self::split_expired_packs( [ $row ] )[1] ) {
+				continue;
+			}
+			$cards[] = [ $row, $plan ];
+		}
+
+		if ( [] === $cards ) {
+			return;
+		}
+
 		$badges = [
 			'active'    => [ 'gg-badge--success', __( 'Payment plan', 'gather-grove-booking' ) ],
 			'past_due'  => [ 'gg-badge--warning', __( 'Past due', 'gather-grove-booking' ) ],
@@ -1822,7 +1858,7 @@ final class ClientDashboardRenderer {
 		echo '<section class="gg-booking-dashboard__section">';
 		echo '<h3 class="gg-booking-dashboard__section-title">' . esc_html__( 'Payment Plans', 'gather-grove-booking' ) . '</h3>';
 
-		foreach ( $rows as $row ) {
+		foreach ( $cards as [ $row, $plan ] ) {
 			$plan_status = (string) $row->plan_status;
 			[ $badge_class, $badge_label ] = $badges[ $plan_status ] ?? $badges['active'];
 
@@ -1831,23 +1867,18 @@ final class ClientDashboardRenderer {
 			$this->render_member_badge( $row, $client_id );
 			echo '<br />';
 
-			// Deposit line — resolved from the bought option (plan_key) via
-			
-			// the free build, where PaymentPlanService is stripped; plan
-			
-			// and a stripped install simply omits the deposit line.
-			$deposit = '';
-			
-			if ( '' !== $deposit ) {
-				echo '<span>' . esc_html(
-					sprintf(
-						/* translators: %s: deposit amount with currency, e.g. "$40.00" */
-						__( 'Deposit paid: %s', 'gather-grove-booking' ),
-						\GatherGrove\Booking\Utilities\CurrencyHelper::site( (float) $deposit )
-					)
-				) . '</span><br />';
+			if ( null !== $plan ) {
+				$this->render_plan_summary( $plan );
+				if ( 'past_due' === $plan_status ) {
+					echo '<span>' . esc_html__( 'Your last installment failed — please update your payment method to restore access.', 'gather-grove-booking' ) . '</span>';
+				}
+				$this->render_plan_badge( $plan );
+				echo '</div>';
+				continue;
 			}
 
+			
+			// card has always shown.
 			echo '<span>' . esc_html(
 				sprintf(
 					/* translators: 1: payments made (deposit not counted), 2: total installments */
@@ -1866,6 +1897,64 @@ final class ClientDashboardRenderer {
 		}
 
 		echo '</section>';
+	}
+
+	/**
+	 * The plan summary for a pack row (rule 234), or null when the row is not
+	 * a payment plan or this build has no PlanBalance (free build).
+	 *
+	 * @return array<string, mixed>|null
+	 */
+	private function plan_summary( object $row ): ?array {
+		$summary = null;
+		
+		return $summary;
+	}
+
+	/**
+	 * The plan summary as a definition list — total, paid so far, balance,
+	 * next payment and the ones after it, class entries left.
+	 *
+	 * @param array<string, mixed> $plan From plan_summary().
+	 */
+	private function render_plan_summary( array $plan ): void {
+		$lines = [];
+		
+		if ( [] === $lines ) {
+			return;
+		}
+
+		echo '<dl class="gg-booking-plan-summary">';
+		foreach ( $lines as $line ) {
+			printf(
+				'<div class="gg-booking-plan-summary__row gg-booking-plan-summary__row--%1$s"><dt>%2$s</dt><dd>%3$s</dd></div>',
+				esc_attr( $line['key'] ),
+				esc_html( $line['label'] ),
+				esc_html( $line['value'] )
+			);
+		}
+		echo '</dl>';
+	}
+
+	/**
+	 * The plan's state as a badge: paying in installments, overdue,
+	 * defaulted, paid in full.
+	 *
+	 * @param array<string, mixed> $plan From plan_summary().
+	 */
+	private function render_plan_badge( array $plan ): void {
+		$badge = [ 'label' => '', 'variant' => '' ];
+		
+		if ( '' === $badge['label'] ) {
+			return;
+		}
+		$classes = [
+			'success' => 'gg-badge--success',
+			'warning' => 'gg-badge--warning',
+			'error'   => 'gg-badge--error',
+			'info'    => 'gg-badge--info',
+		];
+		echo ' <span class="gg-badge ' . esc_attr( $classes[ $badge['variant'] ] ?? 'gg-badge--info' ) . '">' . esc_html( $badge['label'] ) . '</span>';
 	}
 
 	private function render_memberships_section( int $client_id ): void {

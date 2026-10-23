@@ -4,7 +4,7 @@ Tags: class booking, yoga, pilates, studio, appointments
 Requires at least: 6.9
 Tested up to: 7.1
 Requires PHP: 8.2
-Stable tag: 1.266.0
+Stable tag: 1.267.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -149,6 +149,12 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 6. Settings — currency, timezone, formats and page URLs, plus the Booking, Notifications, Brand, Email, Payments and Integrations tabs.
 
 == Changelog ==
+
+= 1.267.0 =
+
+= 1.266.1 =
+* Fixed: when the first payment of a membership checkout fails, the membership no longer goes past due. It stays unstarted (no booking access, and the person can check out again); they get an email with a link to try the payment again, and staff are told the signup payment failed and that Stripe won't retry it. If it isn't paid within about 23 hours, the checkout is closed and the person is told they weren't charged.
+* Changed: the Italian translation uses the words Italian studios use: carnet, ingressi (classes left) vs credito (money), cliente, buono regalo, codice sconto, Area riservata, and "tu" throughout.
 
 = 1.266.0 =
 * Fixed: studio credit used on a membership's first payment now covers only what is charged that day; the rest stays in the member's credit.
@@ -332,11 +338,6 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 * Changed: when other Gather Grove plugins are active, Booking → Reports opens Gather Grove → Reports, where their reports join yours.
 * Changed: the Email Export is now Reports → Marketing → Email lists. Pick a segment and export the CSV.
 * Changed: in Reports, Transactions now lists the client first (a link to them) and still has a Refund button on refundable rows; Instructors can be filtered to one instructor.
-
-= 1.241.0 =
-* New (developers): `wp gather-grove billing rehome --household=<id>` or `--membership=<id>` moves a running membership's billing to another account, usually a child's membership onto the household payer. It previews the exact plan and changes nothing unless you add `--yes`. The member keeps the membership, its due day, price, discount, trial, pending late fees and paid-ahead credit; nothing is charged before the next due date, and no "membership ended" email goes out. A membership with an open invoice, or on automatic payments when the payer has no card of their own yet, is queued and moves by itself once that is sorted. `--status` shows every move, `--resume` finishes one that was interrupted.
-* New (developers): a gifted membership can be moved to the giver's own account with `--reason=gift`; the giver's card is then removed from the recipient's account.
-* New: Pulse and other plugins hear `payment.payer_changed` when a membership's billing moves.
 
 Older releases are listed in changelog.txt, included with the plugin and viewable at https://plugins.svn.wordpress.org/gather-grove-booking/trunk/changelog.txt
 

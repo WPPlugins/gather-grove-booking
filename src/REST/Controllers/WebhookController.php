@@ -1014,6 +1014,31 @@ final class WebhookController {
 	// ---------------------------------------------------------------------------
 
 	/**
+	 * Whether a failed invoice is a checkout's FIRST payment rather than a
+	 * renewal: Stripe's `subscription_create` billing reason on a membership
+	 * that never started. 'pending' is the checkout row, 'incomplete' is one
+	 * already marked failed, and a 'past_due' row that was never activated is
+	 * one an earlier build wrongly sent into dunning. An invoiced membership
+	 * is 'active' (with activated_at) before its first bill is paid, so it is
+	 * a started membership and keeps the dunning path.
+	 *
+	 * @param array<string, mixed> $data Stripe Invoice object as array.
+	 * @param object               $cp   gg_client_packages row.
+	 */
+	private static function is_signup_payment_failure( array $data, object $cp ): bool {
+		if ( 'subscription_create' !== (string) ( $data['billing_reason'] ?? '' ) ) {
+			return false;
+		}
+
+		$status = (string) $cp->status;
+		if ( in_array( $status, [ 'pending', 'incomplete' ], true ) ) {
+			return true;
+		}
+
+		return 'past_due' === $status && empty( $cp->activated_at );
+	}
+
+	/**
 	 * Retrieves the subscription from Stripe and updates the next billing date.
 	 *
 	 * @param string $subscription_id Stripe subscription ID.

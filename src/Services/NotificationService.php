@@ -88,6 +88,10 @@ final class NotificationService {
 		add_action( 'gather_grove_booking_payment_confirmed',  [ $this, 'handle_instructor_notification' ], 20, 3 );
 		add_action( 'gather_grove_membership_cancelled',      [ $this, 'send_membership_cancelled' ], 10, 2 );
 		add_action( 'gather_grove_membership_payment_failed', [ $this, 'send_membership_payment_failed' ], 10, 2 );
+		// A checkout's FIRST payment failed (1.266.1): not dunning — the
+		// member never started and Stripe won't retry. "Try again" for the
+		// buyer, "signup payment failed" for staff.
+		add_action( 'gather_grove_membership_signup_payment_failed', [ $this, 'send_membership_signup_payment_failed' ], 10, 3 );
 		// Grace window + sliding scale (pwyw spec §7a): cure restores access
 		// and everyone hears about it; a family changing their own rate
 		// confirms to them and surfaces to staff so nobody is surprised at
@@ -1389,6 +1393,30 @@ final class NotificationService {
 			return;
 		}
 
+		// A failed first payment tells the buyer to try again (1.266.1). One
+		// who did, with a fresh checkout, now holds a live membership of the
+		// same package: the abandoned first attempt expiring is no news to
+		// them, and "didn't complete" would read as if the new one failed.
+		$retried = (int) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COUNT(*)
+				 FROM %i cp
+				 INNER JOIN %i old ON old.client_id = cp.client_id AND old.package_id = cp.package_id
+				 WHERE old.id = %d
+				   AND cp.id <> old.id
+				   AND cp.status IN ( 'active', 'pending' )",
+				DbTables::client_packages(),
+				DbTables::client_packages(),
+				$client_package_id
+			)
+		);
+		if ( $retried > 0 ) {
+			Logger::info( 'Membership checkout-expired email skipped — the buyer has since checked out again', [
+				'client_package_id' => $client_package_id,
+			] );
+			return;
+		}
+
 		$subject = sprintf(
 			/* translators: %s: membership name */
 			__( 'Your %s purchase didn\'t complete — you were not charged', 'gather-grove-booking' ),
@@ -1425,6 +1453,107 @@ final class NotificationService {
 			'buyer_user_id'     => $buyer_user_id,
 			'client_package_id' => $client_package_id,
 		] );
+	}
+
+	/**
+	 * Fires on gather_grove_membership_signup_payment_failed — the FIRST
+	 * payment of a membership checkout failed (WebhookController, 1.266.1).
+	 * The membership never started, nobody was charged, and Stripe does not
+	 * retry a checkout's first invoice: it expires the subscription after
+	 * about 23 hours. So the buyer is asked to try again (the invoice's own
+	 * payment page when Stripe gave one, else the packages page), and staff
+	 * hear that this is a signup that didn't go through, not a lapse.
+	 *
+	 * @param int    $client_package_id Row ID in gg_client_packages.
+	 * @param int    $member_user_id    WP user ID (billing contact).
+	 * @param string $retry_url         Stripe hosted invoice URL ('' if none).
+	 */
+	public function send_membership_signup_payment_failed( int $client_package_id, int $member_user_id, string $retry_url = '' ): void {
+		// A gift is paid by its giver: they are the one who has to try again.
+		$txn = null;
+		
+		$buyer_user_id = (int) ( $txn->meta['gift_purchaser_user_id'] ?? 0 );
+		if ( $buyer_user_id <= 0 ) {
+			$buyer_user_id = $member_user_id;
+		}
+
+		global $wpdb;
+		$package_name = (string) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT p.post_title
+				 FROM %i cp
+				 INNER JOIN {$wpdb->posts} p ON cp.package_id = p.ID
+				 WHERE cp.id = %d",
+				DbTables::client_packages(),
+				$client_package_id
+			)
+		);
+
+		$retry_url = esc_url_raw( $retry_url );
+		if ( '' === $retry_url ) {
+			$page_id   = (int) SettingsManager::get( 'general.packages_page_id', 0 );
+			$page_url  = $page_id > 0 ? get_permalink( $page_id ) : false;
+			$retry_url = $page_url ? (string) $page_url : home_url( '/' );
+		}
+
+		$buyer = get_user_by( 'id', $buyer_user_id );
+		if ( $buyer ) {
+			$subject = sprintf(
+				/* translators: %s: membership name */
+				__( 'Your %s payment didn\'t go through', 'gather-grove-booking' ),
+				$package_name
+			);
+
+			$body = sprintf(
+				/* translators: 1: buyer name, 2: membership name, 3: link to try the payment again */
+				__( "Hi %1\$s,\n\nThe payment for your %2\$s membership didn't go through, so the membership hasn't started and you have not been charged.\n\nThis is usually something on the bank's or card's side. You can try again, with the same card or a different one, here:\n%3\$s\n\nThis checkout stays open for about 23 hours. If you keep running into trouble, reply to this email and we'll get you sorted out.\n\nThank you.", 'gather-grove-booking' ),
+				$buyer->display_name,
+				$package_name,
+				$retry_url
+			);
+
+			if ( ! DemoMode::should_block_gg_mail( [ 'to' => $buyer->user_email, 'subject' => $subject ] ) ) {
+				// The plain-text body, escaped, with the retry link made clickable.
+				$message = str_replace(
+					esc_html( $retry_url ),
+					'<a href="' . esc_url( $retry_url ) . '">' . esc_html( $retry_url ) . '</a>',
+					nl2br( esc_html( $body ) )
+				);
+
+				MailThrottle::dispatch(
+					[
+						'to'      => $buyer->user_email,
+						'subject' => $subject,
+						'message' => $message,
+						'headers' => [ 'Content-Type: text/html; charset=UTF-8' ],
+					],
+					[
+						'notification_type' => 'membership_signup_payment_failed',
+						'related_id'        => $client_package_id,
+						'related_type'      => 'client_package',
+						'recipient_user_id' => $buyer_user_id,
+					]
+				);
+
+				Logger::info( 'Membership signup-payment-failed email sent', [
+					'buyer_user_id'     => $buyer_user_id,
+					'client_package_id' => $client_package_id,
+				] );
+			}
+		}
+
+		$member = get_user_by( 'id', $member_user_id );
+		$this->send_staff_membership_notice(
+			__( 'Membership signup payment failed', 'gather-grove-booking' ),
+			sprintf(
+				/* translators: 1: member name, 2: membership/package name */
+				__( 'The first payment for %1$s\'s new %2$s membership failed at checkout, so the membership has not started and they have no booking access. This is a signup, not a renewal: Stripe won\'t retry this payment. The buyer has been emailed a link to try again; if it isn\'t paid, the checkout expires in about 23 hours and nothing is charged.', 'gather-grove-booking' ),
+				$member ? $member->display_name : ( '#' . $client_package_id ),
+				$package_name
+			),
+			'membership_signup_payment_failed_staff',
+			$client_package_id
+		);
 	}
 
 	/**

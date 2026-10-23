@@ -875,6 +875,11 @@
 	color: var(--gg-color-text-muted);
 }
 
+.gg-badge--info {
+	background-color: var(--gg-color-info-soft);
+	color: var(--gg-color-info);
+}
+
 .gg-badge--membership {
 	background: var(--gg-color-info-soft);
 	color: var(--gg-color-info);
@@ -2582,6 +2587,55 @@ img.gg-booking-package-card__img {
 .gg-booking-dashboard__package-note {
 	color: var(--gg-color-text-muted);
 	font-size: 12px;
+}
+
+/* Part-paid pack summary (1.267.0, rule 234): total, paid so far, balance,
+   next payment and entries left, as label/value rows on the pack's card. */
+.gg-booking-plan-summary {
+	display: grid;
+	gap: var(--gg-space-1, 4px);
+	margin: var(--gg-space-2, 8px) 0;
+	font-size: 14px;
+}
+
+/* On a pack card (a wrapping flex row) the summary takes a line of its own
+   under the pack's name; the expiry and badge follow it. */
+.gg-booking-dashboard__booking-card > .gg-booking-plan-summary {
+	flex: 1 1 100%;
+}
+
+.gg-booking-plan-summary__row {
+	display: grid;
+	grid-template-columns: minmax(8em, 12em) 1fr;
+	gap: var(--gg-space-3, 12px);
+}
+
+.gg-booking-plan-summary dt {
+	margin: 0;
+	color: var(--gg-color-text-muted);
+}
+
+.gg-booking-plan-summary dd {
+	margin: 0;
+	color: var(--gg-color-text);
+}
+
+.gg-booking-plan-summary__row--remaining dd,
+.gg-booking-plan-summary__row--next dd {
+	font-weight: 600;
+}
+
+.gg-booking-plan-summary__row--note dd,
+.gg-booking-plan-summary__row--schedule dd {
+	color: var(--gg-color-text-muted);
+	font-size: 13px;
+}
+
+@media (max-width: 480px) {
+	.gg-booking-plan-summary__row {
+		grid-template-columns: 1fr;
+		gap: 0;
+	}
 }
 
 /* Member-facing documents list (Profile → Documents fold). */

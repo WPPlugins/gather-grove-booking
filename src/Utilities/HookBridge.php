@@ -110,6 +110,7 @@ final class HookBridge {
 		'gather_grove_membership_gifted'           => 'gather_grove/booking/membership_gifted',
 		'gather_grove_membership_payment_failed'   => 'gather_grove/booking/membership_payment_failed',
 		'gather_grove_membership_renewed'          => 'gather_grove/booking/membership_renewed',
+		'gather_grove_membership_signup_payment_failed' => 'gather_grove/booking/membership_signup_payment_failed',
 		'gather_grove_package_exhausted'           => 'gather_grove/booking/package_exhausted',
 		'gather_grove_package_gifted'              => 'gather_grove/booking/package_gifted',
 		'gather_grove_package_purchased'           => 'gather_grove/booking/package_purchased',
