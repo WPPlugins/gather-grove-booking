@@ -2,6 +2,17 @@
 
 Gather Grove Booking: releases older than those listed in readme.txt.
 
+= 1.244.0 =
+* New: when Gather Grove Pulse is asked to merge two member accounts, Booking says whether the account that would be deleted has bookings, memberships or passes, payments or a household. If it does, the merge is stopped, and when the other account has nothing in Booking, Pulse suggests merging the other way round so nothing is lost. Booking never moves or changes anything when asked.
+
+= 1.243.1 =
+* Fixed: Find a Sub — instructors could see that a colleague needed cover but had no way to take the class. "Take this class" in the email and the notification bell now opens the Instructor Dashboard, which lists every class needing a sub with its own Take this class button. Previously both links opened the public class page, which could only sign the instructor up as a student.
+= 1.243.0 =
+* Removed (developers): the deprecated `reports/revenue-series` and `reports/metric-series` REST routes. Reports data is served by the Gather Grove Reports hub.
+
+= 1.242.2 =
+* Maintenance: internal test fixes. Nothing changes on your site.
+
 = 1.242.1 =
 * Fixed: when Demo Mode's sample classes rolled their schedule forward, the new sessions were saved as real ones. They are now saved as demo sessions like the rest of the class, and sessions already created this way are corrected when you update. A session a real person has booked is never changed.
 

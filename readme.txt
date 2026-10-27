@@ -4,7 +4,7 @@ Tags: class booking, yoga, pilates, studio, appointments
 Requires at least: 6.9
 Tested up to: 7.1
 Requires PHP: 8.2
-Stable tag: 1.269.0
+Stable tag: 1.269.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -149,6 +149,12 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 6. Settings — currency, timezone, formats and page URLs, plus the Booking, Notifications, Brand, Email, Payments and Integrations tabs.
 
 == Changelog ==
+
+= 1.269.1 =
+* Fixed: an ongoing-group membership that charges the first period at sign-up and prorates it now measures the share against the sessions in a whole period. Someone joining with 2 of the month's 5 sessions left pays 2/5 of the fee, not the whole fee.
+* Fixed: when someone picks a first session after the next due day, they now pay today for the period that session falls in (prorated if the membership prorates) and are next charged when that period ends. Before, nothing was charged today and the full fee was taken on the earlier due day. With SEPA Direct Debit that €0 sign-up never set up the mandate, so the renewal could not be collected and the membership ended.
+* Fixed: a membership paid by SEPA Direct Debit (or another bank debit) whose first payment is nothing today (billing waits for the due day or start date, or credit or a promo covers it) now sets up the bank mandate at checkout, so the first regular payment can be collected. If the account can't be set up, checkout says so and the membership isn't started.
+* Changed: the note under "When would you like to start?" now shows what is charged today and until when, for every start, also when the first period is not prorated.
 
 = 1.269.0 =
 * Changed (Italian): every package is now a "carnet", the word Italian studios use, so the screens no longer mix "carnet" and "pacchetto".
@@ -333,17 +339,6 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 
 = 1.244.1 =
 * Fixed: a class booked from the admin and paid at the desk (cash, check or Mark as paid), or extra seats added the same way, now counts in Reports revenue and in the "collected by method" breakdown. Before, that money was marked paid on the booking but never reached Reports.
-
-= 1.244.0 =
-* New: when Gather Grove Pulse is asked to merge two member accounts, Booking says whether the account that would be deleted has bookings, memberships or passes, payments or a household. If it does, the merge is stopped, and when the other account has nothing in Booking, Pulse suggests merging the other way round so nothing is lost. Booking never moves or changes anything when asked.
-
-= 1.243.1 =
-* Fixed: Find a Sub — instructors could see that a colleague needed cover but had no way to take the class. "Take this class" in the email and the notification bell now opens the Instructor Dashboard, which lists every class needing a sub with its own Take this class button. Previously both links opened the public class page, which could only sign the instructor up as a student.
-= 1.243.0 =
-* Removed (developers): the deprecated `reports/revenue-series` and `reports/metric-series` REST routes. Reports data is served by the Gather Grove Reports hub.
-
-= 1.242.2 =
-* Maintenance: internal test fixes. Nothing changes on your site.
 
 Older releases are listed in changelog.txt, included with the plugin and viewable at https://plugins.svn.wordpress.org/gather-grove-booking/trunk/changelog.txt
 
