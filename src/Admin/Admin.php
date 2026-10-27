@@ -852,7 +852,7 @@ final class Admin {
 
 							<div id="gg-booking-mb-amount-row" style="display:none;margin-top:12px;">
 								<?php // The label follows the payment choice (manual-booking.js, amountLabels). ?>
-								<label for="gg-booking-mb-amount"><strong id="gg-booking-mb-amount-label"><?php esc_html_e( 'Amount Paid ($)', 'gather-grove-booking' ); ?></strong></label>
+								<label for="gg-booking-mb-amount"><strong id="gg-booking-mb-amount-label"><?php echo esc_html( sprintf( /* translators: %s: currency symbol */ __( 'Amount Paid (%s)', 'gather-grove-booking' ), \GatherGrove\Booking\Utilities\CurrencyHelper::site_symbol() ) ); ?></strong></label>
 								<input type="number" id="gg-booking-mb-amount" step="0.01" min="0" value="0.00" style="width:120px;margin-left:8px;">
 								<?php // Sliding scale (rule 135, 1.260.0): the band, filled by manual-booking.js. ?>
 								<p id="gg-booking-mb-amount-band" class="description" style="display:none;margin:6px 0 0;"></p>
@@ -864,7 +864,7 @@ final class Admin {
 								<?php esc_html_e( 'An invoice will be created in draft status. No booking will be made. You can review and send it from the Invoices page.', 'gather-grove-booking' ); ?>
 							</p>
 							<div class="form-field" style="margin-bottom:12px;">
-								<label for="gg-booking-mb-invoice-amount"><strong><?php esc_html_e( 'Amount ($)', 'gather-grove-booking' ); ?></strong></label>
+								<label for="gg-booking-mb-invoice-amount"><strong><?php echo esc_html( sprintf( /* translators: %s: currency symbol */ __( 'Amount (%s)', 'gather-grove-booking' ), \GatherGrove\Booking\Utilities\CurrencyHelper::site_symbol() ) ); ?></strong></label>
 								<input type="number" id="gg-booking-mb-invoice-amount" step="0.01" min="0.50" placeholder="0.00"
 									   style="width:140px;margin-top:4px;">
 							</div>
@@ -1528,12 +1528,12 @@ final class Admin {
 					'slidingHint'       => esc_html__( 'Sliding scale · %s. Any amount in this range; to take less, use Comp or Mark as paid.', 'gather-grove-booking' ),
 					// The single amount field's label follows the payment choice.
 					'amountLabels'      => [
-						'invoice'                   => esc_html__( 'Amount Due ($)', 'gather-grove-booking' ),
-						'invoice_entire_enrollment' => esc_html__( 'Amount Due for the Course ($)', 'gather-grove-booking' ),
-						'balance'                   => esc_html__( 'Amount to Debit ($)', 'gather-grove-booking' ),
-						'cash'                      => esc_html__( 'Amount Collected ($)', 'gather-grove-booking' ),
-						'check'                     => esc_html__( 'Amount Collected ($)', 'gather-grove-booking' ),
-						'admin_override'            => esc_html__( 'Amount Paid ($)', 'gather-grove-booking' ),
+						'invoice'                   => esc_html( sprintf( /* translators: %s: currency symbol */ __( 'Amount Due (%s)', 'gather-grove-booking' ), \GatherGrove\Booking\Utilities\CurrencyHelper::site_symbol() ) ),
+						'invoice_entire_enrollment' => esc_html( sprintf( /* translators: %s: currency symbol */ __( 'Amount Due for the Course (%s)', 'gather-grove-booking' ), \GatherGrove\Booking\Utilities\CurrencyHelper::site_symbol() ) ),
+						'balance'                   => esc_html( sprintf( /* translators: %s: currency symbol */ __( 'Amount to Debit (%s)', 'gather-grove-booking' ), \GatherGrove\Booking\Utilities\CurrencyHelper::site_symbol() ) ),
+						'cash'                      => esc_html( sprintf( /* translators: %s: currency symbol */ __( 'Amount Collected (%s)', 'gather-grove-booking' ), \GatherGrove\Booking\Utilities\CurrencyHelper::site_symbol() ) ),
+						'check'                     => esc_html( sprintf( /* translators: %s: currency symbol */ __( 'Amount Collected (%s)', 'gather-grove-booking' ), \GatherGrove\Booking\Utilities\CurrencyHelper::site_symbol() ) ),
+						'admin_override'            => esc_html( sprintf( /* translators: %s: currency symbol */ __( 'Amount Paid (%s)', 'gather-grove-booking' ), \GatherGrove\Booking\Utilities\CurrencyHelper::site_symbol() ) ),
 					],
 				],
 			]

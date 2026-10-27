@@ -732,7 +732,7 @@ final class ClassMetaBox {
 					</p>
 					<p style="margin-top:10px;">
 						<label>
-							<?php esc_html_e( 'Minimum ($):', 'gather-grove-booking' ); ?>
+							<?php echo esc_html( sprintf( /* translators: %s: currency symbol */ __( 'Minimum (%s):', 'gather-grove-booking' ), \GatherGrove\Booking\Utilities\CurrencyHelper::site_symbol() ) ); ?>
 							<input type="number"
 								name="gg_class_pwyw_min"
 								value="<?php echo esc_attr( number_format( max( 0.0, $pwyw_min ), 2, '.', '' ) ); ?>"
@@ -742,7 +742,7 @@ final class ClassMetaBox {
 						</label>
 						&nbsp;&nbsp;
 						<label>
-							<?php esc_html_e( 'Maximum ($):', 'gather-grove-booking' ); ?>
+							<?php echo esc_html( sprintf( /* translators: %s: currency symbol */ __( 'Maximum (%s):', 'gather-grove-booking' ), \GatherGrove\Booking\Utilities\CurrencyHelper::site_symbol() ) ); ?>
 							<input type="number"
 								name="gg_class_pwyw_max"
 								value="<?php echo esc_attr( number_format( max( 0.0, $pwyw_max ), 2, '.', '' ) ); ?>"
@@ -769,7 +769,7 @@ final class ClassMetaBox {
 					</p>
 					<p style="margin-top:10px;">
 						<label for="gg_class_pwyw_suggested">
-							<?php esc_html_e( 'Suggested amount ($):', 'gather-grove-booking' ); ?>
+							<?php echo esc_html( sprintf( /* translators: %s: currency symbol */ __( 'Suggested amount (%s):', 'gather-grove-booking' ), \GatherGrove\Booking\Utilities\CurrencyHelper::site_symbol() ) ); ?>
 							<input type="number"
 								name="gg_class_pwyw_suggested"
 								id="gg_class_pwyw_suggested"

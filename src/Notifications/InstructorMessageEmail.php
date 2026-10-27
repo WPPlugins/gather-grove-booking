@@ -87,11 +87,13 @@ final class InstructorMessageEmail extends EmailNotification {
 		return sprintf(
 			'<p style="margin:0 0 16px;">%1$s</p><div style="margin:0 0 20px;line-height:1.6;">%2$s</div><p style="margin:0;font-size:13px;opacity:.75;">%3$s</p>',
 			esc_html(
-				sprintf(
-					/* translators: %s: recipient name */
-					__( 'Hi %s,', 'gather-grove-booking' ),
-					'' !== $this->to_name ? $this->to_name : __( 'there', 'gather-grove-booking' )
-				)
+				'' !== $this->to_name
+					? sprintf(
+						/* translators: %s: recipient name */
+						__( 'Hi %s,', 'gather-grove-booking' ),
+						$this->to_name
+					)
+					: __( 'Hi,', 'gather-grove-booking' )
 			),
 			nl2br( esc_html( $this->message ) ),
 			esc_html( $about )

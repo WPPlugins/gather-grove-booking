@@ -168,7 +168,7 @@ final class InvoiceService {
 		if ( $amount < 0.50 ) {
 			return new \WP_Error(
 				'gg_invalid_amount',
-				__( 'Invoice amount must be at least $0.50.', 'gather-grove-booking' )
+				sprintf( /* translators: %s: minimum amount, e.g. "$0.50" */ __( 'Invoice amount must be at least %s.', 'gather-grove-booking' ), \GatherGrove\Booking\Utilities\CurrencyHelper::site( 0.50 ) )
 			);
 		}
 

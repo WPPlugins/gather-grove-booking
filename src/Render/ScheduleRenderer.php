@@ -867,7 +867,7 @@ final class ScheduleRenderer {
 			// Price — mirrors the live popover JS template (price below room, gated
 			// on showPrice). Rule 117 fidelity.
 			if ( $show_price ) {
-				echo '<div class="gg-booking-cal-popover__price">' . esc_html( $show_course ? __( '$250', 'gather-grove-booking' ) : __( '$18.00', 'gather-grove-booking' ) ) . '</div>';
+				echo '<div class="gg-booking-cal-popover__price">' . esc_html( $show_course ? \GatherGrove\Booking\Utilities\CurrencyHelper::format_short( 250, \GatherGrove\Booking\Utilities\CurrencyHelper::site_currency() ) : \GatherGrove\Booking\Utilities\CurrencyHelper::site( 18.00 ) ) . '</div>';
 			}
 			if ( $show_description && ! $show_course ) {
 				echo '<p class="gg-booking-cal-popover__desc">' . esc_html__( 'A flowing morning practice to start the day with breath and intention.', 'gather-grove-booking' ) . '</p>';

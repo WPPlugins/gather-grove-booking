@@ -1063,7 +1063,7 @@ final class ClientsPage {
 			__( 'Active Packages', 'gather-grove-booking' ),
 			__( 'Studio Credit', 'gather-grove-booking' ),
 			__( 'Tags', 'gather-grove-booking' ),
-			__( 'Joined', 'gather-grove-booking' ),
+			_x( 'Joined', 'date the client signed up', 'gather-grove-booking' ),
 		];
 
 		$lines = static function () use ( $rows ): \Generator {
@@ -1278,7 +1278,7 @@ final class ClientsPage {
 				[ 'label' => __( 'Bookings', 'gather-grove-booking' ), 'class' => 'gg-booking-table__num' ],
 				__( 'Last Booking', 'gather-grove-booking' ),
 				[ 'label' => __( 'Packages', 'gather-grove-booking' ), 'class' => 'gg-booking-table__num' ],
-				[ 'label' => __( 'Credit', 'gather-grove-booking' ), 'class' => 'gg-booking-table__num' ],
+				[ 'label' => _x( 'Credit', 'studio credit balance (money)', 'gather-grove-booking' ), 'class' => 'gg-booking-table__num' ],
 				[ 'label' => __( 'Member Since', 'gather-grove-booking' ), 'sort' => 'user_registered' ],
 				'',
 			],
@@ -2242,7 +2242,7 @@ final class ClientsPage {
 				echo '<td>' . esc_html( $tx_date_str ) . '</td>';
 				echo '<td>';
 				Ui::badge(
-					$is_credit ? __( 'Credit', 'gather-grove-booking' ) : __( 'Debit', 'gather-grove-booking' ),
+					$is_credit ? _x( 'Credit', 'studio credit balance (money)', 'gather-grove-booking' ) : __( 'Debit', 'gather-grove-booking' ),
 					$is_credit ? 'success' : 'warning'
 				);
 				echo '</td>';

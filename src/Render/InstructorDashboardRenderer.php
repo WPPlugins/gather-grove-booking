@@ -722,7 +722,7 @@ final class InstructorDashboardRenderer {
 							[ 'paid', __( 'Paid', 'gather-grove-booking' ) ],
 							[ 'membership', __( 'Membership', 'gather-grove-booking' ) ],
 							[ 'pending', __( 'Unpaid', 'gather-grove-booking' ) ],
-							[ 'credit', __( 'Credit', 'gather-grove-booking' ) ],
+							[ 'credit', _x( 'Credit', 'booking covered by a session credit', 'gather-grove-booking' ) ],
 						];
 						list( $tok, $lbl ) = $sample[ $sample_i % count( $sample ) ];
 						++$sample_i;

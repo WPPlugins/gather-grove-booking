@@ -782,7 +782,7 @@ final class PromoCodesPage {
 		echo '<th scope="row"><label for="gg-booking-promo-type">' . esc_html__( 'Discount Type', 'gather-grove-booking' ) . '</label></th>';
 		echo '<td><select id="gg-booking-promo-type" name="type">';
 		echo '<option value="percent"' . selected( $type, 'percent', false ) . '>' . esc_html__( 'Percent (%)', 'gather-grove-booking' ) . '</option>';
-		echo '<option value="fixed"' . selected( $type, 'fixed', false ) . '>' . esc_html__( 'Fixed ($)', 'gather-grove-booking' ) . '</option>';
+		echo '<option value="fixed"' . selected( $type, 'fixed', false ) . '>' . esc_html( sprintf( /* translators: %s: currency symbol */ __( 'Fixed (%s)', 'gather-grove-booking' ), \GatherGrove\Booking\Utilities\CurrencyHelper::site_symbol() ) ) . '</option>';
 		echo '<option value="tiered"' . selected( $type, 'tiered', false ) . '>' . esc_html__( 'Tiered (by quantity)', 'gather-grove-booking' ) . '</option>';
 		echo '</select></td>';
 		echo '</tr>';
@@ -1084,7 +1084,7 @@ final class PromoCodesPage {
 		$tier_labels = [
 			'minQty'   => __( 'Min qty', 'gather-grove-booking' ),
 			'percent'  => __( 'Percent (%)', 'gather-grove-booking' ),
-			'fixed'    => __( 'Fixed ($)', 'gather-grove-booking' ),
+			'fixed'    => sprintf( /* translators: %s: currency symbol */ __( 'Fixed (%s)', 'gather-grove-booking' ), \GatherGrove\Booking\Utilities\CurrencyHelper::site_symbol() ),
 			'discount' => __( 'Discount', 'gather-grove-booking' ),
 			'remove'   => __( 'Remove', 'gather-grove-booking' ),
 		];
@@ -1243,7 +1243,7 @@ final class PromoCodesPage {
 		$html .= '<input type="number" name="' . esc_attr( $name . '[min_qty]' ) . '" value="' . esc_attr( (string) $min_qty ) . '" min="2" step="1" class="small-text"></label> ';
 		$html .= '<select name="' . esc_attr( $name . '[type]' ) . '">';
 		$html .= '<option value="percent"' . selected( $type, 'percent', false ) . '>' . esc_html__( 'Percent (%)', 'gather-grove-booking' ) . '</option>';
-		$html .= '<option value="fixed"' . selected( $type, 'fixed', false ) . '>' . esc_html__( 'Fixed ($)', 'gather-grove-booking' ) . '</option>';
+		$html .= '<option value="fixed"' . selected( $type, 'fixed', false ) . '>' . esc_html( sprintf( /* translators: %s: currency symbol */ __( 'Fixed (%s)', 'gather-grove-booking' ), \GatherGrove\Booking\Utilities\CurrencyHelper::site_symbol() ) ) . '</option>';
 		$html .= '</select> ';
 		$html .= '<input type="number" name="' . esc_attr( $name . '[amount]' ) . '" value="' . esc_attr( $amount ) . '" min="0.01" step="0.01" class="small-text" placeholder="' . esc_attr__( 'Discount', 'gather-grove-booking' ) . '"> ';
 		$html .= '<button type="button" class="button-link-delete gg-promo-tier-remove">' . esc_html__( 'Remove', 'gather-grove-booking' ) . '</button>';

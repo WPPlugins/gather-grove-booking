@@ -2710,7 +2710,70 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 				if ( cohortRow ) {
 					cohortRow.style.display = single ? '' : 'none';
 				}
+				syncSaleRow();
 			};
+
+			// "Offer on these course pages" (rule 235): one box per course
+			// ticked above, shown only with "Specific courses" and two or more
+			// of them. The text-fallback picker has no live list, so its row
+			// keeps the server's rendering (the courses saved last time).
+			var saleRow     = document.querySelector( '.gg-booking-course-sale-row' );
+			var grantBoxes  = document.querySelectorAll( 'input[name="gg_package_course_ids[]"][type="checkbox"]' );
+			var syncSaleRow = function () {
+				if ( ! saleRow ) {
+					return;
+				}
+				var single = courseTier.value === 'single';
+				if ( ! grantBoxes.length ) {
+					var shown = saleRow.querySelectorAll( '.gg-booking-course-sale__item:not([style*="none"])' ).length;
+					saleRow.style.display = single && shown >= 2 ? '' : 'none';
+					return;
+				}
+				var granted = {};
+				var count   = 0;
+				Array.prototype.forEach.call( grantBoxes, function ( box ) {
+					if ( box.checked ) {
+						granted[ box.value ] = true;
+						count++;
+					}
+				} );
+				Array.prototype.forEach.call( saleRow.querySelectorAll( '.gg-booking-course-sale__item' ), function ( item ) {
+					item.style.display = granted[ item.getAttribute( 'data-course-id' ) ] ? '' : 'none';
+				} );
+				saleRow.style.display = single && count >= 2 ? '' : 'none';
+			};
+			if ( saleRow ) {
+				Array.prototype.forEach.call( grantBoxes, function ( box ) {
+					box.addEventListener( 'change', function () {
+						// A course just ticked above is offered on its page by default.
+						if ( box.checked ) {
+							var saleBox = saleRow.querySelector( 'input[name="gg_package_course_sale_ids[]"][value="' + box.value + '"]' );
+							if ( saleBox ) {
+								saleBox.checked = true;
+							}
+						}
+						syncSaleRow();
+					} );
+				} );
+				// Keep at least one course page ticked: with none, the package
+				// would be sold nowhere, which the save reads as "everywhere".
+				saleRow.addEventListener( 'change', function ( event ) {
+					var box = event.target;
+					if ( ! box || box.name !== 'gg_package_course_sale_ids[]' || box.checked ) {
+						return;
+					}
+					var visibleTicked = Array.prototype.filter.call(
+						saleRow.querySelectorAll( 'input[name="gg_package_course_sale_ids[]"]' ),
+						function ( other ) {
+							return other.checked && other.closest( '.gg-booking-course-sale__item' ).style.display !== 'none';
+						}
+					);
+					if ( ! visibleTicked.length ) {
+						box.checked = true;
+					}
+				} );
+			}
+
 			courseTier.addEventListener( 'change', toggleCourseIds );
 			toggleCourseIds();
 		}

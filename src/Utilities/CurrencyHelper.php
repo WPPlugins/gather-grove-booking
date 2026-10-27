@@ -94,6 +94,13 @@ final class CurrencyHelper {
 	}
 
 	/**
+	 * The studio's currency symbol, trimmed, for labels like "Amount (€)".
+	 */
+	public static function site_symbol(): string {
+		return trim( self::symbol( self::site_currency() ) );
+	}
+
+	/**
 	 * Formats an amount in the studio's own currency.
 	 *
 	 * @param float $amount The amount to format.

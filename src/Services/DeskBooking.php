@@ -357,7 +357,7 @@ final class DeskBooking {
 					// so resolve and validate the target BEFORE the booking is
 					// created; login-less dependents can't be invoiced directly.
 					if ( $amount_paid < 0.50 ) {
-						return self::error( __( 'Invoice amount must be at least $0.50.', 'gather-grove-booking' ) );
+						return self::error( sprintf( /* translators: %s: minimum amount, e.g. "$0.50" */ __( 'Invoice amount must be at least %s.', 'gather-grove-booking' ), \GatherGrove\Booking\Utilities\CurrencyHelper::site( 0.50 ) ) );
 					}
 					$invoice_user_id = (int) $wpdb->get_var(
 						$wpdb->prepare( 'SELECT user_id FROM %i WHERE id = %d LIMIT 1', DbTables::clients(), $client_id )

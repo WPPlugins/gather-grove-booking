@@ -83,6 +83,17 @@ final class ProductAccess {
 	public const META_COURSE_TIER = 'gg_package_course_access_tier';
 
 	/**
+	 * Which course pages SELL a `ggrove_package` (rule 235): a JSON int list,
+	 * the same encoding as {@see self::META_COURSE_IDS}. Unset / empty = the
+	 * package is offered on every course it grants (the behaviour before the
+	 * meta existed). Set = it is offered as a buying option / enroll target
+	 * only on these courses. It never narrows ACCESS: a buyer still gets every
+	 * course in `gg_package_course_ids`. Read through
+	 * {@see self::sale_course_ids()} / {@see self::packages_selling_course()}.
+	 */
+	public const META_COURSE_SALE_IDS = 'gg_package_course_sale_ids';
+
+	/**
 	 * Cohort-seat meta on a `ggrove_package`: the Courses cohort the buyer is
 	 * placed in on purchase ("Place buyer in cohort"). Rides the matrix as
 	 * `cohorts.auto_enroll_cohort_id` (data-model.md §3.1). Meaningful only with
@@ -629,12 +640,73 @@ final class ProductAccess {
 	}
 
 	/**
+	 * The courses a package is offered on (sold from), or [] when it is
+	 * offered on every course it grants (rule 235).
+	 *
+	 * For a "Specific courses" package the stored list is read against the
+	 * courses it grants: an id it no longer grants is ignored, and when
+	 * nothing is left the restriction falls away (offered everywhere) rather
+	 * than hiding the package from every course page. An all-access package
+	 * keeps the stored list as is: set on one, it is offered only on those
+	 * courses; unset, everywhere, as before.
+	 *
+	 * @return list<int>
+	 */
+	public static function sale_course_ids( int $package_id ): array {
+		$stored = self::decode_course_ids( get_post_meta( $package_id, self::META_COURSE_SALE_IDS, true ) );
+		if ( [] === $stored ) {
+			return [];
+		}
+
+		$slice = self::course_slice( $package_id );
+		if ( null === $slice ) {
+			return [];
+		}
+		if ( 'library_full' === $slice['access_tier'] ) {
+			return array_values( array_unique( $stored ) );
+		}
+
+		return array_values( array_unique( array_intersect( $stored, $slice['include_course_ids'] ) ) );
+	}
+
+	/**
+	 * Whether a package is offered on this course's page (rule 235). Says
+	 * nothing about access — pair it with a package that grants the course.
+	 */
+	public static function is_offered_on_course( int $package_id, int $course_id ): bool {
+		$sale = self::sale_course_ids( $package_id );
+		return [] === $sale || in_array( $course_id, $sale, true );
+	}
+
+	/**
+	 * The packages a course page sells (rule 235): {@see self::packages_granting_course()},
+	 * same order, minus every package the studio offers only on other
+	 * courses' pages. Everything that decides what a course page SELLS reads
+	 * this (the enroll URL, the buying options, the review page's list, the
+	 * code box); everything about who HAS the course keeps reading
+	 * packages_granting_course() / find_package_granting_course().
+	 *
+	 * @return list<int>
+	 */
+	public static function packages_selling_course( int $course_id ): array {
+		return array_values( array_filter(
+			self::packages_granting_course( $course_id ),
+			static fn ( int $package_id ): bool => self::is_offered_on_course( $package_id, $course_id )
+		) );
+	}
+
+	/**
 	 * Resolve a Courses course id to the published `ggrove_package` that grants it
 	 * (course-specific id match, or any `library_full` package), or 0 when no
 	 * package sells access to it. Used by the `enroll_url` seam (ADR 0006 #4).
 	 *
 	 * Library-full packages win only when no course-specific package exists, so
 	 * a dedicated single-course offer is preferred over the all-access bundle.
+	 *
+	 * Deliberately NOT narrowed by where a package is offered (rule 235): it
+	 * answers "does any package grant this course", which Courses reads to
+	 * decide a course is free (ApplicationApprovalListener::is_free()). A
+	 * course granted only by a bundle sold elsewhere is still not free.
 	 */
 	public static function find_package_granting_course( int $course_id ): int {
 		if ( $course_id <= 0 ) {

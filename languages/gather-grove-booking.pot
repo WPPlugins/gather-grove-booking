@@ -2,14 +2,14 @@
 # This file is distributed under the GPL-2.0-or-later.
 msgid ""
 msgstr ""
-"Project-Id-Version: Gather Grove Booking 1.267.0\n"
+"Project-Id-Version: Gather Grove Booking 1.269.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/gather-grove-booking\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"POT-Creation-Date: 2026-10-23T16:09:10+00:00\n"
+"POT-Creation-Date: 2026-10-27T17:09:51+00:00\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "X-Generator: WP-CLI 2.12.0\n"
 "X-Domain: gather-grove-booking\n"
@@ -428,18 +428,24 @@ msgstr ""
 msgid "Book + Send Invoice for the whole course (enrolls now, emails one payment link)"
 msgstr ""
 
+#. translators: %s: currency symbol
 #: src/Admin/Admin.php:855
 #: src/Admin/Admin.php:1536
-msgid "Amount Paid ($)"
+#, php-format
+msgid "Amount Paid (%s)"
 msgstr ""
 
 #: src/Admin/Admin.php:864
 msgid "An invoice will be created in draft status. No booking will be made. You can review and send it from the Invoices page."
 msgstr ""
 
+#. translators: %s: currency symbol
+#. translators: %s: currency symbol, e.g. "$" or "€"
 #: src/Admin/Admin.php:867
+#: src/Frontend/SlidingAmountField.php:86
 #: src/Render/BookingFormRenderer.php:557
-msgid "Amount ($)"
+#, php-format
+msgid "Amount (%s)"
 msgstr ""
 
 #: src/Admin/Admin.php:872
@@ -855,21 +861,29 @@ msgstr ""
 msgid "Sliding scale · %s. Any amount in this range; to take less, use Comp or Mark as paid."
 msgstr ""
 
+#. translators: %s: currency symbol
 #: src/Admin/Admin.php:1531
-msgid "Amount Due ($)"
+#, php-format
+msgid "Amount Due (%s)"
 msgstr ""
 
+#. translators: %s: currency symbol
 #: src/Admin/Admin.php:1532
-msgid "Amount Due for the Course ($)"
+#, php-format
+msgid "Amount Due for the Course (%s)"
 msgstr ""
 
+#. translators: %s: currency symbol
 #: src/Admin/Admin.php:1533
-msgid "Amount to Debit ($)"
+#, php-format
+msgid "Amount to Debit (%s)"
 msgstr ""
 
+#. translators: %s: currency symbol
 #: src/Admin/Admin.php:1534
 #: src/Admin/Admin.php:1535
-msgid "Amount Collected ($)"
+#, php-format
+msgid "Amount Collected (%s)"
 msgstr ""
 
 #: src/Admin/Admin.php:1602
@@ -1049,10 +1063,12 @@ msgstr ""
 msgid "Invalid session."
 msgstr ""
 
+#. translators: %s: minimum amount, e.g. "$0.50"
 #: src/Admin/Ajax/ManualBookingAjax.php:446
 #: src/Services/DeskBooking.php:360
 #: src/Services/InvoiceService.php:171
-msgid "Invoice amount must be at least $0.50."
+#, php-format
+msgid "Invoice amount must be at least %s."
 msgstr ""
 
 #: src/Admin/Ajax/ManualBookingAjax.php:456
@@ -1694,12 +1710,16 @@ msgstr ""
 msgid "This class is a course: the range applies to the Course Price in Course Design below."
 msgstr ""
 
+#. translators: %s: currency symbol
 #: src/Admin/MetaBoxes/ClassMetaBox.php:735
-msgid "Minimum ($):"
+#, php-format
+msgid "Minimum (%s):"
 msgstr ""
 
+#. translators: %s: currency symbol
 #: src/Admin/MetaBoxes/ClassMetaBox.php:745
-msgid "Maximum ($):"
+#, php-format
+msgid "Maximum (%s):"
 msgstr ""
 
 #: src/Admin/MetaBoxes/ClassMetaBox.php:755
@@ -1714,8 +1734,10 @@ msgstr ""
 msgid "Bookers can pay nothing at all. A $0 booking takes no card and is recorded as free. Anything they DO choose to pay must still clear Stripe's $0.50 floor, so the real range is \"$0, or $0.50 and up\" — a booker cannot give 25 cents. Leave this off and the minimum behaves as it always has."
 msgstr ""
 
+#. translators: %s: currency symbol
 #: src/Admin/MetaBoxes/ClassMetaBox.php:772
-msgid "Suggested amount ($):"
+#, php-format
+msgid "Suggested amount (%s):"
 msgstr ""
 
 #: src/Admin/MetaBoxes/ClassMetaBox.php:779
@@ -3271,7 +3293,7 @@ msgstr ""
 #: templates/guest-seat.php:76
 #: templates/instructor-booking-notification.php:85
 #: templates/instructor-seats-added.php:73
-#: templates/manage-booking.php:87
+#: templates/manage-booking.php:88
 #: templates/seats-added.php:61
 #: templates/seats-charge-resolved.php:64
 #: templates/session-cancelled.php:90
@@ -3927,7 +3949,7 @@ msgstr ""
 
 #: src/Admin/OnlineRoomAction.php:167
 #: src/Admin/OnlineRoomAction.php:175
-#: src/Frontend/Frontend.php:964
+#: src/Frontend/Frontend.php:996
 #: src/REST/Controllers/AppointmentsController.php:374
 #: src/REST/Controllers/AppointmentsController.php:378
 #: src/REST/Controllers/AppointmentsController.php:390
@@ -4637,10 +4659,9 @@ msgid "Membership"
 msgstr ""
 
 #: src/Admin/Pages/BookingsPage.php:1384
-#: src/Admin/Pages/ClientsPage.php:1281
-#: src/Admin/Pages/ClientsPage.php:2245
 #: src/Render/InstructorDashboardRenderer.php:725
 #: src/Utilities/BookingAmountDisplay.php:348
+msgctxt "booking covered by a session credit"
 msgid "Credit"
 msgstr ""
 
@@ -5200,6 +5221,7 @@ msgid "Tags"
 msgstr ""
 
 #: src/Admin/Pages/ClientsPage.php:1066
+msgctxt "date the client signed up"
 msgid "Joined"
 msgstr ""
 
@@ -5278,6 +5300,12 @@ msgstr ""
 msgid "Last Booking"
 msgstr ""
 
+#: src/Admin/Pages/ClientsPage.php:1281
+#: src/Admin/Pages/ClientsPage.php:2245
+msgctxt "studio credit balance (money)"
+msgid "Credit"
+msgstr ""
+
 #: src/Admin/Pages/ClientsPage.php:1282
 #: src/Admin/Pages/ClientsPage.php:1912
 msgid "Member Since"
@@ -5326,7 +5354,7 @@ msgstr ""
 #: src/Admin/Pages/ClientsPage.php:1636
 #: src/Admin/Pages/ClientsPage.php:3276
 #: src/Elementor/Widgets/BookingFormWidget.php:276
-#: src/Frontend/Frontend.php:929
+#: src/Frontend/Frontend.php:961
 #: src/Render/BookingFormRenderer.php:295
 #: src/Render/BookingFormRenderer.php:415
 #: src/Render/BookingFormRenderer.php:617
@@ -5341,7 +5369,7 @@ msgstr ""
 #: src/Admin/Pages/ClientsPage.php:1640
 #: src/Admin/Pages/ClientsPage.php:3283
 #: src/Elementor/Widgets/BookingFormWidget.php:285
-#: src/Frontend/Frontend.php:933
+#: src/Frontend/Frontend.php:965
 #: src/Render/BookingFormRenderer.php:296
 #: src/Render/BookingFormRenderer.php:416
 #: src/Render/BookingFormRenderer.php:618
@@ -5951,8 +5979,8 @@ msgstr ""
 #: src/Admin/Pages/ClientsPage.php:4126
 #: src/Admin/Pages/WaiversPage.php:189
 #: src/PostTypes/WaiverPostType.php:130
-#: src/REST/Controllers/ClientWaiverController.php:326
-#: src/REST/Controllers/GuestWaiverController.php:260
+#: src/REST/Controllers/ClientWaiverController.php:330
+#: src/REST/Controllers/GuestWaiverController.php:268
 #: src/Services/MemberPrivacy.php:276
 msgid "Waiver"
 msgstr ""
@@ -6269,7 +6297,7 @@ msgstr ""
 #: src/Automations/Senders/WaitlistExpiryReminderSender.php:164
 #: src/Frontend/Shortcodes/SessionsListShortcode.php:70
 #: src/Services/AccountNotice.php:275
-#: templates/manage-booking.php:72
+#: templates/manage-booking.php:73
 #: templates/sub-request.php:38
 msgid "When"
 msgstr ""
@@ -7712,6 +7740,7 @@ msgstr ""
 msgid "Code"
 msgstr ""
 
+#. translators: %s: currency symbol
 #: src/Admin/Pages/PromoCodesPage.php:126
 #: src/Admin/Pages/PromoCodesPage.php:1088
 #: src/Admin/Pages/PromoCodesPage.php:1248
@@ -7940,12 +7969,15 @@ msgstr ""
 msgid "Percent (%)"
 msgstr ""
 
+#. translators: %s: currency symbol
 #: src/Admin/Pages/PromoCodesPage.php:785
 #: src/Admin/Pages/PromoCodesPage.php:1087
 #: src/Admin/Pages/PromoCodesPage.php:1246
-msgid "Fixed ($)"
+#, php-format
+msgid "Fixed (%s)"
 msgstr ""
 
+#. translators: %s: currency symbol
 #: src/Admin/Pages/PromoCodesPage.php:786
 msgid "Tiered (by quantity)"
 msgstr ""
@@ -10498,7 +10530,7 @@ msgstr ""
 #: src/Services/AccountNotice.php:564
 #: src/Services/MemberPrivacy.php:266
 #: templates/invoice-public.php:72
-#: templates/invoice-receipt.php:49
+#: templates/invoice-receipt.php:53
 #: templates/invoice.php:63
 msgid "Invoice"
 msgstr ""
@@ -12487,7 +12519,7 @@ msgstr ""
 #: src/Services/MemberPrivacy.php:269
 #: templates/dispute-opened.php:33
 #: templates/invoice.php:87
-#: templates/purchase-receipt.php:80
+#: templates/purchase-receipt.php:84
 msgid "For"
 msgstr ""
 
@@ -12870,7 +12902,7 @@ msgid "Pick the session that’s right for you from the options below."
 msgstr ""
 
 #: src/Admin/StarterPageImporter.php:1056
-#: templates/manage-booking.php:100
+#: templates/manage-booking.php:101
 msgid "Pick a time"
 msgstr ""
 
@@ -13906,7 +13938,7 @@ msgid "Format"
 msgstr ""
 
 #: src/Automations/Senders/PreClassPrepSender.php:186
-#: templates/manage-booking.php:77
+#: templates/manage-booking.php:78
 #: templates/sub-request.php:39
 msgid "Where"
 msgstr ""
@@ -14846,11 +14878,9 @@ msgstr ""
 msgid "Shown when the service has no deposit configured (or price = 0)."
 msgstr ""
 
-#: src/Elementor/DynamicTags/ServiceDepositTag.php:47
-msgid "$25 deposit + $75 at appointment"
-msgstr ""
-
+#. translators: 1: sample deposit, 2: sample balance
 #. translators: 1: deposit amount, 2: balance due at appointment
+#: src/Elementor/DynamicTags/ServiceDepositTag.php:47
 #: src/Elementor/DynamicTags/ServiceDepositTag.php:72
 #, php-format
 msgid "%1$s deposit + %2$s at appointment"
@@ -16620,11 +16650,6 @@ msgstr ""
 msgid "8 spots remaining"
 msgstr ""
 
-#: src/Elementor/Widgets/ClassCardWidget.php:1185
-#: src/Render/ScheduleRenderer.php:870
-msgid "$18.00"
-msgstr ""
-
 #: src/Elementor/Widgets/ClassCardWidget.php:1206
 msgid "Empty state preview (shown when class is unpublished or missing)"
 msgstr ""
@@ -16712,6 +16737,7 @@ msgstr ""
 
 #: src/Elementor/Widgets/ClientDashboardWidget.php:236
 #: src/Elementor/Widgets/ClientDashboardWidget.php:237
+#: src/Notifications/InstructorMessageEmail.php:96
 #: src/Render/Defaults/ClientDashboardDefaults.php:41
 msgid "Hi,"
 msgstr ""
@@ -17721,7 +17747,7 @@ msgstr ""
 #: src/Elementor/Widgets/LoginWidget.php:295
 #: src/Frontend/Assets.php:607
 #: src/Frontend/Assets.php:632
-#: src/Frontend/Frontend.php:938
+#: src/Frontend/Frontend.php:970
 #: src/Frontend/Shortcodes/LoginShortcode.php:67
 #: src/Render/Defaults/LoginDefaults.php:40
 #: src/Render/LoginRenderer.php:215
@@ -19521,7 +19547,7 @@ msgid "Studio credit for my next class"
 msgstr ""
 
 #: src/Frontend/Assets.php:474
-#: templates/manage-booking.php:133
+#: templates/manage-booking.php:134
 msgid "A refund to my card"
 msgstr ""
 
@@ -19530,7 +19556,7 @@ msgid "Cancel booking"
 msgstr ""
 
 #: src/Frontend/Assets.php:476
-#: templates/manage-booking.php:137
+#: templates/manage-booking.php:138
 msgid "Keep it"
 msgstr ""
 
@@ -19959,7 +19985,7 @@ msgid "you@example.com"
 msgstr ""
 
 #: src/Frontend/Assets.php:633
-#: src/Frontend/Frontend.php:940
+#: src/Frontend/Frontend.php:972
 msgid "At least 8 characters."
 msgstr ""
 
@@ -20675,44 +20701,44 @@ msgid "Template not found."
 msgstr ""
 
 #. translators: %s: the studio with its determiner (e.g. "your studio"), or its name alone when the studio is a name (e.g. "Alana")
-#: src/Frontend/Frontend.php:868
+#: src/Frontend/Frontend.php:900
 #, php-format
 msgid "This setup link is invalid or has already been used. Please ask %s for a new welcome email."
 msgstr ""
 
 #. translators: %s: the studio with its determiner (e.g. "your studio"), or its name alone when the studio is a name (e.g. "Alana")
-#: src/Frontend/Frontend.php:869
+#: src/Frontend/Frontend.php:901
 msgid "Setup Link Expired"
 msgstr ""
 
 #. translators: %s: studio name
-#: src/Frontend/Frontend.php:896
-#: src/Frontend/Frontend.php:907
+#: src/Frontend/Frontend.php:928
+#: src/Frontend/Frontend.php:939
 #, php-format
 msgid "Welcome to %s"
 msgstr ""
 
-#: src/Frontend/Frontend.php:911
+#: src/Frontend/Frontend.php:943
 msgid "Pick the username and password you'll use to sign in. You can change your display name and contact details later from your profile."
 msgstr ""
 
-#: src/Frontend/Frontend.php:923
+#: src/Frontend/Frontend.php:955
 msgid "Username"
 msgstr ""
 
-#: src/Frontend/Frontend.php:925
+#: src/Frontend/Frontend.php:957
 msgid "Letters, numbers, dashes, dots and underscores. This is what you'll type to log in."
 msgstr ""
 
-#: src/Frontend/Frontend.php:942
+#: src/Frontend/Frontend.php:974
 msgid "Confirm Password"
 msgstr ""
 
-#: src/Frontend/Frontend.php:945
+#: src/Frontend/Frontend.php:977
 msgid "Activate My Account"
 msgstr ""
 
-#: src/Frontend/Frontend.php:978
+#: src/Frontend/Frontend.php:1010
 msgid "Passwords do not match."
 msgstr ""
 
@@ -21569,12 +21595,6 @@ msgid "Gather Grove default"
 msgstr ""
 
 #. translators: %s: currency symbol, e.g. "$" or "€"
-#: src/Frontend/SlidingAmountField.php:86
-#, php-format
-msgid "Amount (%s)"
-msgstr ""
-
-#. translators: %s: currency symbol, e.g. "$" or "€"
 #: src/Frontend/SlidingAmountField.php:97
 #, php-format
 msgid "Amount per seat (%s)"
@@ -21623,7 +21643,9 @@ msgid "Pay between %1$s and %2$s per seat."
 msgstr ""
 
 #. translators: %s: minimum amount with currency, e.g. "$100.00"
+#. translators: %s: sample amount
 #: src/Frontend/SlidingAmountField.php:190
+#: src/Render/BookingFormRenderer.php:559
 #, php-format
 msgid "Pay %s or more for the whole course."
 msgstr ""
@@ -21667,7 +21689,7 @@ msgid "No active waiver to show. Choose a studio-wide waiver under Settings → 
 msgstr ""
 
 #: src/Frontend/WaiverSignAheadShortcode.php:208
-#: src/REST/Controllers/ClientWaiverController.php:333
+#: src/REST/Controllers/ClientWaiverController.php:337
 msgid "Log in to sign"
 msgstr ""
 
@@ -21714,8 +21736,8 @@ msgid "Full name"
 msgstr ""
 
 #: src/Frontend/WaiverSignAheadShortcode.php:339
-#: src/REST/Controllers/ClientWaiverController.php:400
-#: src/REST/Controllers/GuestWaiverController.php:298
+#: src/REST/Controllers/ClientWaiverController.php:404
+#: src/REST/Controllers/GuestWaiverController.php:306
 msgid "I have read, understood, and agree to the waiver(s) above, and I am signing on my own behalf."
 msgstr ""
 
@@ -21754,7 +21776,7 @@ msgstr ""
 #: src/Render/ClientDashboardRenderer.php:1139
 #: src/Render/ClientDashboardRenderer.php:1140
 #: src/Render/ClientDashboardRenderer.php:2341
-#: src/REST/Controllers/ClientWaiverController.php:366
+#: src/REST/Controllers/ClientWaiverController.php:370
 msgid "Review & Sign"
 msgstr ""
 
@@ -21780,8 +21802,8 @@ msgid "Website"
 msgstr ""
 
 #: src/Frontend/WaiverSignAheadShortcode.php:500
-#: src/REST/Controllers/ClientWaiverController.php:405
-#: src/REST/Controllers/GuestWaiverController.php:303
+#: src/REST/Controllers/ClientWaiverController.php:409
+#: src/REST/Controllers/GuestWaiverController.php:311
 msgid "Sign waiver"
 msgstr ""
 
@@ -22361,8 +22383,12 @@ msgstr ""
 msgid "You&rsquo;ve received a gift card — %s"
 msgstr ""
 
+#: src/Notifications/GiftCardEmail.php:69
+msgid "there"
+msgstr ""
+
 #: src/Notifications/GiftCardEmail.php:91
-#: templates/gift-card.php:101
+#: templates/gift-card.php:106
 msgid "Redeem Your Gift Card"
 msgstr ""
 
@@ -22370,17 +22396,6 @@ msgstr ""
 #: src/Notifications/GiftCardEmail.php:105
 #, php-format
 msgid "You are receiving this email because someone sent you a gift card for %s."
-msgstr ""
-
-#: src/Notifications/GiftCardEmail.php:202
-#: src/Notifications/InstructorMessageEmail.php:93
-#: src/REST/Controllers/ClientWaiverController.php:180
-#: src/REST/Controllers/ClientWaiverController.php:209
-#: src/REST/Controllers/GuestWaiverController.php:159
-#: src/REST/Controllers/GuestWaiverController.php:180
-#: templates/invoice-receipt.php:35
-#: templates/purchase-receipt.php:39
-msgid "there"
 msgstr ""
 
 #. translators: 1: client name, 2: amount
@@ -22474,7 +22489,7 @@ msgstr ""
 #. translators: %s: client display name
 #. translators: %s: substitute instructor display name
 #. translators: %s: original instructor display name
-#: src/Notifications/InstructorMessageEmail.php:92
+#: src/Notifications/InstructorMessageEmail.php:93
 #: templates/instructor-booking-digest.php:49
 #: templates/instructor-booking-notification.php:47
 #: templates/instructor-enrollment-notification.php:41
@@ -24228,7 +24243,7 @@ msgid "Choose a published service for this booking form."
 msgstr ""
 
 #: src/Render/AppointmentBookingRenderer.php:546
-#: templates/manage-booking.php:74
+#: templates/manage-booking.php:75
 msgid "With"
 msgstr ""
 
@@ -24281,7 +24296,9 @@ msgid "Pay %1$s deposit now (%2$s due at appointment)"
 msgstr ""
 
 #. translators: %s: price
+#. translators: %s: sample amount
 #: src/Render/AppointmentBookingRenderer.php:878
+#: src/Render/AppointmentBookingRenderer.php:1629
 #, php-format
 msgid "Pay %s with card"
 msgstr ""
@@ -24424,10 +24441,6 @@ msgstr ""
 msgid "Selected: 9:00 AM"
 msgstr ""
 
-#: src/Render/AppointmentBookingRenderer.php:1629
-msgid "Pay $90.00 with card"
-msgstr ""
-
 #: src/Render/AppointmentBookingRenderer.php:1640
 msgid "Please give 24 hours notice to cancel or reschedule."
 msgstr ""
@@ -24549,8 +24562,10 @@ msgstr ""
 msgid "Monthly Unlimited — Unlimited sessions"
 msgstr ""
 
+#. translators: %s: sample price
 #: src/Render/BookingFormRenderer.php:485
-msgid "Drop-in — $18.00"
+#, php-format
+msgid "Drop-in — %s"
 msgstr ""
 
 #: src/Render/BookingFormRenderer.php:503
@@ -24580,10 +24595,6 @@ msgstr ""
 
 #: src/Render/BookingFormRenderer.php:551
 msgid "Open enrollment — you can join after the course has started. Full course price applies."
-msgstr ""
-
-#: src/Render/BookingFormRenderer.php:559
-msgid "Pay $120.00 or more for the whole course."
 msgstr ""
 
 #: src/Render/BookingFormRenderer.php:564
@@ -24985,7 +24996,7 @@ msgstr ""
 #. translators: 1: "Gift for" or "For" label, 2: recipient name
 #: src/Render/ClientDashboardRenderer.php:594
 #: src/Render/ClientDashboardRenderer.php:625
-#: templates/purchase-receipt.php:79
+#: templates/purchase-receipt.php:83
 #, php-format
 msgid "%1$s: %2$s"
 msgstr ""
@@ -26165,10 +26176,6 @@ msgstr ""
 msgid "Mon, April 14"
 msgstr ""
 
-#: src/Render/ScheduleRenderer.php:870
-msgid "$250"
-msgstr ""
-
 #: src/Render/ScheduleRenderer.php:881
 msgid "View course"
 msgstr ""
@@ -27037,38 +27044,47 @@ msgstr ""
 
 #. translators: %s: client name
 #. translators: %s: guest name
-#: src/REST/Controllers/ClientWaiverController.php:179
-#: src/REST/Controllers/GuestWaiverController.php:158
+#: src/REST/Controllers/ClientWaiverController.php:180
+#: src/REST/Controllers/GuestWaiverController.php:159
 #, php-format
 msgid "All set, %s — your waiver is signed. See you in class!"
 msgstr ""
 
+#: src/REST/Controllers/ClientWaiverController.php:183
+#: src/REST/Controllers/GuestWaiverController.php:162
+msgid "All set — your waiver is signed. See you in class!"
+msgstr ""
+
 #. translators: %s: client name
-#: src/REST/Controllers/ClientWaiverController.php:208
+#: src/REST/Controllers/ClientWaiverController.php:211
 #, php-format
 msgid "Hi %s — please review and sign the waiver below before your next class."
 msgstr ""
 
-#: src/REST/Controllers/ClientWaiverController.php:300
-#: src/REST/Controllers/GuestWaiverController.php:243
+#: src/REST/Controllers/ClientWaiverController.php:214
+msgid "Hi! Please review and sign the waiver below before your next class."
+msgstr ""
+
+#: src/REST/Controllers/ClientWaiverController.php:304
+#: src/REST/Controllers/GuestWaiverController.php:251
 msgid "Sign your waiver"
 msgstr ""
 
-#: src/REST/Controllers/ClientWaiverController.php:303
-#: src/REST/Controllers/GuestWaiverController.php:244
+#: src/REST/Controllers/ClientWaiverController.php:307
+#: src/REST/Controllers/GuestWaiverController.php:252
 msgid "Waiver signed"
 msgstr ""
 
-#: src/REST/Controllers/ClientWaiverController.php:306
+#: src/REST/Controllers/ClientWaiverController.php:310
 msgid "Please log in to sign"
 msgstr ""
 
-#: src/REST/Controllers/ClientWaiverController.php:309
-#: src/REST/Controllers/GuestWaiverController.php:244
+#: src/REST/Controllers/ClientWaiverController.php:313
+#: src/REST/Controllers/GuestWaiverController.php:252
 msgid "Link not valid"
 msgstr ""
 
-#: src/REST/Controllers/ClientWaiverController.php:369
+#: src/REST/Controllers/ClientWaiverController.php:373
 msgid "This one is completed as a short form the next time you book."
 msgstr ""
 
@@ -27083,7 +27099,7 @@ msgid "This gift card has already been added to an account — there is nothing 
 msgstr ""
 
 #: src/REST/Controllers/GiftCardRedeemController.php:251
-#: templates/gift-card.php:130
+#: templates/gift-card.php:135
 msgid "Print this gift card"
 msgstr ""
 
@@ -27186,12 +27202,18 @@ msgid "Log in to redeem"
 msgstr ""
 
 #. translators: 1: guest name, 2: class title
-#: src/REST/Controllers/GuestWaiverController.php:179
+#: src/REST/Controllers/GuestWaiverController.php:182
 #, php-format
 msgid "Hi %1$s — please review and sign the waiver below for %2$s."
 msgstr ""
 
-#: src/REST/Controllers/GuestWaiverController.php:288
+#. translators: %s: class title
+#: src/REST/Controllers/GuestWaiverController.php:188
+#, php-format
+msgid "Hi! Please review and sign the waiver below for %s."
+msgstr ""
+
+#: src/REST/Controllers/GuestWaiverController.php:296
 msgid "This one is completed as a form — the studio will help you with it at your visit."
 msgstr ""
 
@@ -28008,7 +28030,7 @@ msgid "A guest seat moves with the booking it belongs to."
 msgstr ""
 
 #: src/Services/AppointmentReschedule.php:84
-#: templates/manage-booking.php:68
+#: templates/manage-booking.php:69
 msgid "This appointment has already started."
 msgstr ""
 
@@ -30197,15 +30219,15 @@ msgstr ""
 msgid "Could not settle balance."
 msgstr ""
 
-#: src/Services/ProductAccess.php:235
+#: src/Services/ProductAccess.php:246
 msgid "Package refunded."
 msgstr ""
 
-#: src/Services/ProductAccess.php:239
+#: src/Services/ProductAccess.php:250
 msgid "Membership ended."
 msgstr ""
 
-#: src/Services/ProductAccess.php:386
+#: src/Services/ProductAccess.php:397
 msgid "Membership cancelled."
 msgstr ""
 
@@ -31833,46 +31855,50 @@ msgid "Already spent"
 msgstr ""
 
 #. translators: %s: recipient display name
-#: templates/gift-card.php:40
+#: templates/gift-card.php:42
 #, php-format
 msgid "You&rsquo;ve received a gift card, %s!"
 msgstr ""
 
+#: templates/gift-card.php:46
+msgid "You&rsquo;ve received a gift card!"
+msgstr ""
+
 #. translators: 1: sender name, 2: gift card value, 3: studio name
-#: templates/gift-card.php:51
+#: templates/gift-card.php:56
 #, php-format
 msgid "%1$s has sent you a %2$s gift card for %3$s."
 msgstr ""
 
 #. translators: 1: gift card value, 2: studio name
-#: templates/gift-card.php:59
+#: templates/gift-card.php:64
 #, php-format
 msgid "You&rsquo;ve been sent a %1$s gift card for %2$s."
 msgstr ""
 
-#: templates/gift-card.php:83
+#: templates/gift-card.php:88
 msgid "Your gift card code"
 msgstr ""
 
-#: templates/gift-card.php:109
+#: templates/gift-card.php:114
 msgid "How to use it"
 msgstr ""
 
-#: templates/gift-card.php:112
+#: templates/gift-card.php:117
 msgid "Click the button above and log in (or create your free account) — the card is added to your studio credit."
 msgstr ""
 
-#: templates/gift-card.php:113
+#: templates/gift-card.php:118
 msgid "Or just type the code into the \"Gift card or promo code\" box when you check out."
 msgstr ""
 
 #. translators: 1: the studio's word for a class, lowercase (e.g. "class"), 2: its word for an appointment, lowercase.
-#: templates/gift-card.php:119
+#: templates/gift-card.php:124
 #, php-format
 msgid "Your credit applies automatically to any %1$s, class pack, membership, course or %2$s."
 msgstr ""
 
-#: templates/gift-card.php:131
+#: templates/gift-card.php:136
 msgid "— handy for giving it in person."
 msgstr ""
 
@@ -32012,27 +32038,32 @@ msgstr ""
 
 #. translators: %s: payer name
 #. translators: %s: buyer name
-#: templates/invoice-receipt.php:34
-#: templates/purchase-receipt.php:38
+#: templates/invoice-receipt.php:35
+#: templates/purchase-receipt.php:39
 #, php-format
 msgid "Thanks, %s!"
 msgstr ""
 
-#: templates/invoice-receipt.php:41
+#: templates/invoice-receipt.php:39
+#: templates/purchase-receipt.php:43
+msgid "Thanks!"
+msgstr ""
+
+#: templates/invoice-receipt.php:45
 msgid "Your payment came through. Here are the details for your records."
 msgstr ""
 
-#: templates/invoice-receipt.php:65
+#: templates/invoice-receipt.php:69
 msgid "Paid on"
 msgstr ""
 
-#: templates/invoice-receipt.php:77
-#: templates/purchase-receipt.php:89
+#: templates/invoice-receipt.php:81
+#: templates/purchase-receipt.php:93
 msgid "Total paid"
 msgstr ""
 
-#: templates/invoice-receipt.php:89
-#: templates/purchase-receipt.php:101
+#: templates/invoice-receipt.php:93
+#: templates/purchase-receipt.php:105
 msgid "This email is your receipt. Reply to it if anything looks off."
 msgstr ""
 
@@ -32087,59 +32118,59 @@ msgstr ""
 msgid "Your %1$s — %2$s"
 msgstr ""
 
-#: templates/manage-booking.php:62
+#: templates/manage-booking.php:63
 msgid "You're signed in as staff: you can move this appointment even inside the cancellation window. The client is emailed the new time."
 msgstr ""
 
-#: templates/manage-booking.php:66
+#: templates/manage-booking.php:67
 msgid "This appointment has been cancelled."
 msgstr ""
 
-#: templates/manage-booking.php:85
+#: templates/manage-booking.php:86
 msgid "Choose a new time"
 msgstr ""
 
-#: templates/manage-booking.php:94
+#: templates/manage-booking.php:95
 msgid "No times left that day. Try another date."
 msgstr ""
 
-#: templates/manage-booking.php:95
+#: templates/manage-booking.php:96
 msgid "Finding times…"
 msgstr ""
 
 #. translators: %s: the new time, e.g. "2:30 pm" (filled in by the page's script)
-#: templates/manage-booking.php:99
+#: templates/manage-booking.php:100
 #, php-format
 msgid "Move to %s"
 msgstr ""
 
 #. translators: %d: late-cancel fee percent
-#: templates/manage-booking.php:113
+#: templates/manage-booking.php:114
 #, php-format
 msgid "This is inside the cancellation window, so cancelling now counts as a late cancel: the studio keeps a %d%% late-cancel fee and the rest of your payment comes back."
 msgstr ""
 
-#: templates/manage-booking.php:119
+#: templates/manage-booking.php:120
 msgid "This is inside the cancellation window, so cancelling now counts as a late cancel and isn't refunded."
 msgstr ""
 
-#: templates/manage-booking.php:126
+#: templates/manage-booking.php:127
 msgid "Cancel this appointment"
 msgstr ""
 
-#: templates/manage-booking.php:128
+#: templates/manage-booking.php:129
 msgid "Cancel this appointment?"
 msgstr ""
 
-#: templates/manage-booking.php:131
+#: templates/manage-booking.php:132
 msgid "How would you like your money back?"
 msgstr ""
 
-#: templates/manage-booking.php:132
+#: templates/manage-booking.php:133
 msgid "Studio credit for my next visit"
 msgstr ""
 
-#: templates/manage-booking.php:136
+#: templates/manage-booking.php:137
 msgid "Yes, cancel it"
 msgstr ""
 
@@ -32150,22 +32181,22 @@ msgid "Hi %1$s, someone requested a password reset for your account at %2$s. Cli
 msgstr ""
 
 #. translators: %s: recipient name
-#: templates/purchase-receipt.php:49
+#: templates/purchase-receipt.php:53
 #, php-format
 msgid "Your gift is confirmed. We&rsquo;ll let %s know it&rsquo;s waiting for them."
 msgstr ""
 
 #. translators: %s: recipient name
-#: templates/purchase-receipt.php:55
+#: templates/purchase-receipt.php:59
 #, php-format
 msgid "Your purchase for %s is confirmed. Here are the details for your records."
 msgstr ""
 
-#: templates/purchase-receipt.php:59
+#: templates/purchase-receipt.php:63
 msgid "Your purchase is confirmed. Here are the details for your records."
 msgstr ""
 
-#: templates/purchase-receipt.php:80
+#: templates/purchase-receipt.php:84
 msgid "Gift for"
 msgstr ""
 

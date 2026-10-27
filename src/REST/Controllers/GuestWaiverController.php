@@ -153,11 +153,13 @@ final class GuestWaiverController {
 		if ( empty( $still_unsigned ) ) {
 			$this->render_page(
 				'signed',
-				sprintf(
-					/* translators: %s: guest name */
-					__( 'All set, %s — your waiver is signed. See you in class!', 'gather-grove-booking' ),
-					$guest_name ?: __( 'there', 'gather-grove-booking' )
-				),
+				$guest_name
+					? sprintf(
+						/* translators: %s: guest name */
+						__( 'All set, %s — your waiver is signed. See you in class!', 'gather-grove-booking' ),
+						$guest_name
+					)
+					: __( 'All set — your waiver is signed. See you in class!', 'gather-grove-booking' ),
 				[],
 				''
 			);
@@ -174,12 +176,18 @@ final class GuestWaiverController {
 
 		$this->render_page(
 			'form',
-			sprintf(
-				/* translators: 1: guest name, 2: class title */
-				__( 'Hi %1$s — please review and sign the waiver below for %2$s.', 'gather-grove-booking' ),
-				$guest_name ?: __( 'there', 'gather-grove-booking' ),
-				(string) get_the_title( $class_id )
-			),
+			$guest_name
+				? sprintf(
+					/* translators: 1: guest name, 2: class title */
+					__( 'Hi %1$s — please review and sign the waiver below for %2$s.', 'gather-grove-booking' ),
+					$guest_name,
+					(string) get_the_title( $class_id )
+				)
+				: sprintf(
+					/* translators: %s: class title */
+					__( 'Hi! Please review and sign the waiver below for %s.', 'gather-grove-booking' ),
+					(string) get_the_title( $class_id )
+				),
 			$waivers,
 			self::signing_url( $booking )
 		);

@@ -482,7 +482,7 @@ final class BookingFormRenderer {
 		echo '<option>' . esc_html__( 'Monthly Unlimited — Unlimited sessions', 'gather-grove-booking' ) . '</option>';
 		echo '</optgroup>';
 		echo '<optgroup label="' . esc_attr__( 'Pay Now', 'gather-grove-booking' ) . '">';
-		echo '<option>' . esc_html__( 'Drop-in — $18.00', 'gather-grove-booking' ) . '</option>';
+		echo '<option>' . esc_html( sprintf( /* translators: %s: sample price */ __( 'Drop-in — %s', 'gather-grove-booking' ), \GatherGrove\Booking\Utilities\CurrencyHelper::site( 18.00 ) ) ) . '</option>';
 		echo '</optgroup>';
 		echo '</select>';
 		echo '</div>';
@@ -554,9 +554,9 @@ final class BookingFormRenderer {
 		// when a studio enables Pay-What-You-Want on an enrollment course
 		// (rule 135). The published page only renders this when the toggle is on.
 		echo '<div class="gg-booking-form-row gg-booking-form__field--pwyw">';
-		echo '<label>' . esc_html__( 'Amount ($)', 'gather-grove-booking' ) . '</label>';
+		echo '<label>' . esc_html( sprintf( /* translators: %s: currency symbol */ __( 'Amount (%s)', 'gather-grove-booking' ), \GatherGrove\Booking\Utilities\CurrencyHelper::site_symbol() ) ) . '</label>';
 		echo '<input type="number" class="gg-booking-form__input--pwyw" value="240.00" step="0.01" min="0.50" disabled>';
-		echo '<p class="gg-booking-form__help">' . esc_html__( 'Pay $120.00 or more for the whole course.', 'gather-grove-booking' ) . '</p>';
+		echo '<p class="gg-booking-form__help">' . esc_html( sprintf( /* translators: %s: sample amount */ __( 'Pay %s or more for the whole course.', 'gather-grove-booking' ), \GatherGrove\Booking\Utilities\CurrencyHelper::site( 120.00 ) ) ) . '</p>';
 		echo '</div>';
 		echo '<div class="gg-booking-enrollment-form__actions">';
 		// Not disabled: the live button's :disabled state uses cursor:wait

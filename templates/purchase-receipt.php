@@ -33,11 +33,15 @@ $gg_to        = (string) ( $recipient ?? '' );
 <!-- Greeting -->
 <p style="margin:0 0 20px;font-size:18px;font-weight:600;color:<?php echo esc_attr( $gg_body_text ); ?>;">
 	<?php
-	printf(
-		/* translators: %s: buyer name */
-		esc_html__( 'Thanks, %s!', 'gather-grove-booking' ),
-		esc_html( $gg_buyer !== '' ? $gg_buyer : esc_html__( 'there', 'gather-grove-booking' ) )
-	);
+	if ( '' !== $gg_buyer ) {
+		printf(
+			/* translators: %s: buyer name */
+			esc_html__( 'Thanks, %s!', 'gather-grove-booking' ),
+			esc_html( $gg_buyer )
+		);
+	} else {
+		esc_html_e( 'Thanks!', 'gather-grove-booking' );
+	}
 	?>
 </p>
 

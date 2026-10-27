@@ -259,7 +259,9 @@
    and higher still. Shared base class → fixes every widget's buttons at once. */
 .gg-booking-btn.gg-booking-btn--primary {
 	background-color: var(--gg-color-primary);
-	color: var(--gg-color-surface);
+	/* core#136: a light primary gets the dark ink core 0.90.0 emits; a dark
+	   one declares none and keeps the surface label it always had. */
+	color: var(--gg-color-on-primary, var(--gg-color-surface));
 	/* booking#285: base `.gg-booking-btn` sets this at (0,1,0), which TIES
 	   Hello Elementor's `[type=button] { border: 1px solid #c36 }` and loses on
 	   load order — every primary <button> on a Hello site wore a pink outline
@@ -293,7 +295,7 @@
 .gg-booking-btn.gg-booking-btn--primary:focus,
 .gg-force-hover .gg-booking-btn.gg-booking-btn--primary {
 	background-color: var(--gg-color-primary-strong, color-mix(in srgb, var(--gg-color-primary) 82%, #000));
-	color: var(--gg-color-surface);
+	color: var(--gg-color-on-primary, var(--gg-color-surface));
 }
 
 .gg-booking-btn.gg-booking-btn--secondary {
@@ -306,7 +308,7 @@
 .gg-booking-btn.gg-booking-btn--secondary:focus,
 .gg-force-hover .gg-booking-btn.gg-booking-btn--secondary {
 	background-color: var(--gg-color-primary);
-	color: var(--gg-color-surface);
+	color: var(--gg-color-on-primary, var(--gg-color-surface));
 }
 
 .gg-booking-btn--full {
@@ -518,7 +520,7 @@
 .gg-booking-schedule-pagination__page.is-active {
 	background-color: var(--gg-color-primary);
 	border-color: var(--gg-color-primary);
-	color: var(--gg-color-surface);
+	color: var(--gg-color-on-primary, var(--gg-color-surface));
 }
 
 /* Prev / Next arrows — same chip, slightly heavier glyph. */
@@ -725,7 +727,7 @@
 	border: none;
 	border-radius: 4px;
 	background-color: var(--gg-color-primary);
-	color: var(--gg-color-surface);
+	color: var(--gg-color-on-primary, var(--gg-color-surface));
 	font-size: 15px;
 	font-weight: 600;
 	cursor: pointer;
@@ -1049,7 +1051,7 @@
 .gg-booking-discovery-pill.is-active {
 	background-color: var(--gg-color-primary);
 	border-color: var(--gg-color-primary);
-	color: #fff;
+	color: var(--gg-color-on-primary, #fff);
 }
 
 /* True tag cloud — every tag merged, alphabetical, sized by class count (the
@@ -1447,7 +1449,7 @@
 .gg-booking-instructor-profile__link:focus {
 	background-color: var(--gg-color-primary);
 	border-color: var(--gg-color-primary);
-	color: var(--gg-color-surface);
+	color: var(--gg-color-on-primary, var(--gg-color-surface));
 }
 
 .gg-booking-instructor-profile__link:hover::after,
@@ -2092,7 +2094,7 @@ img.gg-booking-sessions-card__img,
 .gg-booking-date-btn--active {
 	background: var(--gg-color-primary);
 	border-color: var(--gg-color-primary);
-	color: var(--gg-color-surface);
+	color: var(--gg-color-on-primary, var(--gg-color-surface));
 }
 
 .gg-booking-date-btn--active:hover {
@@ -2232,7 +2234,7 @@ img.gg-booking-sessions-card__img,
 	top: -10px;
 	right: 16px;
 	background: var(--gg-color-primary);
-	color: var(--gg-color-surface);
+	color: var(--gg-color-on-primary, var(--gg-color-surface));
 	font-size: 11px;
 	font-weight: 600;
 	padding: 2px 10px;
@@ -3242,7 +3244,7 @@ body.gg-modal-lock {
 
 .gg-booking-btn.gg-booking-btn--outline:hover {
 	background: var(--gg-color-primary);
-	color: var(--gg-color-surface);
+	color: var(--gg-color-on-primary, var(--gg-color-surface));
 }
 
 /* ----------------------------------------------------------------------- */
@@ -3570,7 +3572,7 @@ body.gg-modal-lock {
 #gg-booking-subject-add .gg-booking-member-add__toggle:hover,
 #gg-booking-subject-add .gg-booking-member-add__toggle:focus {
 	background-color: var(--gg-primary, var(--gg-color-primary));
-	color: var(--gg-surface, var(--gg-color-surface));
+	color: var(--gg-color-on-primary, var(--gg-surface, var(--gg-color-surface)));
 	border-color: var(--gg-primary, var(--gg-color-primary));
 	border-radius: 4px;
 	box-shadow: none;
@@ -4577,7 +4579,7 @@ body.gg-modal-lock {
 
 .gg-booking-instructor-dashboard__enrolled-badge {
 	background: var( --gg-color-primary );
-	color: var( --gg-color-background );
+	color: var(--gg-color-on-primary, var( --gg-color-background ));
 	font-size: 0.8rem;
 	font-weight: 600;
 	padding: 4px 10px;
@@ -5422,7 +5424,7 @@ a.gg-booking-inbox__main:focus-visible .gg-booking-inbox__title {
 .gg-booking-calendar .fc-button-primary {
     background-color: var( --gg-color-primary, var(--gg-color-primary) );
     border-color:     var( --gg-color-primary, var(--gg-color-primary) );
-    color: var(--gg-color-surface);
+    color: var(--gg-color-on-primary, var(--gg-color-surface));
     font-size: 0.85rem;
     padding: 0.35em 0.75em;
     border-radius: 4px;
@@ -5440,11 +5442,17 @@ a.gg-booking-inbox__main:focus-visible .gg-booking-inbox__title {
 .gg-booking-calendar .fc-button-primary:focus {
     background-color: var( --gg-color-secondary, var(--gg-color-primary) );
     border-color:     var( --gg-color-secondary, var(--gg-color-primary) );
+    /* The fill is SECONDARY here, not primary, so on-primary does not apply:
+       restate the surface label the base rule used to hand down (core#136). */
+    color: var(--gg-color-surface);
 }
 
 .gg-booking-calendar .fc-button-primary:not(:disabled).fc-button-active {
     background-color: var( --gg-color-secondary, var(--gg-color-primary) );
     border-color:     var( --gg-color-secondary, var(--gg-color-primary) );
+    /* The fill is SECONDARY here, not primary, so on-primary does not apply:
+       restate the surface label the base rule used to hand down (core#136). */
+    color: var(--gg-color-surface);
 }
 
 /* Disabled (e.g. the Today button on the current period) — FC greys it on live;
@@ -6253,7 +6261,7 @@ a.gg-booking-inbox__main:focus-visible .gg-booking-inbox__title {
 
 .gg-booking-membership-gate__actions .gg-booking-btn--primary {
     background-color: var(--gg-color-primary);
-    color: var(--gg-color-surface);
+    color: var(--gg-color-on-primary, var(--gg-color-surface));
 }
 
 /* The second instance of the same defect — see the note at the base rule. */
@@ -6272,7 +6280,7 @@ a.gg-booking-inbox__main:focus-visible .gg-booking-inbox__title {
 .gg-booking-membership-gate__actions .gg-booking-btn--secondary:hover,
 .gg-booking-membership-gate__actions .gg-booking-btn--secondary:focus {
     background-color: var(--gg-color-primary);
-    color: var(--gg-color-surface);
+    color: var(--gg-color-on-primary, var(--gg-color-surface));
 }
 
 /* Theme link-color defense. The gate CTAs are <a> elements, so a theme's
@@ -6378,7 +6386,7 @@ a.gg-booking-inbox__main:focus-visible .gg-booking-inbox__title {
 	border: 1px solid transparent;
 	border-radius: 4px;
 	background-color: var(--gg-color-primary);
-	color: var(--gg-color-surface);
+	color: var(--gg-color-on-primary, var(--gg-color-surface));
 	font-weight: 600;
 	line-height: 1.2;
 	text-align: center;
@@ -6408,7 +6416,7 @@ a.gg-booking-inbox__main:focus-visible .gg-booking-inbox__title {
 	border: 1px solid transparent;
 	border-radius: 4px;
 	background-color: var(--gg-color-primary);
-	color: var(--gg-color-surface);
+	color: var(--gg-color-on-primary, var(--gg-color-surface));
 	font-weight: 600;
 }
 
@@ -6824,12 +6832,14 @@ a.gg-booking-inbox__main:focus-visible .gg-booking-inbox__title {
 	border: none;
 	border-radius: 6px;
 	background: var( --gg-color-primary, var(--gg-color-primary) );
-	color: var(--gg-color-surface);
+	color: var(--gg-color-on-primary, var(--gg-color-surface));
 	cursor: pointer;
 }
 
 .gg-booking-enrollment-form__actions .gg-booking-button:hover:not(:disabled) {
 	background: var( --gg-color-secondary, var(--gg-color-primary-strong, color-mix(in srgb, var(--gg-color-primary) 82%, #000)) );
+	/* Secondary fill: keep the surface label the base rule used to hand down (core#136). */
+	color: var(--gg-color-surface);
 }
 
 .gg-booking-enrollment-form__actions .gg-booking-button:disabled,
@@ -7342,7 +7352,7 @@ svg.gg-booking-login-button__icon {
 	align-items: center;
 	justify-content: center;
 	background-color: var( --gg-color-primary );
-	color: var( --gg-color-text-inverse );
+	color: var(--gg-color-on-primary, var( --gg-color-text-inverse ));
 	font-size: 0.8125rem;
 	font-weight: 700;
 	line-height: 1;
@@ -7680,7 +7690,7 @@ svg.gg-booking-login-button__icon {
 .gg-booking-appointment-widget .gg-booking-appointment-length.is-active {
 	background: var( --gg-color-primary, var(--gg-color-primary) );
 	border-color: var( --gg-color-primary, var(--gg-color-primary) );
-	color: var(--gg-color-surface);
+	color: var(--gg-color-on-primary, var(--gg-color-surface));
 }
 
 .gg-booking-appointment-widget .gg-booking-appointment-length-price {
@@ -7794,7 +7804,7 @@ svg.gg-booking-login-button__icon {
 .gg-booking-appointment-widget .gg-booking-appointment-day.is-active {
 	background-color: var( --gg-color-primary, var(--gg-color-primary) );
 	border-color: var( --gg-color-primary, var(--gg-color-primary) );
-	color: var(--gg-color-surface);
+	color: var(--gg-color-on-primary, var(--gg-color-surface));
 }
 
 .gg-booking-appointment-day-name {
@@ -8073,7 +8083,7 @@ svg.gg-booking-login-button__icon {
 .gg-booking-appointment-slot.is-selected {
 	background-color: var( --gg-color-primary, var(--gg-color-primary) );
 	border-color: var( --gg-color-primary, var(--gg-color-primary) );
-	color: var(--gg-color-surface);
+	color: var(--gg-color-on-primary, var(--gg-color-surface));
 }
 
 .gg-booking-appointment-slot-seats {
@@ -8272,7 +8282,7 @@ svg.gg-booking-login-button__icon {
 	width: 100%;
 	padding: 12px 16px;
 	background: var( --gg-color-primary, var(--gg-color-primary) );
-	color: var(--gg-color-surface);
+	color: var(--gg-color-on-primary, var(--gg-color-surface));
 	border: 0;
 	border-radius: 6px;
 	font-family: inherit;
@@ -8879,7 +8889,7 @@ svg.gg-booking-login-button__icon {
 .gg-booking-dashboard--editor button.gg-booking-btn.gg-booking-btn--secondary:hover,
 .gg-booking-dashboard--editor button.gg-booking-btn.gg-booking-btn--secondary:focus {
 	background-color: var(--gg-color-primary);
-	color: var(--gg-color-surface);
+	color: var(--gg-color-on-primary, var(--gg-color-surface));
 }
 
 /* =====================================================================
@@ -9361,7 +9371,7 @@ body.gg-starter-template .gg-starter-tag-cloud .e-filter-item:hover {
 }
 
 body.gg-starter-template .gg-starter-tag-cloud .e-filter-item[aria-pressed="true"] {
-	color: #fff;
+	color: var(--gg-color-on-primary, #fff);
 	background-color: var(--gg-color-primary, #254032);
 	border-color: var(--gg-color-primary, #254032);
 }
@@ -9587,7 +9597,7 @@ body.gg-starter-page .gg-starter-cta__sub {
 
 .gg-booking--gg .gg-booking-btn--outline:hover {
 	background: var(--gg-color-primary);
-	color: var(--gg-color-surface);
+	color: var(--gg-color-on-primary, var(--gg-color-surface));
 }
 
 /* Client dashboard tabs — bare <button>s the Kit repaints + adds chrome to. */
@@ -9641,7 +9651,7 @@ body.gg-starter-page .gg-starter-cta__sub {
 .gg-booking--gg .gg-booking-date-btn--active:hover {
 	background: var(--gg-color-primary);
 	border-color: var(--gg-color-primary);
-	color: var(--gg-color-surface);
+	color: var(--gg-color-on-primary, var(--gg-color-surface));
 }
 
 /* Schedule pagination chips (.is-active is already double-class). */
@@ -9793,7 +9803,7 @@ body.gg-starter-page .gg-starter-cta__sub {
 .gg-booking-gift-card .gg-booking-gift-card__amount.is-selected {
 	border-color: var(--gg-color-primary, #254032);
 	background: var(--gg-color-primary, #254032);
-	color: var(--gg-color-surface, #fff);
+	color: var(--gg-color-on-primary, var(--gg-color-surface, #fff));
 }
 
 .gg-booking-gift-card__field {
@@ -10230,7 +10240,7 @@ body.gg-starter-page .gg-starter-cta__sub {
    Front Desk has its own armor (gg-front-desk.css header). */
 html body button.gg-booking-btn--primary.gg-booking-btn:not(:hover):where(:not(.gg-force-hover *)) {
 	background-color: var(--gg-color-primary);
-	color: var(--gg-color-surface);
+	color: var(--gg-color-on-primary, var(--gg-color-surface));
 	border-color: transparent;
 }
 
@@ -10246,7 +10256,7 @@ html body button.gg-booking-btn--secondary.gg-booking-btn:not(:hover):where(:not
 
 html body button.gg-booking-btn--secondary:focus:not(:hover):where(:not(.gg-force-hover *)) {
 	background-color: var(--gg-color-primary);
-	color: var(--gg-color-surface);
+	color: var(--gg-color-on-primary, var(--gg-color-surface));
 }
 
 html body button.gg-booking-btn--link.gg-booking-btn:not(:hover):where(:not(.gg-force-hover *)) {
@@ -10262,7 +10272,7 @@ html body button.gg-booking-gift-card__amount.gg-booking-gift-card__amount:not(:
 
 html body button.gg-booking-gift-card__amount.is-selected:not(:hover):where(:not(.gg-force-hover *)) {
 	background-color: var(--gg-color-primary);
-	color: var(--gg-color-surface);
+	color: var(--gg-color-on-primary, var(--gg-color-surface));
 	border-color: var(--gg-color-primary);
 }
 

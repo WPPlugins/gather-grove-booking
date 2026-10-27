@@ -772,8 +772,16 @@ final class Frontend {
 			return;
 		}
 
+		// core#136: the label for a primary FILL. Asked before the empty-option
+		// return below, because a site with an empty Brand tab still paints the
+		// Kit's Primary — and that is exactly the light-primary case.
+		$on_primary = $this->on_primary_line();
+
 		$stored = get_option( 'gather_grove_style', [] );
 		if ( ! is_array( $stored ) || empty( $stored ) ) {
+			if ( '' !== $on_primary ) {
+				wp_add_inline_style( $handle, ":root {\n{$on_primary}\n}\n" );
+			}
 			$this->studio_style_injected = true;
 			return;
 		}
@@ -817,6 +825,10 @@ final class Frontend {
 			$lines[] = "\t{$css_name}: {$value};";
 		}
 
+		if ( '' !== $on_primary ) {
+			$lines[] = $on_primary;
+		}
+
 		if ( empty( $lines ) ) {
 			$this->studio_style_injected = true;
 			return;
@@ -825,6 +837,26 @@ final class Frontend {
 		$css = ":root {\n" . implode( "\n", $lines ) . "\n}\n";
 		wp_add_inline_style( $handle, $css );
 		$this->studio_style_injected = true;
+	}
+
+	/**
+	 * `--gg-color-on-primary` as a declaration line, or '' when the suite's
+	 * pale label already reads on this site's primary (core#136).
+	 *
+	 * Core answers (`StyleBridge::on_primary()`, core 0.90.0), so Booking and
+	 * every plugin that goes through `inline_vars()` agree. ⚠ Guarded: the
+	 * loader may hand this request an older core copy without the method, and
+	 * then the CSS falls back to the surface label exactly as before.
+	 */
+	private function on_primary_line(): string {
+		if ( ! class_exists( \GatherGrove\Core\Brand\StyleBridge::class )
+			|| ! method_exists( \GatherGrove\Core\Brand\StyleBridge::class, 'on_primary' ) ) {
+			return '';
+		}
+
+		$ink = sanitize_hex_color( ( new \GatherGrove\Core\Brand\StyleBridge() )->on_primary() );
+
+		return ( null === $ink || '' === $ink ) ? '' : "\t--gg-color-on-primary: {$ink};";
 	}
 
 	/**

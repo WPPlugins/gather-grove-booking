@@ -4,7 +4,7 @@ Tags: class booking, yoga, pilates, studio, appointments
 Requires at least: 6.9
 Tested up to: 7.1
 Requires PHP: 8.2
-Stable tag: 1.267.0
+Stable tag: 1.269.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -149,6 +149,22 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 6. Settings — currency, timezone, formats and page URLs, plus the Booking, Notifications, Brand, Email, Payments and Integrations tabs.
 
 == Changelog ==
+
+= 1.269.0 =
+* Changed (Italian): every package is now a "carnet", the word Italian studios use, so the screens no longer mix "carnet" and "pacchetto".
+* Fixed: when we don't know someone's name, greetings now read "Hi!" (Italian "Ciao!") instead of "Hi there" ("Ciao a te"). This covers waivers, receipts, gift cards, space rentals, course claims and instructor messages.
+* Fixed: "Credit" and "Joined" can now be translated differently where they mean different things. In Italian, a booking covered by a session credit shows "Ingresso", while the money balance stays "Credito".
+* Fixed: on a studio that charges in euros or pounds, amount labels ("Amount Paid", "Fixed", class price limits), minimum-amount messages and editor preview prices showed "$". They now use the studio's currency.
+* Fixed: after moving an appointment from the "Manage booking" page, the new date is written in the site's language rather than the browser's.
+
+= 1.268.2 =
+* Fixed: the "Go to your course" button on the page you reach after confirming a free course claim had no visible label (dark text on a dark button). The same fix covers the "Log in" button on the link-already-used page.
+* Fixed: on iPhone, tapping the promo code box beside a course's Buy or Enroll button no longer zooms the page in.
+
+= 1.268.1 =
+* Fixed: on a site whose brand Primary colour is light, the text on primary buttons (Book, the calendar toolbar, checkout and more) could be nearly invisible. Those labels now switch to dark text when the light one cannot be read. Includes Gather Grove core 0.90.0.
+
+= 1.268.0 =
 
 = 1.267.0 =
 
@@ -328,16 +344,6 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 
 = 1.242.2 =
 * Maintenance: internal test fixes. Nothing changes on your site.
-
-= 1.242.1 =
-* Fixed: when Demo Mode's sample classes rolled their schedule forward, the new sessions were saved as real ones. They are now saved as demo sessions like the rest of the class, and sessions already created this way are corrected when you update. A session a real person has booked is never changed.
-
-= 1.242.0 =
-* New: the Overview opens on one headline row (revenue, bookings, active clients, active memberships, class fill rate) and the revenue trend for the range you pick.
-* Changed: "This week", "This month", "This quarter" and "This year" now compare with the same days of the previous period: on October 7, "This month" compares October 1–7 with September 1–7, and says "vs September". "Last month", "Last quarter" and "Last year" compare with the whole period before.
-* Changed: when other Gather Grove plugins are active, Booking → Reports opens Gather Grove → Reports, where their reports join yours.
-* Changed: the Email Export is now Reports → Marketing → Email lists. Pick a segment and export the CSV.
-* Changed: in Reports, Transactions now lists the client first (a link to them) and still has a Refund button on refundable rows; Instructors can be filtered to one instructor.
 
 Older releases are listed in changelog.txt, included with the plugin and viewable at https://plugins.svn.wordpress.org/gather-grove-booking/trunk/changelog.txt
 

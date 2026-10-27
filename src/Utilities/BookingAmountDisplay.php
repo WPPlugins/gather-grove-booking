@@ -345,7 +345,7 @@ final class BookingAmountDisplay {
 		$labels = [
 			'pack'       => __( 'Pack', 'gather-grove-booking' ),
 			'membership' => __( 'Membership', 'gather-grove-booking' ),
-			'credit'     => __( 'Credit', 'gather-grove-booking' ),
+			'credit'     => _x( 'Credit', 'booking covered by a session credit', 'gather-grove-booking' ),
 			'paid'       => __( 'Paid', 'gather-grove-booking' ),
 			'pending'    => __( 'Unpaid', 'gather-grove-booking' ),
 			'refunded'   => __( 'Refunded', 'gather-grove-booking' ),

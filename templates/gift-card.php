@@ -8,7 +8,7 @@
  * redeem it for studio credit.
  *
  * Available variables (injected by GiftCardEmail::get_content()):
- *   string $recipient_name  Recipient display name (or "there").
+ *   string $recipient_name  Recipient display name; '' when unknown (the nameless greeting is used).
  *   string $studio_name     Studio name from settings.
  *   string $sender_name     Purchaser display name (may be empty).
  *   string $code            The gift card code (GG-XXXX-XXXX-XXXX).
@@ -35,11 +35,16 @@ $gg_font_size  = absint( $styles['base_font_size']        ?? 15 );
 <p style="margin:0 0 24px;font-size:18px;font-weight:600;color:<?php echo esc_attr( $gg_body_text ); ?>;">
 	&#127873;&nbsp;
 	<?php
-	printf(
-		/* translators: %s: recipient display name */
-		esc_html__( 'You&rsquo;ve received a gift card, %s!', 'gather-grove-booking' ),
-		esc_html( $recipient_name ?? '' )
-	);
+	$gg_gift_name = (string) ( $recipient_name ?? '' );
+	if ( '' !== $gg_gift_name ) {
+		printf(
+			/* translators: %s: recipient display name */
+			esc_html__( 'You&rsquo;ve received a gift card, %s!', 'gather-grove-booking' ),
+			esc_html( $gg_gift_name )
+		);
+	} else {
+		esc_html_e( 'You&rsquo;ve received a gift card!', 'gather-grove-booking' );
+	}
 	?>
 </p>
 

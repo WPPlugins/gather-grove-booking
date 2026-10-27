@@ -1626,7 +1626,7 @@ final class AppointmentBookingRenderer {
 
 		echo '<div class="gg-booking-appointment-payment">';
 		echo '<label>' . esc_html__( 'Payment Method', 'gather-grove-booking' ) . '</label>';
-		echo '<select class="gg-booking-select" disabled><option>' . esc_html__( 'Pay $90.00 with card', 'gather-grove-booking' ) . '</option></select>';
+		echo '<select class="gg-booking-select" disabled><option>' . esc_html( sprintf( /* translators: %s: sample amount */ __( 'Pay %s with card', 'gather-grove-booking' ), \GatherGrove\Booking\Utilities\CurrencyHelper::site( 90.00 ) ) ) . '</option></select>';
 		echo '</div>';
 
 		echo '<label class="gg-booking-appointment-notes-label">' . esc_html__( 'Notes (optional)', 'gather-grove-booking' ) . '</label>';

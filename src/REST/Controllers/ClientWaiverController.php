@@ -174,11 +174,13 @@ final class ClientWaiverController {
 		if ( empty( $still_owed ) ) {
 			$this->render_page(
 				'signed',
-				sprintf(
-					/* translators: %s: client name */
-					__( 'All set, %s — your waiver is signed. See you in class!', 'gather-grove-booking' ),
-					$client_name ?: __( 'there', 'gather-grove-booking' )
-				),
+				$client_name
+					? sprintf(
+						/* translators: %s: client name */
+						__( 'All set, %s — your waiver is signed. See you in class!', 'gather-grove-booking' ),
+						$client_name
+					)
+					: __( 'All set — your waiver is signed. See you in class!', 'gather-grove-booking' ),
 				[],
 				''
 			);
@@ -203,11 +205,13 @@ final class ClientWaiverController {
 
 		$this->render_page(
 			'form',
-			sprintf(
-				/* translators: %s: client name */
-				__( 'Hi %s — please review and sign the waiver below before your next class.', 'gather-grove-booking' ),
-				$client_name ?: __( 'there', 'gather-grove-booking' )
-			),
+			$client_name
+				? sprintf(
+					/* translators: %s: client name */
+					__( 'Hi %s — please review and sign the waiver below before your next class.', 'gather-grove-booking' ),
+					$client_name
+				)
+				: __( 'Hi! Please review and sign the waiver below before your next class.', 'gather-grove-booking' ),
 			$waivers,
 			$signing_url
 		);

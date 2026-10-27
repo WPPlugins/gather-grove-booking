@@ -44,7 +44,7 @@ final class ServiceDepositTag extends \Elementor\Core\DynamicTags\Tag {
 	}
 
 	public function get_placeholder(): string {
-		return esc_html__( '$25 deposit + $75 at appointment', 'gather-grove-booking' );
+		return esc_html( sprintf( /* translators: 1: sample deposit, 2: sample balance */ __( '%1$s deposit + %2$s at appointment', 'gather-grove-booking' ), \GatherGrove\Booking\Utilities\CurrencyHelper::format_short( 25, \GatherGrove\Booking\Utilities\CurrencyHelper::site_currency() ), \GatherGrove\Booking\Utilities\CurrencyHelper::format_short( 75, \GatherGrove\Booking\Utilities\CurrencyHelper::site_currency() ) ) );
 	}
 
 	protected function render(): void {

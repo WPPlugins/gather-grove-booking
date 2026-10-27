@@ -45,7 +45,8 @@ $gg_can_cancel = ! $view['is_cancelled'] && ! $view['is_past'];
 		data-service="<?php echo esc_attr( (string) $view['service_id'] ); ?>"
 		data-duration="<?php echo esc_attr( (string) $view['duration'] ); ?>"
 		data-token="<?php echo esc_attr( $view['token'] ); ?>"
-		data-nonce="<?php echo esc_attr( $view['nonce'] ); ?>">
+		data-nonce="<?php echo esc_attr( $view['nonce'] ); ?>"
+		data-locale="<?php echo esc_attr( \GatherGrove\Booking\Utilities\CurrencyHelper::bcp47() ); ?>">
 		<div class="gg-booking-manage__card">
 			<header class="gg-booking-manage__header">
 				<?php if ( '' !== $view['logo_url'] ) : ?>

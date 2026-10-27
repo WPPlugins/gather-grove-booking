@@ -66,7 +66,7 @@ final class GiftCardEmail extends EmailNotification {
 
 		$tokens = array_merge(
 			[
-				'{recipient_name}' => $this->recipient_name,
+				'{recipient_name}' => '' !== $this->recipient_name ? $this->recipient_name : __( 'there', 'gather-grove-booking' ),
 				'{studio_name}'    => $studio_name,
 				'{gift_card_code}' => $this->code,
 				'{gift_value}'     => $this->value_display,
@@ -199,6 +199,6 @@ final class GiftCardEmail extends EmailNotification {
 		}
 
 		$this->recipient_email = $recipient_email;
-		$this->recipient_name  = $recipient_name ?: __( 'there', 'gather-grove-booking' );
+		$this->recipient_name  = $recipient_name;
 	}
 }

@@ -1381,7 +1381,7 @@ final class BookingsPage {
 				// covered by a prepaid instrument — deliberately not "Free"/"Paid".
 				'pack'       => [ 'label' => __( 'Pack', 'gather-grove-booking' ),       'class' => 'pack' ],
 				'membership' => [ 'label' => __( 'Membership', 'gather-grove-booking' ), 'class' => 'membership' ],
-				'credit'     => [ 'label' => __( 'Credit', 'gather-grove-booking' ),     'class' => 'credit' ],
+				'credit'     => [ 'label' => _x( 'Credit', 'booking covered by a session credit', 'gather-grove-booking' ), 'class' => 'credit' ],
 			],
 			'payment_method' => [
 				'stripe'     => [ 'label' => __( 'Card', 'gather-grove-booking' ),       'class' => 'method-card' ],

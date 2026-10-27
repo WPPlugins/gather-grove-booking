@@ -29,11 +29,15 @@ $gg_paid   = trim( (string) ( $paid_on ?? '' ) );
 <!-- Greeting -->
 <p style="margin:0 0 20px;font-size:18px;font-weight:600;color:<?php echo esc_attr( $gg_body_text ); ?>;">
 	<?php
-	printf(
-		/* translators: %s: payer name */
-		esc_html__( 'Thanks, %s!', 'gather-grove-booking' ),
-		esc_html( '' !== $gg_payer ? $gg_payer : __( 'there', 'gather-grove-booking' ) )
-	);
+	if ( '' !== $gg_payer ) {
+		printf(
+			/* translators: %s: payer name */
+			esc_html__( 'Thanks, %s!', 'gather-grove-booking' ),
+			esc_html( $gg_payer )
+		);
+	} else {
+		esc_html_e( 'Thanks!', 'gather-grove-booking' );
+	}
 	?>
 </p>
 

@@ -2,6 +2,16 @@
 
 Gather Grove Booking: releases older than those listed in readme.txt.
 
+= 1.242.1 =
+* Fixed: when Demo Mode's sample classes rolled their schedule forward, the new sessions were saved as real ones. They are now saved as demo sessions like the rest of the class, and sessions already created this way are corrected when you update. A session a real person has booked is never changed.
+
+= 1.242.0 =
+* New: the Overview opens on one headline row (revenue, bookings, active clients, active memberships, class fill rate) and the revenue trend for the range you pick.
+* Changed: "This week", "This month", "This quarter" and "This year" now compare with the same days of the previous period: on October 7, "This month" compares October 1–7 with September 1–7, and says "vs September". "Last month", "Last quarter" and "Last year" compare with the whole period before.
+* Changed: when other Gather Grove plugins are active, Booking → Reports opens Gather Grove → Reports, where their reports join yours.
+* Changed: the Email Export is now Reports → Marketing → Email lists. Pick a segment and export the CSV.
+* Changed: in Reports, Transactions now lists the client first (a link to them) and still has a Refund button on refundable rows; Instructors can be filtered to one instructor.
+
 = 1.241.0 =
 * New (developers): `wp gather-grove billing rehome --household=<id>` or `--membership=<id>` moves a running membership's billing to another account, usually a child's membership onto the household payer. It previews the exact plan and changes nothing unless you add `--yes`. The member keeps the membership, its due day, price, discount, trial, pending late fees and paid-ahead credit; nothing is charged before the next due date, and no "membership ended" email goes out. A membership with an open invoice, or on automatic payments when the payer has no card of their own yet, is queued and moves by itself once that is sorted. `--status` shows every move, `--resume` finishes one that was interrupted.
 * New (developers): a gifted membership can be moved to the giver's own account with `--reason=gift`; the giver's card is then removed from the recipient's account.

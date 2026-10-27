@@ -1071,7 +1071,9 @@
 
 /* Package metabox — Course Access picker (checkbox list of published
    ggrove_course posts, rendered only when the Courses CPT is registered). */
-.gg-booking-course-picker {
+/* "Offer on these course pages" (rule 235) shares the picker's look. */
+.gg-booking-course-picker,
+.gg-booking-course-sale {
 	display: flex;
 	flex-direction: column;
 	gap: 6px;
@@ -1084,18 +1086,21 @@
 	max-width: 420px;
 }
 
-.gg-booking-course-picker__item {
+.gg-booking-course-picker__item,
+.gg-booking-course-sale__item {
 	display: flex;
 	align-items: center;
 	gap: 6px;
 	margin: 0;
 }
 
-.gg-booking-course-picker__item input[type="checkbox"] {
+.gg-booking-course-picker__item input[type="checkbox"],
+.gg-booking-course-sale__item input[type="checkbox"] {
 	margin: 0;
 }
 
-.gg-booking-course-picker__id {
+.gg-booking-course-picker__id,
+.gg-booking-course-sale__id {
 	color: var(--gg-color-text-muted, #646970);
 	font-size: 12px;
 }

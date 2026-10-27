@@ -6,7 +6,7 @@ msgstr ""
 "Project-Id-Version: Gather Grove Booking 1.256.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/gather-grove-"
 "booking\n"
-"POT-Creation-Date: 2026-10-23T16:09:10+00:00\n"
+"POT-Creation-Date: 2026-10-27T17:09:51+00:00\n"
 "PO-Revision-Date: 2026-10-23 12:00+0000\n"
 "Last-Translator: Gather Grove\n"
 "Language-Team: Italian\n"
@@ -99,7 +99,7 @@ msgstr "Clienti"
 #: src/Admin/Pages/ClientsPage.php:1280 src/Admin/Pages/ClientsPage.php:1819
 #: src/Admin/Pages/ClientsPage.php:2582 src/Admin/Pages/FactoryResetPage.php:89
 msgid "Packages"
-msgstr "Pacchetti"
+msgstr "Carnet"
 
 #: src/Admin/Admin.php:491 src/Admin/Admin.php:492
 #: src/Admin/Pages/FactoryResetPage.php:88
@@ -312,7 +312,7 @@ msgstr "Metodo di pagamento"
 
 #: src/Admin/Admin.php:791
 msgid "Use Existing Package"
-msgstr "Usa un pacchetto esistente"
+msgstr "Usa un carnet esistente"
 
 #: src/Admin/Admin.php:793
 msgid "— loading —"
@@ -320,15 +320,15 @@ msgstr "— caricamento —"
 
 #: src/Admin/Admin.php:799
 msgid "Single Comp (one session, no package)"
-msgstr "Omaggio singolo (una sessione, nessun pacchetto)"
+msgstr "Omaggio singolo (una sessione, nessun carnet)"
 
 #: src/Admin/Admin.php:804
 msgid "Assign Comp Package"
-msgstr "Assegna pacchetto omaggio"
+msgstr "Assegna carnet omaggio"
 
 #: src/Admin/Admin.php:806
 msgid "— select package —"
-msgstr "— seleziona pacchetto —"
+msgstr "— seleziona carnet —"
 
 #: src/Admin/Admin.php:810
 msgid "Quantity"
@@ -369,9 +369,11 @@ msgstr ""
 "Prenota e invia fattura per l'intero corso (iscrive subito, invia un unico "
 "link di pagamento via email)"
 
+#. translators: %s: currency symbol
 #: src/Admin/Admin.php:855 src/Admin/Admin.php:1536
-msgid "Amount Paid ($)"
-msgstr "Importo pagato ($)"
+#, php-format
+msgid "Amount Paid (%s)"
+msgstr "Importo pagato (%s)"
 
 #: src/Admin/Admin.php:864
 msgid ""
@@ -381,9 +383,13 @@ msgstr ""
 "Verrà creata una fattura in bozza. Non verrà effettuata alcuna prenotazione. "
 "Puoi controllarla e inviarla dalla pagina Fatture."
 
-#: src/Admin/Admin.php:867 src/Render/BookingFormRenderer.php:557
-msgid "Amount ($)"
-msgstr "Importo ($)"
+#. translators: %s: currency symbol
+#. translators: %s: currency symbol, e.g. "$" or "€"
+#: src/Admin/Admin.php:867 src/Frontend/SlidingAmountField.php:86
+#: src/Render/BookingFormRenderer.php:557
+#, php-format
+msgid "Amount (%s)"
+msgstr "Importo (%s)"
 
 #: src/Admin/Admin.php:872 src/Admin/MetaBoxes/ClassMetaBox.php:424
 #: src/Admin/MetaBoxes/LocationMetaBox.php:96
@@ -699,7 +705,7 @@ msgstr "Seleziona una sessione."
 
 #: src/Admin/Admin.php:1509 src/Services/DeskBooking.php:248
 msgid "Please select a package."
-msgstr "Seleziona un pacchetto."
+msgstr "Seleziona un carnet."
 
 #: src/Admin/Admin.php:1510
 msgid "Booking…"
@@ -707,7 +713,7 @@ msgstr "Prenotazione in corso…"
 
 #: src/Admin/Admin.php:1512
 msgid "No owned packages valid for this class."
-msgstr "Nessun pacchetto posseduto valido per questa lezione."
+msgstr "Nessun carnet posseduto valido per questa lezione."
 
 #: src/Admin/Admin.php:1513
 msgid "Session:"
@@ -767,21 +773,29 @@ msgstr ""
 "Tariffa flessibile · %s. Qualsiasi importo in questo intervallo; per "
 "incassare meno usa Omaggio o Segna come pagato."
 
+#. translators: %s: currency symbol
 #: src/Admin/Admin.php:1531
-msgid "Amount Due ($)"
-msgstr "Importo dovuto ($)"
+#, php-format
+msgid "Amount Due (%s)"
+msgstr "Importo dovuto (%s)"
 
+#. translators: %s: currency symbol
 #: src/Admin/Admin.php:1532
-msgid "Amount Due for the Course ($)"
-msgstr "Importo dovuto per il corso ($)"
+#, php-format
+msgid "Amount Due for the Course (%s)"
+msgstr "Importo dovuto per il corso (%s)"
 
+#. translators: %s: currency symbol
 #: src/Admin/Admin.php:1533
-msgid "Amount to Debit ($)"
-msgstr "Importo da addebitare ($)"
+#, php-format
+msgid "Amount to Debit (%s)"
+msgstr "Importo da addebitare (%s)"
 
+#. translators: %s: currency symbol
 #: src/Admin/Admin.php:1534 src/Admin/Admin.php:1535
-msgid "Amount Collected ($)"
-msgstr "Importo incassato ($)"
+#, php-format
+msgid "Amount Collected (%s)"
+msgstr "Importo incassato (%s)"
 
 #: src/Admin/Admin.php:1602
 msgid "Invalid post."
@@ -904,7 +918,7 @@ msgstr "Scegli come vengono pagati i posti."
 
 #: src/Admin/Ajax/AdminAddSeatsAjax.php:172 src/Services/DeskBooking.php:260
 msgid "Selected package does not belong to this client."
-msgstr "Il pacchetto selezionato non appartiene a questo cliente."
+msgstr "Il carnet selezionato non appartiene a questo cliente."
 
 #: src/Admin/Ajax/AdminAddSeatsAjax.php:254
 msgid ""
@@ -983,10 +997,12 @@ msgstr "Lezione non valida."
 msgid "Invalid session."
 msgstr "Sessione non valida."
 
+#. translators: %s: minimum amount, e.g. "$0.50"
 #: src/Admin/Ajax/ManualBookingAjax.php:446 src/Services/DeskBooking.php:360
 #: src/Services/InvoiceService.php:171
-msgid "Invoice amount must be at least $0.50."
-msgstr "L'importo della fattura deve essere almeno $0.50."
+#, php-format
+msgid "Invoice amount must be at least %s."
+msgstr "L'importo della fattura deve essere almeno %s."
 
 #: src/Admin/Ajax/ManualBookingAjax.php:456
 msgid ""
@@ -998,7 +1014,7 @@ msgstr ""
 #: src/Admin/BookingModule.php:102
 msgid "Class scheduling, packages, memberships, and instructor tools."
 msgstr ""
-"Orari delle lezioni, pacchetti, abbonamenti e strumenti per gli insegnanti."
+"Orari delle lezioni, carnet, abbonamenti e strumenti per gli insegnanti."
 
 #. translators: %s: lowercase plural class label e.g. "classes" or "events"
 #: src/Admin/BookingModule.php:126
@@ -1138,7 +1154,7 @@ msgstr "Prenotato da"
 #: src/Admin/Pages/ClientsPage.php:2767 src/Admin/Pages/InvoicesPage.php:464
 #: src/Reports/Sections.php:421
 msgid "Package"
-msgstr "Pacchetto"
+msgstr "Carnet"
 
 #: src/Admin/BookingsExport.php:293
 msgid "Payment method"
@@ -1645,9 +1661,9 @@ msgstr ""
 "come punto di partenza (se vuoto, il Prezzo lezione singola, o il Prezzo del "
 "corso per un corso). I codici sconto si applicano all'importo scelto. "
 "Prenotando più posti l'importo si moltiplica per il numero di posti, come "
-"per un prezzo fisso. Le prenotazioni con pacchetto, abbonamento o omaggio "
-"non cambiano: il pacchetto copre il posto. Per un corso (modalità "
-"iscrizione) l'intervallo vale per il Prezzo del corso, per l'intero corso."
+"per un prezzo fisso. Le prenotazioni con carnet, abbonamento o omaggio non "
+"cambiano: il carnet copre il posto. Per un corso (modalità iscrizione) "
+"l'intervallo vale per il Prezzo del corso, per l'intero corso."
 
 #: src/Admin/MetaBoxes/ClassMetaBox.php:731
 msgid ""
@@ -1657,13 +1673,17 @@ msgstr ""
 "Questa lezione è un corso: l'intervallo vale per il Prezzo del corso in "
 "Struttura del corso qui sotto."
 
+#. translators: %s: currency symbol
 #: src/Admin/MetaBoxes/ClassMetaBox.php:735
-msgid "Minimum ($):"
-msgstr "Minimo ($):"
+#, php-format
+msgid "Minimum (%s):"
+msgstr "Minimo (%s):"
 
+#. translators: %s: currency symbol
 #: src/Admin/MetaBoxes/ClassMetaBox.php:745
-msgid "Maximum ($):"
-msgstr "Massimo ($):"
+#, php-format
+msgid "Maximum (%s):"
+msgstr "Massimo (%s):"
 
 #: src/Admin/MetaBoxes/ClassMetaBox.php:755
 msgid ""
@@ -1695,9 +1715,11 @@ msgstr ""
 "reale è \"$0, oppure da $0.50 in su\": non si possono dare 25 centesimi. "
 "Lascia disattivato e il minimo funziona come sempre."
 
+#. translators: %s: currency symbol
 #: src/Admin/MetaBoxes/ClassMetaBox.php:772
-msgid "Suggested amount ($):"
-msgstr "Importo suggerito ($):"
+#, php-format
+msgid "Suggested amount (%s):"
+msgstr "Importo suggerito (%s):"
 
 #: src/Admin/MetaBoxes/ClassMetaBox.php:779
 msgid "Drop-in price"
@@ -3708,7 +3730,7 @@ msgstr ""
 #: templates/booking-confirmed.php:105 templates/booking-rejected.php:70
 #: templates/booking-reminder.php:102 templates/guest-seat.php:76
 #: templates/instructor-booking-notification.php:85
-#: templates/instructor-seats-added.php:73 templates/manage-booking.php:87
+#: templates/instructor-seats-added.php:73 templates/manage-booking.php:88
 #: templates/seats-added.php:61 templates/seats-charge-resolved.php:64
 #: templates/session-cancelled.php:90 templates/substitute-assigned.php:85
 #: templates/substitute-cleared.php:82 templates/waitlist-joined.php:78
@@ -3855,7 +3877,7 @@ msgstr "Crea il tuo primo servizio"
 
 #: src/Admin/Notices/CptListEmptyNotice.php:74
 msgid "No packages yet."
-msgstr "Nessun pacchetto ancora."
+msgstr "Nessun carnet ancora."
 
 #: src/Admin/Notices/CptListEmptyNotice.php:75
 msgid ""
@@ -3867,7 +3889,7 @@ msgstr ""
 
 #: src/Admin/Notices/CptListEmptyNotice.php:76
 msgid "Create Your First Package"
-msgstr "Crea il tuo primo pacchetto"
+msgstr "Crea il tuo primo carnet"
 
 #. translators: %d: number of open chargebacks
 #: src/Admin/Notices/DisputesNotice.php:100
@@ -4167,7 +4189,7 @@ msgstr "Errore di rete."
 
 #: src/Admin/Notices/OnboardingNotice.php:271
 msgid "Packages & memberships"
-msgstr "Pacchetti e abbonamenti"
+msgstr "Carnet e abbonamenti"
 
 #: src/Admin/Notices/OnboardingNotice.php:272
 msgid ""
@@ -4179,7 +4201,7 @@ msgstr ""
 
 #: src/Admin/Notices/OnboardingNotice.php:274
 msgid "Manage packages"
-msgstr "Gestisci pacchetti"
+msgstr "Gestisci carnet"
 
 #: src/Admin/Notices/OnboardingNotice.php:277
 msgid "Class categories"
@@ -4597,7 +4619,7 @@ msgstr ""
 "modifiche: il pulsante usa ciò che è salvato."
 
 #: src/Admin/OnlineRoomAction.php:167 src/Admin/OnlineRoomAction.php:175
-#: src/Frontend/Frontend.php:964
+#: src/Frontend/Frontend.php:996
 #: src/REST/Controllers/AppointmentsController.php:374
 #: src/REST/Controllers/AppointmentsController.php:378
 #: src/REST/Controllers/AppointmentsController.php:390
@@ -5095,27 +5117,27 @@ msgstr "Filtra"
 
 #: src/Admin/Pages/BookingsPage.php:418
 msgid "All packages"
-msgstr "Tutti i pacchetti"
+msgstr "Tutti i carnet"
 
 #. translators: %d: number of packages selected
 #: src/Admin/Pages/BookingsPage.php:424
 #, php-format
 msgid "%d package"
 msgid_plural "%d packages"
-msgstr[0] "%d pacchetto"
-msgstr[1] "%d pacchetti"
+msgstr[0] "%d carnet"
+msgstr[1] "%d carnet"
 
 #: src/Admin/Pages/BookingsPage.php:437
 msgid "Filter by package"
-msgstr "Filtra per pacchetto"
+msgstr "Filtra per carnet"
 
 #: src/Admin/Pages/BookingsPage.php:448
 msgid ""
 "Bookings that draw on any of the ticked packages. A guest seat counts under "
 "the package that paid for it."
 msgstr ""
-"Prenotazioni che usano uno dei pacchetti spuntati. Il posto di un ospite "
-"conta sotto il pacchetto che lo ha pagato."
+"Prenotazioni che usano uno dei carnet spuntati. Il posto di un ospite conta "
+"sotto il carnet che lo ha pagato."
 
 #: src/Admin/Pages/BookingsPage.php:491 src/Admin/Pages/ClientsPage.php:1228
 #: src/Admin/Pages/WaiversPage.php:243
@@ -5257,12 +5279,12 @@ msgstr "Carnet"
 msgid "Membership"
 msgstr "Abbonamento"
 
-#: src/Admin/Pages/BookingsPage.php:1384 src/Admin/Pages/ClientsPage.php:1281
-#: src/Admin/Pages/ClientsPage.php:2245
+#: src/Admin/Pages/BookingsPage.php:1384
 #: src/Render/InstructorDashboardRenderer.php:725
 #: src/Utilities/BookingAmountDisplay.php:348
+msgctxt "booking covered by a session credit"
 msgid "Credit"
-msgstr "Credito"
+msgstr "Ingresso"
 
 #: src/Admin/Pages/BookingsPage.php:1387
 #: src/Elementor/Widgets/ClassCardWidget.php:486
@@ -5789,7 +5811,7 @@ msgstr "Non hai il permesso di esportare i clienti."
 #: src/Render/ClientDashboardRenderer.php:932
 #: src/Render/ClientDashboardRenderer.php:1546
 msgid "Active Packages"
-msgstr "Pacchetti attivi"
+msgstr "Carnet attivi"
 
 #: src/Admin/Pages/ClientsPage.php:1064
 msgid "Studio Credit"
@@ -5800,6 +5822,7 @@ msgid "Tags"
 msgstr "Tag"
 
 #: src/Admin/Pages/ClientsPage.php:1066
+msgctxt "date the client signed up"
 msgid "Joined"
 msgstr "Cliente dal"
 
@@ -5841,7 +5864,7 @@ msgstr "Tutti i clienti"
 
 #: src/Admin/Pages/ClientsPage.php:1232
 msgid "Has Active Package"
-msgstr "Con pacchetto attivo"
+msgstr "Con carnet attivo"
 
 #: src/Admin/Pages/ClientsPage.php:1233
 msgid "Has Credit Balance"
@@ -5882,6 +5905,11 @@ msgstr "Cancella"
 #: src/Admin/Pages/ClientsPage.php:1279
 msgid "Last Booking"
 msgstr "Ultima prenotazione"
+
+#: src/Admin/Pages/ClientsPage.php:1281 src/Admin/Pages/ClientsPage.php:2245
+msgctxt "studio credit balance (money)"
+msgid "Credit"
+msgstr "Credito"
 
 #: src/Admin/Pages/ClientsPage.php:1282 src/Admin/Pages/ClientsPage.php:1912
 msgid "Member Since"
@@ -5926,7 +5954,7 @@ msgstr "Aggiungi nuovo cliente"
 
 #: src/Admin/Pages/ClientsPage.php:1636 src/Admin/Pages/ClientsPage.php:3276
 #: src/Elementor/Widgets/BookingFormWidget.php:276
-#: src/Frontend/Frontend.php:929 src/Render/BookingFormRenderer.php:295
+#: src/Frontend/Frontend.php:961 src/Render/BookingFormRenderer.php:295
 #: src/Render/BookingFormRenderer.php:415
 #: src/Render/BookingFormRenderer.php:617
 #: src/Render/BookingFormRenderer.php:672
@@ -5939,7 +5967,7 @@ msgstr "Nome"
 
 #: src/Admin/Pages/ClientsPage.php:1640 src/Admin/Pages/ClientsPage.php:3283
 #: src/Elementor/Widgets/BookingFormWidget.php:285
-#: src/Frontend/Frontend.php:933 src/Render/BookingFormRenderer.php:296
+#: src/Frontend/Frontend.php:965 src/Render/BookingFormRenderer.php:296
 #: src/Render/BookingFormRenderer.php:416
 #: src/Render/BookingFormRenderer.php:618
 #: src/Render/BookingFormRenderer.php:678
@@ -6040,11 +6068,11 @@ msgstr "Prenotazioni recenti"
 
 #: src/Admin/Pages/ClientsPage.php:2104
 msgid "View all packages →"
-msgstr "Vedi tutti i pacchetti →"
+msgstr "Vedi tutti i carnet →"
 
 #: src/Admin/Pages/ClientsPage.php:2110
 msgid "No active packages."
-msgstr "Nessun pacchetto attivo."
+msgstr "Nessun carnet attivo."
 
 #: src/Admin/Pages/ClientsPage.php:2114 src/Admin/Pages/ClientsPage.php:2594
 #: src/Admin/Pages/ClientsPage.php:2771
@@ -6226,7 +6254,7 @@ msgstr "Prenotata"
 
 #: src/Admin/Pages/ClientsPage.php:2585
 msgid "No packages purchased yet."
-msgstr "Nessun pacchetto ancora acquistato."
+msgstr "Nessun carnet ancora acquistato."
 
 #: src/Admin/Pages/ClientsPage.php:2595
 msgid "Sessions Used"
@@ -6328,7 +6356,7 @@ msgstr "componente del nucleo familiare"
 #: src/Admin/Pages/ClientsPage.php:3125 src/Admin/Pages/ClientsPage.php:3219
 #: src/Services/PurchaseRefund.php:144
 msgid "Invalid package."
-msgstr "Pacchetto non valido."
+msgstr "Carnet non valido."
 
 #: src/Admin/Pages/ClientsPage.php:3141
 msgid ""
@@ -6340,11 +6368,11 @@ msgstr ""
 
 #: src/Admin/Pages/ClientsPage.php:3169
 msgid "Could not expire package."
-msgstr "Impossibile far scadere il pacchetto."
+msgstr "Impossibile far scadere il carnet."
 
 #: src/Admin/Pages/ClientsPage.php:3195
 msgid "Package expired."
-msgstr "Pacchetto scaduto."
+msgstr "Carnet scaduto."
 
 #: src/Admin/Pages/ClientsPage.php:3222
 msgid "Adjustment amount must be non-zero."
@@ -6356,7 +6384,7 @@ msgstr "La modifica deve essere compresa tra -999 e +999."
 
 #: src/Admin/Pages/ClientsPage.php:3231
 msgid "Packages are not available on this site."
-msgstr "I pacchetti non sono disponibili su questo sito."
+msgstr "I carnet non sono disponibili su questo sito."
 
 #: src/Admin/Pages/ClientsPage.php:3295
 msgid "Email is managed via WordPress user settings."
@@ -6546,8 +6574,8 @@ msgstr "Nessuna liberatoria ancora firmata."
 
 #: src/Admin/Pages/ClientsPage.php:3998 src/Admin/Pages/ClientsPage.php:4126
 #: src/Admin/Pages/WaiversPage.php:189 src/PostTypes/WaiverPostType.php:130
-#: src/REST/Controllers/ClientWaiverController.php:326
-#: src/REST/Controllers/GuestWaiverController.php:260
+#: src/REST/Controllers/ClientWaiverController.php:330
+#: src/REST/Controllers/GuestWaiverController.php:268
 #: src/Services/MemberPrivacy.php:276
 msgid "Waiver"
 msgstr "Liberatoria"
@@ -6919,7 +6947,7 @@ msgstr "Chiusura"
 #: src/Automations/Senders/SubstituteAssignedClientSender.php:188
 #: src/Automations/Senders/WaitlistExpiryReminderSender.php:164
 #: src/Frontend/Shortcodes/SessionsListShortcode.php:70
-#: src/Services/AccountNotice.php:275 templates/manage-booking.php:72
+#: src/Services/AccountNotice.php:275 templates/manage-booking.php:73
 #: templates/sub-request.php:38
 msgid "When"
 msgstr "Quando"
@@ -7868,7 +7896,7 @@ msgstr "Area insegnante"
 #: src/Admin/StarterPageImporter.php:172
 #: src/Elementor/Widgets/LoginWidget.php:826 src/Render/LoginRenderer.php:1063
 msgid "Packages & Memberships"
-msgstr "Pacchetti e abbonamenti"
+msgstr "Carnet e abbonamenti"
 
 #: src/Admin/Pages/DashboardPage.php:259
 msgid "Services (appointments)"
@@ -8147,7 +8175,7 @@ msgstr "Voci della lista d'attesa"
 
 #: src/Admin/Pages/FactoryResetPage.php:79
 msgid "Client packages / memberships"
-msgstr "Pacchetti / abbonamenti dei clienti"
+msgstr "Carnet / abbonamenti dei clienti"
 
 #: src/Admin/Pages/FactoryResetPage.php:80
 msgid "Transactions (financial history)"
@@ -8436,7 +8464,7 @@ msgstr "ID oggetto collegato"
 msgid ""
 "Enter the post ID of the package/membership or the row ID of the booking."
 msgstr ""
-"Inserisci l'ID del contenuto del pacchetto/abbonamento o l'ID di riga della "
+"Inserisci l'ID del contenuto del carnet/abbonamento o l'ID di riga della "
 "prenotazione."
 
 #: src/Admin/Pages/InvoicesPage.php:478
@@ -8569,6 +8597,7 @@ msgstr ""
 msgid "Code"
 msgstr "Codice"
 
+#. translators: %s: currency symbol
 #: src/Admin/Pages/PromoCodesPage.php:126
 #: src/Admin/Pages/PromoCodesPage.php:1088
 #: src/Admin/Pages/PromoCodesPage.php:1248
@@ -8801,12 +8830,15 @@ msgstr "Tipo di sconto"
 msgid "Percent (%)"
 msgstr "Percentuale (%)"
 
+#. translators: %s: currency symbol
 #: src/Admin/Pages/PromoCodesPage.php:785
 #: src/Admin/Pages/PromoCodesPage.php:1087
 #: src/Admin/Pages/PromoCodesPage.php:1246
-msgid "Fixed ($)"
-msgstr "Fisso ($)"
+#, php-format
+msgid "Fixed (%s)"
+msgstr "Fisso (%s)"
 
+#. translators: %s: currency symbol
 #: src/Admin/Pages/PromoCodesPage.php:786
 msgid "Tiered (by quantity)"
 msgstr "A scaglioni (per quantità)"
@@ -8841,7 +8873,7 @@ msgstr ""
 
 #: src/Admin/Pages/PromoCodesPage.php:827
 msgid "also course-access packages"
-msgstr "anche i pacchetti di accesso ai corsi"
+msgstr "anche i carnet di accesso ai corsi"
 
 #: src/Admin/Pages/PromoCodesPage.php:829
 msgid "Appointments (1:1 services)"
@@ -8987,11 +9019,11 @@ msgstr ""
 
 #: src/Admin/Pages/PromoCodesPage.php:974
 msgid "Only these packages"
-msgstr "Solo questi pacchetti"
+msgstr "Solo questi carnet"
 
 #: src/Admin/Pages/PromoCodesPage.php:977
 msgid "No published packages yet."
-msgstr "Non ci sono ancora pacchetti pubblicati."
+msgstr "Non ci sono ancora carnet pubblicati."
 
 #: src/Admin/Pages/PromoCodesPage.php:987
 msgid ""
@@ -8999,9 +9031,9 @@ msgid ""
 "ONLY when buying those — it is refused on class bookings, appointments and "
 "every other package."
 msgstr ""
-"Lascia vuoto per applicarlo a qualsiasi pacchetto. Selezionane uno o più e "
-"il codice funzionerà SOLO per l'acquisto di quei pacchetti: verrà rifiutato "
-"su prenotazioni di lezioni, appuntamenti e tutti gli altri pacchetti."
+"Lascia vuoto per applicarlo a qualsiasi carnet. Selezionane uno o più e il "
+"codice funzionerà SOLO per l'acquisto di quei carnet: verrà rifiutato su "
+"prenotazioni di lezioni, appuntamenti e tutti gli altri carnet."
 
 #: src/Admin/Pages/PromoCodesPage.php:993
 msgid "Total Usage Limit"
@@ -9944,7 +9976,7 @@ msgid ""
 msgstr ""
 "Lascia vuota l'etichetta per nascondere il pulsante. Se lasci vuoto l'URL, "
 "verrà usata una destinazione predefinita adeguata (pagina orario, pagina "
-"pacchetti ecc.) in base al tipo di automazione."
+"carnet ecc.) in base al tipo di automazione."
 
 #: src/Admin/Pages/SettingsPage.php:383
 #: src/Admin/Settings/EmailSettings.php:1706
@@ -11976,7 +12008,7 @@ msgstr ""
 #: src/Automations/MessageHandshake.php:289
 #: src/PostTypes/InvoicePostType.php:180 src/Services/AccountNotice.php:305
 #: src/Services/AccountNotice.php:564 src/Services/MemberPrivacy.php:266
-#: templates/invoice-public.php:72 templates/invoice-receipt.php:49
+#: templates/invoice-public.php:72 templates/invoice-receipt.php:53
 #: templates/invoice.php:63
 msgid "Invoice"
 msgstr "Fattura"
@@ -12101,7 +12133,7 @@ msgid ""
 msgstr ""
 "Ciao {client_name}, grazie per esserti registrato/a presso {studio_name}! "
 "Abbiamo creato per te un account gratuito: potrai gestire prenotazioni e "
-"pacchetti, vedere lo storico delle prenotazioni e prenotare di nuovo con un "
+"carnet, vedere lo storico delle prenotazioni e prenotare di nuovo con un "
 "clic la prossima volta."
 
 #. translators: words in {curly_braces} are merge tags — keep them exactly as they are
@@ -13096,7 +13128,7 @@ msgstr "Pagina orario"
 
 #: src/Admin/Settings/GeneralSettings.php:227
 msgid "Memberships & Packages Page"
-msgstr "Pagina abbonamenti e pacchetti"
+msgstr "Pagina abbonamenti e carnet"
 
 #: src/Admin/Settings/GeneralSettings.php:235
 msgid "Google Review URL"
@@ -13568,9 +13600,9 @@ msgid ""
 "restricted classes. Leave blank to hide the \"View Memberships\" button."
 msgstr ""
 "URL della pagina in cui i clienti possono consultare e acquistare "
-"abbonamenti (di solito una pagina con il widget Negozio pacchetti). Usato "
-"dal blocco di abbonamento obbligatorio sulle lezioni riservate. Lascia vuoto "
-"per nascondere il pulsante \"Vedi abbonamenti\"."
+"abbonamenti (di solito una pagina con il widget Negozio carnet). Usato dal "
+"blocco di abbonamento obbligatorio sulle lezioni riservate. Lascia vuoto per "
+"nascondere il pulsante \"Vedi abbonamenti\"."
 
 #: src/Admin/Settings/GeneralSettings.php:1145
 msgid ""
@@ -13735,12 +13767,12 @@ msgid ""
 "studio when the plugin is removed."
 msgstr ""
 "Disattivato per impostazione predefinita. Se disattivato, eliminare il "
-"plugin dalla schermata Plugin lascia intatti prenotazioni, clienti, "
-"pacchetti, transazioni, lezioni, insegnanti, sedi, fatture e liberatorie, "
-"così reinstallandolo si ripristina tutto. Se attivato, tutti questi dati "
-"vengono distrutti definitivamente alla disinstallazione. Lascia disattivato "
-"a meno che tu non voglia espressamente cancellare lo studio quando rimuovi "
-"il plugin."
+"plugin dalla schermata Plugin lascia intatti prenotazioni, clienti, carnet, "
+"transazioni, lezioni, insegnanti, sedi, fatture e liberatorie, così "
+"reinstallandolo si ripristina tutto. Se attivato, tutti questi dati vengono "
+"distrutti definitivamente alla disinstallazione. Lascia disattivato a meno "
+"che tu non voglia espressamente cancellare lo studio quando rimuovi il "
+"plugin."
 
 #: src/Admin/Settings/GeneralSettings.php:1676
 msgid "Open Factory Reset…"
@@ -13754,7 +13786,7 @@ msgid ""
 "next screen shows exactly what will be removed and requires you to type a "
 "confirmation phrase before anything is destroyed."
 msgstr ""
-"Elimina definitivamente ogni prenotazione, cliente, pacchetto, transazione, "
+"Elimina definitivamente ogni prenotazione, cliente, carnet, transazione, "
 "lezione, insegnante, sede, fattura, liberatoria e documento caricato. Il "
 "plugin resta installato: usalo per ripartire da zero su un sito attivo. La "
 "schermata successiva mostra esattamente cosa verrà rimosso e richiede di "
@@ -14074,7 +14106,7 @@ msgid ""
 "account (username \"%1$s\", password \"%2$s\"). Everything is flagged as "
 "demo data and removed by Purge. Reseeding wipes the current demo data first."
 msgstr ""
-"Crea uno studio di esempio realistico — insegnanti, lezioni, pacchetti, "
+"Crea uno studio di esempio realistico — insegnanti, lezioni, carnet, "
 "clienti, alcune settimane di sessioni e un esempio di ogni funzionalità — "
 "più un account di accesso demo (nome utente \"%1$s\", password \"%2$s\"). "
 "Tutto è contrassegnato come dato demo e rimosso con Elimina. La "
@@ -14090,7 +14122,7 @@ msgid ""
 "password, shown once seeding finishes. Everything is flagged as demo data "
 "and removed by Purge. Reseeding wipes the current demo data first."
 msgstr ""
-"Crea uno studio di esempio realistico — insegnanti, lezioni, pacchetti, "
+"Crea uno studio di esempio realistico — insegnanti, lezioni, carnet, "
 "clienti, alcune settimane di sessioni e un esempio di ogni funzionalità — "
 "più un account di accesso demo (nome utente \"%s\"). La modalità demo è "
 "disattivata, quindi quell'accesso riceve una password casuale, mostrata al "
@@ -14682,7 +14714,7 @@ msgstr "Evitata"
 #: src/Services/AccountNotice.php:358 src/Services/AccountNotice.php:569
 #: src/Services/MemberPrivacy.php:260 src/Services/MemberPrivacy.php:269
 #: templates/dispute-opened.php:33 templates/invoice.php:87
-#: templates/purchase-receipt.php:80
+#: templates/purchase-receipt.php:84
 msgid "For"
 msgstr "Per"
 
@@ -15176,7 +15208,7 @@ msgstr "Scegli un servizio"
 msgid "Pick the session that’s right for you from the options below."
 msgstr "Scegli la sessione giusta per te tra le opzioni qui sotto."
 
-#: src/Admin/StarterPageImporter.php:1056 templates/manage-booking.php:100
+#: src/Admin/StarterPageImporter.php:1056 templates/manage-booking.php:101
 msgid "Pick a time"
 msgstr "Scegli un orario"
 
@@ -15575,7 +15607,7 @@ msgid ""
 "On a package that charges late fees: the day before the first fee, tells the "
 "family it can still be avoided by paying today."
 msgstr ""
-"Su un pacchetto che prevede penali per ritardo: il giorno prima della prima "
+"Su un carnet che prevede penali per ritardo: il giorno prima della prima "
 "penale, comunica alla famiglia che può ancora evitarla pagando oggi."
 
 #: src/Automations/AutomationType.php:419
@@ -16383,7 +16415,7 @@ msgid "Format"
 msgstr "Formato"
 
 #: src/Automations/Senders/PreClassPrepSender.php:186
-#: templates/manage-booking.php:77 templates/sub-request.php:39
+#: templates/manage-booking.php:78 templates/sub-request.php:39
 msgid "Where"
 msgstr "Dove"
 
@@ -17370,11 +17402,9 @@ msgid "Shown when the service has no deposit configured (or price = 0)."
 msgstr ""
 "Mostrato quando il servizio non ha un acconto configurato (o il prezzo è 0)."
 
-#: src/Elementor/DynamicTags/ServiceDepositTag.php:47
-msgid "$25 deposit + $75 at appointment"
-msgstr "$25 di acconto + $75 all'appuntamento"
-
+#. translators: 1: sample deposit, 2: sample balance
 #. translators: 1: deposit amount, 2: balance due at appointment
+#: src/Elementor/DynamicTags/ServiceDepositTag.php:47
 #: src/Elementor/DynamicTags/ServiceDepositTag.php:72
 #, php-format
 msgid "%1$s deposit + %2$s at appointment"
@@ -19335,11 +19365,6 @@ msgstr "con Jane Smith"
 msgid "8 spots remaining"
 msgstr "8 posti rimasti"
 
-#: src/Elementor/Widgets/ClassCardWidget.php:1185
-#: src/Render/ScheduleRenderer.php:870
-msgid "$18.00"
-msgstr "$18.00"
-
 #: src/Elementor/Widgets/ClassCardWidget.php:1206
 msgid "Empty state preview (shown when class is unpublished or missing)"
 msgstr ""
@@ -19368,7 +19393,7 @@ msgstr "Mostra passate"
 
 #: src/Elementor/Widgets/ClientDashboardWidget.php:135
 msgid "Show Packages"
-msgstr "Mostra pacchetti"
+msgstr "Mostra carnet"
 
 #: src/Elementor/Widgets/ClientDashboardWidget.php:145
 msgid "Show Memberships"
@@ -19452,6 +19477,7 @@ msgstr "Testo di saluto"
 
 #: src/Elementor/Widgets/ClientDashboardWidget.php:236
 #: src/Elementor/Widgets/ClientDashboardWidget.php:237
+#: src/Notifications/InstructorMessageEmail.php:96
 #: src/Render/Defaults/ClientDashboardDefaults.php:41
 msgid "Hi,"
 msgstr "Ciao,"
@@ -20609,7 +20635,7 @@ msgstr "Metodo di accesso"
 
 #: src/Elementor/Widgets/LoginWidget.php:218
 #: src/Elementor/Widgets/LoginWidget.php:295 src/Frontend/Assets.php:607
-#: src/Frontend/Assets.php:632 src/Frontend/Frontend.php:938
+#: src/Frontend/Assets.php:632 src/Frontend/Frontend.php:970
 #: src/Frontend/Shortcodes/LoginShortcode.php:67
 #: src/Render/Defaults/LoginDefaults.php:40 src/Render/LoginRenderer.php:215
 #: src/Render/LoginRenderer.php:393
@@ -22700,7 +22726,7 @@ msgstr "Annullamento non riuscito. Riprova."
 msgid "Studio credit for my next class"
 msgstr "Credito dello studio per la mia prossima lezione"
 
-#: src/Frontend/Assets.php:474 templates/manage-booking.php:133
+#: src/Frontend/Assets.php:474 templates/manage-booking.php:134
 msgid "A refund to my card"
 msgstr "Un rimborso sulla mia carta"
 
@@ -22708,7 +22734,7 @@ msgstr "Un rimborso sulla mia carta"
 msgid "Cancel booking"
 msgstr "Annulla prenotazione"
 
-#: src/Frontend/Assets.php:476 templates/manage-booking.php:137
+#: src/Frontend/Assets.php:476 templates/manage-booking.php:138
 msgid "Keep it"
 msgstr "Mantienila"
 
@@ -23139,7 +23165,7 @@ msgstr "Nome e cognome"
 msgid "you@example.com"
 msgstr "tu@esempio.com"
 
-#: src/Frontend/Assets.php:633 src/Frontend/Frontend.php:940
+#: src/Frontend/Assets.php:633 src/Frontend/Frontend.php:972
 msgid "At least 8 characters."
 msgstr "Almeno 8 caratteri."
 
@@ -23626,7 +23652,7 @@ msgstr "Acquisto completato! I tuoi ingressi sono pronti."
 #: src/Frontend/Assets.php:887
 #, php-format
 msgid "Package purchased for %s! They will receive a welcome email shortly."
-msgstr "Pacchetto acquistato per %s! Riceverà a breve un'email di benvenuto."
+msgstr "Carnet acquistato per %s! Riceverà a breve un'email di benvenuto."
 
 #: src/Frontend/Assets.php:888
 msgid "the recipient"
@@ -23890,7 +23916,7 @@ msgid "Template not found."
 msgstr "Template non trovato."
 
 #. translators: %s: the studio with its determiner (e.g. "your studio"), or its name alone when the studio is a name (e.g. "Alana")
-#: src/Frontend/Frontend.php:868
+#: src/Frontend/Frontend.php:900
 #, php-format
 msgid ""
 "This setup link is invalid or has already been used. Please ask %s for a new "
@@ -23900,17 +23926,17 @@ msgstr ""
 "una nuova email di benvenuto, contatta %s."
 
 #. translators: %s: the studio with its determiner (e.g. "your studio"), or its name alone when the studio is a name (e.g. "Alana")
-#: src/Frontend/Frontend.php:869
+#: src/Frontend/Frontend.php:901
 msgid "Setup Link Expired"
 msgstr "Link di configurazione scaduto"
 
 #. translators: %s: studio name
-#: src/Frontend/Frontend.php:896 src/Frontend/Frontend.php:907
+#: src/Frontend/Frontend.php:928 src/Frontend/Frontend.php:939
 #, php-format
 msgid "Welcome to %s"
 msgstr "Benvenuto in %s"
 
-#: src/Frontend/Frontend.php:911
+#: src/Frontend/Frontend.php:943
 msgid ""
 "Pick the username and password you'll use to sign in. You can change your "
 "display name and contact details later from your profile."
@@ -23918,11 +23944,11 @@ msgstr ""
 "Scegli il nome utente e la password che userai per accedere. Potrai "
 "modificare il nome visualizzato e i recapiti in seguito dal tuo profilo."
 
-#: src/Frontend/Frontend.php:923
+#: src/Frontend/Frontend.php:955
 msgid "Username"
 msgstr "Nome utente"
 
-#: src/Frontend/Frontend.php:925
+#: src/Frontend/Frontend.php:957
 msgid ""
 "Letters, numbers, dashes, dots and underscores. This is what you'll type to "
 "log in."
@@ -23930,15 +23956,15 @@ msgstr ""
 "Lettere, numeri, trattini, punti e trattini bassi. È ciò che digiterai per "
 "accedere."
 
-#: src/Frontend/Frontend.php:942
+#: src/Frontend/Frontend.php:974
 msgid "Confirm Password"
 msgstr "Conferma password"
 
-#: src/Frontend/Frontend.php:945
+#: src/Frontend/Frontend.php:977
 msgid "Activate My Account"
 msgstr "Attiva il mio account"
 
-#: src/Frontend/Frontend.php:978
+#: src/Frontend/Frontend.php:1010
 msgid "Passwords do not match."
 msgstr "Le password non corrispondono."
 
@@ -24806,12 +24832,6 @@ msgid "Gather Grove default"
 msgstr "Predefinito di Gather Grove"
 
 #. translators: %s: currency symbol, e.g. "$" or "€"
-#: src/Frontend/SlidingAmountField.php:86
-#, php-format
-msgid "Amount (%s)"
-msgstr "Importo (%s)"
-
-#. translators: %s: currency symbol, e.g. "$" or "€"
 #: src/Frontend/SlidingAmountField.php:97
 #, php-format
 msgid "Amount per seat (%s)"
@@ -24876,7 +24896,9 @@ msgid "Pay between %1$s and %2$s per seat."
 msgstr "Paga tra %1$s e %2$s a posto."
 
 #. translators: %s: minimum amount with currency, e.g. "$100.00"
+#. translators: %s: sample amount
 #: src/Frontend/SlidingAmountField.php:190
+#: src/Render/BookingFormRenderer.php:559
 #, php-format
 msgid "Pay %s or more for the whole course."
 msgstr "Paga %s o più per l'intero corso."
@@ -24930,7 +24952,7 @@ msgstr ""
 "[gather_grove_waiver id=\"123\"]."
 
 #: src/Frontend/WaiverSignAheadShortcode.php:208
-#: src/REST/Controllers/ClientWaiverController.php:333
+#: src/REST/Controllers/ClientWaiverController.php:337
 msgid "Log in to sign"
 msgstr "Accedi per firmare"
 
@@ -24989,8 +25011,8 @@ msgid "Full name"
 msgstr "Nome e cognome"
 
 #: src/Frontend/WaiverSignAheadShortcode.php:339
-#: src/REST/Controllers/ClientWaiverController.php:400
-#: src/REST/Controllers/GuestWaiverController.php:298
+#: src/REST/Controllers/ClientWaiverController.php:404
+#: src/REST/Controllers/GuestWaiverController.php:306
 msgid ""
 "I have read, understood, and agree to the waiver(s) above, and I am signing "
 "on my own behalf."
@@ -25033,7 +25055,7 @@ msgstr "non ancora firmata"
 #: src/Render/ClientDashboardRenderer.php:1139
 #: src/Render/ClientDashboardRenderer.php:1140
 #: src/Render/ClientDashboardRenderer.php:2341
-#: src/REST/Controllers/ClientWaiverController.php:366
+#: src/REST/Controllers/ClientWaiverController.php:370
 msgid "Review & Sign"
 msgstr "Leggi e firma"
 
@@ -25060,8 +25082,8 @@ msgid "Website"
 msgstr "Sito web"
 
 #: src/Frontend/WaiverSignAheadShortcode.php:500
-#: src/REST/Controllers/ClientWaiverController.php:405
-#: src/REST/Controllers/GuestWaiverController.php:303
+#: src/REST/Controllers/ClientWaiverController.php:409
+#: src/REST/Controllers/GuestWaiverController.php:311
 msgid "Sign waiver"
 msgstr "Firma la liberatoria"
 
@@ -25741,7 +25763,11 @@ msgstr "Sei iscritto, %s!"
 msgid "You&rsquo;ve received a gift card — %s"
 msgstr "C&rsquo;è un buono regalo per te — %s"
 
-#: src/Notifications/GiftCardEmail.php:91 templates/gift-card.php:101
+#: src/Notifications/GiftCardEmail.php:69
+msgid "there"
+msgstr "a te"
+
+#: src/Notifications/GiftCardEmail.php:91 templates/gift-card.php:106
 msgid "Redeem Your Gift Card"
 msgstr "Riscatta il tuo buono regalo"
 
@@ -25752,16 +25778,6 @@ msgid ""
 "You are receiving this email because someone sent you a gift card for %s."
 msgstr ""
 "Ricevi questa email perché qualcuno ti ha inviato un buono regalo per %s."
-
-#: src/Notifications/GiftCardEmail.php:202
-#: src/Notifications/InstructorMessageEmail.php:93
-#: src/REST/Controllers/ClientWaiverController.php:180
-#: src/REST/Controllers/ClientWaiverController.php:209
-#: src/REST/Controllers/GuestWaiverController.php:159
-#: src/REST/Controllers/GuestWaiverController.php:180
-#: templates/invoice-receipt.php:35 templates/purchase-receipt.php:39
-msgid "there"
-msgstr "a te"
 
 #. translators: 1: client name, 2: amount
 #: src/Notifications/GiftCardShortfallEmail.php:64
@@ -25862,7 +25878,7 @@ msgstr "Questo messaggio riguarda la tua prenotazione per %s."
 #. translators: %s: client display name
 #. translators: %s: substitute instructor display name
 #. translators: %s: original instructor display name
-#: src/Notifications/InstructorMessageEmail.php:92
+#: src/Notifications/InstructorMessageEmail.php:93
 #: templates/instructor-booking-digest.php:49
 #: templates/instructor-booking-notification.php:47
 #: templates/instructor-enrollment-notification.php:41
@@ -26442,7 +26458,7 @@ msgstr "Il link di pagamento"
 
 #: src/Notifications/TokenCatalog.php:87
 msgid "The pass or membership name"
-msgstr "Il nome del pacchetto o dell'abbonamento"
+msgstr "Il nome del carnet o dell'abbonamento"
 
 #: src/Notifications/TokenCatalog.php:88
 msgid "Classes left on the pass"
@@ -27893,7 +27909,7 @@ msgid "Choose a published service for this booking form."
 msgstr "Scegli un servizio pubblicato per questo modulo di prenotazione."
 
 #: src/Render/AppointmentBookingRenderer.php:546
-#: templates/manage-booking.php:74
+#: templates/manage-booking.php:75
 msgid "With"
 msgstr "Con"
 
@@ -27946,7 +27962,9 @@ msgid "Pay %1$s deposit now (%2$s due at appointment)"
 msgstr "Paga ora l'acconto di %1$s (%2$s da saldare all'appuntamento)"
 
 #. translators: %s: price
+#. translators: %s: sample amount
 #: src/Render/AppointmentBookingRenderer.php:878
+#: src/Render/AppointmentBookingRenderer.php:1629
 #, php-format
 msgid "Pay %s with card"
 msgstr "Paga %s con carta"
@@ -28119,10 +28137,6 @@ msgstr ""
 msgid "Selected: 9:00 AM"
 msgstr "Selezionato: 9:00"
 
-#: src/Render/AppointmentBookingRenderer.php:1629
-msgid "Pay $90.00 with card"
-msgstr "Paga $90.00 con carta"
-
 #: src/Render/AppointmentBookingRenderer.php:1640
 msgid "Please give 24 hours notice to cancel or reschedule."
 msgstr "Avvisa con 24 ore di anticipo per annullare o spostare l'appuntamento."
@@ -28262,9 +28276,11 @@ msgstr "Posto 2 — nome dell'ospite (obbligatorio)"
 msgid "Monthly Unlimited — Unlimited sessions"
 msgstr "Mensile illimitato — Lezioni illimitate"
 
+#. translators: %s: sample price
 #: src/Render/BookingFormRenderer.php:485
-msgid "Drop-in — $18.00"
-msgstr "Lezione singola — $18.00"
+#, php-format
+msgid "Drop-in — %s"
+msgstr "Lezione singola — %s"
 
 #: src/Render/BookingFormRenderer.php:503
 msgid "•••• •••• •••• 4242"
@@ -28303,10 +28319,6 @@ msgid ""
 msgstr ""
 "Iscrizioni aperte: puoi unirti anche dopo l'inizio del corso. Si applica il "
 "prezzo dell'intero corso."
-
-#: src/Render/BookingFormRenderer.php:559
-msgid "Pay $120.00 or more for the whole course."
-msgstr "Paga $120.00 o più per l'intero corso."
 
 #: src/Render/BookingFormRenderer.php:564
 msgid "Enroll in this course"
@@ -28744,7 +28756,7 @@ msgstr "Scegli messaggio per messaggio"
 #. translators: 1: channel (Email / In your account), 2: message name
 #. translators: 1: "Gift for" or "For" label, 2: recipient name
 #: src/Render/ClientDashboardRenderer.php:594
-#: src/Render/ClientDashboardRenderer.php:625 templates/purchase-receipt.php:79
+#: src/Render/ClientDashboardRenderer.php:625 templates/purchase-receipt.php:83
 #, php-format
 msgid "%1$s: %2$s"
 msgstr "%1$s: %2$s"
@@ -28975,11 +28987,11 @@ msgstr[1] "%d lezioni in programma"
 
 #: src/Render/ClientDashboardRenderer.php:1549
 msgid "You have no active packages."
-msgstr "Non hai pacchetti attivi."
+msgstr "Non hai carnet attivi."
 
 #: src/Render/ClientDashboardRenderer.php:1606
 msgid "Expired packages"
-msgstr "Pacchetti scaduti"
+msgstr "Carnet scaduti"
 
 #. translators: 1: sessions left unused when the pack expired, 2: sessions it started with
 #: src/Render/ClientDashboardRenderer.php:1616
@@ -30002,10 +30014,6 @@ msgstr "14 – 18 apr"
 msgid "Mon, April 14"
 msgstr "Lun 14 aprile"
 
-#: src/Render/ScheduleRenderer.php:870
-msgid "$250"
-msgstr "$250"
-
 #: src/Render/ScheduleRenderer.php:881
 msgid "View course"
 msgstr "Vedi corso"
@@ -30213,7 +30221,7 @@ msgid ""
 "packages, and processing payments."
 msgstr ""
 "I report prendono vita quando il tuo studio inizia a ricevere prenotazioni, "
-"vendere pacchetti ed elaborare pagamenti."
+"vendere carnet ed elaborare pagamenti."
 
 #: src/Reports/Sections.php:194 src/Reports/Sections.php:298
 msgid "Revenue"
@@ -30229,7 +30237,7 @@ msgid ""
 "bookings, packages, memberships, and retail."
 msgstr ""
 "Entrate totali dalle transazioni completate nel periodo selezionato. Include "
-"prenotazioni, pacchetti, abbonamenti e vendite al dettaglio."
+"prenotazioni, carnet, abbonamenti e vendite al dettaglio."
 
 #: src/Reports/Sections.php:200
 msgid ""
@@ -30238,8 +30246,8 @@ msgid ""
 "studio, so they are not counted here."
 msgstr ""
 "Entrate dai pagamenti completati legati a prenotazioni in questa sede nel "
-"periodo selezionato. Pacchetti, abbonamenti e vendite al dettaglio "
-"appartengono all'intero studio, quindi qui non vengono conteggiati."
+"periodo selezionato. Carnet, abbonamenti e vendite al dettaglio appartengono "
+"all'intero studio, quindi qui non vengono conteggiati."
 
 #: src/Reports/Sections.php:208
 msgid "Confirmed bookings in the selected period."
@@ -30306,7 +30314,7 @@ msgid ""
 "Payments tied to bookings at this location. Packages, memberships and retail "
 "are studio-wide and not counted here."
 msgstr ""
-"Pagamenti legati a prenotazioni in questa sede. Pacchetti, abbonamenti e "
+"Pagamenti legati a prenotazioni in questa sede. Carnet, abbonamenti e "
 "vendite al dettaglio riguardano l'intero studio e qui non vengono "
 "conteggiati."
 
@@ -31039,40 +31047,51 @@ msgstr ""
 
 #. translators: %s: client name
 #. translators: %s: guest name
-#: src/REST/Controllers/ClientWaiverController.php:179
-#: src/REST/Controllers/GuestWaiverController.php:158
+#: src/REST/Controllers/ClientWaiverController.php:180
+#: src/REST/Controllers/GuestWaiverController.php:159
 #, php-format
 msgid "All set, %s — your waiver is signed. See you in class!"
 msgstr "Tutto pronto, %s — la tua liberatoria è firmata. Ci vediamo a lezione!"
 
+#: src/REST/Controllers/ClientWaiverController.php:183
+#: src/REST/Controllers/GuestWaiverController.php:162
+msgid "All set — your waiver is signed. See you in class!"
+msgstr "Tutto pronto: la tua liberatoria è firmata. Ci vediamo a lezione!"
+
 #. translators: %s: client name
-#: src/REST/Controllers/ClientWaiverController.php:208
+#: src/REST/Controllers/ClientWaiverController.php:211
 #, php-format
 msgid "Hi %s — please review and sign the waiver below before your next class."
 msgstr ""
 "Ciao %s — leggi e firma la liberatoria qui sotto prima della tua prossima "
 "lezione."
 
-#: src/REST/Controllers/ClientWaiverController.php:300
-#: src/REST/Controllers/GuestWaiverController.php:243
+#: src/REST/Controllers/ClientWaiverController.php:214
+msgid "Hi! Please review and sign the waiver below before your next class."
+msgstr ""
+"Ciao! Leggi e firma la liberatoria qui sotto prima della tua prossima "
+"lezione."
+
+#: src/REST/Controllers/ClientWaiverController.php:304
+#: src/REST/Controllers/GuestWaiverController.php:251
 msgid "Sign your waiver"
 msgstr "Firma la tua liberatoria"
 
-#: src/REST/Controllers/ClientWaiverController.php:303
-#: src/REST/Controllers/GuestWaiverController.php:244
+#: src/REST/Controllers/ClientWaiverController.php:307
+#: src/REST/Controllers/GuestWaiverController.php:252
 msgid "Waiver signed"
 msgstr "Liberatoria firmata"
 
-#: src/REST/Controllers/ClientWaiverController.php:306
+#: src/REST/Controllers/ClientWaiverController.php:310
 msgid "Please log in to sign"
 msgstr "Accedi per firmare"
 
-#: src/REST/Controllers/ClientWaiverController.php:309
-#: src/REST/Controllers/GuestWaiverController.php:244
+#: src/REST/Controllers/ClientWaiverController.php:313
+#: src/REST/Controllers/GuestWaiverController.php:252
 msgid "Link not valid"
 msgstr "Link non valido"
 
-#: src/REST/Controllers/ClientWaiverController.php:369
+#: src/REST/Controllers/ClientWaiverController.php:373
 msgid "This one is completed as a short form the next time you book."
 msgstr "Questa si completa come un breve modulo la prossima volta che prenoti."
 
@@ -31091,7 +31110,7 @@ msgstr ""
 "riscattare."
 
 #: src/REST/Controllers/GiftCardRedeemController.php:251
-#: templates/gift-card.php:130
+#: templates/gift-card.php:135
 msgid "Print this gift card"
 msgstr "Stampa questo buono regalo"
 
@@ -31222,12 +31241,18 @@ msgid "Log in to redeem"
 msgstr "Accedi per riscattare"
 
 #. translators: 1: guest name, 2: class title
-#: src/REST/Controllers/GuestWaiverController.php:179
+#: src/REST/Controllers/GuestWaiverController.php:182
 #, php-format
 msgid "Hi %1$s — please review and sign the waiver below for %2$s."
 msgstr "Ciao %1$s — leggi e firma la liberatoria qui sotto per %2$s."
 
-#: src/REST/Controllers/GuestWaiverController.php:288
+#. translators: %s: class title
+#: src/REST/Controllers/GuestWaiverController.php:188
+#, php-format
+msgid "Hi! Please review and sign the waiver below for %s."
+msgstr "Ciao! Leggi e firma la liberatoria qui sotto per %s."
+
+#: src/REST/Controllers/GuestWaiverController.php:296
 msgid ""
 "This one is completed as a form — the studio will help you with it at your "
 "visit."
@@ -32193,7 +32218,7 @@ msgstr "Questa prenotazione non può più essere modificata."
 msgid "A guest seat moves with the booking it belongs to."
 msgstr "Un posto ospite si sposta insieme alla prenotazione a cui appartiene."
 
-#: src/Services/AppointmentReschedule.php:84 templates/manage-booking.php:68
+#: src/Services/AppointmentReschedule.php:84 templates/manage-booking.php:69
 msgid "This appointment has already started."
 msgstr "Questo appuntamento è già iniziato."
 
@@ -33206,7 +33231,7 @@ msgstr ""
 
 #: src/Services/DeskBooking.php:284
 msgid "Comp packages are not available on this site."
-msgstr "I pacchetti omaggio non sono disponibili su questo sito."
+msgstr "I carnet omaggio non sono disponibili su questo sito."
 
 #: src/Services/DeskBooking.php:313
 msgid "Enter the amount to debit from the client's balance."
@@ -34552,7 +34577,7 @@ msgid ""
 "Stripe will retry the charge automatically."
 msgstr ""
 "Il suo accesso alle prenotazioni continua fino al %s grazie al periodo di "
-"tolleranza del pacchetto; Stripe ritenterà l'addebito automaticamente."
+"tolleranza del carnet; Stripe ritenterà l'addebito automaticamente."
 
 #: src/Services/NotificationService.php:1653
 msgid ""
@@ -34694,7 +34719,7 @@ msgstr "Ti è stato regalato un abbonamento presso %s"
 #: src/Services/NotificationService.php:1959
 #, php-format
 msgid "You have been gifted a package at %s"
-msgstr "Ti è stato regalato un pacchetto presso %s"
+msgstr "Ti è stato regalato un carnet presso %s"
 
 #. translators: 1: number of seats, 2: PaymentIntent id
 #: src/Services/OrphanSeatCharges.php:361
@@ -34804,15 +34829,15 @@ msgstr "Nessun saldo dovuto per questa prenotazione."
 msgid "Could not settle balance."
 msgstr "Impossibile saldare il conto."
 
-#: src/Services/ProductAccess.php:235
+#: src/Services/ProductAccess.php:246
 msgid "Package refunded."
-msgstr "Pacchetto rimborsato."
+msgstr "Carnet rimborsato."
 
-#: src/Services/ProductAccess.php:239
+#: src/Services/ProductAccess.php:250
 msgid "Membership ended."
 msgstr "Abbonamento terminato."
 
-#: src/Services/ProductAccess.php:386
+#: src/Services/ProductAccess.php:397
 msgid "Membership cancelled."
 msgstr "Abbonamento annullato."
 
@@ -34894,15 +34919,15 @@ msgstr "Il codice copre %1$d posti su %2$d: %3$d a prezzo pieno."
 
 #: src/Services/PurchaseRefund.php:151
 msgid "Package not found."
-msgstr "Pacchetto non trovato."
+msgstr "Carnet non trovato."
 
 #: src/Services/PurchaseRefund.php:159 src/Services/PurchaseRefund.php:182
 msgid "Package already refunded."
-msgstr "Pacchetto già rimborsato."
+msgstr "Carnet già rimborsato."
 
 #: src/Services/PurchaseRefund.php:164
 msgid "No refundable transaction found for this package."
-msgstr "Nessuna transazione rimborsabile trovata per questo pacchetto."
+msgstr "Nessuna transazione rimborsabile trovata per questo carnet."
 
 #. translators: 1: amount refunded to the card, 2: amount returned to studio credit
 #: src/Services/PurchaseRefund.php:273
@@ -35530,11 +35555,11 @@ msgstr "Gratuito / omaggio"
 
 #: src/Services/TransactionService.php:599
 msgid "Comped packages"
-msgstr "Pacchetti omaggio"
+msgstr "Carnet omaggio"
 
 #: src/Services/TransactionService.php:601
 msgid "Package adjustments"
-msgstr "Rettifiche dei pacchetti"
+msgstr "Rettifiche dei carnet"
 
 #: src/Services/TransactionService.php:602
 msgid "Imported history"
@@ -36656,32 +36681,36 @@ msgid "Already spent"
 msgstr "Già speso"
 
 #. translators: %s: recipient display name
-#: templates/gift-card.php:40
+#: templates/gift-card.php:42
 #, php-format
 msgid "You&rsquo;ve received a gift card, %s!"
 msgstr "C&rsquo;è un buono regalo per te, %s!"
 
+#: templates/gift-card.php:46
+msgid "You&rsquo;ve received a gift card!"
+msgstr "C&rsquo;è un buono regalo per te!"
+
 #. translators: 1: sender name, 2: gift card value, 3: studio name
-#: templates/gift-card.php:51
+#: templates/gift-card.php:56
 #, php-format
 msgid "%1$s has sent you a %2$s gift card for %3$s."
 msgstr "%1$s ti ha inviato un buono regalo da %2$s per %3$s."
 
 #. translators: 1: gift card value, 2: studio name
-#: templates/gift-card.php:59
+#: templates/gift-card.php:64
 #, php-format
 msgid "You&rsquo;ve been sent a %1$s gift card for %2$s."
 msgstr "C&rsquo;è per te un buono regalo da %1$s per %2$s."
 
-#: templates/gift-card.php:83
+#: templates/gift-card.php:88
 msgid "Your gift card code"
 msgstr "Il codice del tuo buono regalo"
 
-#: templates/gift-card.php:109
+#: templates/gift-card.php:114
 msgid "How to use it"
 msgstr "Come usarla"
 
-#: templates/gift-card.php:112
+#: templates/gift-card.php:117
 msgid ""
 "Click the button above and log in (or create your free account) — the card "
 "is added to your studio credit."
@@ -36689,7 +36718,7 @@ msgstr ""
 "Fai clic sul pulsante qui sopra e accedi (o crea il tuo account gratuito): "
 "il buono viene aggiunto al tuo credito dello studio."
 
-#: templates/gift-card.php:113
+#: templates/gift-card.php:118
 msgid ""
 "Or just type the code into the \"Gift card or promo code\" box when you "
 "check out."
@@ -36698,7 +36727,7 @@ msgstr ""
 "sconto\" al momento del pagamento."
 
 #. translators: 1: the studio's word for a class, lowercase (e.g. "class"), 2: its word for an appointment, lowercase.
-#: templates/gift-card.php:119
+#: templates/gift-card.php:124
 #, php-format
 msgid ""
 "Your credit applies automatically to any %1$s, class pack, membership, "
@@ -36707,7 +36736,7 @@ msgstr ""
 "Il tuo credito si applica automaticamente a qualsiasi %1$s, carnet, "
 "abbonamento, corso o %2$s."
 
-#: templates/gift-card.php:131
+#: templates/gift-card.php:136
 msgid "— handy for giving it in person."
 msgstr "— comodo per regalarla di persona."
 
@@ -36720,9 +36749,8 @@ msgid ""
 "and book again with one click next time."
 msgstr ""
 "Ciao %1$s, grazie per esserti registrato con %2$s! Abbiamo creato per te un "
-"account gratuito, così puoi gestire prenotazioni e pacchetti, vedere lo "
-"storico delle prenotazioni e prenotare di nuovo con un clic la prossima "
-"volta."
+"account gratuito, così puoi gestire prenotazioni e carnet, vedere lo storico "
+"delle prenotazioni e prenotare di nuovo con un clic la prossima volta."
 
 #: templates/guest-account-welcome.php:56
 msgid ""
@@ -36737,7 +36765,7 @@ msgid ""
 "Booking and package details are in separate emails. If you didn't sign up, "
 "you can safely ignore this message."
 msgstr ""
-"I dettagli di prenotazioni e pacchetti sono in email separate. Se non ti sei "
+"I dettagli di prenotazioni e carnet sono in email separate. Se non ti sei "
 "registrato, puoi ignorare questo messaggio."
 
 #. translators: 1: guest name, 2: buyer name, 3: class name
@@ -36873,24 +36901,28 @@ msgstr "%s restituiti come credito dello studio"
 
 #. translators: %s: payer name
 #. translators: %s: buyer name
-#: templates/invoice-receipt.php:34 templates/purchase-receipt.php:38
+#: templates/invoice-receipt.php:35 templates/purchase-receipt.php:39
 #, php-format
 msgid "Thanks, %s!"
 msgstr "Grazie, %s!"
 
-#: templates/invoice-receipt.php:41
+#: templates/invoice-receipt.php:39 templates/purchase-receipt.php:43
+msgid "Thanks!"
+msgstr "Grazie!"
+
+#: templates/invoice-receipt.php:45
 msgid "Your payment came through. Here are the details for your records."
 msgstr "Il tuo pagamento è andato a buon fine. Ecco i dettagli da conservare."
 
-#: templates/invoice-receipt.php:65
+#: templates/invoice-receipt.php:69
 msgid "Paid on"
 msgstr "Pagato il"
 
-#: templates/invoice-receipt.php:77 templates/purchase-receipt.php:89
+#: templates/invoice-receipt.php:81 templates/purchase-receipt.php:93
 msgid "Total paid"
 msgstr "Totale pagato"
 
-#: templates/invoice-receipt.php:89 templates/purchase-receipt.php:101
+#: templates/invoice-receipt.php:93 templates/purchase-receipt.php:105
 msgid "This email is your receipt. Reply to it if anything looks off."
 msgstr "Questa email è la tua ricevuta. Rispondi se qualcosa non ti torna."
 
@@ -36955,7 +36987,7 @@ msgstr ""
 msgid "Your %1$s — %2$s"
 msgstr "Il tuo %1$s — %2$s"
 
-#: templates/manage-booking.php:62
+#: templates/manage-booking.php:63
 msgid ""
 "You're signed in as staff: you can move this appointment even inside the "
 "cancellation window. The client is emailed the new time."
@@ -36964,30 +36996,30 @@ msgstr ""
 "entro la finestra di cancellazione. Il cliente riceverà il nuovo orario via "
 "email."
 
-#: templates/manage-booking.php:66
+#: templates/manage-booking.php:67
 msgid "This appointment has been cancelled."
 msgstr "Questo appuntamento è stato annullato."
 
-#: templates/manage-booking.php:85
+#: templates/manage-booking.php:86
 msgid "Choose a new time"
 msgstr "Scegli un nuovo orario"
 
-#: templates/manage-booking.php:94
+#: templates/manage-booking.php:95
 msgid "No times left that day. Try another date."
 msgstr "Nessun orario disponibile quel giorno. Prova un'altra data."
 
-#: templates/manage-booking.php:95
+#: templates/manage-booking.php:96
 msgid "Finding times…"
 msgstr "Ricerca degli orari…"
 
 #. translators: %s: the new time, e.g. "2:30 pm" (filled in by the page's script)
-#: templates/manage-booking.php:99
+#: templates/manage-booking.php:100
 #, php-format
 msgid "Move to %s"
 msgstr "Sposta alle %s"
 
 #. translators: %d: late-cancel fee percent
-#: templates/manage-booking.php:113
+#: templates/manage-booking.php:114
 #, php-format
 msgid ""
 "This is inside the cancellation window, so cancelling now counts as a late "
@@ -36998,7 +37030,7 @@ msgstr ""
 "cancellazione tardiva: lo studio trattiene una penale del %d%% e il resto "
 "del pagamento ti viene restituito."
 
-#: templates/manage-booking.php:119
+#: templates/manage-booking.php:120
 msgid ""
 "This is inside the cancellation window, so cancelling now counts as a late "
 "cancel and isn't refunded."
@@ -37006,23 +37038,23 @@ msgstr ""
 "Sei entro la finestra di cancellazione, quindi annullare ora conta come "
 "cancellazione tardiva e non viene rimborsato."
 
-#: templates/manage-booking.php:126
+#: templates/manage-booking.php:127
 msgid "Cancel this appointment"
 msgstr "Annulla questo appuntamento"
 
-#: templates/manage-booking.php:128
+#: templates/manage-booking.php:129
 msgid "Cancel this appointment?"
 msgstr "Annullare questo appuntamento?"
 
-#: templates/manage-booking.php:131
+#: templates/manage-booking.php:132
 msgid "How would you like your money back?"
 msgstr "Come preferisci ricevere il rimborso?"
 
-#: templates/manage-booking.php:132
+#: templates/manage-booking.php:133
 msgid "Studio credit for my next visit"
 msgstr "Credito dello studio per la mia prossima visita"
 
-#: templates/manage-booking.php:136
+#: templates/manage-booking.php:137
 msgid "Yes, cancel it"
 msgstr "Sì, annullalo"
 
@@ -37040,7 +37072,7 @@ msgstr ""
 "password non cambierà."
 
 #. translators: %s: recipient name
-#: templates/purchase-receipt.php:49
+#: templates/purchase-receipt.php:53
 #, php-format
 msgid ""
 "Your gift is confirmed. We&rsquo;ll let %s know it&rsquo;s waiting for them."
@@ -37049,17 +37081,17 @@ msgstr ""
 "l&rsquo;aspetta."
 
 #. translators: %s: recipient name
-#: templates/purchase-receipt.php:55
+#: templates/purchase-receipt.php:59
 #, php-format
 msgid ""
 "Your purchase for %s is confirmed. Here are the details for your records."
 msgstr "Il tuo acquisto per %s è confermato. Ecco i dettagli da conservare."
 
-#: templates/purchase-receipt.php:59
+#: templates/purchase-receipt.php:63
 msgid "Your purchase is confirmed. Here are the details for your records."
 msgstr "Il tuo acquisto è confermato. Ecco i dettagli da conservare."
 
-#: templates/purchase-receipt.php:80
+#: templates/purchase-receipt.php:84
 msgid "Gift for"
 msgstr "Regalo per"
 
@@ -37085,7 +37117,7 @@ msgstr "C&rsquo;è un abbonamento in regalo per te presso %2$s: %1$s!"
 #: templates/recipient-welcome.php:62
 #, php-format
 msgid "You&rsquo;ve been gifted a package at %2$s: %1$s!"
-msgstr "C&rsquo;è un pacchetto in regalo per te presso %2$s: %1$s!"
+msgstr "C&rsquo;è un carnet in regalo per te presso %2$s: %1$s!"
 
 #. translators: %s: studio name
 #: templates/recipient-welcome.php:69
@@ -37097,7 +37129,7 @@ msgstr "Ti è stato regalato un abbonamento presso %s!"
 #: templates/recipient-welcome.php:75
 #, php-format
 msgid "A package has been purchased for you at %s!"
-msgstr "È stato acquistato un pacchetto per te presso %s!"
+msgstr "È stato acquistato un carnet per te presso %s!"
 
 #. translators: %s: recipient email
 #: templates/recipient-welcome.php:86
@@ -37122,7 +37154,7 @@ msgstr ""
 msgid ""
 "Once logged in you can view your packages, book %s, and manage your account."
 msgstr ""
-"Una volta effettuato l'accesso puoi vedere i tuoi pacchetti, prenotare %s e "
+"Una volta effettuato l'accesso puoi vedere i tuoi carnet, prenotare %s e "
 "gestire il tuo account."
 
 #: templates/recipient-welcome.php:115

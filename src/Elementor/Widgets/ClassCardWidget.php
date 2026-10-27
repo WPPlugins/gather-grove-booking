@@ -1182,7 +1182,7 @@ final class ClassCardWidget extends \Elementor\Widget_Base {
 		}
 
 		if ( $show_price ) {
-			echo '<div class="gg-booking-class-card__price">' . esc_html__( '$18.00', 'gather-grove-booking' ) . '</div>';
+			echo '<div class="gg-booking-class-card__price">' . esc_html( \GatherGrove\Booking\Utilities\CurrencyHelper::site( 18.00 ) ) . '</div>';
 		}
 
 		if ( $show_button ) {

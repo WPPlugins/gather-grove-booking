@@ -1,7 +1,7 @@
 # Copyright (C) Gather Grove. This file is distributed under the GPL-2.0-or-later license.
 msgid ""
 msgstr ""
-"Project-Id-Version: Gather Grove Core 0.89.0\n"
+"Project-Id-Version: Gather Grove Core 0.90.0\n"
 "Report-Msgid-Bugs-To: https://github.com/GTurtle108/gather-grove-core/issues\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"

@@ -22,6 +22,9 @@
 	// Staff mode (the admin "Move" action): writes go as the signed-in staff
 	// member, so the server lets them move inside the cancellation window.
 	var staffNonce = root.getAttribute( 'data-nonce' ) || '';
+	// The site's language (BCP-47), so the new date reads like the rest of
+	// the page rather than in the browser's language. '' = browser default.
+	var locale  = root.getAttribute( 'data-locale' ) || undefined;
 	var notice  = root.querySelector( '[data-gg-manage-notice]' );
 
 	function say( text, ok ) {
@@ -115,7 +118,7 @@
 					var when = root.querySelector( '[data-gg-manage-when]' );
 					if ( when ) {
 						var day = new Date( dateInput.value + 'T12:00:00' );
-						when.textContent = day.toLocaleDateString( undefined, { weekday: 'long', month: 'long', day: 'numeric' } ) + ' · ' + chosen.start_label;
+						when.textContent = day.toLocaleDateString( locale, { weekday: 'long', month: 'long', day: 'numeric' } ) + ' · ' + chosen.start_label;
 					}
 					showSlots();
 					return;

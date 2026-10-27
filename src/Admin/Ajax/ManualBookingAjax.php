@@ -443,7 +443,7 @@ final class ManualBookingAjax {
 		}
 
 		if ( $amount < 0.50 ) {
-			wp_send_json_error( [ 'message' => __( 'Invoice amount must be at least $0.50.', 'gather-grove-booking' ) ], 400 );
+			wp_send_json_error( [ 'message' => sprintf( /* translators: %s: minimum amount, e.g. "$0.50" */ __( 'Invoice amount must be at least %s.', 'gather-grove-booking' ), \GatherGrove\Booking\Utilities\CurrencyHelper::site( 0.50 ) ) ], 400 );
 		}
 
 		// Invoices are keyed on a WP user (they email a payment link), so resolve
