@@ -120,6 +120,9 @@ trait BookButtonBehavior {
 	protected function gg_maybe_enqueue_booking_modal( array $settings, string $key = 'book_button_behavior' ): void {
 		if ( $this->gg_book_button_is_modal( $settings, $key ) ) {
 			wp_enqueue_script( 'gather-grove-booking' );
+			// The popup's waiver gate can fetch a form waiver (#308); its Forms
+			// bundle must already be on the page for it to mount.
+			\GatherGrove\Booking\Services\FormsBridge::enqueue_for_all_active();
 		}
 	}
 }

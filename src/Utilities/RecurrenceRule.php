@@ -309,6 +309,13 @@ final class RecurrenceRule {
 	 * @param string             $timezone_string PHP timezone identifier interpreting
 	 *                                            byhour/byminute. Defaults to 'UTC' for
 	 *                                            back-compat with existing callers.
+	 * @param string             $biweekly_anchor Optional Y-m-d local date inside an "on"
+	 *                                            week of a BIWEEKLY series (the series'
+	 *                                            last session, or its start date). On
+	 *                                            weeks are counted in whole fortnights
+	 *                                            from that week. Empty = counted from the
+	 *                                            fixed epoch week of 2024-01-01. Ignored
+	 *                                            by every other frequency.
 	 *
 	 * @return \DateTimeImmutable[] Array of UTC datetimes; may be empty.
 	 */
@@ -316,7 +323,8 @@ final class RecurrenceRule {
 		\DateTimeImmutable $from,
 		\DateTimeImmutable $until,
 		string $start_date = '',
-		string $timezone_string = 'UTC'
+		string $timezone_string = 'UTC',
+		string $biweekly_anchor = ''
 	): array {
 		try {
 			$tz = new \DateTimeZone( $timezone_string );
@@ -356,7 +364,7 @@ final class RecurrenceRule {
 				break;
 
 			case 'BIWEEKLY':
-				$occurrences = $this->generate_weekly( $from, $until, 2, $tz );
+				$occurrences = $this->generate_weekly( $from, $until, 2, $tz, $biweekly_anchor );
 				break;
 
 			case 'MONTHLY':
@@ -416,18 +424,31 @@ final class RecurrenceRule {
 	}
 
 	/**
+	 * The fixed week every un-anchored BIWEEKLY series counts from: the week of
+	 * Monday 2024-01-01.
+	 */
+	public const BIWEEKLY_EPOCH = '2024-01-01';
+
+	/**
 	 * Generates weekly (or bi-weekly) occurrences for each day listed in byday.
 	 *
-	 * For BIWEEKLY the $week_step is 2 and week parity is evaluated: a given
-	 * calendar week is "active" when its ISO week number has the same parity as
-	 * ISO week 1 of 2024-01-01 (our fixed epoch).  This ensures sessions for
-	 * different classes that share the same byday pattern but use opposite
-	 * BIWEEKLY cycles truly alternate.
+	 * For BIWEEKLY the $week_step is 2 and a calendar week is "on" when it is
+	 * a whole number of fortnights away from the anchor week: the week of
+	 * $biweekly_anchor (the series' own last session or start date), or the
+	 * week of BIWEEKLY_EPOCH when the caller has none.
 	 *
-	 * @param \DateTimeImmutable $from      Window start (UTC).
-	 * @param \DateTimeImmutable $until     Window end (UTC).
-	 * @param int                $week_step 1 for WEEKLY, 2 for BIWEEKLY.
-	 * @param \DateTimeZone      $tz        Timezone for byhour/byminute.
+	 * 🚨 Never decide this from the ISO week NUMBER. It was (parity of
+	 * `format('W')`) until the 2026-11 audit (H3): a 53-week year puts two odd
+	 * weeks back to back (2026-W53, 2027-W01), so every series got a
+	 * three-week gap over New Year 2026/27 and ran on the opposite weeks
+	 * afterwards. Fortnights are counted in days between two Mondays, which no
+	 * calendar year can break. 2032 is the next 53-week year.
+	 *
+	 * @param \DateTimeImmutable $from            Window start (UTC).
+	 * @param \DateTimeImmutable $until           Window end (UTC).
+	 * @param int                $week_step       1 for WEEKLY, 2 for BIWEEKLY.
+	 * @param \DateTimeZone      $tz              Timezone for byhour/byminute.
+	 * @param string             $biweekly_anchor Y-m-d local date inside an on week, or ''.
 	 *
 	 * @return \DateTimeImmutable[] UTC datetimes.
 	 */
@@ -435,7 +456,8 @@ final class RecurrenceRule {
 		\DateTimeImmutable $from,
 		\DateTimeImmutable $until,
 		int $week_step,
-		\DateTimeZone $tz
+		\DateTimeZone $tz,
+		string $biweekly_anchor = ''
 	): array {
 		$occurrences = [];
 		$utc         = new \DateTimeZone( 'UTC' );
@@ -446,16 +468,12 @@ final class RecurrenceRule {
 		$week_start = ( new \DateTimeImmutable( $from_local->format( 'Y-m-d' ), $tz ) )
 			->modify( 'monday this week' );
 
-		// For BIWEEKLY: the active-week parity is determined by the ISO week
-		// number of our fixed epoch (2024-01-01, which falls in ISO week 1).
-		$epoch_iso_week = 1;
+		$anchor_monday = 2 === $week_step ? self::week_monday( $biweekly_anchor ) : '';
 
 		$cursor = $week_start;
 
 		while ( $cursor <= $until ) {
-			$iso_week = (int) $cursor->format( 'W' );
-
-			if ( 2 === $week_step && ( $iso_week % 2 ) !== ( $epoch_iso_week % 2 ) ) {
+			if ( 2 === $week_step && ! self::is_on_week( $cursor->format( 'Y-m-d' ), $anchor_monday ) ) {
 				$cursor = $cursor->modify( '+7 days' );
 				continue;
 			}
@@ -479,6 +497,35 @@ final class RecurrenceRule {
 		usort( $occurrences, static fn( $a, $b ) => $a <=> $b );
 
 		return $occurrences;
+	}
+
+	/**
+	 * The Monday (Y-m-d) of the week holding a Y-m-d date; the epoch week when
+	 * the date is empty or unparseable.
+	 *
+	 * Pure calendar arithmetic in UTC: a date has the same Monday in every
+	 * timezone, so no zone is needed (or wanted — DST must not move it).
+	 */
+	public static function week_monday( string $date ): string {
+		$utc    = new \DateTimeZone( 'UTC' );
+		$parsed = '' !== $date ? \DateTimeImmutable::createFromFormat( '!Y-m-d', substr( $date, 0, 10 ), $utc ) : false;
+		if ( false === $parsed ) {
+			$parsed = new \DateTimeImmutable( self::BIWEEKLY_EPOCH, $utc );
+		}
+		return $parsed->modify( 'monday this week' )->format( 'Y-m-d' );
+	}
+
+	/**
+	 * Whether the week starting on $monday is an "on" week of a BIWEEKLY
+	 * series anchored on the week starting $anchor_monday (both Y-m-d
+	 * Mondays): a whole number of fortnights apart, in either direction.
+	 */
+	public static function is_on_week( string $monday, string $anchor_monday ): bool {
+		$utc  = new \DateTimeZone( 'UTC' );
+		$a    = new \DateTimeImmutable( $monday, $utc );
+		$b    = new \DateTimeImmutable( $anchor_monday, $utc );
+		$days = (int) round( ( $a->getTimestamp() - $b->getTimestamp() ) / 86400 );
+		return 0 === ( intdiv( $days, 7 ) % 2 );
 	}
 
 	/**

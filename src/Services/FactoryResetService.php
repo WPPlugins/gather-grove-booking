@@ -74,6 +74,7 @@ final class FactoryResetService {
 		'ggrove_package',
 		'ggrove_invoice',
 		'ggrove_waiver',
+		'ggrove_opt_consent',
 	];
 
 	/**

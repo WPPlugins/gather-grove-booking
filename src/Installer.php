@@ -276,6 +276,7 @@ final class Installer {
 				sessions_remaining SMALLINT UNSIGNED NULL,
 				sessions_used SMALLINT UNSIGNED NOT NULL DEFAULT 0,
 				purchase_price DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+				amount_due DECIMAL(10,2) NULL,
 				pending_rate DECIMAL(10,2) NULL,
 				pending_rate_effective DATETIME NULL,
 				grace_until DATETIME NULL,
@@ -298,6 +299,7 @@ final class Installer {
 				collection_method VARCHAR(20) NULL,
 				attend_days VARCHAR(20) NULL,
 				starts_on DATETIME NULL,
+				date_window TINYINT(1) NOT NULL DEFAULT 0,
 				next_billing_date DATETIME NULL,
 				sessions_monthly_allowance SMALLINT UNSIGNED NULL,
 				sessions_used_this_period SMALLINT UNSIGNED NOT NULL DEFAULT 0,
@@ -531,7 +533,10 @@ final class Installer {
 		// `code` for studio credit (rule 126 BalanceService), drawing `balance`
 		// down to 0. A TABLE (not a CPT) keeps value-bearing secret codes out of
 		// wp_posts — mirrors gg_promo_codes. Never hard-deleted (rule 11).
-		// See docs/gift-cards-spec.md.
+		// See docs/gift-cards-spec.md. A COURSE GIFT (rule 253) sets
+		// package_id: it unlocks that course through its linked one-use promo
+		// code (promo_code_id) and never becomes credit. deliver_at holds the
+		// recipient email back until a chosen day (delivered_at = sent).
 		// -----------------------------------------------------------------------
 		dbDelta(
 			"CREATE TABLE " . DbTables::gift_cards() . " (
@@ -553,6 +558,10 @@ final class Installer {
 				created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 				activated_at DATETIME NULL,
 				redeemed_at DATETIME NULL,
+				package_id BIGINT UNSIGNED NULL,
+				promo_code_id BIGINT UNSIGNED NULL,
+				deliver_at DATETIME NULL,
+				delivered_at DATETIME NULL,
 				PRIMARY KEY  (id),
 				UNIQUE KEY uuid (uuid),
 				UNIQUE KEY code (code),
@@ -708,6 +717,8 @@ final class Installer {
 				file_size BIGINT UNSIGNED NOT NULL DEFAULT 0,
 				uploaded_by BIGINT UNSIGNED NOT NULL DEFAULT 0,
 				uploaded_at DATETIME NOT NULL,
+				expires_on DATE NULL,
+				expiry_notified VARCHAR(10) NULL,
 				PRIMARY KEY  (id),
 				KEY client_id (client_id)
 			) ENGINE=InnoDB {$charset_collate};"
@@ -1249,6 +1260,17 @@ final class Installer {
 		// Contact fields are kept on the row because the request is the
 		// record of who asked, whatever later happens to the client row.
 		// Rows are never deleted (audit trail; status carries the state).
+		//
+		// Rental agreement (1.274.0, rule 242): with "require a signed
+		// agreement" on, approval writes `agreement_html` (the studio's
+		// template with the merge tags filled — a FROZEN snapshot, never
+		// re-rendered) and `special_terms`, and moves the row to
+		// `awaiting_signature` (holds the room like `approved`; no invoice
+		// yet). The renter's link carries a random token; only its SHA-256
+		// is stored (`sign_token_hash`), never the token. Signing records
+		// `signed_name` (typed), `signed_at` (UTC), `signed_ip`,
+		// `signed_user_agent`, then bills as before. `after_hours_fee` is the
+		// time-band fee priced at request time (part of `quoted_amount`).
 		// -----------------------------------------------------------------------
 		dbDelta(
 			"CREATE TABLE " . DbTables::space_rentals() . " (
@@ -1267,6 +1289,7 @@ final class Installer {
 				end_datetime DATETIME NOT NULL,
 				status VARCHAR(20) NOT NULL DEFAULT 'pending',
 				quoted_amount DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+				after_hours_fee DECIMAL(10,2) NOT NULL DEFAULT 0.00,
 				amount DECIMAL(10,2) NULL,
 				invoice_id BIGINT UNSIGNED NULL,
 				hold_expires_at DATETIME NULL,
@@ -1275,13 +1298,95 @@ final class Installer {
 				decided_at DATETIME NULL,
 				paid_at DATETIME NULL,
 				closed_at DATETIME NULL,
+				special_terms TEXT NULL,
+				agreement_html LONGTEXT NULL,
+				sign_token_hash CHAR(64) NULL,
+				signed_name VARCHAR(191) NULL,
+				signed_at DATETIME NULL,
+				signed_ip VARCHAR(45) NULL,
+				signed_user_agent VARCHAR(255) NULL,
 				created_at DATETIME NOT NULL,
 				updated_at DATETIME NOT NULL,
 				PRIMARY KEY  (id),
 				UNIQUE KEY uuid (uuid),
+				KEY sign_token_hash (sign_token_hash),
 				KEY room_window (room_id,start_datetime),
 				KEY status_hold (status,hold_expires_at),
 				KEY client (client_id)
+			) ENGINE=InnoDB {$charset_collate};"
+		);
+
+		// -----------------------------------------------------------------------
+		// {prefix}gg_season_fees — season registration fees (rule 239). One row
+		// per client per season (`season_start`, the season's first day in the
+		// site's timezone), written the first time the client is active in
+		// that season (SeasonFee::sync()). `amount_due` is the fee as it was
+		// set then, so changing the setting mid-season never re-bills anyone.
+		// Money paid is the ledger only: `registration_fee` transactions whose
+		// meta `season_fee_id` names the row (rule 32). `waived` = the studio
+		// let this client off for the season. Rows are never deleted.
+		// -----------------------------------------------------------------------
+		dbDelta(
+			"CREATE TABLE " . DbTables::season_fees() . " (
+				id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+				uuid CHAR(36) NOT NULL DEFAULT '',
+				client_id BIGINT UNSIGNED NOT NULL,
+				season_start DATE NOT NULL,
+				amount_due DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+				currency CHAR(3) NOT NULL DEFAULT 'USD',
+				status VARCHAR(20) NOT NULL DEFAULT 'open',
+				waived_by BIGINT UNSIGNED NULL,
+				waived_at DATETIME NULL,
+				created_at DATETIME NOT NULL,
+				PRIMARY KEY  (id),
+				UNIQUE KEY uuid (uuid),
+				UNIQUE KEY client_season (client_id,season_start),
+				KEY season_status (season_start,status)
+			) ENGINE=InnoDB {$charset_collate};"
+		);
+
+		// -----------------------------------------------------------------------
+		// {prefix}gg_document_access_log — who opened, uploaded, re-dated or
+		// deleted a client document, and when (rule 240). A medical
+		// certificate is health data, so every look at one is recorded.
+		// Append-only; rows outlive a deleted document (`detail` keeps its
+		// name) and go only when the client's personal data is erased.
+		// -----------------------------------------------------------------------
+		dbDelta(
+			"CREATE TABLE " . DbTables::document_access_log() . " (
+				id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+				document_id BIGINT UNSIGNED NOT NULL DEFAULT 0,
+				client_id BIGINT UNSIGNED NOT NULL,
+				user_id BIGINT UNSIGNED NOT NULL DEFAULT 0,
+				action VARCHAR(20) NOT NULL,
+				detail VARCHAR(255) NOT NULL DEFAULT '',
+				created_at DATETIME NOT NULL,
+				PRIMARY KEY  (id),
+				KEY client_created (client_id,created_at),
+				KEY document_id (document_id)
+			) ENGINE=InnoDB {$charset_collate};"
+		);
+
+		// -----------------------------------------------------------------------
+		// {prefix}gg_opt_consent_answers — optional consents (photo / video
+		// permission and the like, rule 247): one row per answer a person
+		// gave, or a parent / staff member gave for them. Append-only: the
+		// latest row per (client, consent) is the current answer, the rest is
+		// the who + when history. Never a booking gate.
+		// -----------------------------------------------------------------------
+		dbDelta(
+			"CREATE TABLE " . DbTables::opt_consent_answers() . " (
+				id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+				client_id BIGINT UNSIGNED NOT NULL,
+				consent_id BIGINT UNSIGNED NOT NULL,
+				version VARCHAR(50) NOT NULL DEFAULT '',
+				answer VARCHAR(20) NOT NULL,
+				answered_by_user_id BIGINT UNSIGNED NOT NULL DEFAULT 0,
+				source VARCHAR(20) NOT NULL DEFAULT '',
+				created_at DATETIME NOT NULL,
+				PRIMARY KEY  (id),
+				KEY client_consent (client_id,consent_id,id),
+				KEY consent_id (consent_id)
 			) ENGINE=InnoDB {$charset_collate};"
 		);
 	}

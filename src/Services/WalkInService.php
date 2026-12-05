@@ -563,9 +563,10 @@ final class WalkInService {
 				[
 					'status'        => 'attended',
 					'checked_in_at' => $now,
+					'checked_in_by' => get_current_user_id(), // Who checked them in (rule 243).
 				],
 				[ 'id' => absint( $existing_id ) ],
-				[ '%s', '%s' ],
+				[ '%s', '%s', '%d' ],
 				[ '%d' ]
 			);
 			$attendance_id = absint( $existing_id );
@@ -578,8 +579,9 @@ final class WalkInService {
 					'client_id'     => $client_id,
 					'status'        => 'attended',
 					'checked_in_at' => $now,
+					'checked_in_by' => get_current_user_id(), // Who checked them in (rule 243).
 				],
-				[ '%d', '%d', '%d', '%s', '%s' ]
+				[ '%d', '%d', '%d', '%s', '%s', '%d' ]
 			);
 			$attendance_id = (int) $wpdb->insert_id;
 		}

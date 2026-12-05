@@ -1201,6 +1201,11 @@ final class InstructorDashboardRenderer {
 			$owing_waiver = \GatherGrove\Booking\Services\WaiverComplianceService::owing_client_ids(
 				array_map( static fn( object $r ): int => (int) ( $r->client_id ?? 0 ), $rows )
 			);
+			// Optional permissions that are not a yes (rule 247): the
+			// instructor is the one holding the camera.
+			$opt_permissions = \GatherGrove\Booking\Services\OptionalConsents::statuses_for_clients(
+				array_map( static fn( object $r ): int => (int) ( $r->client_id ?? 0 ), $rows )
+			);
 
 			foreach ( $rows as $row ) {
 				$attendance = (string) ( $row->attendance_status ?? '' );
@@ -1211,6 +1216,11 @@ final class InstructorDashboardRenderer {
 				if ( isset( $owing_waiver[ (int) ( $row->client_id ?? 0 ) ] ) ) {
 					echo '<span class="gg-booking-roster-row__waiver" title="' . esc_attr__( 'Has not signed a required waiver — collect a signature at the door.', 'gather-grove-booking' ) . '">'
 						. esc_html__( 'Owes a waiver', 'gather-grove-booking' )
+						. '</span>';
+				}
+				foreach ( \GatherGrove\Booking\Services\OptionalConsents::not_yes_lines( $opt_permissions[ (int) ( $row->client_id ?? 0 ) ] ?? [] ) as $perm_line ) {
+					echo '<span class="gg-booking-roster-row__perm gg-booking-roster-row__perm--' . esc_attr( $perm_line['status'] ) . '">'
+						. esc_html( $perm_line['label'] )
 						. '</span>';
 				}
 				if ( $show_contact ) {

@@ -333,6 +333,23 @@ final class WebhookController {
 			return;
 		}
 
+		// Part of a pack's open balance paid online (rule 238). Recorded in
+		// the client's request; this finishes the job only if that request
+		// died after the charge. Already recorded (or a redelivery) is a no-op.
+		// Literal string: this line survives in the FREE build.
+		if ( 'open_balance' === ( $metadata['gg_object_type'] ?? '' ) ) {
+			
+			return;
+		}
+
+		// A season registration fee paid online (rule 239) — the same
+		// finish-the-job path as an open balance. Literal string: this line
+		// survives in the FREE build.
+		if ( 'season_fee' === ( $metadata['gg_object_type'] ?? '' ) ) {
+			
+			return;
+		}
+
 		// Pay ahead: credited from the intent too, so a saved-card payment
 		// whose request died after Stripe charged it is still credited, and a
 		// Checkout payment is credited whichever event lands first (both key

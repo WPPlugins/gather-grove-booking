@@ -240,6 +240,35 @@ final class PayAtDoor {
 	}
 
 	/**
+	 * Logs money staff took at the desk toward a pack sold part-paid
+	 * (OpenBalance, rule 238). Same `offline_payment` row as a desk booking
+	 * payment, keyed on the pack instead of a booking, so Reports counts it
+	 * once, by method, and the pack's balance reads it.
+	 *
+	 * @param array<string, mixed> $meta Extra ledger meta (who recorded it, the request id).
+	 *
+	 * @return int Transaction id, or 0 when nothing was received.
+	 */
+	public static function record_pack_payment( int $client_package_id, int $client_id, float $amount, string $method, array $meta = [] ): int {
+		$amount = round( $amount, 2 );
+		if ( $client_package_id <= 0 || $amount <= 0.0 ) {
+			return 0;
+		}
+
+		$method = in_array( $method, self::SETTLE_METHODS, true ) ? $method : 'other';
+		$args   = [
+			'client_package_id' => $client_package_id,
+			'payment_method'    => $method,
+			'description'       => 'Paid at the desk (' . $method . ')',
+		];
+		if ( [] !== $meta ) {
+			$args['meta'] = $meta;
+		}
+
+		return TransactionService::log( 'offline_payment', $client_id, $amount, $args );
+	}
+
+	/**
 	 * Marks what a booking still owes as paid — Mark Settled, shared by the
 	 * admin Bookings page and Front Desk (rule 199). The booking is brought
 	 * up to its total and one `offline_payment` row is logged.
@@ -265,7 +294,7 @@ final class PayAtDoor {
 		global $wpdb;
 		$row = $wpdb->get_row( $wpdb->prepare(
 			"SELECT b.id, b.client_id, b.amount_paid, b.total_amount, b.payment_status, b.payment_method,
-			        b.group_size, s.class_id
+			        b.group_size, s.class_id, s.service_id, s.start_datetime, s.end_datetime
 			 FROM %i b LEFT JOIN %i s ON s.id = b.session_id
 			 WHERE b.id = %d",
 			DbTables::bookings(),
@@ -297,6 +326,23 @@ final class PayAtDoor {
 			$amount  = round( max( 0.0, $amount ), 2 );
 			$seats   = max( 1, (int) ( $row->group_size ?? 1 ) );
 			$refusal = ClassPrice::staff_refusal( $class_id, round( $amount / $seats, 2 ) );
+			if ( null !== $refusal ) {
+				return self::settle_error( $refusal['message'] );
+			}
+			if ( $amount < $paid ) {
+				return self::settle_error( __( 'That is less than this booking has already paid.', 'gather-grove-booking' ) );
+			}
+			$retotal = abs( $amount - $total ) > 0.001;
+			$total   = $amount;
+		}
+
+		// The same for a sliding-scale appointment (1.285.0): any amount in
+		// the band for the booked length (the session's own length).
+		$service_id = (int) ( $row->service_id ?? 0 );
+		if ( null !== $amount && $at_door && $service_id > 0 && \GatherGrove\Booking\Utilities\ServicePrice::is_sliding( $service_id ) ) {
+			$amount  = round( max( 0.0, $amount ), 2 );
+			$minutes = (int) round( ( strtotime( (string) $row->end_datetime . ' UTC' ) - strtotime( (string) $row->start_datetime . ' UTC' ) ) / 60 );
+			$refusal = \GatherGrove\Booking\Utilities\ServicePrice::staff_refusal( $service_id, $minutes > 0 ? $minutes : null, $amount );
 			if ( null !== $refusal ) {
 				return self::settle_error( $refusal['message'] );
 			}

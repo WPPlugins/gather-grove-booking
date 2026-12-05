@@ -44,6 +44,7 @@ namespace GatherGrove\Booking\REST\Controllers;
 defined( 'ABSPATH' ) || exit;
 
 use GatherGrove\Booking\Models\DbTables;
+use GatherGrove\Booking\Services\ClientService;
 use GatherGrove\Booking\Services\WaiverComplianceService;
 use GatherGrove\Booking\Services\WaiverService;
 use GatherGrove\Booking\Utilities\Logger;
@@ -86,9 +87,32 @@ final class ClientWaiverController {
 	 * Mints the link token. Bound to the client row's id + created_at and
 	 * namespaced so it cannot collide with the guest-seat or approval tokens
 	 * for the same numbers (rule 63).
+	 *
+	 * `$household` is {@see self::household_binding()} for the row: who may
+	 * act for this client right now. '' (a client in no household) keeps the
+	 * original id + created_at token, so those links are unchanged.
 	 */
-	public static function generate_token( int $client_id, string $created_at ): string {
-		return wp_hash( $client_id . '|' . $created_at . '|client-waiver' );
+	public static function generate_token( int $client_id, string $created_at, string $household = '' ): string {
+		$subject = $client_id . '|' . $created_at;
+		if ( '' !== $household ) {
+			$subject .= '|household:' . $household;
+		}
+
+		return wp_hash( $subject . '|client-waiver' );
+	}
+
+	/**
+	 * The current token for a client row, or '' when the row does not exist.
+	 * The only way to mint one for a link — never call generate_token() with
+	 * the row's columns yourself, or the household binding is lost.
+	 */
+	public static function token_for_client( int $client_id ): string {
+		$client = $client_id > 0 ? self::find_client( $client_id ) : null;
+		if ( null === $client ) {
+			return '';
+		}
+
+		return self::generate_token( (int) $client->id, (string) $client->created_at, self::household_binding( $client ) );
 	}
 
 	public static function verify_token( int $client_id, string $supplied ): bool {
@@ -96,12 +120,72 @@ final class ClientWaiverController {
 			return false;
 		}
 
-		$client = self::find_client( $client_id );
-		if ( null === $client ) {
-			return false;
+		$expected = self::token_for_client( $client_id );
+
+		return '' !== $expected && hash_equals( $expected, $supplied );
+	}
+
+	/**
+	 * Who may act for this client today: their household payer, the
+	 * household's managers, and the client's own standing in the household
+	 * (see household_standing()). Folded into the token so that a link handed
+	 * to a payer or manager stops working once that relationship ends — a
+	 * manager revoked or unlinked, the client moved out of the household, or
+	 * a supported adult withdrawing their consent to be booked for.
+	 *
+	 * 🚨 The token is a permanent, login-less credential (a dependent signs
+	 * waivers and files form entries from it). Without this binding a revoked
+	 * manager kept a working link to the child for good. Any change to the
+	 * set rotates every link for the household's members, including ones the
+	 * payer still holds; they get a fresh one from their next reminder or the
+	 * portal.
+	 */
+	private static function household_binding( object $client ): string {
+		global $wpdb;
+
+		$parent_id = (int) ( $client->household_parent_id ?? 0 );
+		if ( $parent_id <= 0 ) {
+			return '';
 		}
 
-		return hash_equals( self::generate_token( $client_id, (string) $client->created_at ), $supplied );
+		$managers = array_map(
+			'intval',
+			(array) $wpdb->get_col(
+				$wpdb->prepare(
+					'SELECT id FROM %i WHERE household_parent_id = %d AND household_manager = 1 ORDER BY id',
+					DbTables::clients(),
+					$parent_id
+				)
+			)
+		);
+
+		return $parent_id . ':' . implode( ',', $managers ) . ':' . self::household_standing( $client );
+	}
+
+	/**
+	 * The client's own side of the household relationship, in the same terms
+	 * ClientService::manageable_client_ids() decides it: a dependent (no
+	 * login), a supported adult (consented, §12), a manager, a child with
+	 * their own login (under 18 by the birthday on file), or an adult. Any
+	 * move between these changes whether a payer or manager may act for the
+	 * client, so it has to rotate the token too — most of all a supported
+	 * adult turning support off, which is the adult withdrawing consent.
+	 */
+	private static function household_standing( object $client ): string {
+		if ( empty( $client->user_id ) ) {
+			return 'dependent';
+		}
+		if ( 1 === (int) ( $client->household_supported ?? 0 ) ) {
+			return 'supported';
+		}
+		if ( 1 === (int) ( $client->household_manager ?? 0 ) ) {
+			return 'manager';
+		}
+		if ( ClientService::is_minor_by_birthday( (string) ( $client->date_of_birth ?? '' ) ) ) {
+			return 'child';
+		}
+
+		return 'adult';
 	}
 
 	/**
@@ -115,7 +199,7 @@ final class ClientWaiverController {
 		}
 
 		$handle = ! empty( $client->uuid ) ? rawurlencode( (string) $client->uuid ) : (string) $client->id;
-		$token  = self::generate_token( (int) $client->id, (string) $client->created_at );
+		$token  = self::generate_token( (int) $client->id, (string) $client->created_at, self::household_binding( $client ) );
 
 		return rest_url( sprintf( 'gather-grove/v1/client-waiver/%s?token=%s', $handle, rawurlencode( $token ) ) );
 	}
@@ -273,7 +357,7 @@ final class ClientWaiverController {
 
 		$row = $wpdb->get_row(
 			$wpdb->prepare(
-				"SELECT id, uuid, user_id, is_guest, name, created_at FROM %i WHERE id = %d LIMIT 1",
+				"SELECT id, uuid, user_id, is_guest, name, created_at, household_parent_id, household_manager, household_supported, date_of_birth FROM %i WHERE id = %d LIMIT 1",
 				DbTables::clients(),
 				$client_id
 			)

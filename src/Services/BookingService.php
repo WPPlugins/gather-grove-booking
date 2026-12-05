@@ -202,6 +202,11 @@ final class BookingService {
 		// input. Cancelled sessions stay unbookable regardless.
 		$allow_completed = ! empty( $args['allow_completed_session'] );
 
+		// A card was charged for this booking before this call (a verified
+		// PaymentIntent on a resubmit): Step 7a must not also spend a session
+		// credit on it. Server-side only — never REST input.
+		$skip_session_credit = ! empty( $args['skip_session_credit'] );
+
 		// Me + Guests (rule 130 extension): named attendees for the extra
 		// seats of a group booking. Each entry {name, email?} becomes a
 		// login-less guest_attendee client row + a $0 child booking linked
@@ -499,6 +504,18 @@ final class BookingService {
 		) {
 			$bypass_waiver         = true;
 			$bypass_waiver_context = 'guest';
+		}
+
+		// Open balance (rule 238) and expired documents (rule 240): a studio
+		// set to block booking while money is owing, or while the client's
+		// medical certificate has run out, turns the CLIENT away here. Staff-made bookings (walk-in,
+		// Front Desk, auto-enroll, booking for someone) never are — the
+		// waiver bypass marks exactly those, and the staff see the balance.
+		if ( ! $bypass_waiver ) {
+			$balance_refusal = $this->balance_refusal( $client_id ) ?? $this->document_refusal( $client_id );
+			if ( null !== $balance_refusal ) {
+				return $balance_refusal;
+			}
 		}
 
 		if ( null !== $client_id && $client_id > 0 ) {
@@ -884,7 +901,14 @@ final class BookingService {
 				$subject_price     = 'service' === $subject_for_price['kind']
 					? Slots\ServiceLengths::price_for_session( (int) $subject_for_price['post_id'], (string) $session->start_datetime, (string) $session->end_datetime )
 					: (float) get_post_meta( $subject_for_price['post_id'], $price_meta_key, true );
-				if ( 0.0 === $subject_price && 'package' !== $payment_method ) {
+				// A sliding-scale subject's listed price says nothing about what
+				// this booking costs (rule 135): a $0-listed donation service
+				// or class can still be paid for. The rails decide free there.
+				$is_sliding = 'service' === $subject_for_price['kind']
+					? \GatherGrove\Booking\Utilities\ServicePrice::is_sliding( (int) $subject_for_price['post_id'] )
+					: \GatherGrove\Booking\Utilities\ClassPrice::is_pwyw( (int) $subject_for_price['post_id'] );
+				if ( ( 0.0 === $subject_price && 'package' !== $payment_method && ! $is_sliding )
+					|| ( $is_sliding && 'free' === $payment_method ) ) {
 					$payment_status = 'free';
 					$payment_method = 'free';
 				} elseif ( PayAtDoor::METHOD === $payment_method && null === $total_amount ) {
@@ -1099,13 +1123,24 @@ final class BookingService {
 			// comp/paid override (those are deliberate explicit states). A $0
 			// free drop-in already needs no payment, so consuming a credit on
 			// it would waste an entitlement — skip when already free.
+			//
+			// Never when other money already answers for this booking (audit
+			// 2026-11 C1): the caller says so with `skip_session_credit` (a
+			// card charged before this call), or the booking is billed by an
+			// invoice. And never for more than one seat: a credit is one seat,
+			// so it cannot turn a group booking free — those seats are paid
+			// the way the booker chose and the credit stays on file.
 			$session_credit_id = null;
 			$credit_eligible   =
 				null !== $client_id && $client_id > 0
 				&& ! $is_demo
 				&& ! $is_admin_override
+				&& ! $skip_session_credit
+				&& $group_size <= 1
+				&& empty( $guests )
 				&& ( null === $client_package_id || $client_package_id <= 0 )
 				&& 'package' !== $payment_method
+				&& 'invoice' !== $payment_method
 				&& 'free' !== $payment_status;
 
 			if ( $credit_eligible ) {
@@ -2126,6 +2161,13 @@ final class BookingService {
 			$outcomes[] = 'manual_refund';
 		}
 
+		// The card part went back, but money taken at the desk on the same
+		// booking (a deposit's balance settled in cash) did not: staff hand
+		// that back (audit 2026-11 R2-M10).
+		if ( (float) ( $refund['desk_left'] ?? 0 ) > 0 && ! in_array( 'manual_refund', $outcomes, true ) ) {
+			$outcomes[] = 'manual_refund';
+		}
+
 		$credit_amount = (float) ( $entitlements['balance_amount'] ?? 0 );
 		if ( 'credited' === $status ) {
 			$credit_amount += (float) ( $refund['amount'] ?? 0 );
@@ -2649,7 +2691,40 @@ final class BookingService {
 		$client  = null !== $client_id && $client_id > 0 ? $client_id : null;
 
 		return $this->session_refusal( $session_id, $session, $client, $guest_email, [] )
-			?? $this->overlap_refusal( $session_id, $session, $client );
+			?? $this->overlap_refusal( $session_id, $session, $client )
+			?? $this->balance_refusal( $client )
+			?? $this->document_refusal( $client );
+	}
+
+	/**
+	 * The expired-document refusal (rule 240), or null: only when the studio
+	 * blocks online booking on an expired (or missing) medical certificate,
+	 * and never for staff (ExpiringDocuments::booking_refusal()).
+	 *
+	 * @return array{status: string, booking_id: int, message: string, error_code: string, data: array<string, mixed>}|null
+	 */
+	private function document_refusal( ?int $client_id ): ?array {
+		if ( null === $client_id || $client_id <= 0 ) {
+			return null;
+		}
+		$message = ExpiringDocuments::booking_refusal( $client_id );
+		return null === $message ? null : $this->error_result( $message, 'document_expired' );
+	}
+
+	/**
+	 * The open-balance refusal (rule 238), or null: only when the studio
+	 * blocks booking while money is owing, and never for staff
+	 * (OpenBalance::booking_refusal()).
+	 *
+	 * @return array{status: string, booking_id: int, message: string, error_code: string, data: array<string, mixed>}|null
+	 */
+	private function balance_refusal( ?int $client_id ): ?array {
+		if ( null === $client_id || $client_id <= 0 ) {
+			return null;
+		}
+		$message = null;
+		
+		return null === $message ? null : $this->error_result( $message, 'balance_owing' );
 	}
 
 	/**

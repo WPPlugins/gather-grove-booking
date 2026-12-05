@@ -223,6 +223,11 @@ final class BookingMessages implements ManageableMessages {
 			];
 		}
 		switch ( $id ) {
+			case 'document_expiry_reminder':
+				return [
+					'label' => __( 'Its other settings are in Booking → Settings → Booking → Medical certificates.', 'gather-grove-booking' ),
+					'url'   => admin_url( 'admin.php?page=gg-booking-settings&tab=booking' ),
+				];
 			case 'waiver_reminder':
 			case 'email_verification':
 				return [

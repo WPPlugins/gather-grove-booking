@@ -186,6 +186,9 @@ final class CronManager {
 	/** Daily waiver-reminder sweep (1.188.0). */
 	private const HOOK_WAIVER_REMINDERS = WaiverReminderJob::HOOK;
 
+	/** Daily document-expiry reminder sweep (1.272.0, rule 240). */
+	private const HOOK_DOCUMENT_EXPIRY = DocumentExpiryReminderJob::HOOK;
+
 	/**
 	 * Hourly release of alt-payment seats still unpaid N hours before class
 	 * (docs/alt-payment-methods-spec.md §6). A no-op unless the studio sets
@@ -229,6 +232,7 @@ final class CronManager {
 		add_action( self::HOOK_AUTOMATION_DAILY, [ new AutomationDailySweepJob(), 'run' ] );
 		add_action( self::HOOK_DEMO_RESET, [ new DemoResetJob(), 'run' ] );
 		add_action( self::HOOK_WAIVER_REMINDERS, [ new WaiverReminderJob(), 'run' ] );
+		add_action( self::HOOK_DOCUMENT_EXPIRY, [ new DocumentExpiryReminderJob(), 'run' ] );
 		add_action( self::HOOK_RELEASE_ALT_PAYMENTS, [ new AltPaymentReleaseJob(), 'run' ] );
 
 		// Stripe webhook fulfilment. WebhookController::handle_stripe() verifies
@@ -393,6 +397,8 @@ final class CronManager {
 		// Scheduled even while the setting is off — the job checks the switch
 		// itself, so turning reminders back on needs no reschedule.
 		$this->anchor_daily_at_local_hour( self::HOOK_WAIVER_REMINDERS, self::WAIVER_REMINDER_LOCAL_HOUR );
+		// Same morning hour; the job checks its own switch (rule 240).
+		$this->anchor_daily_at_local_hour( self::HOOK_DOCUMENT_EXPIRY, self::WAIVER_REMINDER_LOCAL_HOUR );
 
 		if ( ! wp_next_scheduled( self::HOOK_DEMO_RESET ) ) {
 			wp_schedule_event( time(), 'daily', self::HOOK_DEMO_RESET );
@@ -460,6 +466,7 @@ final class CronManager {
 		wp_clear_scheduled_hook( self::HOOK_AUTO_ENROLL_SWEEP );
 		wp_clear_scheduled_hook( self::HOOK_MONTHLY_INSTRUCTOR_REPORT );
 		wp_clear_scheduled_hook( self::HOOK_WAIVER_REMINDERS );
+		wp_clear_scheduled_hook( self::HOOK_DOCUMENT_EXPIRY );
 		wp_clear_scheduled_hook( self::HOOK_RELEASE_ALT_PAYMENTS );
 		wp_clear_scheduled_hook( self::HOOK_RELEASE_RENTAL_HOLDS );
 		ReminderDispatcher::deactivate();

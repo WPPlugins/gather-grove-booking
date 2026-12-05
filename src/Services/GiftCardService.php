@@ -119,7 +119,7 @@ final class GiftCardService {
 			'is_demo'       => ( array_key_exists( 'is_demo', $args ) ? ! empty( $args['is_demo'] ) : DemoMode::is_active() ) ? 1 : 0,
 		];
 
-		foreach ( [ 'purchaser_client_id', 'recipient_email', 'recipient_name', 'gift_message', 'transaction_id', 'expires_at' ] as $key ) {
+		foreach ( [ 'purchaser_client_id', 'recipient_email', 'recipient_name', 'gift_message', 'transaction_id', 'expires_at', 'package_id', 'deliver_at' ] as $key ) {
 			if ( isset( $args[ $key ] ) && '' !== (string) $args[ $key ] ) {
 				$data[ $key ] = $args[ $key ];
 			}
@@ -223,6 +223,12 @@ final class GiftCardService {
 				__( "We couldn't find a gift card with that code.", 'gather-grove-booking' ),
 				[ 'status' => 404 ]
 			);
+		}
+
+		// A course gift (rule 253) unlocks its course through a promo code; it
+		// is never studio credit.
+		if ( GiftCard::is_course_gift( $card ) ) {
+			return self::course_gift_error( $card );
 		}
 
 		switch ( $card->status ) {
@@ -397,6 +403,80 @@ final class GiftCardService {
 	}
 
 	/**
+	 * Where a course gift's recipient opens it (rule 253): the course
+	 * the `gather_grove_booking_course_gift_redeem_url` filter. '' when
+	 * nothing answers (no course checkout on this site).
+	 */
+	public static function course_gift_url( object $card ): string {
+		if ( ! GiftCard::is_course_gift( $card ) ) {
+			return '';
+		}
+		/**
+		 * The course checkout link for a course gift.
+		 *
+		 * @param string $url  '' by default.
+		 * @param object $card The gift card row.
+		 */
+		return (string) apply_filters( 'gather_grove_booking_course_gift_redeem_url', '', $card );
+	}
+
+	/** The course a course gift is for, by its package's name ('' if none). */
+	public static function course_gift_title( object $card ): string {
+		$package_id = (int) ( $card->package_id ?? 0 );
+		return $package_id > 0 ? wp_strip_all_tags( (string) get_the_title( $package_id ) ) : '';
+	}
+
+	/**
+	 * A course gift's picture: the package's featured image, else its
+	 * course's. '' when neither has one.
+	 */
+	public static function course_gift_image( object $card, string $size = 'large' ): string {
+		$package_id = (int) ( $card->package_id ?? 0 );
+		if ( $package_id <= 0 ) {
+			return '';
+		}
+		$slice = ProductAccess::course_slice( $package_id );
+		$ids   = [ $package_id, (int) ( ( is_array( $slice ) ? (array) ( $slice['include_course_ids'] ?? [] ) : [] )[0] ?? 0 ) ];
+		foreach ( $ids as $post_id ) {
+			if ( $post_id > 0 && has_post_thumbnail( $post_id ) ) {
+				$url = get_the_post_thumbnail_url( $post_id, $size );
+				if ( is_string( $url ) && '' !== $url ) {
+					return $url;
+				}
+			}
+		}
+		return '';
+	}
+
+	/** "This code is a gift for Awaken Your Magick — use it when you sign up for that course." */
+	public static function course_gift_message( object $card ): string {
+		$title = self::course_gift_title( $card );
+		return '' !== $title
+			? sprintf(
+				/* translators: %s: the course (package) name */
+				__( 'This code is a gift for %s — use it when you sign up for that course.', 'gather-grove-booking' ),
+				$title
+			)
+			: __( 'This code is a gift for a course — use it when you sign up for that course.', 'gather-grove-booking' );
+	}
+
+	/**
+	 * The refusal every stored-value path gives a course gift (rule 253):
+	 * it is not credit. Says which course it is for, with the link.
+	 */
+	public static function course_gift_error( object $card ): \WP_Error {
+		return new \WP_Error(
+			'gg_gift_card_is_course_gift',
+			self::course_gift_message( $card ),
+			[
+				'status'     => 409,
+				'course_url' => self::course_gift_url( $card ),
+				'package_id' => (int) ( $card->package_id ?? 0 ),
+			]
+		);
+	}
+
+	/**
 	 * Generates a unique, unambiguous code in the form GG-XXXX-XXXX-XXXX.
 	 * Checks the table for collisions; widens with extra entropy if the
 	 * (astronomically unlikely) collision streak hits the retry cap.
@@ -442,6 +522,9 @@ final class GiftCardService {
 	private static function locked_validation_error( ?object $card, string $now ): ?\WP_Error {
 		if ( null === $card ) {
 			return new \WP_Error( 'gg_gift_card_not_found', __( "We couldn't find a gift card with that code.", 'gather-grove-booking' ), [ 'status' => 404 ] );
+		}
+		if ( GiftCard::is_course_gift( $card ) ) {
+			return self::course_gift_error( $card );
 		}
 		if ( GiftCard::STATUS_VOID === $card->status ) {
 			return new \WP_Error( 'gg_gift_card_void', __( 'This gift card is no longer valid.', 'gather-grove-booking' ), [ 'status' => 410 ] );

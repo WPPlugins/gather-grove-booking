@@ -209,6 +209,51 @@ final class ZoomClient implements ZoomClientInterface {
 		return $result['body'];
 	}
 
+	/**
+	 * Fetches a meeting's cloud recordings. Zoom answers 404 while there is
+	 * none (never recorded, still processing, deleted): that comes back as
+	 * `gg_zoom_recording_not_found`, logged at info only, because it is the
+	 * normal answer for most meetings.
+	 *
+	 * @param string $meeting_id Zoom meeting id.
+	 *
+	 * @return array<string, mixed>|\WP_Error
+	 */
+	public function get_recordings( string $meeting_id ): array|\WP_Error {
+		$result = $this->request(
+			'GET',
+			'/meetings/' . rawurlencode( $meeting_id ) . '/recordings'
+		);
+
+		if ( is_wp_error( $result ) ) {
+			return $result;
+		}
+
+		if ( 404 === $result['code'] ) {
+			return new \WP_Error(
+				'gg_zoom_recording_not_found',
+				__( 'Zoom has no recording for this meeting yet.', 'gather-grove-booking' ),
+				[ 'status' => 404 ]
+			);
+		}
+
+		if ( 200 !== $result['code'] || ! is_array( $result['body'] ) ) {
+			Logger::error( 'ZoomClient::get_recordings — unexpected response', [
+				'code'       => $result['code'],
+				'meeting_id' => $meeting_id,
+				'message'    => is_array( $result['body'] ) ? ( $result['body']['message'] ?? '' ) : '',
+			] );
+
+			return new \WP_Error(
+				'gg_zoom_recordings_failed',
+				__( 'Zoom recording lookup failed.', 'gather-grove-booking' ),
+				[ 'status' => $result['code'] ]
+			);
+		}
+
+		return $result['body'];
+	}
+
 	// ---------------------------------------------------------------------------
 	// Internals
 	// ---------------------------------------------------------------------------

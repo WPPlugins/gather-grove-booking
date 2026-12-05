@@ -337,10 +337,11 @@ final class DocumentService {
 	 * @param array  $file        Single entry from $_FILES
 	 * @param string $label       Admin-supplied label
 	 * @param int    $uploaded_by WP user ID of the uploader
+	 * @param ?string $expires_on Date the document stops being valid (`YYYY-MM-DD`, rule 240), or null.
 	 *
 	 * @return array{ success: bool, message: string, document_id: int }
 	 */
-	public static function upload( int $client_id, array $file, string $label, int $uploaded_by ): array {
+	public static function upload( int $client_id, array $file, string $label, int $uploaded_by, ?string $expires_on = null ): array {
 		// Use wp_check_filetype_and_ext for server-side MIME validation.
 		$ftype   = wp_check_filetype_and_ext( $file['tmp_name'], $file['name'] );
 		$verdict = self::judge_document( (string) ( $ftype['type'] ?? '' ), (int) $file['size'] );
@@ -408,7 +409,8 @@ final class DocumentService {
 			$label,
 			$ftype['type'],
 			(int) $file['size'],
-			$uploaded_by
+			$uploaded_by,
+			$expires_on
 		);
 
 		return [

@@ -310,27 +310,54 @@ final class ApprovalService {
 			return [ 'status' => 'error', 'message' => __( 'Unexpected error rejecting booking.', 'gather-grove-booking' ) ];
 		}
 
-		// Only attempt a Stripe refund when a settled Stripe charge is
-		// actually on file. Package / free / comp / pending bookings need
-		// no Stripe call. Failed refunds are logged but the rejection stands
-		// — the seat is already released; the studio chases the refund
-		// manually from the Stripe dashboard.
-		if ( 'stripe' === $payment_method
-			&& '' !== $transaction_id
-			&& in_array( $payment_status, [ 'paid', 'completed' ], true )
-		) {
-			$refund_attempted = true;
-			$gateway          = PaymentManager::get_active();
-			if ( null === $gateway ) {
-				$refund_ok = false;
-				Logger::error( 'ApprovalService::reject — no active payment gateway available', [
-					'booking_id' => $booking_id,
-				] );
-			} else {
-				$refund    = $gateway->refund_payment( $transaction_id, 0.00 );
-				$refund_ok = ! empty( $refund['success'] );
-				if ( ! $refund_ok ) {
-					Logger::error( 'ApprovalService::reject — Stripe refund failed', [
+		// The card part goes back through the cancel's own refund rail
+		// (audit 2026-11 R2-M6 / R2-M7): it claims the booking, refunds the
+		// card, takes the charge off the ledger and logs the refund. That
+		// covers a card booking and the card part of a credit + card one. A
+		// direct gateway call here left the refunded charge in revenue, and
+		// skipped the card part of a split payment altogether. A failed
+		// refund is logged and the rejection stands; the booking keeps its
+		// paid status so staff can refund it from the Bookings page.
+		$card_method = in_array( $payment_method, [ 'stripe', 'balance_and_card' ], true );
+		if ( $card_method && in_array( $payment_status, [ 'paid', 'completed' ], true ) ) {
+			$card_refund = CancellationRefund::refund(
+				$booking,
+				CancellationRefund::TO_CARD,
+				sprintf(
+					/* translators: %d: booking ID */
+					__( 'Booking #%d rejected — refunded to the card', 'gather-grove-booking' ),
+					$booking_id
+				)
+			);
+
+			if ( 'refunded' === $card_refund['status'] ) {
+				$refund_attempted = true;
+				$refund_ok        = true;
+			} elseif ( 'error' === $card_refund['status'] ) {
+				$refund_attempted = true;
+				$refund_ok        = false;
+			} elseif ( '' !== $transaction_id ) {
+				// A charge with no ledger row to carve (a booking from before
+				// the ledger carried it): refund the charge itself and record it.
+				$refund_attempted = true;
+				$gateway          = PaymentManager::get_active();
+				$refund           = null !== $gateway ? $gateway->refund_payment( $transaction_id, 0.00 ) : [ 'success' => false, 'error' => 'No active payment gateway.' ];
+				$refund_ok        = ! empty( $refund['success'] );
+				if ( $refund_ok ) {
+					TransactionService::log(
+						'refund',
+						(int) ( $booking->client_id ?? 0 ),
+						-1 * round( (float) ( $booking->amount_paid ?? 0 ), 2 ),
+						[
+							'booking_id'     => $booking_id,
+							'stripe_id'      => (string) ( $refund['refund_id'] ?? '' ),
+							'payment_method' => $payment_method,
+							'status'         => 'completed',
+							'description'    => __( 'Booking rejected — refunded to the card', 'gather-grove-booking' ),
+						]
+					);
+				} else {
+					Logger::error( 'ApprovalService::reject — card refund failed', [
 						'booking_id'     => $booking_id,
 						'transaction_id' => $transaction_id,
 						'stripe_error'   => (string) ( $refund['error'] ?? '' ),
@@ -355,7 +382,9 @@ final class ApprovalService {
 			),
 		] );
 
-		if ( ( $refund_attempted && $refund_ok ) || ! empty( $restored['balance_refunded'] ) ) {
+		// Refunded only when everything that was paid went back: a card part
+		// that failed leaves the booking paid, whatever the credit part did.
+		if ( ( $refund_attempted && $refund_ok ) || ( ! $refund_attempted && ! empty( $restored['balance_refunded'] ) ) ) {
 			$wpdb->update(
 				DbTables::bookings(),
 				[

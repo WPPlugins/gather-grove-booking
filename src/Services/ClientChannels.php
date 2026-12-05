@@ -149,6 +149,7 @@ final class ClientChannels {
 		'membership_late_fee_applied' => 'billing',
 		// Legally required.
 		'waiver_reminder'            => 'legal',
+		'document_expiry_reminder'   => 'legal',
 		// Must-know changes (AutomationType force_send, and a moved appointment).
 		'session_changed'            => 'changes',
 		'appointment_rescheduled'    => 'changes',

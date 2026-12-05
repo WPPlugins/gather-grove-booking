@@ -1515,9 +1515,10 @@ final class BookingsPage {
 						[
 							'status'        => 'attended',
 							'checked_in_at' => current_time( 'mysql', true ),
+							'checked_in_by' => get_current_user_id(), // Who checked them in (rule 243).
 						],
 						[ 'booking_id' => $id ],
-						[ '%s', '%s' ],
+						[ '%s', '%s', '%d' ],
 						[ '%d' ]
 					);
 					$attendance_id = absint( $check );
@@ -1530,8 +1531,9 @@ final class BookingsPage {
 							'client_id'     => $existing->client_id,
 							'status'        => 'attended',
 							'checked_in_at' => current_time( 'mysql', true ),
+							'checked_in_by' => get_current_user_id(), // Who checked them in (rule 243).
 						],
-						[ '%d', '%d', '%d', '%s', '%s' ]
+						[ '%d', '%d', '%d', '%s', '%s', '%d' ]
 					);
 					$attendance_id = (int) $wpdb->insert_id;
 				}
@@ -2295,6 +2297,11 @@ final class BookingsPage {
 			: null;
 		$detail_settled = ! in_array( (string) ( $booking->payment_status ?? '' ), [ 'pending', PayAtDoor::STATUS ], true );
 
+		// Where returned money went (card / studio credit), for a refunded booking.
+		$detail_returned = in_array( (string) ( $booking->payment_status ?? '' ), [ 'refunded', 'partially_refunded' ], true )
+			? \GatherGrove\Booking\Services\CancellationRefund::returned_split( (int) $booking->id )
+			: [ 'card' => 0.0, 'credit' => 0.0 ];
+
 		if ( ! $detail_settled && null !== $detail_total && $detail_total > $detail_paid ) {
 			$this->detail_row_open( __( 'Amount Due', 'gather-grove-booking' ) );
 			echo esc_html( CurrencyHelper::format( $detail_total - $detail_paid, $currency ) ) . ' ';
@@ -2310,7 +2317,13 @@ final class BookingsPage {
 		} else {
 			$this->detail_row_open( __( 'Amount Paid', 'gather-grove-booking' ) );
 			echo esc_html( CurrencyHelper::format( $detail_paid, $currency ) ) . ' ';
-			$this->badge( BookingAmountDisplay::payment_badge_value( $booking ), 'payment_status' );
+			if ( $detail_returned['credit'] > 0 && $detail_returned['card'] <= 0 ) {
+				// All of it went back as studio credit: "Refunded" next to a
+				// card payment read as a card refund.
+				Ui::badge( __( 'Returned as credit', 'gather-grove-booking' ), 'refunded' );
+			} else {
+				$this->badge( BookingAmountDisplay::payment_badge_value( $booking ), 'payment_status' );
+			}
 			$this->detail_row_close();
 		}
 
@@ -2356,7 +2369,27 @@ final class BookingsPage {
 			$this->detail_row_close();
 		}
 
-		if ( 'refunded' === ( $booking->payment_status ?? '' ) ) {
+		if ( $detail_returned['card'] > 0 || $detail_returned['credit'] > 0 ) {
+			// Say where the money went, not just "Refunded".
+			$this->detail_row_open( __( 'Refund', 'gather-grove-booking' ) );
+			$parts = [];
+			if ( $detail_returned['credit'] > 0 ) {
+				$parts[] = sprintf(
+					/* translators: %s: amount returned as studio credit */
+					__( 'Returned as studio credit: %s', 'gather-grove-booking' ),
+					CurrencyHelper::format( $detail_returned['credit'], $currency )
+				);
+			}
+			if ( $detail_returned['card'] > 0 ) {
+				$parts[] = sprintf(
+					/* translators: %s: amount refunded to the card */
+					__( 'Refunded to card: %s', 'gather-grove-booking' ),
+					CurrencyHelper::format( $detail_returned['card'], $currency )
+				);
+			}
+			echo esc_html( implode( ' · ', $parts ) );
+			$this->detail_row_close();
+		} elseif ( 'refunded' === ( $booking->payment_status ?? '' ) ) {
 			$this->detail_row_open( __( 'Refund', 'gather-grove-booking' ) );
 			Ui::badge( __( 'Refunded', 'gather-grove-booking' ), 'refunded' );
 			$this->detail_row_close();

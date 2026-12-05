@@ -151,7 +151,7 @@ final class BalanceCheckout {
 				// handleNextAction() as `requires_confirmation`: the bank check
 				// passed, and the final confirm is the server's job. Only an
 				// intent this rail minted for THIS object is confirmed here.
-				self::confirm_if_needed( $existing_pi_id, $metadata );
+				PaymentIntentVerifier::confirm_if_needed( $existing_pi_id, $metadata );
 
 				$verdict = PaymentIntentVerifier::verify( $existing_pi_id, $card_amount, $currency, $metadata );
 				if ( ! $verdict['ok'] ) {
@@ -251,37 +251,6 @@ final class BalanceCheckout {
 					[ 'status' => 500 ]
 				),
 			];
-		}
-	}
-
-	/**
-	 * Confirms a manual-confirmation intent left in `requires_confirmation`
-	 * after the buyer's 3DS step. Metadata must match (the id is
-	 * client-supplied). Any failure is left for verify() to report.
-	 *
-	 * @param array<string,string> $metadata Expected intent metadata.
-	 */
-	private static function confirm_if_needed( string $pi_id, array $metadata ): void {
-		$intent = PaymentIntentVerifier::retrieve( $pi_id );
-		if ( null === $intent || 'requires_confirmation' !== (string) ( $intent->status ?? '' ) ) {
-			return;
-		}
-		$meta = (array) ( $intent->metadata ?? [] );
-		foreach ( $metadata as $key => $value ) {
-			if ( (string) ( $meta[ $key ] ?? '' ) !== (string) $value ) {
-				return;
-			}
-		}
-		try {
-			$secret = (string) SettingsManager::get( 'payments.stripe_secret_key' );
-			if ( '' !== $secret ) {
-				( new \Stripe\StripeClient( $secret ) )->paymentIntents->confirm( $pi_id, [ 'return_url' => home_url() ] );
-			}
-		} catch ( \Throwable $e ) {
-			Logger::warning( 'Split-payment confirm after 3DS failed', [
-				'payment_intent_id' => $pi_id,
-				'error'             => $e->getMessage(),
-			] );
 		}
 	}
 

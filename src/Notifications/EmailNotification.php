@@ -187,6 +187,22 @@ abstract class EmailNotification {
 		// message log folds them into one row. '' on an older core.
 		$this->send_group = MessageHandshake::new_send_group();
 
+		// Rule 251: the studio turned this email off (Settings → Notifications
+		// → "Which emails are sent", or Pulse → Messages). One audit row, no
+		// email, no In-account copy. Never for an EmailControls::ALWAYS email.
+		if ( EmailControls::is_off( $this->control_id() ) ) {
+			$this->last_channels = [
+				'email'   => false,
+				'inbox'   => 0,
+				'planned' => [ 'email' => false, 'inbox' => false ],
+				'skipped' => true,
+			];
+			if ( '' !== $to ) {
+				$this->write_log( $to, true, null, 'email', 'skipped', EmailControls::REASON_OFF );
+			}
+			return false;
+		}
+
 		// Rule 188: which channels this send may use — Email, In-account, or
 		// both — from ONE resolver (ClientChannels::allows()). Staff and
 		// unregistered mail answer "email only", exactly as before.
@@ -1067,6 +1083,11 @@ abstract class EmailNotification {
 	 *
 	 * @return string[]
 	 */
+	/** This send's message id for EmailControls ('' when not a registered message). */
+	private function control_id(): string {
+		return (string) ( MessageCatalog::id_for_notification_type( (string) $this->get_notification_type() ) ?? '' );
+	}
+
 	private function build_headers(): array {
 		$headers = self::sender_headers();
 
@@ -1074,6 +1095,14 @@ abstract class EmailNotification {
 			$cc = trim( (string) $cc );
 			if ( '' !== $cc && is_email( $cc ) && strtolower( $cc ) !== strtolower( $this->get_recipient() ) ) {
 				$headers[] = 'Cc: ' . $cc;
+			}
+		}
+
+		// Rule 251: "Also send a copy to", as Bcc so the client never sees
+		// staff addresses.
+		foreach ( EmailControls::copies( $this->control_id() ) as $copy ) {
+			if ( strtolower( $copy ) !== strtolower( $this->get_recipient() ) ) {
+				$headers[] = 'Bcc: ' . $copy;
 			}
 		}
 

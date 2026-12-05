@@ -213,6 +213,8 @@ final class MessageHandshake {
 		switch ( $id ) {
 			case 'waiver_reminder':
 				return '1' === (string) SettingsManager::get( 'general.waiver_auto_reminders', '1' );
+			case 'document_expiry_reminder':
+				return '1' === (string) SettingsManager::get( 'booking.document_expiry_reminders', '1' );
 			case 'email_verification':
 				return '1' === (string) SettingsManager::get( 'general.email_verification_enabled', '0' );
 			case 'booking_late_cancelled':
@@ -228,7 +230,8 @@ final class MessageHandshake {
 				$job = 'GatherGrove\\Booking\\Cron\\MonthlyInstructorReportJob';
 				return class_exists( $job ) && (bool) $job::is_enabled();
 			default:
-				return true;
+				// Rule 251: Settings → Notifications → "Which emails are sent".
+				return ! \GatherGrove\Booking\Notifications\EmailControls::is_off( $id );
 		}
 	}
 
@@ -299,6 +302,9 @@ final class MessageHandshake {
 			'course_balance_refunded'      => __( 'Course purchase — card payment refunded', 'gather-grove-booking' ),
 			// A guest's free course claim waits for this (rule 186).
 			'course_free_claim'            => __( 'Free course — confirm your email', 'gather-grove-booking' ),
+			// A course bought on the course checkout (1.279.0).
+			'course_welcome'               => __( 'Course purchase — welcome and receipt', 'gather-grove-booking' ),
+			'course_enrollment_alert'      => __( 'New course enrollment (staff)', 'gather-grove-booking' ),
 			// Memberships.
 			'membership_requested'         => __( 'Membership request (staff)', 'gather-grove-booking' ),
 			'membership_approved'          => __( 'Membership approved', 'gather-grove-booking' ),
@@ -314,6 +320,11 @@ final class MessageHandshake {
 			'rental_declined'              => __( 'Space rental request declined', 'gather-grove-booking' ),
 			'rental_released'              => __( 'Space rental hold ended unpaid', 'gather-grove-booking' ),
 			'rental_cancelled'             => __( 'Space rental cancelled', 'gather-grove-booking' ),
+			// Rental agreement (rule 242): the signing link, the renter's
+			// signed copy, the staff notice.
+			'rental_sign'                  => __( 'Space rental agreement to sign', 'gather-grove-booking' ),
+			'rental_signed'                => __( 'Space rental agreement signed (copy)', 'gather-grove-booking' ),
+			'rental_agreement_signed'      => __( 'Space rental agreement signed (staff)', 'gather-grove-booking' ),
 			// Instructors + staff.
 			'instructor_booking'           => __( 'New booking (instructor)', 'gather-grove-booking' ),
 			'instructor_enrollment'        => __( 'New enrollment (instructor)', 'gather-grove-booking' ),
@@ -332,6 +343,7 @@ final class MessageHandshake {
 			'guest_account_welcome'        => __( 'Guest account welcome', 'gather-grove-booking' ),
 			'household_invite'             => __( 'Household invitation', 'gather-grove-booking' ),
 			'waiver_reminder'              => __( 'Waiver reminder', 'gather-grove-booking' ),
+			'document_expiry_reminder'     => __( 'Medical certificate reminder', 'gather-grove-booking' ),
 		];
 	}
 

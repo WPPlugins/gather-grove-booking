@@ -47,6 +47,10 @@ final class ClassPostType {
 		// taxonomy archives (type/category/level). Admin queries are untouched.
 		add_action( 'pre_get_posts', [ $this, 'filter_private_from_public_archives' ] );
 
+		// …and from every Elementor-built class listing (Loop Grid, Posts),
+		// which runs its own query (1.276.1). A no-op without Elementor.
+		add_filter( 'elementor/query/query_args', [ $this, 'filter_private_from_elementor_queries' ], 20 );
+
 		// Admin list-table "Private" label after the title (v0.7.63).
 		add_filter( 'display_post_states', [ $this, 'add_private_post_state' ], 10, 2 );
 	}
@@ -76,7 +80,56 @@ final class ClassPostType {
 		$existing_meta = $query->get( 'meta_query' );
 		$existing_meta = is_array( $existing_meta ) ? $existing_meta : [];
 
-		$existing_meta[] = [
+		$existing_meta[] = self::not_private_clause();
+
+		$query->set( 'meta_query', $existing_meta );
+	}
+
+	/**
+	 * Keeps private classes out of Elementor class listings (rule 128,
+	 * 1.276.1).
+	 *
+	 * 🐛 HVIA 2026-11-02: a private pop-up class was hidden from the calendar
+	 * but listed on /classes/, an Elementor Theme Builder archive whose Loop
+	 * Grid runs its own WP_Query — filter_private_from_public_archives() only
+	 * sees the main query. Every Elementor Posts / Loop query passes through
+	 * `elementor/query/query_args`. It runs on admin-ajax too (load more,
+	 * taxonomy filter), only real wp-admin screens are skipped. A grid the
+	 * studio filled by hand (`post__in`) is left alone, as the Class Card
+	 * widget shows the one class it was given.
+	 *
+	 * @param mixed $args WP_Query args.
+	 * @return mixed
+	 */
+	public function filter_private_from_elementor_queries( $args ) {
+		if ( ! is_array( $args ) || ( is_admin() && ! wp_doing_ajax() ) ) {
+			return $args;
+		}
+
+		$types = (array) ( $args['post_type'] ?? [] );
+		if ( ! in_array( self::POST_TYPE, $types, true ) && ! in_array( 'any', $types, true ) ) {
+			return $args;
+		}
+
+		if ( ! empty( $args['post__in'] ) ) {
+			return $args;
+		}
+
+		$meta               = isset( $args['meta_query'] ) && is_array( $args['meta_query'] ) ? $args['meta_query'] : [];
+		$meta[]             = self::not_private_clause();
+		$args['meta_query'] = $meta; // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+
+		return $args;
+	}
+
+	/**
+	 * The meta_query clause "not a private class": no flag, or a flag other
+	 * than '1'.
+	 *
+	 * @return array<string, mixed>
+	 */
+	private static function not_private_clause(): array {
+		return [
 			'relation' => 'OR',
 			[
 				'key'     => 'gg_class_is_private',
@@ -88,8 +141,6 @@ final class ClassPostType {
 				'compare' => '!=',
 			],
 		];
-
-		$query->set( 'meta_query', $existing_meta );
 	}
 
 	/**

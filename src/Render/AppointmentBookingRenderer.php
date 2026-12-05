@@ -394,6 +394,13 @@ final class AppointmentBookingRenderer {
 		wp_enqueue_style( 'gather-grove-booking' );
 		wp_enqueue_script( 'gather-grove-appointment-booking' );
 
+		// Inline form waivers (#308): the waiver gate fetches a form over REST,
+		// and it can only mount if Forms' bundle is already on the page. The
+		// widget's render() does this; the shortcode / block never did, so a
+		// form waiver opened unstyled and unsubmittable (breathingpresence.com,
+		// 2026-11-09).
+		\GatherGrove\Booking\Services\FormsBridge::enqueue_for_all_active();
+
 		ob_start();
 		try {
 			self::render_inner( $service_id, $settings, false );
@@ -475,6 +482,15 @@ final class AppointmentBookingRenderer {
 		$price    = $length['price'];
 		$duration = $length['min'];
 		$currency = (string) SettingsManager::get( 'general.currency', 'USD' );
+
+		// Sliding scale (rule 135, 1.285.0): this length's range. Everything
+		// priced below — deposit text, balance options, promo, card — starts
+		// from the suggested amount; the server prices the client's own amount.
+		$sliding = \GatherGrove\Booking\Utilities\ServicePrice::sliding( $service_id, (int) $duration, $currency );
+		if ( null !== $sliding ) {
+			$price                  = (float) $sliding['suggested'];
+			$settings['gg_sliding'] = $sliding;
+		}
 		$deposit  = DepositCalculator::for_service( $service_id, $price );
 
 		$root_classes = 'gg-booking-widget-inner gg-booking-appointment-widget';
@@ -495,6 +511,9 @@ final class AppointmentBookingRenderer {
 			$data_attrs .= ' data-gg-waiver-first="1"';
 		}
 		$data_attrs .= sprintf( ' data-price="%s"', esc_attr( number_format( $price, 2, '.', '' ) ) );
+		if ( null !== $sliding ) {
+			$data_attrs .= ' data-sliding="1"';
+		}
 		$data_attrs .= sprintf( ' data-duration="%d"', (int) $duration );
 		if ( $in_modal && '' !== (string) ( $settings['gg_fragment'] ?? '' ) ) {
 			$data_attrs .= sprintf( ' data-gg-fragment="%s"', esc_attr( (string) $settings['gg_fragment'] ) );
@@ -529,7 +548,11 @@ final class AppointmentBookingRenderer {
 		echo '<div class="gg-booking-appointment-meta">';
 		if ( 'yes' === ( $settings['show_price'] ?? 'yes' ) ) {
 			echo '<span class="gg-booking-appointment-price">';
-			echo $price > 0 ? esc_html( CurrencyHelper::format( $price, $currency ) ) : esc_html__( 'Free', 'gather-grove-booking' );
+			if ( null !== $sliding ) {
+				echo esc_html( \GatherGrove\Booking\Utilities\SlidingBand::labelled( $sliding['min'], $sliding['max'], $sliding['allows_free'], $currency, true ) );
+			} else {
+				echo $price > 0 ? esc_html( CurrencyHelper::format( $price, $currency ) ) : esc_html__( 'Free', 'gather-grove-booking' );
+			}
 			echo '</span>';
 		}
 		if ( 'yes' === ( $settings['show_duration'] ?? 'yes' ) && $duration > 0 ) {
@@ -566,7 +589,11 @@ final class AppointmentBookingRenderer {
 					(int) $option['min'],
 					$current ? ' aria-current="true"' : '',
 					esc_html( DurationFormatter::format( $option['min'] ) ),
-					esc_html( $option['price'] > 0 ? CurrencyHelper::format( $option['price'], $currency ) : __( 'Free', 'gather-grove-booking' ) )
+					esc_html(
+						null !== $sliding
+							? (string) ( \GatherGrove\Booking\Utilities\ServicePrice::sliding( $service_id, (int) $option['min'], $currency )['compact'] ?? '' )
+							: ( $option['price'] > 0 ? CurrencyHelper::format( $option['price'], $currency ) : __( 'Free', 'gather-grove-booking' ) )
+					)
 				);
 			}
 			echo '</div>';
@@ -808,11 +835,30 @@ final class AppointmentBookingRenderer {
 		$allow_overdraft = (bool) get_post_meta( $service_id, 'gg_service_allow_balance_overdraft', true );
 		$has_stripe      = '' !== (string) SettingsManager::get( 'payments.stripe_publishable_key', '' );
 
+		// Sliding scale (1.285.0): the client's amount, before the payment
+		// method. A sliding service can be paid even when its suggested amount
+		// is $0 (a donation service), so "free" depends on the range, not the
+		// suggestion; the server decides from what is actually chosen.
+		$sliding = is_array( $settings['gg_sliding'] ?? null ) ? $settings['gg_sliding'] : null;
+		$payable = $price > 0 || ( null !== $sliding && ( 0.0 === (float) $sliding['max'] || (float) $sliding['max'] >= 0.5 ) );
+		if ( null !== $sliding ) {
+			echo '<div class="gg-booking-appointment-sliding">';
+			echo '<label for="gg-booking-appt-sliding-amount">' . esc_html__( 'Your amount', 'gather-grove-booking' ) . '</label>';
+			printf(
+				'<input type="number" id="gg-booking-appt-sliding-amount" class="gg-booking-input gg-booking-appointment-sliding-amount" step="0.01" min="%s"%s value="%s" inputmode="decimal" aria-describedby="gg-booking-appt-sliding-note">',
+				esc_attr( number_format( $sliding['allows_free'] ? 0.0 : (float) $sliding['floor'], 2, '.', '' ) ),
+				(float) $sliding['max'] > 0 ? ' max="' . esc_attr( number_format( (float) $sliding['max'], 2, '.', '' ) ) . '"' : '',
+				esc_attr( number_format( (float) $sliding['suggested'], 2, '.', '' ) )
+			);
+			echo '<p class="description gg-booking-appointment-sliding-note" id="gg-booking-appt-sliding-note">' . esc_html( (string) $sliding['note'] ) . '</p>';
+			echo '</div>';
+		}
+
 		echo '<div class="gg-booking-appointment-payment">';
 		echo '<label for="gg-booking-appt-payment-method">' . esc_html__( 'Payment Method', 'gather-grove-booking' ) . '</label>';
 		echo '<select id="gg-booking-appt-payment-method" class="gg-booking-select">';
 
-		if ( $price <= 0 ) {
+		if ( ! $payable ) {
 			echo '<option value="free" selected>' . esc_html__( 'Free', 'gather-grove-booking' ) . '</option>';
 		} else {
 			// Service Packs (#70): one option per owned, live pack that covers
@@ -906,12 +952,12 @@ final class AppointmentBookingRenderer {
 
 		// Promo code row (#181) — own block, own JS wiring (wirePromo in
 		// gg-booking-appointment-booking.js). Rendered for guests and members.
-		if ( $price > 0 && 'yes' === ( $settings['show_promo_code'] ?? 'yes' ) && self::appointment_promos_available() ) {
+		if ( $payable && 'yes' === ( $settings['show_promo_code'] ?? 'yes' ) && self::appointment_promos_available() ) {
 			self::render_promo_row( $service_id, $price, $currency, $deposit );
 		}
 
 		// Stripe card mount — present only when configured. Hidden until method=stripe.
-		if ( $has_stripe && $price > 0 ) {
+		if ( $has_stripe && $payable ) {
 			echo '<div class="gg-booking-appointment-card-wrapper" style="display:none;">';
 			echo '<label for="gg-booking-appt-card-element">' . esc_html__( 'Card Details', 'gather-grove-booking' ) . '</label>';
 			echo '<div id="gg-booking-appt-card-element" class="gg-booking-card-element"></div>';

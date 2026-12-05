@@ -409,7 +409,11 @@ final class SessionCancelNotifier {
 					$lines[] = __( 'We could not refund your payment automatically. The studio will refund it by hand and be in touch.', 'gather-grove-booking' );
 					break;
 				case 'manual_refund':
-					$lines[] = __( 'The studio will refund your payment for this booking and be in touch.', 'gather-grove-booking' );
+					// Part went back already (a card deposit): this is the
+					// part paid in person (audit 2026-11 R2-M10).
+					$lines[] = [] !== array_intersect( [ 'card_refunded', 'credit_returned' ], $outcomes )
+						? __( 'The rest of what you paid was taken in person. The studio will return it and be in touch.', 'gather-grove-booking' )
+						: __( 'The studio will refund your payment for this booking and be in touch.', 'gather-grove-booking' );
 					break;
 			}
 		}
@@ -487,7 +491,8 @@ final class SessionCancelNotifier {
 		if ( in_array( $status, [ 'pending', 'unpaid', 'pay_at_door', PayAtDoor::STATUS ], true ) ) {
 			return 'unpaid';
 		}
-		if ( in_array( $status, [ 'paid', 'completed' ], true ) ) {
+		// Part refunded still holds the rest (audit 2026-11 R2-M9).
+		if ( in_array( $status, [ 'paid', 'completed', 'partially_refunded' ], true ) ) {
 			return 'manual';
 		}
 		return 'other';

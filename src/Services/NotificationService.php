@@ -31,6 +31,8 @@ use GatherGrove\Booking\Notifications\AppointmentConfirmedEmail;
 use GatherGrove\Booking\Notifications\BookingConfirmedEmail;
 use GatherGrove\Booking\Notifications\GiftCardEmail;
 use GatherGrove\Booking\Notifications\PurchaseReceiptEmail;
+use GatherGrove\Booking\Notifications\CourseWelcomeEmail;
+use GatherGrove\Booking\Notifications\CourseEnrollmentAlertEmail;
 use GatherGrove\Booking\Notifications\BookingRejectedEmail;
 use GatherGrove\Booking\Notifications\BookingReminderEmail;
 use GatherGrove\Booking\Notifications\MembershipRequestedEmail;
@@ -388,6 +390,75 @@ final class NotificationService {
 				) )->send();
 			}
 		}
+	}
+
+	/**
+	 * How a course package was paid, in one line for both emails.
+	 *
+	 * @param array{amount:float,currency:string} $details
+	 */
+	public static function course_payment_line( array $details, ?object $purchase_txn ): string {
+		$meta   = null !== $purchase_txn ? (array) $purchase_txn->meta : array();
+		$method = null !== $purchase_txn ? (string) $purchase_txn->payment_method : '';
+		$type   = null !== $purchase_txn ? (string) $purchase_txn->type : '';
+		$amount = (float) $details['amount'];
+		$money  = \GatherGrove\Booking\Utilities\CurrencyHelper::format( $amount, $details['currency'] );
+
+		if ( ! empty( $meta['payment_plan'] ) ) {
+			return sprintf(
+				/* translators: %s: first payment amount */
+				__( 'Payment plan — first payment: %s', 'gather-grove-booking' ),
+				$money
+			);
+		}
+		if ( 'free' === $type || 'free' === $method || $amount <= 0.0 ) {
+			return ! empty( $meta['promo_id'] )
+				? __( 'Free with a promo code', 'gather-grove-booking' )
+				: __( 'Free', 'gather-grove-booking' );
+		}
+		$credit = (float) ( $meta['balance_applied'] ?? 0 );
+		if ( 'balance' === $method || ( $credit > 0 && $credit >= $amount - 0.001 ) ) {
+			return sprintf(
+				/* translators: %s: amount */
+				__( 'Paid with studio credit: %s', 'gather-grove-booking' ),
+				$money
+			);
+		}
+		if ( $credit > 0 ) {
+			return sprintf(
+				/* translators: 1: total, 2: credit part */
+				__( 'Paid: %1$s (%2$s of it with studio credit)', 'gather-grove-booking' ),
+				$money,
+				\GatherGrove\Booking\Utilities\CurrencyHelper::format( $credit, $details['currency'] )
+			);
+		}
+		return sprintf(
+			/* translators: %s: amount */
+			__( 'Paid: %s', 'gather-grove-booking' ),
+			$money
+		);
+	}
+
+	/**
+	 * Notifications → "Admin alert recipients", falling back to the From
+	 * address, then the site admin (the same chain as AutomationSender's
+	 * class-full alerts). Deduplicated, valid addresses only.
+	 *
+	 * @return string[]
+	 */
+	public static function admin_alert_recipients(): array {
+		$raw = (string) SettingsManager::get( 'notifications.admin_alert_recipients', '' );
+		if ( '' === trim( $raw ) ) {
+			$raw = (string) SettingsManager::get( 'notifications.from_email', (string) get_bloginfo( 'admin_email' ) );
+		}
+		$valid = array();
+		foreach ( array_map( 'trim', explode( ',', $raw ) ) as $candidate ) {
+			$candidate = sanitize_email( $candidate );
+			if ( '' !== $candidate && is_email( $candidate ) && ! isset( $valid[ strtolower( $candidate ) ] ) ) {
+				$valid[ strtolower( $candidate ) ] = $candidate;
+			}
+		}
+		return array_values( $valid );
 	}
 
 	/**

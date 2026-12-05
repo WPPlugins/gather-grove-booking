@@ -64,6 +64,7 @@ final class MessageCatalog {
 		'instructor_booking',
 		'instructor_seats_added',
 		'instructor_enrollment',
+		'course_enrollment_alert',
 		'instructor_digest',
 		'monthly_instructor_report',
 		'sub_request',
@@ -72,11 +73,13 @@ final class MessageCatalog {
 		'refund_request',
 		'rental_requested',
 		'rental_paid',
+		'rental_agreement_signed',
 	];
 
 	/** Transactional ids with their own on/off setting (MessageHandshake::transactional_enabled()). */
 	private const TRANSACTIONAL_TOGGLES = [
 		'waiver_reminder',
+		'document_expiry_reminder',
 		'email_verification',
 		'monthly_instructor_report',
 		// Account updates (rule 187) — on by default.
@@ -99,6 +102,7 @@ final class MessageCatalog {
 		'invoice',
 		'email_verification',
 		'household_invite',
+		'rental_sign',
 	];
 
 	/** Topic slug per message id (marketing automations have none). */
@@ -139,6 +143,8 @@ final class MessageCatalog {
 		'enrollment_rejected'          => 'courses',
 		'instructor_enrollment'        => 'courses',
 		'course_free_claim'            => 'courses',
+		'course_welcome'               => 'courses',
+		'course_enrollment_alert'      => 'courses',
 		// Waitlist.
 		'waitlist_joined'              => 'waitlist',
 		'waitlist_notified'            => 'waitlist',
@@ -164,6 +170,10 @@ final class MessageCatalog {
 		'rental_declined'              => 'bookings',
 		'rental_released'              => 'bookings',
 		'rental_cancelled'             => 'bookings',
+		// Rental agreement (rule 242).
+		'rental_sign'                  => 'bookings',
+		'rental_signed'                => 'bookings',
+		'rental_agreement_signed'      => 'bookings',
 		// Memberships & passes.
 		'membership_requested'         => 'memberships',
 		'membership_approved'          => 'memberships',
@@ -187,6 +197,7 @@ final class MessageCatalog {
 		'guest_account_welcome'        => 'account',
 		'household_invite'             => 'account',
 		'waiver_reminder'              => 'account',
+		'document_expiry_reminder'     => 'account',
 		// Closures.
 		'closure_notice'               => 'closures',
 		'closure_notice_waitlist'      => 'closures',
@@ -333,6 +344,11 @@ final class MessageCatalog {
 	 */
 	public static function switch( string $id ): string {
 		if ( AutomationType::exists( $id ) || in_array( $id, self::TRANSACTIONAL_TOGGLES, true ) ) {
+			return 'toggle';
+		}
+		// Rule 251: every other transactional email except the ones members
+		// cannot do without (EmailControls::ALWAYS).
+		if ( \GatherGrove\Booking\Notifications\EmailControls::can_switch_off( $id ) ) {
 			return 'toggle';
 		}
 		return 'always';

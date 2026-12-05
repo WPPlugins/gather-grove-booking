@@ -26,6 +26,9 @@ use GatherGrove\Booking\Admin\Settings\SettingsManager;
 use GatherGrove\Booking\Notifications\MagicLinkEmail;
 use GatherGrove\Booking\Services\ClientService;
 use GatherGrove\Booking\Services\LoginRedirectService;
+use GatherGrove\Booking\Services\PluginAccounts;
+use GatherGrove\Booking\Services\TwoFactorLogin;
+use GatherGrove\Booking\Utilities\LabelHelper;
 use GatherGrove\Core\Auth\MagicLink;
 use GatherGrove\Core\Support\ClientIp;
 use WP_Error;
@@ -127,6 +130,19 @@ final class AuthController {
 						},
 					],
 					'redirect_to' => self::redirect_to_arg(),
+					// The second step of a two-factor sign-in (rule 244): the
+					// authenticator or recovery code, sent with the password
+					// again once the first answer was gg_two_factor_required.
+					'two_factor_code' => [
+						'required'          => false,
+						'default'           => '',
+						'sanitize_callback' => static function ( $value ): string {
+							return TwoFactorLogin::clean_code( (string) $value );
+						},
+						'validate_callback' => static function ( $value ): bool {
+							return is_string( $value ) && strlen( $value ) <= 64;
+						},
+					],
 				],
 			],
 		] );
@@ -349,11 +365,20 @@ final class AuthController {
 			$user = get_user_by( 'login', $identifier );
 		}
 
+		$two_factor_code = (string) $request->get_param( 'two_factor_code' );
+		if ( '' !== $two_factor_code ) {
+			TwoFactorLogin::supply_code( $two_factor_code );
+		}
+
 		$signon_result = wp_signon( [
 			'user_login'    => $user instanceof WP_User ? $user->user_login : $identifier,
 			'user_password' => $pass,
 			'remember'      => $rem,
 		], is_ssl() );
+
+		if ( '' !== $two_factor_code ) {
+			TwoFactorLogin::clear();
+		}
 
 		// Increment attempts BEFORE returning to make rate limiting
 		// consistent regardless of success/failure (a successful login
@@ -374,6 +399,17 @@ final class AuthController {
 					__( 'Too many login attempts. Please wait a few minutes and try again.', 'gather-grove-booking' ),
 					[ 'status' => 429 ]
 				);
+			}
+
+			// 🐛 A two-factor plugin (Wordfence on HVIA, 2026-11-06) refuses a
+			// RIGHT password that came without a code. Folded into the generic
+			// message, staff were told their password was wrong and had no
+			// way to type the code. Rule 244: ask for the code instead. The
+			// 2FA plugin only answers this way once the password is right, as
+			// wp-login.php's own code prompt does.
+			$two_factor = $this->two_factor_error( $signon_result, (string) $request->get_param( 'redirect_to' ) );
+			if ( null !== $two_factor ) {
+				return $two_factor;
 			}
 
 			// Normalise WP's specific error codes into a single generic
@@ -410,6 +446,56 @@ final class AuthController {
 				'first_name'   => (string) get_user_meta( $signon_result->ID, 'first_name', true ),
 			],
 		], 200 );
+	}
+
+	/**
+	 * The answer for a signon refused by a two-factor plugin, or null when
+	 * the refusal is not about two-factor (rule 244).
+	 *
+	 * `login_url` is wp-login.php, which runs the 2FA plugin's own prompt: the
+	 * way through when the code step on our form can't be used.
+	 */
+	private function two_factor_error( WP_Error $error, string $redirect_to ): ?WP_Error {
+		$state = TwoFactorLogin::state( $error );
+		if ( '' === $state ) {
+			return null;
+		}
+
+		$login_url = wp_login_url( '' !== $redirect_to ? $redirect_to : '' );
+
+		if ( TwoFactorLogin::SETUP === $state ) {
+			return new WP_Error(
+				'gg_two_factor_setup_required',
+				sprintf(
+					/* translators: %s: "the studio", or the business's name. */
+					__( 'Your account needs two-factor login, and it isn’t set up yet. Please contact %s.', 'gather-grove-booking' ),
+					LabelHelper::studio_ref( 'the' )
+				),
+				[ 'status' => 403 ]
+			);
+		}
+
+		if ( TwoFactorLogin::INVALID === $state ) {
+			return new WP_Error(
+				'gg_two_factor_invalid',
+				__( 'That code didn’t work. Check your authenticator app and try again.', 'gather-grove-booking' ),
+				[
+					'status'     => 401,
+					'two_factor' => true,
+					'login_url'  => $login_url,
+				]
+			);
+		}
+
+		return new WP_Error(
+			'gg_two_factor_required',
+			__( 'Enter the code from your authenticator app to finish signing in.', 'gather-grove-booking' ),
+			[
+					'status'     => 401,
+					'two_factor' => true,
+					'login_url'  => $login_url,
+				]
+		);
 	}
 
 	/**
@@ -665,12 +751,17 @@ final class AuthController {
 	}
 
 	/**
-	 * Whether an account is privileged enough that passwordless sign-in should
-	 * be refused (site admins / owners). `manage_options` is the administrator
-	 * capability; a magic link must never be a password-free path into it.
+	 * Whether passwordless sign-in must be refused for this account. A magic
+	 * link proves only mailbox control, so it is for members: never for site
+	 * admins (`manage_options`), never for staff — any Gather Grove role but
+	 * Client, or a staff capability (`PluginAccounts::is_staff_account()`:
+	 * instructors, front desk, managers, directors, gg_admin, editors) — and
+	 * never for an account a 2FA plugin protects
+	 * (`TwoFactorLogin::protects()`), which a link would walk around. These
+	 * accounts sign in with their password (and code).
 	 */
-	private function is_high_privilege( WP_User $user ): bool {
-		return user_can( $user, 'manage_options' );
+	private function refuses_magic_link( WP_User $user ): bool {
+		return PluginAccounts::refuses_mailbox_sign_in( $user );
 	}
 
 	/**
@@ -726,12 +817,13 @@ final class AuthController {
 			return $generic_response;
 		}
 
-		// Never mint a passwordless link into a high-privilege account: a magic
-		// link proves only mailbox control, and an admin/owner mailbox that is
-		// forwarded, shared, or briefly compromised must not yield a full admin
-		// session without a password. These accounts sign in the ordinary way.
-		// Same generic body, so this is not an is-this-an-admin oracle.
-		if ( $user instanceof WP_User && $this->is_high_privilege( $user ) ) {
+		// Never mint a passwordless link into an admin, staff or 2FA-protected
+		// account: a magic link proves only mailbox control, and a staff mailbox
+		// that is forwarded, shared, or briefly compromised must not yield a
+		// staff session without the password and code. These accounts sign in
+		// the ordinary way. Same generic body, so this is not an
+		// is-this-staff oracle.
+		if ( $user instanceof WP_User && $this->refuses_magic_link( $user ) ) {
 			return $generic_response;
 		}
 
@@ -821,10 +913,11 @@ final class AuthController {
 		}
 
 		// Belt-and-brace for the issuance rule above: refuse to complete a
-		// passwordless sign-in into a high-privilege account even if a link was
-		// already outstanding (minted before this rule, or the account was
-		// elevated after the link was sent). Admins sign in with a password.
-		if ( $this->is_high_privilege( $user ) ) {
+		// passwordless sign-in into an admin, staff or 2FA-protected account
+		// even if a link was already outstanding (minted before this rule, or
+		// the account was elevated / turned 2FA on after the link was sent).
+		// They sign in with a password (and code).
+		if ( $this->refuses_magic_link( $user ) ) {
 			$this->render_magic_landing( 'invalid' );
 			exit;
 		}

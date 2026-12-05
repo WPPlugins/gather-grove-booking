@@ -1699,6 +1699,7 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 
 		// Package meta-box: membership field toggles.
 		initPackageMembershipToggle();
+		initPackageValidityMode();
 
 		// Admin membership cancel buttons (client detail page).
 		initAdminMembershipCancel();
@@ -1780,6 +1781,41 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 					btn.disabled    = false;
 					btn.textContent = 'Refund';
 				} );
+			} );
+		} );
+
+		// Rule 250: the Dates button opens the pack's date row; Save posts it.
+		document.querySelectorAll( '.gg-booking-pack-dates-btn' ).forEach( function ( btn ) {
+			btn.addEventListener( 'click', function () {
+				var row = document.getElementById( btn.getAttribute( 'aria-controls' ) );
+				if ( ! row ) {
+					return;
+				}
+				row.hidden = ! row.hidden;
+				btn.setAttribute( 'aria-expanded', row.hidden ? 'false' : 'true' );
+			} );
+		} );
+		document.querySelectorAll( '.gg-booking-pack-dates-form' ).forEach( function ( form ) {
+			form.addEventListener( 'submit', function ( e ) {
+				e.preventDefault();
+				var feedback = form.querySelector( '.gg-booking-pack-dates-feedback' );
+				var data     = new FormData();
+				data.append( 'action', 'gather_grove_change_package_dates' );
+				data.append( 'client_package_id', form.dataset.clientPackageId );
+				data.append( 'nonce', form.dataset.nonce );
+				data.append( 'valid_from', form.querySelector( '[name="valid_from"]' ).value );
+				data.append( 'valid_to', form.querySelector( '[name="valid_to"]' ).value );
+				fetch( window.ajaxurl, { method: 'POST', body: data, credentials: 'same-origin' } )
+					.then( function ( r ) { return r.json(); } )
+					.then( function ( res ) {
+						if ( feedback ) {
+							feedback.textContent = ( res.data && res.data.message ) || '';
+							feedback.style.color = res.success ? '#166534' : '#991b1b';
+						}
+						if ( res.success ) {
+							window.setTimeout( function () { window.location.reload(); }, 1000 );
+						}
+					} );
 			} );
 		} );
 
@@ -2612,6 +2648,31 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 	// -------------------------------------------------------------------------
 	// Package Meta Box — Membership Field Toggles
 	// -------------------------------------------------------------------------
+
+	// Rule 250: show only the fields of the chosen "How long it lasts" mode.
+	function initPackageValidityMode() {
+		var radios = document.querySelectorAll( 'input[name="gg_package_validity_mode"]' );
+		if ( ! radios.length ) {
+			return;
+		}
+		function sync() {
+			var mode = 'days';
+			radios.forEach( function ( r ) {
+				if ( r.checked ) {
+					mode = r.value;
+				}
+			} );
+			[ 'days', 'month', 'fixed' ].forEach( function ( m ) {
+				document.querySelectorAll( '.gg-booking-validity-' + m ).forEach( function ( el ) {
+					el.style.display = m === mode ? '' : 'none';
+				} );
+			} );
+		}
+		radios.forEach( function ( r ) {
+			r.addEventListener( 'change', sync );
+		} );
+		sync();
+	}
 
 	function initPackageMembershipToggle() {
 		var typeSelect = document.getElementById( 'gg_package_type' );
@@ -3574,6 +3635,7 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 	var uploadBtn      = document.getElementById( 'gg-booking-upload-doc-btn' );
 	var fileInput      = document.getElementById( 'gg-booking-doc-file' );
 	var labelInput     = document.getElementById( 'gg-booking-doc-label' );
+	var expiresInput   = document.getElementById( 'gg-booking-doc-expires' );
 	var uploadFeedback = document.getElementById( 'gg-booking-upload-feedback' );
 	var docsTable      = document.getElementById( 'gg-booking-docs-table' );
 	var docsTbody      = document.getElementById( 'gg-booking-docs-tbody' );
@@ -3600,6 +3662,7 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 			fd.append( 'nonce',     nonce );
 			fd.append( 'client_id', clientId );
 			fd.append( 'label',     labelInput ? labelInput.value.trim() : '' );
+			fd.append( 'expires_on', expiresInput ? expiresInput.value : '' );
 			fd.append( 'document',  fileInput.files[0] );
 
 			uploadBtn.disabled    = true;
@@ -3634,6 +3697,41 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 		} );
 	}
 
+	// ── Expiry date (rule 240) ───────────────────────────────────────────────
+	// Saved as soon as the date changes; a cleared field = never expires. The
+	// header badge is refreshed from the server's answer.
+	document.addEventListener( 'change', function ( e ) {
+		var input = e.target.closest( '.gg-booking-doc-expiry' );
+		if ( ! input ) return;
+
+		input.disabled = true;
+		postAjax( 'gather_grove_set_document_expiry', {
+			nonce:       nonce,
+			document_id: input.dataset.id,
+			expires_on:  input.value,
+		} ).then( function ( res ) {
+			input.disabled = false;
+			if ( ! res || ! res.success ) {
+				alert( ( res && res.data && res.data.message ) || 'Could not save the date.' );
+				return;
+			}
+			showUploadFeedback( res.data.message || 'Saved.', false );
+			var line = document.getElementById( 'gg-booking-document-expiry-line' );
+			if ( line && res.data.status ) {
+				var badge = line.querySelector( '.gg-badge' );
+				if ( badge ) {
+					badge.textContent = res.data.status.text;
+					badge.className   = 'gg-badge gg-badge--' + ( 'valid' === res.data.status.state ? 'success' : ( 'expiring' === res.data.status.state ? 'warning' : 'expired' ) );
+				}
+			} else if ( line && ! res.data.status ) {
+				line.remove();
+			}
+		} ).catch( function () {
+			input.disabled = false;
+			alert( 'Connection error. Please try again.' );
+		} );
+	} );
+
 	// ── Delete document ──────────────────────────────────────────────────────
 	document.addEventListener( 'click', function ( e ) {
 		var btn = e.target.closest( '.gg-booking-delete-doc' );
@@ -3666,6 +3764,30 @@ window.gatherGroveBooking.admin = window.gatherGroveBooking.admin || {};
 
 	// ── Manual waiver sign modal ────────────────────────────────────────────
 	var modalOverlay   = document.getElementById( 'gg-booking-manual-sign-modal' );
+	// ── Optional permissions: staff record an answer (rule 247) ─────────────
+	tab.querySelectorAll( '.gg-booking-opt-consent-record__save' ).forEach( function ( btn ) {
+		btn.addEventListener( 'click', function () {
+			var wrap   = btn.closest( '.gg-booking-opt-consent-record' );
+			var select = wrap.querySelector( 'select' );
+			btn.disabled = true;
+			postAjax( 'gather_grove_record_opt_consent', {
+				nonce:      nonce,
+				client_id:  clientId,
+				consent_id: wrap.dataset.consentId,
+				version:    wrap.dataset.version,
+				answer:     select.value,
+			} ).then( function ( res ) {
+				if ( res && res.success && res.data && res.data.written > 0 ) {
+					window.location.reload();
+					return;
+				}
+				btn.disabled = false;
+				window.console && console.warn( res && res.data && res.data.message );
+				wrap.setAttribute( 'title', ( res && res.data && res.data.message ) || '' );
+			} ).catch( function () { btn.disabled = false; } );
+		} );
+	} );
+
 	var manualTrigger  = document.getElementById( 'gg-booking-manual-sign-trigger' );
 	var manualConfirm  = document.getElementById( 'gg-booking-manual-sign-confirm' );
 	var manualCancel   = document.getElementById( 'gg-booking-manual-sign-cancel' );

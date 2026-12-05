@@ -983,7 +983,15 @@ final class SessionsPage {
 		$class_name    = (string) ( $item->class_name ?? '' );
 		$start_dt      = (string) ( $item->start_datetime ?? '' );
 		$end_dt        = (string) ( $item->end_datetime ?? '' );
-		$instructor_id = absint( $item->instructor_id ?? 0 );
+		// The person TEACHING, not the instructor of record: the Edit Session
+		// form submits this value back, and prefilling it with the instructor
+		// of record made every save of a covered session remove its
+		// substitute (audit 2026-11 round two, R2-H1).
+		$instructor_id = \GatherGrove\Booking\Services\SessionInstructors::effective_id(
+			absint( $item->instructor_id ?? 0 ),
+			absint( $item->is_substitute ?? 0 ),
+			absint( $item->sub_instructor_id ?? 0 )
+		);
 		$location_id   = absint( $item->location_id ?? 0 );
 		$room_id       = absint( $item->room_id ?? 0 );
 		$capacity      = absint( $item->capacity ?? 0 );
@@ -2118,9 +2126,19 @@ final class SessionsPage {
 		// A substitute exists when the chosen instructor differs from the
 		// class-level instructor. instructor_id stays pinned to the class
 		// instructor so series reporting remains intact.
-		$is_substitute          = ( $instructor !== $class_instructor_id && $class_instructor_id > 0 ) ? 1 : 0;
-		$sub_instructor_id      = $is_substitute ? $instructor : null;
-		$instructor_id_to_store = $is_substitute ? $class_instructor_id : $instructor;
+		//
+		// An edit that leaves the instructor as it is leaves all three columns
+		// as they are (SessionInstructors::columns_after_edit, R2-H1 / R2-M12).
+		$instructor_columns     = \GatherGrove\Booking\Services\SessionInstructors::columns_after_edit(
+			(int) $instructor,
+			$class_instructor_id,
+			$original_instructor_id,
+			$previously_substitute,
+			$previous_sub_id > 0 ? $previous_sub_id : null
+		);
+		$is_substitute          = $instructor_columns['is_substitute'];
+		$sub_instructor_id      = $instructor_columns['sub_instructor_id'];
+		$instructor_id_to_store = $instructor_columns['instructor_id'];
 
 		// Conflict pre-checks: room (rule 122-123) + instructor (PR 5,
 		// v0.7.97). Both run under the same gg_override_conflict=1

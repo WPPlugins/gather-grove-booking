@@ -57,6 +57,12 @@ final class CancellationRefund {
 	public const TO_CREDIT = 'credit';
 
 	/**
+	 * Payment statuses that still hold money which can go back. A part
+	 * refund leaves the rest refundable (audit 2026-11 R2-M9).
+	 */
+	public const HOLDING_STATUSES = [ 'completed', 'paid', 'partially_refunded' ];
+
+	/**
 	 * Result of the most recent refund() in this request — read by the
 	 * client cancel endpoint to tell the client where their money went.
 	 *
@@ -106,7 +112,7 @@ final class CancellationRefund {
 		$method = (string) ( $booking->payment_method ?? '' );
 		$status = (string) ( $booking->payment_status ?? '' );
 		if ( ! in_array( $method, [ 'stripe', 'balance_and_card' ], true )
-			|| ! in_array( $status, [ 'completed', 'paid' ], true )
+			|| ! in_array( $status, self::HOLDING_STATUSES, true )
 		) {
 			return null;
 		}
@@ -124,6 +130,15 @@ final class CancellationRefund {
 		);
 		if ( ! $txn || (float) $txn->amount <= 0 ) {
 			return null;
+		}
+
+		// Part of it already went back (audit 2026-11 R2-M9): what is left is
+		// the row minus anything returned without the row being carved.
+		if ( 'partially_refunded' === $status ) {
+			$txn->amount = number_format( round( (float) $txn->amount - self::returned_off_ledger_row( (int) $booking->id, (int) $txn->id ), 2 ), 2, '.', '' );
+			if ( (float) $txn->amount <= 0 ) {
+				return null;
+			}
 		}
 
 		$stripe_id = (string) ( $txn->stripe_id ?? '' );
@@ -151,7 +166,7 @@ final class CancellationRefund {
 		$method = (string) ( $booking->payment_method ?? '' );
 		$status = (string) ( $booking->payment_status ?? '' );
 		$ref    = (string) ( $booking->transaction_id ?? '' );
-		if ( 'invoice' !== $method || ! in_array( $status, [ 'completed', 'paid' ], true ) || ! str_starts_with( $ref, 'invoice_' ) ) {
+		if ( 'invoice' !== $method || ! in_array( $status, self::HOLDING_STATUSES, true ) || ! str_starts_with( $ref, 'invoice_' ) ) {
 			return null;
 		}
 
@@ -162,6 +177,9 @@ final class CancellationRefund {
 		}
 
 		$amount = round( (float) ( $booking->amount_paid ?? 0 ), 2 );
+		if ( 'partially_refunded' === $status ) {
+			$amount = round( $amount - self::returned_on_booking( (int) $booking->id ), 2 );
+		}
 		$left   = round( (float) $invoice->gg_invoice_amount - self::invoice_returned( $invoice_id ), 2 );
 		$amount = min( $amount, $left );
 		if ( $amount <= 0 ) {
@@ -239,8 +257,10 @@ final class CancellationRefund {
 	 * @param array  $meta        Extra ledger meta (rule 187: a staff late
 	 *                            cancel's `late_cancel_money` + `chosen_by`).
 	 *
-	 * @return array{status:string, amount:float, destination:string, message:string}
-	 *         status: 'refunded' | 'credited' | 'none' | 'error'.
+	 * @return array{status:string, amount:float, destination:string, message:string, desk_left?:float}
+	 *         status: 'refunded' | 'credited' | 'none' | 'error'. `desk_left`
+	 *         (on a refund that ran) is money taken at the desk on the same
+	 *         booking that did not go back with it: staff hand that back.
 	 */
 	public static function refund( object $booking, string $destination, string $reason, float $fraction = 1.0, array $meta = [] ): array {
 		global $wpdb;
@@ -281,16 +301,12 @@ final class CancellationRefund {
 
 		// Claim the refund first (conditional flip) so two paths racing to
 		// refund the same booking cannot both move money.
-		$claimed = $wpdb->query(
-			$wpdb->prepare(
-				"UPDATE %i SET payment_status = %s, updated_at = UTC_TIMESTAMP()
-				 WHERE id = %d AND payment_status IN ( 'completed', 'paid' )",
-				DbTables::bookings(),
-				$partial ? 'partially_refunded' : 'refunded',
-				$booking_id
-			)
-		);
-		if ( 1 !== (int) $claimed ) {
+		// Money taken at the desk on top of the card (a deposit settled in
+		// cash, audit 2026-11 R2-M10) does not go back with the card: the
+		// booking stays part refunded until staff hand that back.
+		$desk_left = $is_invoice ? 0.0 : self::desk_money_left( $booking_id );
+		$target    = $partial || $desk_left > 0 ? 'partially_refunded' : 'refunded';
+		if ( ! self::claim( $booking_id, (string) $live->payment_status, $target ) ) {
 			return $none;
 		}
 
@@ -318,6 +334,7 @@ final class CancellationRefund {
 				'status'      => 'credited',
 				'amount'      => $amount,
 				'destination' => self::TO_CREDIT,
+				'desk_left'   => $desk_left,
 				'message'     => sprintf(
 					/* translators: %s: amount returned as studio credit */
 					__( '%s returned to your studio credit.', 'gather-grove-booking' ),
@@ -378,6 +395,7 @@ final class CancellationRefund {
 			'status'      => 'refunded',
 			'amount'      => $amount,
 			'destination' => self::TO_CARD,
+			'desk_left'   => $desk_left,
 			'message'     => sprintf(
 				/* translators: %s: amount refunded to the card */
 				__( '%s refunded to your card (it can take 5–10 business days to appear).', 'gather-grove-booking' ),
@@ -523,11 +541,13 @@ final class CancellationRefund {
 	 * @return array{status:string, amount:float, destination:string, message:string}
 	 */
 	public static function combine( array $results ): array {
-		$card   = 0.0;
-		$credit = 0.0;
-		$error  = null;
+		$card      = 0.0;
+		$credit    = 0.0;
+		$error     = null;
+		$desk_left = 0.0;
 		foreach ( $results as $r ) {
-			$status = (string) ( $r['status'] ?? 'none' );
+			$status     = (string) ( $r['status'] ?? 'none' );
+			$desk_left += (float) ( $r['desk_left'] ?? 0 );
 			if ( 'refunded' === $status ) {
 				$card += (float) $r['amount'];
 			} elseif ( 'credited' === $status ) {
@@ -568,6 +588,7 @@ final class CancellationRefund {
 		return [
 			'status'      => $card > 0 ? 'refunded' : 'credited',
 			'amount'      => round( $card + $credit, 2 ),
+			'desk_left'   => round( $desk_left, 2 ),
 			'destination' => $card > 0 ? self::TO_CARD : self::TO_CREDIT,
 			'message'     => implode( ' ', $parts ),
 		];
@@ -705,6 +726,57 @@ final class CancellationRefund {
 	}
 
 	/**
+	 * Where a refunded booking's money went, split by destination, from the
+	 * ledger (the booking and its added seats, rule 182). For the admin
+	 * booking detail, which used to show "Refunded" + "Card" for money that
+	 * went back as studio credit (breathingpresence.com, 2026-11-09).
+	 *
+	 * Credit = every completed `balance_credit` row for the booking. Card =
+	 * the `refund` rows MINUS the credits that were not a cancellation's:
+	 * an admin "refund to balance" (BookingsPage, rule 126) writes a `refund`
+	 * row for the record AND a `balance_credit` for the money, and only the
+	 * credit moved anything. A cancellation's credit (`source` cancel_refund)
+	 * writes no `refund` row.
+	 *
+	 * @return array{card: float, credit: float}
+	 */
+	public static function returned_split( int $booking_id ): array {
+		global $wpdb;
+
+		if ( $booking_id <= 0 ) {
+			return [ 'card' => 0.0, 'credit' => 0.0 ];
+		}
+
+		$row = $wpdb->get_row(
+			$wpdb->prepare(
+				"SELECT
+					COALESCE( SUM( CASE WHEN type = 'refund' THEN ABS( amount ) ELSE 0 END ), 0 ) AS refunded,
+					COALESCE( SUM( CASE WHEN type = 'balance_credit' THEN amount ELSE 0 END ), 0 ) AS credited,
+					COALESCE( SUM( CASE WHEN type = 'balance_credit'
+						AND COALESCE( JSON_UNQUOTE( JSON_EXTRACT( meta, '$.source' ) ), '' ) <> 'cancel_refund'
+						THEN amount ELSE 0 END ), 0 ) AS admin_credited
+				 FROM %i
+				 WHERE status = 'completed'
+				   AND type IN ( 'refund', 'balance_credit' )
+				   AND ( booking_id = %d OR booking_id IN ( SELECT id FROM %i WHERE parent_booking_id = %d ) )",
+				DbTables::transactions(),
+				$booking_id,
+				DbTables::bookings(),
+				$booking_id
+			)
+		);
+
+		$refunded       = (float) ( $row->refunded ?? 0 );
+		$credited       = (float) ( $row->credited ?? 0 );
+		$admin_credited = (float) ( $row->admin_credited ?? 0 );
+
+		return [
+			'card'   => round( max( 0.0, $refunded - $admin_credited ), 2 ),
+			'credit' => round( max( 0.0, $credited ), 2 ),
+		];
+	}
+
+	/**
 	 * Card money still sitting on the seats added to a booking (rule 182) —
 	 * each carries its own share of the card charge, or of a paid invoice
 	 * (rule 184). 0 when none.
@@ -747,6 +819,116 @@ final class CancellationRefund {
 		);
 
 		return round( $card + $invoiced, 2 );
+	}
+
+	/**
+	 * Claims a refund by flipping the booking's payment status, so two paths
+	 * racing to refund the same booking cannot both move money. A further
+	 * part refund of a part-refunded booking does not change the status, so
+	 * there is nothing to flip: the ledger carve and Stripe's own limit on
+	 * the charge are the guard there.
+	 */
+	public static function claim( int $booking_id, string $from, string $to ): bool {
+		global $wpdb;
+
+		if ( $from === $to ) {
+			return in_array( $from, self::HOLDING_STATUSES, true );
+		}
+
+		return 1 === (int) $wpdb->query(
+			$wpdb->prepare(
+				"UPDATE %i SET payment_status = %s, updated_at = UTC_TIMESTAMP()
+				 WHERE id = %d AND payment_status = %s AND payment_status IN ( 'completed', 'paid', 'partially_refunded' )",
+				DbTables::bookings(),
+				$to,
+				$booking_id,
+				$from
+			)
+		);
+	}
+
+	/**
+	 * Studio credit already given back for a booking's card, invoice or desk
+	 * money (a cancel's or the Front Desk's "as studio credit"). Those leave
+	 * the paid row whole: the studio keeps the sale and owes the credit.
+	 */
+	public static function credit_returned( int $booking_id ): float {
+		global $wpdb;
+
+		return round( (float) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COALESCE( SUM( amount ), 0 ) FROM %i
+				 WHERE booking_id = %d AND type = 'balance_credit' AND status = 'completed'
+				   AND JSON_UNQUOTE( JSON_EXTRACT( meta, '$.source' ) ) IN ( 'cancel_refund', 'desk_refund' )",
+				DbTables::transactions(),
+				$booking_id
+			)
+		), 2 );
+	}
+
+	/**
+	 * What has gone back from a card payment WITHOUT coming off its ledger
+	 * row: studio credit, and card refunds made in the Stripe Dashboard (the
+	 * webhook records a part refund but leaves the row whole). A refund made
+	 * here carves the row, so it is not counted twice.
+	 */
+	private static function returned_off_ledger_row( int $booking_id, int $txn_id ): float {
+		global $wpdb;
+
+		$refunded = abs( (float) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COALESCE( SUM( amount ), 0 ) FROM %i
+				 WHERE booking_id = %d AND type = 'refund' AND status = 'completed'
+				   AND payment_method IN ( 'stripe', 'balance_and_card' )",
+				DbTables::transactions(),
+				$booking_id
+			)
+		) );
+		$carved   = (float) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COALESCE( SUM( amount ), 0 ) FROM %i
+				 WHERE booking_id = %d AND status = 'refunded'
+				   AND JSON_EXTRACT( meta, '$.carved_from' ) = %d",
+				DbTables::transactions(),
+				$booking_id,
+				$txn_id
+			)
+		);
+
+		return round( max( 0.0, $refunded - $carved ) + self::credit_returned( $booking_id ), 2 );
+	}
+
+	/** Everything already returned for a booking: refund rows plus credit. */
+	private static function returned_on_booking( int $booking_id ): float {
+		global $wpdb;
+
+		$refunded = abs( (float) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COALESCE( SUM( amount ), 0 ) FROM %i WHERE booking_id = %d AND type = 'refund' AND status = 'completed'",
+				DbTables::transactions(),
+				$booking_id
+			)
+		) );
+
+		return round( $refunded + self::credit_returned( $booking_id ), 2 );
+	}
+
+	/**
+	 * Money taken at the desk that is still on a booking: its completed
+	 * `offline_payment` rows (a deposit's balance settled in cash, a
+	 * pay-at-the-door booking marked paid).
+	 */
+	public static function desk_money_left( int $booking_id ): float {
+		global $wpdb;
+
+		return round( (float) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COALESCE( SUM( amount ), 0 ) FROM %i
+				 WHERE booking_id = %d AND type = 'offline_payment' AND status = 'completed' AND amount > 0",
+				DbTables::transactions(),
+				$booking_id
+			)
+		), 2 );
 	}
 
 	/** Puts payment_status back when a claimed refund could not complete. */

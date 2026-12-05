@@ -84,6 +84,7 @@ use GatherGrove\Booking\Services\UserSyncService;
 use GatherGrove\Booking\Services\Zoom\ZoomHostStartLink;
 use GatherGrove\Booking\Services\OnlineRoom\OnlineRoomService;
 use GatherGrove\Booking\Services\Zoom\ZoomMeetingService;
+use GatherGrove\Booking\Services\Zoom\ZoomRecordingFetcher;
 use GatherGrove\Booking\Taxonomies\ClassCategoryColorMeta;
 use GatherGrove\Booking\Taxonomies\ClassCategoryTaxonomy;
 use GatherGrove\Booking\Taxonomies\ClassAgeTaxonomy;
@@ -248,6 +249,7 @@ final class Plugin {
 		$this->set( SessionService::class,      static fn(): SessionService      => new SessionService() );
 		$this->set( ZoomMeetingService::class,  static fn(): ZoomMeetingService  => new ZoomMeetingService() );
 		$this->set( ZoomHostStartLink::class,   static fn(): ZoomHostStartLink   => new ZoomHostStartLink() );
+		$this->set( ZoomRecordingFetcher::class, static fn(): ZoomRecordingFetcher => new ZoomRecordingFetcher() );
 		$this->set(
 			OnlineRoomService::class,
 			static fn( Plugin $c ): OnlineRoomService => new OnlineRoomService( null, $c->get( ZoomMeetingService::class ) )
@@ -377,9 +379,15 @@ final class Plugin {
 		\GatherGrove\Booking\Services\SeatEvents::register_hooks();
 		// Add-seat card charges whose 3DS confirmation never came back.
 		\GatherGrove\Booking\Services\OrphanSeatCharges::register_hooks();
+		// One-time catch-up of every-other-week classes after New Year 2026/27
+		// (audit 2026-11 H3). Runs on init:99, once per site.
+		\GatherGrove\Booking\Services\BiweeklyCatchUp::register_hooks();
 		// Added seats paid by invoice: release them when the invoice is
 		// voided / expires before the class (rule 182).
 		\GatherGrove\Booking\Services\AddSeatsInvoice::register_hooks();
+		// Members-only site mode (rule 249): a no-op unless Settings →
+		// General → "Who can see the site" is "Signed-in people only".
+		( new \GatherGrove\Booking\Frontend\MembersOnlySite() )->register_hooks();
 		// Space rentals (rule 232): invoice void/expiry releases a hold; the
 		// hourly hold sweep; who is emailed at each step.
 		
@@ -392,6 +400,9 @@ final class Plugin {
 		// Host "Start meeting" redirect (admin-post) — resolves Zoom's short-lived
 		// start_url at click time for the instructor dashboard + admin Sessions.
 		$this->get( ZoomHostStartLink::class )->init();
+		// Cloud recordings → the session's recording link after it completes
+		// (Settings → Integrations → Zoom, off by default).
+		$this->get( ZoomRecordingFetcher::class )->init();
 		PaymentManager::init();
 
 		// Demo Mode email suppression is scoped to Gather Grove's own send paths
@@ -536,6 +547,7 @@ final class Plugin {
 		add_filter( 'gather_grove/team/assignable_roles', [ \GatherGrove\Booking\Capabilities::class, 'team_roles' ] );
 
 		( new \GatherGrove\Booking\Frontend\WaiverSignAheadShortcode() )->register_hooks();
+		( new \GatherGrove\Booking\Frontend\PackagePriceShortcode() )->register_hooks();
 
 		
 		// shortcode and its assets — no Elementor needed. The class is
@@ -681,7 +693,7 @@ final class Plugin {
 		// Force classic editor for all Gather Grove CPTs — meta boxes and
 		// title mirroring require the classic editor layout.
 		add_filter( 'use_block_editor_for_post_type', static function ( bool $use, string $post_type ): bool {
-			$gg_types = [ 'ggrove_class', 'ggrove_instructor', 'ggrove_location', 'ggrove_room', 'ggrove_service', 'ggrove_package', 'ggrove_invoice', 'ggrove_waiver' ];
+			$gg_types = [ 'ggrove_class', 'ggrove_instructor', 'ggrove_location', 'ggrove_room', 'ggrove_service', 'ggrove_package', 'ggrove_invoice', 'ggrove_waiver', 'ggrove_opt_consent' ];
 			if ( in_array( $post_type, $gg_types, true ) ) {
 				return false;
 			}
@@ -702,6 +714,8 @@ final class Plugin {
 		
 		( new InvoicePostType() )->init();
 		( new WaiverPostType() )->init();
+		// Optional consents (rule 247) — permissions, never a gate.
+		( new \GatherGrove\Booking\PostTypes\OptionalConsentPostType() )->init();
 		( new ClassCategoryTaxonomy() )->init();
 		( new ClassTypeTaxonomy() )->init();
 		( new ClassLevelTaxonomy() )->init();

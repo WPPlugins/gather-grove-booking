@@ -49,6 +49,13 @@ final class ServicePriceTag extends \Elementor\Core\DynamicTags\Tag {
 		$price    = (float) get_post_meta( $post_id, 'gg_service_price', true );
 		$currency = (string) SettingsManager::get( 'general.currency', 'USD' );
 
+		// Sliding scale (rule 135, 1.285.0): the default length's range.
+		$band = \GatherGrove\Booking\Utilities\ServicePrice::display( $post_id, $currency, true );
+		if ( '' !== $band ) {
+			echo esc_html( $band );
+			return;
+		}
+
 		echo esc_html( $price > 0
 			? CurrencyHelper::format( $price, $currency )
 			: __( 'Free', 'gather-grove-booking' )

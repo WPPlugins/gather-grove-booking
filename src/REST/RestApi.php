@@ -81,6 +81,7 @@ final class RestApi {
 		'/bookings',           // guest booking + the signed approve/reject links.
 		'/appointments',       // guest appointments — see the note below.
 		'/waivers/',           // guest waiver fetch + sign.
+		'/opt-consents/',      // optional permissions a guest checkout asks (rule 247).
 		'/client-waiver/',     // emailed waiver-reminder signing page.
 		'/booking-form',       // widget fragment (GET).
 		'/schedule-fragment',  // widget fragment (GET).
@@ -197,12 +198,16 @@ final class RestApi {
 		// Redemption is UNGATED + always registered — a downgraded studio's
 		// outstanding cards must still redeem (Own-Your-Data, Phase 2).
 		( new GiftCardRedeemController() )->register_routes();
+		// Monthly statement (rule 243). Ungated: proof of a client's own
+		// classes and receipts is their data (Own-Your-Data).
+		( new \GatherGrove\Booking\REST\Controllers\StatementController() )->register_routes();
 		// Space rentals (rule 232). The controller is not part of every build.
 		
 		( new WebhookController() )->register_routes();
 		( new InvoicesController() )->register_routes();
 		( new PromoController() )->register_routes();
 		( new WaiversController() )->register_routes();
+		( new \GatherGrove\Booking\REST\Controllers\OptionalConsentsController() )->register_routes();
 		( new AuthController() )->register_routes();
 	}
 }

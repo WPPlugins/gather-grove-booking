@@ -1060,6 +1060,9 @@ final class BookingsController {
 					: ( $payment_required ? 'stripe' : ( $pay_at_door ? PayAtDoor::METHOD : null ) ) ),
 			'transaction_id'    => $pay_with_balance_and_card ? $split_card_pi_id : null,
 			'pay_via'           => $pay_at_door && '' !== $alt_method ? $alt_method : null,
+			// A resubmit that carries a PaymentIntent the browser already
+			// confirmed: the card paid, so a session credit is not spent too.
+			'skip_session_credit' => ! empty( $payment_intent_id ),
 			'notes'             => $notes,
 			'tnc_accepted'      => $tnc_accepted,
 		] );
@@ -1248,6 +1251,44 @@ final class BookingsController {
 		// settles normally (charge-then-refund contract) — only the client
 		// confirmation email defers until approval (F7 guard below).
 		$booking_created = in_array( $result['status'], [ 'confirmed', 'pending_approval' ], true );
+
+		// A session credit paid this booking (BookingService Step 7a; audit
+		// 2026-11 C1). The stored row is the authority: nothing is owed, so no
+		// PaymentIntent is minted and the browser is given nothing to charge.
+		// Before this check the card was charged for the full price on top of
+		// the credit. Nothing was paid either, so a promo code is not spent.
+		$credit_paid = $booking_created
+			&& 'session_credit' === (string) ( $result['data']['payment_method'] ?? '' );
+		if ( $credit_paid ) {
+			$payment_required                    = false;
+			$response_data['payment_status']      = 'free';
+			$response_data['session_credit_used'] = true;
+			if ( 'confirmed' === $result['status'] ) {
+				$response_data['message'] = __( 'Booking confirmed. Your session credit was used, so nothing was charged.', 'gather-grove-booking' );
+			}
+		}
+
+		// Optional permissions (rule 247), recorded for the person booked once
+		// the booking exists — never a condition of it. Not for a gift: the
+		// recipient answers for themselves. A guest (no sign-in) may give a
+		// first answer but never change one on file.
+		if ( $booking_created && ! $for_someone && null !== $request->get_param( 'consent_answers' ) ) {
+			global $wpdb;
+			$consent_actor     = get_current_user_id();
+			$consent_client_id = (int) ( $client_id ?? 0 );
+			if ( $consent_client_id <= 0 && ! empty( $result['booking_id'] ) ) {
+				$consent_client_id = (int) $wpdb->get_var(
+					$wpdb->prepare( 'SELECT client_id FROM %i WHERE id = %d', DbTables::bookings(), (int) $result['booking_id'] )
+				);
+			}
+			\GatherGrove\Booking\Services\OptionalConsents::record_quietly(
+				$consent_client_id,
+				$request->get_param( 'consent_answers' ),
+				\GatherGrove\Booking\Services\OptionalConsents::SOURCE_BOOKING,
+				$consent_actor,
+				$consent_actor <= 0
+			);
+		}
 
 		// Alt payment methods (spec §4): hand the browser what to show — the
 		// Venmo link, the Zelle recipient, the Other instructions — so the
@@ -1466,7 +1507,7 @@ final class BookingsController {
 		// book now, pay later against it), pay at the door, a split whose card
 		// is already captured: the seat is reserved, so the code is counted now.
 		// Only a booking that exists counts (a waitlist place has no seat).
-		if ( ! $payment_required && $booking_created ) {
+		if ( ! $payment_required && $booking_created && ! $credit_paid ) {
 			$this->apply_promo_after_settle(
 				$promo_id,
 				$promo_result,

@@ -789,6 +789,25 @@
 	margin-top: 12px;
 }
 
+/* Monthly statement (rule 243). */
+.gg-booking-dashboard__statement .gg-booking-dashboard__hint {
+	margin: 0 0 10px;
+	color: var(--gg-color-text-muted);
+}
+
+.gg-booking-dashboard__statement-form {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 10px;
+	align-items: center;
+}
+
+.gg-booking-dashboard__statement-form label {
+	display: inline-flex;
+	gap: 6px;
+	align-items: center;
+}
+
 .gg-booking-dashboard__booking-card {
 	display: flex;
 	flex-wrap: wrap;
@@ -2292,6 +2311,26 @@ img.gg-booking-package-card__img {
 	max-width: 100%;
 }
 
+/* Sale price (rule 246): the regular price struck through, the sale price plain. */
+.gg-booking-price__regular {
+	color: var(--gg-color-text-muted, var(--gg-color-text));
+	font-weight: 400;
+	font-size: 0.75em;
+	opacity: 0.75;
+}
+
+.gg-booking-price__sale {
+	text-decoration: none;
+}
+
+.gg-booking-package-card__sale-ends,
+.gg-booking-price__ends {
+	display: block;
+	font-size: 0.8125rem;
+	font-weight: 400;
+	color: var(--gg-color-text-muted, var(--gg-color-text));
+}
+
 .gg-booking-package-card__interval {
 	font-size: 14px;
 	font-weight: 400;
@@ -3261,6 +3300,44 @@ body.gg-modal-lock {
 	font-size: 13px;
 	margin-bottom: 4px;
 	color: var(--gg-color-text);
+}
+
+/* Request Membership pop-up (1.283.1). Fields use .gg-booking-form-row +
+   .gg-booking-input like the other modal forms; this adds the sign-in link
+   (a text link, so a theme's button styles don't turn it into a big button),
+   the textarea's height and the gap above Submit (full width via
+   .gg-booking-btn--full). */
+.gg-booking-membership-request__intro {
+	margin: 0 0 12px;
+}
+
+.gg-booking-membership-request__signin-row {
+	margin: 0 0 16px;
+	font-size: 14px;
+}
+
+.gg-booking-membership-request .gg-booking-membership-request__signin {
+	color: var(--gg-color-primary);
+	text-decoration: underline;
+	text-underline-offset: 2px;
+	font-weight: 600;
+}
+
+.gg-booking-membership-request textarea.gg-booking-input {
+	min-height: 5.5em;
+	resize: vertical;
+}
+
+.gg-booking-membership-request .gg-booking-field-feedback:empty {
+	display: none;
+}
+
+.gg-booking-membership-request .gg-booking-field-feedback {
+	margin: 0 0 12px;
+}
+
+.gg-booking-membership-request > .gg-booking-btn--primary {
+	margin-top: 4px;
 }
 
 /* Gift card redeem panel (dashboard "Gift Card" tab — Gift Cards arc Phase 2).
@@ -4732,6 +4809,24 @@ body.gg-modal-lock {
 	border-radius: 999px;
 	background: color-mix( in srgb, var( --gg-color-warning ) 18%, transparent );
 	color: var( --gg-color-warning );
+}
+
+/* Optional permissions that are not a yes (rule 247), e.g. "Photos and
+   video: Not authorized" — same pill as the waiver flag. */
+.gg-booking-roster-row__perm {
+	align-self: flex-start;
+	font-size: 11px;
+	font-weight: 600;
+	line-height: 1.4;
+	padding: 1px 8px;
+	border-radius: 999px;
+	background: color-mix( in srgb, var( --gg-color-text-muted ) 14%, transparent );
+	color: var( --gg-color-text-muted );
+}
+.gg-booking-roster-row__perm--declined,
+.gg-booking-roster-row__perm--withdrawn {
+	background: color-mix( in srgb, var( --gg-color-error ) 14%, transparent );
+	color: var( --gg-color-error );
 }
 
 .gg-booking-instructor-dashboard__waiver-hint {
@@ -9766,6 +9861,45 @@ body.gg-starter-page .gg-starter-cta__sub {
 	color: var(--gg-color-text-light, #6b6b6b);
 }
 
+/* Course gift (rule 253): the course replaces the amount picker. */
+.gg-booking-gift-card__course {
+	display: flex;
+	gap: 16px;
+	align-items: center;
+	padding: 12px;
+	border: 1px solid var(--gg-color-border, #e2ded6);
+	border-radius: var(--gg-radius-md, 10px);
+}
+
+.gg-booking-gift-card__course-image {
+	width: 96px;
+	height: 96px;
+	object-fit: cover;
+	border-radius: var(--gg-radius-sm, 6px);
+	flex: 0 0 auto;
+}
+
+.gg-booking-gift-card__course-text {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.gg-booking-gift-card__course-price {
+	font-size: 1.25em;
+	font-weight: 700;
+}
+
+.gg-booking-gift-card__course-ends,
+.gg-booking-gift-card__hint {
+	color: var(--gg-color-text-light, #6b6b6b);
+	font-size: 0.875em;
+}
+
+.gg-booking-gift-card__print a {
+	font-weight: 600;
+}
+
 .gg-booking-gift-card__amounts {
 	/* Grid (not flex) so every chip is the same width and a lone 4th chip
 	   doesn't stretch full-width across its own row. */
@@ -10217,6 +10351,76 @@ body.gg-starter-page .gg-starter-cta__sub {
 	color: var(--gg-color-text, #2c2c2c);
 }
 
+
+/* Pay balance (1.270.0, rule 238): under a part-paid pack's summary on the account page. */
+.gg-booking-plan-summary__pay {
+	display: inline-block;
+	margin: 8px 0 4px;
+}
+
+/* Season registration fee (1.271.0, rule 239): what is still to pay, on the account page. */
+.gg-booking-season-fee {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 16px;
+	margin: 0 0 1rem;
+	padding: 12px 16px;
+	border-radius: 12px;
+	background: var(--gg-color-warning-soft, #fbf0d9);
+	color: var(--gg-color-text, #2c2c2c);
+}
+
+.gg-booking-season-fee__text {
+	margin: 0;
+	font-weight: 600;
+}
+
+/* ── Optional permissions at checkout (rule 247) ─────────────────────────
+   Filled by gg-booking-opt-consents.js. Never required; "Decide later" is
+   the default choice. */
+.gg-booking-opt-consents {
+	margin: 1rem 0;
+}
+.gg-booking-opt-consents__heading {
+	margin: 0 0 0.25rem;
+}
+.gg-booking-opt-consents__intro {
+	margin: 0 0 0.75rem;
+}
+.gg-booking-opt-consents__for {
+	margin: 0.75rem 0 0.25rem;
+	font-weight: 600;
+}
+.gg-booking-opt-consent {
+	margin: 0 0 0.75rem;
+	padding: 0.75rem 1rem;
+	border: 1px solid var(--gg-color-border);
+	border-radius: var(--gg-radius-md);
+}
+.gg-booking-opt-consent__title {
+	padding: 0 0.25rem;
+	font-weight: 600;
+}
+.gg-booking-opt-consent__text {
+	font-size: 0.925em;
+	color: var(--gg-color-text-muted);
+}
+.gg-booking-opt-consent__text p {
+	margin: 0 0 0.5rem;
+}
+.gg-booking-opt-consent__choices {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem 1.25rem;
+}
+.gg-booking-opt-consent__choice {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.4rem;
+	cursor: pointer;
+}
+
 /* ----------------------------------------------------------------------- */
 /* Classic-theme button armor (1.253.1)                                    */
 /* ----------------------------------------------------------------------- */
@@ -10303,3 +10507,4 @@ html body button.gg-modal__close.gg-modal__close:not(:hover):where(:not(.gg-forc
 html body button.gg-modal__close:focus:not(:hover):where(:not(.gg-force-hover *)) {
 	color: var(--gg-color-text);
 }
+

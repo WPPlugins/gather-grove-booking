@@ -22,7 +22,7 @@
  *   - Manual edits (ajax_edit_session) BLOCK with a 409 confirmation
  *     dialog unless `gg_override_conflict=1`. Studio judgement wins.
  *
- * Space rentals (rule 232), where the build has them: a rental HOLDING the room (`approved` or
+ * Space rentals (rule 232), where the build has them: a rental HOLDING the room (`awaiting_signature`, `approved` or
  * `confirmed` in gg_space_rentals) blocks it exactly like a scheduled
  * session. Its row comes back with `id` 0, `class_id` 0, `kind` 'rental',
  * `rental_id`, and `class_name` "Space rental: <renter>", so every caller's

@@ -39,11 +39,26 @@ final class PaymentIntentVerifier {
 	private static $retriever = null;
 
 	/**
+	 * Test seam for confirm_if_needed(): receives the PI id and stands in for
+	 * Stripe's confirm call. Null = use the real client.
+	 *
+	 * @var callable|null
+	 */
+	private static $confirmer = null;
+
+	/**
 	 * Installs (or clears, with null) the retrieve override. Test-only —
 	 * production code never calls this.
 	 */
 	public static function set_retriever_for_testing( ?callable $retriever ): void {
 		self::$retriever = $retriever;
+	}
+
+	/**
+	 * Installs (or clears, with null) the confirm override. Test-only.
+	 */
+	public static function set_confirmer_for_testing( ?callable $confirmer ): void {
+		self::$confirmer = $confirmer;
 	}
 
 	/**
@@ -73,6 +88,69 @@ final class PaymentIntentVerifier {
 				'error'             => $e->getMessage(),
 			] );
 			return null;
+		}
+	}
+
+	/**
+	 * An intent's metadata as a plain array.
+	 *
+	 * A retrieved intent is a \Stripe\PaymentIntent whose `metadata` is a
+	 * StripeObject. Casting that with (array) gives only its protected
+	 * internals (no metadata keys), which made every metadata check fail and
+	 * refused each 3DS resubmit (audit 2026-11 H1). Always read it here.
+	 *
+	 * @param object $intent PaymentIntent (Stripe object, or a test double).
+	 * @return array<string,mixed>
+	 */
+	public static function metadata( object $intent ): array {
+		$metadata = $intent->metadata ?? [];
+		if ( $metadata instanceof \Stripe\StripeObject ) {
+			return $metadata->toArray();
+		}
+		return (array) $metadata;
+	}
+
+	/**
+	 * Confirms a manual-confirmation intent left in `requires_confirmation`
+	 * after the buyer's 3DS step.
+	 *
+	 * Every rail that creates its intent with confirmation_method=manual +
+	 * confirm=true gets `requires_action` back for a 3DS card. The browser's
+	 * handleCardAction() / handleNextAction() runs the bank check and leaves
+	 * the intent in `requires_confirmation`: no money has moved until the
+	 * server confirms it again. Call this on the 3DS resubmit, before
+	 * verify(). Only an intent whose metadata matches $metadata is confirmed
+	 * (the id is client-supplied), and any failure is left for verify() to
+	 * report — this never throws.
+	 *
+	 * @param string               $pi_id    PaymentIntent id from the request.
+	 * @param array<string,string> $metadata Expected intent metadata.
+	 */
+	public static function confirm_if_needed( string $pi_id, array $metadata ): void {
+		$intent = self::retrieve( $pi_id );
+		if ( null === $intent || 'requires_confirmation' !== (string) ( $intent->status ?? '' ) ) {
+			return;
+		}
+		$meta = self::metadata( $intent );
+		foreach ( $metadata as $key => $value ) {
+			if ( (string) ( $meta[ $key ] ?? '' ) !== (string) $value ) {
+				return;
+			}
+		}
+		try {
+			if ( null !== self::$confirmer ) {
+				( self::$confirmer )( $pi_id );
+				return;
+			}
+			$secret = (string) SettingsManager::get( 'payments.stripe_secret_key' );
+			if ( '' !== $secret ) {
+				( new \Stripe\StripeClient( $secret ) )->paymentIntents->confirm( $pi_id, [ 'return_url' => home_url() ] );
+			}
+		} catch ( \Throwable $e ) {
+			Logger::warning( 'PaymentIntent confirm after 3DS failed', [
+				'payment_intent_id' => $pi_id,
+				'error'             => $e->getMessage(),
+			] );
 		}
 	}
 
@@ -149,7 +227,7 @@ final class PaymentIntentVerifier {
 			return $fail( 'currency_mismatch' );
 		}
 
-		$meta = (array) ( $intent->metadata ?? [] );
+		$meta = self::metadata( $intent );
 		foreach ( $required_metadata as $key => $expected_value ) {
 			if ( (string) ( $meta[ $key ] ?? '' ) !== (string) $expected_value ) {
 				Logger::warning( 'PaymentIntent verification rejected: metadata mismatch', [
@@ -210,6 +288,20 @@ final class PaymentIntentVerifier {
 			)
 		);
 		if ( $in_packs ) {
+			return true;
+		}
+
+		// A pack's open balance (rule 238) or a season registration fee
+		// (rule 239) paid online settles on its own ledger row, keyed on the
+		// intent.
+		$in_balances = (bool) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT 1 FROM %i WHERE stripe_id = %s AND type IN ( 'balance_payment', 'registration_fee' ) LIMIT 1",
+				\GatherGrove\Booking\Models\DbTables::transactions(),
+				$pi_id
+			)
+		);
+		if ( $in_balances ) {
 			return true;
 		}
 

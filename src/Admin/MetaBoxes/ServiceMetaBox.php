@@ -30,7 +30,10 @@ use GatherGrove\Booking\Services\Slots\DateOverrides;
 use GatherGrove\Booking\Services\Slots\ServiceLengths;
 use GatherGrove\Booking\Services\Slots\ServiceProviders;
 use GatherGrove\Booking\Services\Slots\SlotPipeline;
+use GatherGrove\Booking\Utilities\CurrencyHelper;
 use GatherGrove\Booking\Utilities\DateTimeHelper;
+use GatherGrove\Booking\Utilities\ServicePrice;
+use GatherGrove\Booking\Utilities\SlidingBand;
 use WP_Post;
 
 final class ServiceMetaBox {
@@ -42,6 +45,49 @@ final class ServiceMetaBox {
 	public function init(): void {
 		add_action( 'add_meta_boxes_' . self::POST_TYPE, [ $this, 'register' ] );
 		add_action( 'save_post_' . self::POST_TYPE,      [ $this, 'save' ], 10, 2 );
+		add_action( 'admin_notices',                     [ $this, 'render_save_notices' ] );
+	}
+
+	/**
+	 * Notices left by the last save (rule 17: a per-user transient, shown once).
+	 */
+	public function render_save_notices(): void {
+		$user_id = get_current_user_id();
+		if ( ! $user_id ) {
+			return;
+		}
+
+		$key   = 'gather_grove_service_save_notices_' . $user_id;
+		$queue = get_transient( $key );
+		if ( empty( $queue ) || ! is_array( $queue ) ) {
+			return;
+		}
+		delete_transient( $key );
+
+		foreach ( $queue as $notice ) {
+			if ( is_array( $notice ) && '' !== (string) ( $notice['message'] ?? '' ) ) {
+				printf(
+					'<div class="notice notice-%s is-dismissible"><p>%s</p></div>',
+					esc_attr( in_array( $notice['type'] ?? '', [ 'success', 'warning', 'error', 'info' ], true ) ? $notice['type'] : 'info' ),
+					wp_kses_post( (string) $notice['message'] )
+				);
+			}
+		}
+	}
+
+	private function queue_save_notice( string $type, string $message ): void {
+		$user_id = get_current_user_id();
+		if ( ! $user_id ) {
+			return;
+		}
+		$key     = 'gather_grove_service_save_notices_' . $user_id;
+		$queue   = get_transient( $key );
+		$queue   = is_array( $queue ) ? $queue : [];
+		$queue[] = [
+			'type'    => $type,
+			'message' => $message,
+		];
+		set_transient( $key, $queue, 60 );
 	}
 
 	public function register(): void {
@@ -58,6 +104,91 @@ final class ServiceMetaBox {
 	// -------------------------------------------------------------------
 	// Render — Service Details
 	// -------------------------------------------------------------------
+
+	/**
+	 * The Sliding scale row (rule 135, 1.285.0): the class editor's fields for
+	 * a service. The range is set for the default length (Slot Length +
+	 * Price); other lengths scale by their price, shown below once saved.
+	 */
+	private function render_sliding_scale( WP_Post $post ): void {
+		$enabled    = '1' === (string) get_post_meta( $post->ID, 'gg_service_pwyw_enabled', true );
+		$min        = (float) get_post_meta( $post->ID, 'gg_service_pwyw_min', true );
+		$max        = (float) get_post_meta( $post->ID, 'gg_service_pwyw_max', true );
+		$allow_free = '1' === (string) get_post_meta( $post->ID, 'gg_service_pwyw_allow_free', true );
+		$suggested  = (string) get_post_meta( $post->ID, 'gg_service_pwyw_suggested', true );
+		$note       = (string) get_post_meta( $post->ID, 'gg_service_pwyw_note', true );
+		$symbol     = CurrencyHelper::site_symbol();
+		?>
+			<tr>
+				<th scope="row"><?php esc_html_e( 'Sliding scale', 'gather-grove-booking' ); ?></th>
+				<td>
+					<label for="gg_service_pwyw_enabled">
+						<input type="checkbox" name="gg_service_pwyw_enabled" id="gg_service_pwyw_enabled" value="1" <?php checked( $enabled ); ?>>
+						<?php esc_html_e( 'Let people choose what to pay within a range', 'gather-grove-booking' ); ?>
+					</label>
+					<p class="description"><?php esc_html_e( "Clients choose an amount between your minimum and maximum (Stripe's $0.50 floor still applies). Set the range for this service's default length (its Slot Length and Price above); other lengths scale by their price. Promo codes apply to the amount they choose, and a deposit is a share of it. Package and comp bookings are not affected.", 'gather-grove-booking' ); ?></p>
+					<p style="margin-top:10px;">
+						<label>
+							<?php echo esc_html( sprintf( /* translators: %s: currency symbol */ __( 'Minimum (%s):', 'gather-grove-booking' ), $symbol ) ); ?>
+							<input type="number" name="gg_service_pwyw_min" value="<?php echo esc_attr( number_format( max( 0.0, $min ), 2, '.', '' ) ); ?>" step="0.01" min="0" style="width:100px;">
+						</label>
+						&nbsp;&nbsp;
+						<label>
+							<?php echo esc_html( sprintf( /* translators: %s: currency symbol */ __( 'Maximum (%s):', 'gather-grove-booking' ), $symbol ) ); ?>
+							<input type="number" name="gg_service_pwyw_max" value="<?php echo esc_attr( number_format( max( 0.0, $max ), 2, '.', '' ) ); ?>" step="0.01" min="0" style="width:100px;">
+						</label>
+					</p>
+					<p class="description"><?php esc_html_e( 'Leave maximum at 0 for no cap.', 'gather-grove-booking' ); ?></p>
+					<p style="margin-top:10px;">
+						<label for="gg_service_pwyw_allow_free">
+							<input type="checkbox" name="gg_service_pwyw_allow_free" id="gg_service_pwyw_allow_free" value="1" <?php checked( $allow_free ); ?>>
+							<?php esc_html_e( 'Allow $0 — this is a free or donation-based offering', 'gather-grove-booking' ); ?>
+						</label>
+					</p>
+					<p style="margin-top:10px;">
+						<label for="gg_service_pwyw_suggested">
+							<?php echo esc_html( sprintf( /* translators: %s: currency symbol */ __( 'Suggested amount (%s):', 'gather-grove-booking' ), $symbol ) ); ?>
+							<input type="number" name="gg_service_pwyw_suggested" id="gg_service_pwyw_suggested" value="<?php echo esc_attr( $suggested ); ?>" step="0.01" min="0" placeholder="<?php esc_attr_e( 'Price', 'gather-grove-booking' ); ?>" style="width:120px;">
+						</label>
+					</p>
+					<p class="description"><?php esc_html_e( 'Filled in for clients to start from, and charged when someone books without changing it. Leave blank to suggest each length\'s own price. An amount outside your range is moved to the nearest end when you save.', 'gather-grove-booking' ); ?></p>
+					<p style="margin-top:10px;">
+						<label for="gg_service_pwyw_note"><?php esc_html_e( 'Note for clients', 'gather-grove-booking' ); ?></label><br>
+						<textarea name="gg_service_pwyw_note" id="gg_service_pwyw_note" rows="3" class="large-text" placeholder="<?php echo esc_attr( SlidingBand::note_text( '', 0.0, 0.0, 0.0 ) ); ?>"><?php echo esc_textarea( $note ); ?></textarea>
+					</p>
+					<p class="description"><?php esc_html_e( 'Shown under the amount when booking. {min}, {max} and {suggested} are replaced with the amounts for the length being booked.', 'gather-grove-booking' ); ?></p>
+					<?php
+					if ( $enabled && ServiceLengths::has_choice( $post->ID ) ) :
+						?>
+					<p style="margin-top:10px;"><strong><?php esc_html_e( 'Range for each length (as saved):', 'gather-grove-booking' ); ?></strong></p>
+					<ul class="gg-booking-service-sliding-lengths" style="margin-top:4px;">
+						<?php
+						foreach ( ServiceLengths::all( $post->ID ) as $length ) {
+							$band = ServicePrice::sliding( $post->ID, (int) $length['min'] );
+							if ( null === $band ) {
+								continue;
+							}
+							printf(
+								'<li>%s</li>',
+								esc_html(
+									sprintf(
+										/* translators: 1: length in minutes, 2: the length's price, 3: the range, 4: the suggested amount */
+										__( '%1$d min (%2$s): %3$s, suggested %4$s', 'gather-grove-booking' ),
+										(int) $length['min'],
+										CurrencyHelper::site( (float) $length['price'] ),
+										$band['compact'],
+										CurrencyHelper::site( (float) $band['suggested'] )
+									)
+								)
+							);
+						}
+						?>
+					</ul>
+					<?php endif; ?>
+				</td>
+			</tr>
+		<?php
+	}
 
 	public function render( WP_Post $post ): void {
 		wp_nonce_field( self::NONCE_ACTION, self::NONCE_NAME );
@@ -190,6 +321,7 @@ final class ServiceMetaBox {
 					<p class="description"><?php esc_html_e( 'Base price per appointment.', 'gather-grove-booking' ); ?></p>
 				</td>
 			</tr>
+			<?php $this->render_sliding_scale( $post ); ?>
 			<tr>
 				<th scope="row"><label for="gg_service_deposit_type"><?php esc_html_e( 'Deposit', 'gather-grove-booking' ); ?></label></th>
 				<td>
@@ -891,6 +1023,53 @@ final class ServiceMetaBox {
 	// Save
 	// -------------------------------------------------------------------
 
+	/**
+	 * Saves the Sliding scale row (rule 135, 1.285.0). Same rules as the
+	 * class editor: bounds stored whatever the toggle (switching it off and on
+	 * keeps them); "Allow $0" is its own flag; a blank suggested amount stays
+	 * blank (each length's price is used); a set one outside the range is
+	 * moved to the nearest end, with a notice, while the scale is on.
+	 */
+	private function save_sliding_scale( int $post_id ): void {
+		// phpcs:disable WordPress.Security.NonceVerification.Missing -- save() verified the nonce before calling this.
+		$enabled    = ! empty( $_POST['gg_service_pwyw_enabled'] ) ? 1 : 0;
+		$min        = max( 0.0, isset( $_POST['gg_service_pwyw_min'] ) ? (float) $_POST['gg_service_pwyw_min'] : 0.0 );
+		$max        = max( 0.0, isset( $_POST['gg_service_pwyw_max'] ) ? (float) $_POST['gg_service_pwyw_max'] : 0.0 );
+		$allow_free = ! empty( $_POST['gg_service_pwyw_allow_free'] ) ? 1 : 0;
+		$raw        = isset( $_POST['gg_service_pwyw_suggested'] ) ? trim( sanitize_text_field( wp_unslash( $_POST['gg_service_pwyw_suggested'] ) ) ) : '';
+		$note       = isset( $_POST['gg_service_pwyw_note'] ) ? sanitize_textarea_field( wp_unslash( $_POST['gg_service_pwyw_note'] ) ) : '';
+		// phpcs:enable WordPress.Security.NonceVerification.Missing
+
+		update_post_meta( $post_id, 'gg_service_pwyw_enabled', $enabled );
+		update_post_meta( $post_id, 'gg_service_pwyw_min', number_format( $min, 2, '.', '' ) );
+		update_post_meta( $post_id, 'gg_service_pwyw_max', number_format( $max, 2, '.', '' ) );
+		update_post_meta( $post_id, 'gg_service_pwyw_allow_free', $allow_free );
+		update_post_meta( $post_id, 'gg_service_pwyw_note', $note );
+
+		if ( '' === $raw || ! is_numeric( $raw ) ) {
+			update_post_meta( $post_id, 'gg_service_pwyw_suggested', '' );
+			return;
+		}
+
+		$suggested = max( 0.0, round( (float) $raw, 2 ) );
+		if ( $enabled ) {
+			$fitted = SlidingBand::clamp( $suggested, $min, $max, (bool) $allow_free );
+			if ( abs( $fitted - $suggested ) > 0.001 ) {
+				$this->queue_save_notice(
+					'warning',
+					sprintf(
+						/* translators: 1: the suggested amount as typed (e.g. "$5.00"), 2: the amount it was moved to (e.g. "$10.00") */
+						__( 'Sliding scale: the suggested amount %1$s is outside your range, so it was saved as %2$s.', 'gather-grove-booking' ),
+						CurrencyHelper::site( $suggested ),
+						CurrencyHelper::site( $fitted )
+					)
+				);
+				$suggested = $fitted;
+			}
+		}
+		update_post_meta( $post_id, 'gg_service_pwyw_suggested', number_format( $suggested, 2, '.', '' ) );
+	}
+
 	public function save( int $post_id, WP_Post $post ): void {
 		if ( defined( 'DOING_AUTOSAVE' ) && DOING_AUTOSAVE ) {
 			return;
@@ -932,6 +1111,8 @@ final class ServiceMetaBox {
 			? number_format( round( (float) $price_raw, 2 ), 2, '.', '' )
 			: '0.00';
 		update_post_meta( $post_id, 'gg_service_price', $price );
+
+		$this->save_sliding_scale( $post_id );
 
 		$duration       = max( 5, absint( $_POST['gg_service_duration_min']  ?? 30 ) );
 		// Interval defaults to duration (back-to-back slots) when blank.

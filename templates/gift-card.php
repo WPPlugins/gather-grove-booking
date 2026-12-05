@@ -17,6 +17,7 @@
  *   string $redeem_url      Where to go to redeem.
  *   string $cta_label       Redeem button label.
  *   string $print_url       Printable card page (1.182.0); may be empty.
+ *   string $course_title    A course gift's course (rule 253); '' for a gift card.
  *   string $heading         Optional studio-overridable heading (may be empty).
  *   string $signoff         Optional studio-overridable signoff (may be empty).
  *   array  $styles          Resolved email.* style values.
@@ -29,6 +30,88 @@ $gg_btn_bg     = (string) ( $styles['button_bg_color']    ?? '#4a7c59' );
 $gg_btn_text   = (string) ( $styles['button_text_color']  ?? '#ffffff' );
 $gg_btn_radius = absint( $styles['button_border_radius']  ?? 6 );
 $gg_font_size  = absint( $styles['base_font_size']        ?? 15 );
+?>
+
+<?php
+$gg_course = (string) ( $course_title ?? '' );
+if ( '' !== $gg_course ) :
+	// A course gift (rule 253): the course, not an amount.
+	?>
+<p style="margin:0 0 24px;font-size:18px;font-weight:600;color:<?php echo esc_attr( $gg_body_text ); ?>;">
+	&#127873;&nbsp;
+	<?php
+	$gg_gift_name = (string) ( $recipient_name ?? '' );
+	if ( '' !== $gg_gift_name ) {
+		/* translators: %s: recipient display name */
+		printf( esc_html__( 'You&rsquo;ve been given a gift, %s!', 'gather-grove-booking' ), esc_html( $gg_gift_name ) );
+	} else {
+		esc_html_e( 'You&rsquo;ve been given a gift!', 'gather-grove-booking' );
+	}
+	?>
+</p>
+<p style="margin:0 0 16px;color:<?php echo esc_attr( $gg_body_text ); ?>;font-size:<?php echo (int) $gg_font_size; ?>px;">
+	<?php
+	if ( ! empty( $sender_name ) ) {
+		printf(
+			/* translators: 1: sender name, 2: course name, 3: studio name */
+			esc_html__( '%1$s has given you %2$s at %3$s. It is already paid for.', 'gather-grove-booking' ),
+			esc_html( $sender_name ),
+			'<strong>' . esc_html( $gg_course ) . '</strong>',
+			esc_html( $studio_name ?? '' )
+		);
+	} else {
+		printf(
+			/* translators: 1: course name, 2: studio name */
+			esc_html__( 'You&rsquo;ve been given %1$s at %2$s. It is already paid for.', 'gather-grove-booking' ),
+			'<strong>' . esc_html( $gg_course ) . '</strong>',
+			esc_html( $studio_name ?? '' )
+		);
+	}
+	?>
+</p>
+<?php if ( ! empty( $gift_message ) ) : ?>
+	<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:0 0 24px;">
+		<tr>
+			<td style="border-left:4px solid <?php echo esc_attr( $gg_btn_bg ); ?>;padding:8px 16px;color:<?php echo esc_attr( $gg_body_text ); ?>;font-size:<?php echo (int) $gg_font_size; ?>px;font-style:italic;">
+				&ldquo;<?php echo esc_html( $gift_message ); ?>&rdquo;
+			</td>
+		</tr>
+	</table>
+<?php endif; ?>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:0 0 24px;">
+	<tr>
+		<td align="center" style="border:2px dashed <?php echo esc_attr( $gg_btn_bg ); ?>;border-radius:<?php echo (int) $gg_btn_radius; ?>px;padding:20px;">
+			<div style="font-size:13px;text-transform:uppercase;letter-spacing:1px;color:<?php echo esc_attr( $gg_body_text ); ?>;margin:0 0 8px;">
+				<?php esc_html_e( 'Your code', 'gather-grove-booking' ); ?>
+			</div>
+			<div style="font-size:26px;font-weight:700;letter-spacing:2px;color:<?php echo esc_attr( $gg_btn_bg ); ?>;font-family:monospace;">
+				<?php echo esc_html( $code ?? '' ); ?>
+			</div>
+		</td>
+	</tr>
+</table>
+<?php if ( ! empty( $redeem_url ) ) : ?>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px;">
+	<tr>
+		<td class="gg-email-btn" style="background-color:<?php echo esc_attr( $gg_btn_bg ); ?>;border-radius:<?php echo (int) $gg_btn_radius; ?>px;padding:14px 32px;">
+			<a href="<?php echo esc_url( $redeem_url ); ?>" style="color:<?php echo esc_attr( $gg_btn_text ); ?>;text-decoration:none;font-size:16px;font-weight:600;display:inline-block;">
+				<?php echo esc_html( $cta_label ?: __( 'Start your course', 'gather-grove-booking' ) ); ?> &rarr;
+			</a>
+		</td>
+	</tr>
+</table>
+<?php endif; ?>
+<p style="margin:0 0 16px;color:<?php echo esc_attr( $gg_body_text ); ?>;font-size:<?php echo (int) $gg_font_size; ?>px;">
+	<?php esc_html_e( 'Press the button and sign up for the course — your code is filled in, so there is nothing to pay. Or type the code into the "Gift card or promo code" box when you sign up. The course is yours whenever you are ready to begin.', 'gather-grove-booking' ); ?>
+</p>
+<?php if ( ! empty( $print_url ) ) : ?>
+	<p style="margin:0;color:<?php echo esc_attr( $gg_body_text ); ?>;font-size:<?php echo (int) $gg_font_size; ?>px;">
+		&#128424;&nbsp;<a href="<?php echo esc_url( $print_url ); ?>" style="color:<?php echo esc_attr( $gg_btn_bg ); ?>;"><?php esc_html_e( 'Print the gift certificate', 'gather-grove-booking' ); ?></a>
+	</p>
+<?php endif; ?>
+<?php
+	return;
+endif;
 ?>
 
 <!-- Greeting -->

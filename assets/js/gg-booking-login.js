@@ -264,6 +264,13 @@
 				redirect_to: redirectTo
 			};
 
+		// Second step of a two-factor sign-in (rule 244): once the server has
+		// asked for a code, it goes with the password on every retry.
+		const codeEl = isRegister ? null : form.querySelector( '[name="two_factor_code"]' );
+		if ( codeEl && '' !== codeEl.value.trim() ) {
+			payload.two_factor_code = codeEl.value.trim();
+		}
+
 		fetch( endpoint, {
 			method:      'POST',
 			credentials: 'same-origin',
@@ -284,6 +291,19 @@
 					// server has already run LoginRedirectService so no
 					// client-side role logic is needed here.
 					window.location.href = res.body.redirect_url || '/';
+					return;
+				}
+
+				// The password was right and the account uses two-factor login:
+				// ask for the code on this form (rule 244).
+				const code = res.body && res.body.code;
+				if ( ! isRegister && ( 'gg_two_factor_required' === code || 'gg_two_factor_invalid' === code ) ) {
+					const field = showTwoFactorStep( form, res.body );
+					if ( 'gg_two_factor_invalid' === code ) {
+						showError( errorEl, res.body.message || '' );
+						field.value = '';
+					}
+					field.focus();
 					return;
 				}
 
@@ -376,6 +396,61 @@
 					submitBtn.disabled = false;
 				}
 			} );
+	}
+
+	// Reveal the two-factor code field above the submit button (once per
+	// form) and return the input. The server's message is the field's hint;
+	// the link goes to wp-login.php, where the 2FA plugin's own prompt runs.
+	let twoFactorCount = 0;
+	function showTwoFactorStep( form, body ) {
+		let wrap = form.querySelector( '.gg-booking-login-form__two-factor' );
+		if ( ! wrap ) {
+			twoFactorCount += 1;
+			const id = 'gg-login-two-factor-' + twoFactorCount;
+			wrap = document.createElement( 'div' );
+			wrap.className = 'gg-booking-login-form__two-factor';
+
+			const label = document.createElement( 'label' );
+			label.className = 'gg-booking-login-form__label';
+			label.htmlFor = id;
+			label.textContent = i18n.twoFactorLabel || 'Authentication code';
+
+			const input = document.createElement( 'input' );
+			input.className = 'gg-booking-login-form__input';
+			input.type = 'text';
+			input.id = id;
+			input.name = 'two_factor_code';
+			input.autocomplete = 'one-time-code';
+			input.required = true;
+
+			const hint = document.createElement( 'span' );
+			hint.className = 'gg-booking-login-form__hint';
+
+			wrap.appendChild( label );
+			wrap.appendChild( input );
+			wrap.appendChild( hint );
+
+			const submitBtn = form.querySelector( '.gg-booking-login-form__submit' );
+			if ( submitBtn ) {
+				submitBtn.parentNode.insertBefore( wrap, submitBtn );
+			} else {
+				form.appendChild( wrap );
+			}
+		}
+
+		const hintEl = wrap.querySelector( '.gg-booking-login-form__hint' );
+		hintEl.textContent = ( body && 'gg_two_factor_required' === body.code && body.message ) ? body.message : '';
+
+		const loginUrl = body && body.data && body.data.login_url;
+		if ( loginUrl && ! wrap.querySelector( '.gg-booking-login-form__link' ) ) {
+			const link = document.createElement( 'a' );
+			link.className = 'gg-booking-login-form__link';
+			link.href = loginUrl;
+			link.textContent = i18n.twoFactorFallback || 'Trouble with the code? Use the standard login page.';
+			wrap.appendChild( link );
+		}
+
+		return wrap.querySelector( '[name="two_factor_code"]' );
 	}
 
 	function showError( errorEl, msg ) {

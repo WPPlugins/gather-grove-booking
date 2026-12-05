@@ -330,6 +330,10 @@ final class AttendancePage {
 			$owing_waiver = \GatherGrove\Booking\Services\WaiverComplianceService::owing_client_ids(
 				array_map( static fn( object $a ): int => (int) ( $a->client_id ?? 0 ), $attendees )
 			);
+			// Optional permissions that are not a yes (rule 247), one query.
+			$opt_permissions = \GatherGrove\Booking\Services\OptionalConsents::statuses_for_clients(
+				array_map( static fn( object $a ): int => (int) ( $a->client_id ?? 0 ), $attendees )
+			);
 
 			foreach ( $attendees as $attendee ) :
 				$name  = ! empty( $attendee->client_id )
@@ -426,6 +430,10 @@ final class AttendancePage {
 								'warning',
 								__( 'This person has not signed a required waiver.', 'gather-grove-booking' )
 							);
+						}
+						foreach ( \GatherGrove\Booking\Services\OptionalConsents::not_yes_lines( $opt_permissions[ (int) ( $attendee->client_id ?? 0 ) ] ?? [] ) as $perm_line ) {
+							echo ' ';
+							Ui::badge( $perm_line['label'], 'unanswered' === $perm_line['status'] ? 'neutral' : 'cancelled' );
 						}
 						?>
 					</td>

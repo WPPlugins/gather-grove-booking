@@ -72,4 +72,20 @@ interface ZoomClientInterface {
 	 *                                        (id, start_url, join_url, …) or WP_Error.
 	 */
 	public function get_meeting( string $meeting_id ): array|\WP_Error;
+
+	/**
+	 * Fetches a meeting's cloud recordings (its most recent run).
+	 *
+	 * GET /v2/meetings/{id}/recordings
+	 *
+	 * A meeting with no recording (none made, still processing, or deleted)
+	 * answers WP_Error `gg_zoom_recording_not_found` with status 404.
+	 *
+	 * @param string $meeting_id Zoom meeting id.
+	 *
+	 * @return array<string, mixed>|\WP_Error Decoded recording object
+	 *                                        (share_url, recording_play_passcode,
+	 *                                        recording_files, …) or WP_Error.
+	 */
+	public function get_recordings( string $meeting_id ): array|\WP_Error;
 }

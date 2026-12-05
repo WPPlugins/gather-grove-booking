@@ -313,6 +313,18 @@ final class SessionGenerator {
 
 		$now = DateTimeHelper::now_utc();
 
+		// byhour/byminute AND the start date are read in the resolved
+		// location's timezone.
+		$tz_string = self::location_timezone( $location_id );
+
+		// The on-week anchor of an every-other-week block (audit 2026-11 H3):
+		// its own last session, so a later pass carries on from the dates the
+		// block already has; a block with no sessions yet starts the week of
+		// its start date.
+		$biweekly_anchor = ! empty( $max_start )
+			? self::local_date( (string) $max_start, $tz_string )
+			: $start_date;
+
 		if ( ! empty( $max_start ) ) {
 			try {
 				$from = DateTimeHelper::add_days(
@@ -332,12 +344,12 @@ final class SessionGenerator {
 				$from = $now->setTime( 0, 0, 0 );
 			}
 		} elseif ( '' !== $start_date ) {
-			$start_dt = \DateTimeImmutable::createFromFormat(
-				'Y-m-d',
-				$start_date,
-				new \DateTimeZone( 'UTC' )
-			);
-			$from = false === $start_dt ? $now->setTime( 0, 0, 0 ) : $start_dt->setTime( 0, 0, 0 );
+			// LOCAL midnight of the start date (audit 2026-11 H2). It was UTC
+			// midnight, which in a zone ahead of UTC is mid-morning: a class
+			// earlier in the day than the offset (9:00 in Sydney) fell before
+			// the window, so a one-off workshop was never generated and a
+			// recurring block silently lost its first date.
+			$from = self::local_midnight( $start_date, $tz_string ) ?? $now->setTime( 0, 0, 0 );
 		} else {
 			$from = $now->setTime( 0, 0, 0 );
 		}
@@ -386,13 +398,7 @@ final class SessionGenerator {
 			return 0;
 		}
 
-		// byhour/byminute are interpreted in the resolved location's timezone.
-		$tz_string = (string) get_post_meta( $location_id, 'gg_location_timezone', true );
-		if ( '' === $tz_string ) {
-			$tz_string = DateTimeHelper::get_site_timezone();
-		}
-
-		$occurrences = $rule->get_occurrences( $from, $until, $start_date, $tz_string );
+		$occurrences = $rule->get_occurrences( $from, $until, $start_date, $tz_string, $biweekly_anchor );
 
 		if ( empty( $occurrences ) ) {
 			Logger::debug(
@@ -641,17 +647,26 @@ final class SessionGenerator {
 			)
 		);
 
-		$from  = ( new \DateTimeImmutable( $course_start_raw, $utc ) )->setTime( 0, 0, 0 );
+		$tz_string = self::location_timezone( $location_id );
+
+		// LOCAL midnight of the course start date (audit 2026-11 H2): from UTC
+		// midnight a morning course in a zone ahead of UTC lost its first date
+		// and ran a week late.
+		$from  = self::local_midnight( $course_start_raw, $tz_string )
+			?? ( new \DateTimeImmutable( $course_start_raw, $utc ) )->setTime( 0, 0, 0 );
 		// Walk forward up to ~3 years. Caps the search window so a
 		// misconfigured rule (e.g. WEEKLY with no byday) cannot loop forever.
 		$until = DateTimeHelper::add_days( $from, 3 * 365 )->setTime( 23, 59, 59 );
 
-		$tz_string = (string) get_post_meta( $location_id, 'gg_location_timezone', true );
-		if ( '' === $tz_string ) {
-			$tz_string = DateTimeHelper::get_site_timezone();
-		}
+		// An every-other-week course counts its fortnights from its LAST
+		// session on file (audit 2026-11 H3), so a course generated before the
+		// fix keeps the weeks it is on; a new one starts the week of its start
+		// date.
+		$biweekly_anchor = '' !== $max_start
+			? self::local_date( $max_start, $tz_string )
+			: $course_start_raw;
 
-		$occurrences = $rule->get_occurrences( $from, $until, $course_start_raw, $tz_string );
+		$occurrences = $rule->get_occurrences( $from, $until, $course_start_raw, $tz_string, $biweekly_anchor );
 		if ( empty( $occurrences ) ) {
 			Logger::debug(
 				'SessionGenerator: enrollment class produced zero occurrences in window.',
@@ -1002,6 +1017,40 @@ final class SessionGenerator {
 		);
 
 		return $inserted;
+	}
+
+	/**
+	 * The timezone a location's class times and dates are read in: its own,
+	 * else the site's.
+	 */
+	public static function location_timezone( int $location_id ): string {
+		$tz_string = $location_id > 0 ? (string) get_post_meta( $location_id, 'gg_location_timezone', true ) : '';
+		return '' !== $tz_string ? $tz_string : DateTimeHelper::get_site_timezone();
+	}
+
+	/**
+	 * Midnight at the start of a Y-m-d date in $tz_string, or null when the
+	 * date or the zone cannot be read.
+	 */
+	private static function local_midnight( string $date, string $tz_string ): ?\DateTimeImmutable {
+		try {
+			$parsed = \DateTimeImmutable::createFromFormat( '!Y-m-d', substr( trim( $date ), 0, 10 ), new \DateTimeZone( $tz_string ) );
+		} catch ( \Exception $e ) {
+			return null;
+		}
+		return false === $parsed ? null : $parsed;
+	}
+
+	/**
+	 * The local Y-m-d date of a stored UTC datetime in $tz_string ('' when it
+	 * cannot be read).
+	 */
+	private static function local_date( string $utc_datetime, string $tz_string ): string {
+		try {
+			return DateTimeHelper::to_local( DateTimeHelper::from_db( $utc_datetime ), $tz_string )->format( 'Y-m-d' );
+		} catch ( \Throwable $e ) {
+			return '';
+		}
 	}
 
 	/**

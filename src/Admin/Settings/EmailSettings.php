@@ -418,6 +418,21 @@ final class EmailSettings {
 			'has_cta'      => false,
 			'placeholders' => '{client_name}, {studio_name}',
 		],
+		// Daily sweep (rule 240): before a medical certificate expires and
+		// just after. The sentence naming the document and date stays in the
+		// template; this entry edits the framing around it.
+		'document_expiry_reminder' => [
+			'label'        => 'Medical Certificate Reminder',
+			'subject'      => 'Your medical certificate expires soon',
+			'heading'      => 'Time for a new certificate',
+			'body'         => '',
+			'extra_info'   => '',
+			'signoff'      => '',
+			'cta_label'    => '',
+			'cta_url'      => '',
+			'has_cta'      => false,
+			'placeholders' => '{client_name}, {studio_name}',
+		],
 
 		// ── Automation senders (Phase 1.2) ─────────────────────────────────────
 		'post_class_followup' => [
@@ -1092,6 +1107,11 @@ final class EmailSettings {
 				'subject' => /* translators: words in {curly_braces} are merge tags — keep them exactly as they are */ __( 'We still need your signed waiver for {studio_name}', 'gather-grove-booking' ),
 				'heading' => __( 'A quick signature, please', 'gather-grove-booking' ),
 				'cta_label' => __( 'Review and sign', 'gather-grove-booking' ),
+			],
+			'document_expiry_reminder' => [
+				'label' => __( 'Medical Certificate Reminder', 'gather-grove-booking' ),
+				'subject' => __( 'Your medical certificate expires soon', 'gather-grove-booking' ),
+				'heading' => __( 'Time for a new certificate', 'gather-grove-booking' ),
 			],
 			'post_class_followup' => [
 				'label' => __( 'Post-Class Follow-Up', 'gather-grove-booking' ),

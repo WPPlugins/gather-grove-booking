@@ -53,7 +53,7 @@ final class PreClassRosterSender extends AutomationSender {
 	private array $details = [];
 
 	/**
-	 * @var array<int, array{name:string, is_first_time:bool, notes:string, owes_waiver:bool}>
+	 * @var array<int, array{name:string, is_first_time:bool, notes:string, owes_waiver:bool, permissions:list<string>}>
 	 */
 	private array $attendees = [];
 
@@ -140,12 +140,23 @@ final class PreClassRosterSender extends AutomationSender {
 		// Build attendee list — confirmed bookings only.
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
-				"SELECT b.id, b.client_id, b.guest_name, b.notes
+				// The name comes from the query, not resolve_client(): that is a
+				// RECIPIENT resolver and returns null for a client with no email,
+				// which is every child in a family account (Inspire Roots,
+				// 2026-09-01). Name and address are independent facts; the
+				// instructor dashboard resolves them the same way.
+				"SELECT b.id, b.client_id, b.guest_name, b.notes,
+					COALESCE( NULLIF( u.display_name, '' ), NULLIF( c.name, '' ), NULLIF( b.guest_name, '' ), '' ) AS display_name,
+					( SELECT COUNT(*) FROM %i b2 WHERE b2.client_id = b.client_id AND b2.status = 'confirmed' ) AS confirmed_count
 				 FROM %i b
+				 LEFT JOIN %i c ON c.id = b.client_id
+				 LEFT JOIN {$wpdb->users} u ON u.ID = c.user_id
 				 WHERE b.session_id = %d
 				   AND b.status = 'confirmed'
 				 ORDER BY b.created_at ASC",
 				DbTables::bookings(),
+				DbTables::bookings(),
+				DbTables::clients(),
 				$session_id
 			)
 		);
@@ -157,32 +168,20 @@ final class PreClassRosterSender extends AutomationSender {
 			array_map( static fn( object $r ): int => (int) ( $r->client_id ?? 0 ), (array) $rows )
 		);
 
+		// Optional permissions that are not a yes (rule 247), same one query
+		// the other rosters use: the instructor is the one with the camera.
+		$opt_permissions = \GatherGrove\Booking\Services\OptionalConsents::statuses_for_clients(
+			array_map( static fn( object $r ): int => (int) ( $r->client_id ?? 0 ), (array) $rows )
+		);
+
 		foreach ( (array) $rows as $row ) {
 			$client_id = (int) ( $row->client_id ?? 0 );
-			$name      = (string) ( $row->guest_name ?? '' );
-			$is_first  = false;
+			$name      = (string) ( $row->display_name ?? '' );
 
-			if ( $client_id > 0 ) {
-				$client = $this->resolve_client( $client_id );
-				if ( null !== $client && '' !== $client['name'] ) {
-					$name = $client['name'];
-				}
-
-				// First-time flag: this is the client's first ever booking
-				// at this studio (not just first attended). Useful for
-				// instructors to say hello.
-				$booking_count = (int) $wpdb->get_var(
-					$wpdb->prepare(
-						"SELECT COUNT(*)
-						 FROM %i
-						 WHERE client_id = %d
-						   AND status = 'confirmed'",
-						DbTables::bookings(),
-						$client_id
-					)
-				);
-				$is_first = ( 1 === $booking_count );
-			}
+			// First-time flag: this is the client's first ever booking at
+			// this studio (not just first attended). Useful for instructors
+			// to say hello.
+			$is_first = $client_id > 0 && 1 === (int) ( $row->confirmed_count ?? 0 );
 
 			if ( '' === $name ) {
 				$name = __( '(name not provided)', 'gather-grove-booking' );
@@ -198,6 +197,10 @@ final class PreClassRosterSender extends AutomationSender {
 				'is_first_time' => $is_first,
 				'notes'         => (string) $notes,
 				'owes_waiver'   => $client_id > 0 && isset( $owing_waiver[ $client_id ] ),
+				'permissions'   => array_column(
+					\GatherGrove\Booking\Services\OptionalConsents::not_yes_lines( $opt_permissions[ $client_id ] ?? [] ),
+					'label'
+				),
 			];
 		}
 
@@ -271,6 +274,9 @@ final class PreClassRosterSender extends AutomationSender {
 				if ( $a['owes_waiver'] ) {
 					$value      .= ' — ' . __( '⚠ owes a waiver', 'gather-grove-booking' );
 					$anyone_owes = true;
+				}
+				foreach ( $a['permissions'] ?? [] as $perm_label ) {
+					$value .= ' — ' . $perm_label;
 				}
 				if ( '' !== $a['notes'] ) {
 					$value .= ' — ' . $a['notes'];

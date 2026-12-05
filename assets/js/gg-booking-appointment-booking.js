@@ -394,7 +394,10 @@
 		// Mount Stripe eagerly if configured + price > 0 (rule 78 — eager,
 		// not lazy, so confirmCardPayment never fires without a payment
 		// method attached).
-		if ( price > 0 && config.stripePublishableKey && typeof window.Stripe === 'function' && cardMount ) {
+		// A sliding-scale service (1.285.0) may be paid even when its suggested
+		// amount is $0, so it mounts the card whenever the card wrapper exists.
+		var isSliding = '1' === root.getAttribute( 'data-sliding' );
+		if ( ( price > 0 || isSliding ) && config.stripePublishableKey && typeof window.Stripe === 'function' && cardMount ) {
 			state.stripe = window.Stripe( config.stripePublishableKey );
 			var elements = state.stripe.elements();
 			state.cardElement = elements.create( 'card' );
@@ -551,6 +554,18 @@
 		// Promo codes (#181) — own block; null when the widget rendered no row.
 		var promo = wirePromo( root, restUrl, nonce, serviceId, paySelect, updateStripeVisibility );
 
+		// Sliding scale (rule 135, 1.285.0): the client's own amount. The promo
+		// box prices against it; changing it takes an applied code off (as on
+		// the class form), since the discount was worked out on the old amount.
+		var slidingEl = root.querySelector( '.gg-booking-appointment-sliding-amount' );
+		if ( slidingEl ) {
+			slidingEl.addEventListener( 'input', function () {
+				if ( promo && typeof promo.setPrice === 'function' ) {
+					promo.setPrice( parseFloat( slidingEl.value ) || 0 );
+				}
+			} );
+		}
+
 		// Buy-a-bundle (1.151.0) — the quantity block under the payment select;
 		// null when the widget offered no bundle.
 		var bundle = wireBundlePurchase( root, paySelect, currency );
@@ -706,6 +721,12 @@
 
 			var method = paySelect ? paySelect.value : 'stripe';
 
+			// A sliding-scale amount of $0 books free: no card to confirm.
+			var slidingAmount = slidingEl ? String( slidingEl.value || '' ).trim() : '';
+			if ( slidingEl && '' !== slidingAmount && 0 === ( parseFloat( slidingAmount ) || 0 ) && ( 'stripe' === method || 'free' === method ) ) {
+				method = 'free';
+			}
+
 			// Card gate: POST /appointments creates the booking AND the
 			// PaymentIntent before the card is ever confirmed, so an empty or
 			// incomplete card used to leave a seat-holding pending row behind
@@ -742,6 +763,9 @@
 				gg_check:       hpEl ? hpEl.value : '',
 				gg_ts:          tsEl ? tsEl.value : ''
 			};
+			if ( slidingEl && '' !== slidingAmount ) {
+				payload.chosen_amount = slidingAmount;
+			}
 
 			// Pre-booking intake: forward the verified-entry handle.
 			if ( state.intakeEntryUuid ) {
@@ -1738,7 +1762,16 @@
 		} );
 
 		return {
-			applied: function () { return applied; }
+			applied: function () { return applied; },
+			// Sliding scale (1.285.0): the amount the code applies to changed.
+			setPrice: function ( next ) {
+				price = next;
+				if ( applied ) {
+					reset();
+					say( ggApptT( 'promoAmountChanged', 'The amount changed — apply your code again.' ), false );
+				}
+				renderTotal();
+			}
 		};
 	}
 

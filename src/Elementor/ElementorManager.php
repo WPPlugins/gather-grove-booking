@@ -49,6 +49,7 @@ use GatherGrove\Booking\Elementor\DynamicTags\LocationUrlTag;
 use GatherGrove\Booking\Elementor\DynamicTags\PackageDescriptionTag;
 use GatherGrove\Booking\Elementor\DynamicTags\PackageImageTag;
 use GatherGrove\Booking\Elementor\DynamicTags\PackagePriceTag;
+use GatherGrove\Booking\Elementor\DynamicTags\PackageRegularPriceTag;
 use GatherGrove\Booking\Elementor\DynamicTags\PackageSessionCountTag;
 use GatherGrove\Booking\Elementor\DynamicTags\PackageTitleTag;
 use GatherGrove\Booking\Elementor\DynamicTags\PackageTypeTag;

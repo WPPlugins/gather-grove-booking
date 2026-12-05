@@ -33,6 +33,15 @@ use GatherGrove\Core\Brand\ElementorGlobals;
 final class Frontend {
 
 	/**
+	 * Brand → Typography keys and the `--gg-brand-font-*` variable each one
+	 * also sets, so the studio's font survives any tokens.css printed later.
+	 */
+	private const BRAND_FONT_VARS = [
+		'font_base'    => '--gg-brand-font-body',
+		'font_heading' => '--gg-brand-font-heading',
+	];
+
+	/**
 	 * Guards {@see inject_style_defaults()} against emitting twice when it fires
 	 * on more than one enqueue hook in the same request (e.g. both
 	 * `wp_enqueue_scripts` and Elementor's `after_enqueue_styles`).
@@ -301,6 +310,12 @@ final class Frontend {
 
 		if ( ! self::can_download_document( $doc_id ) ) {
 			wp_die( esc_html__( 'You do not have permission to download this file.', 'gather-grove-booking' ) );
+		}
+
+		// Every look at a client document is recorded (rule 240).
+		$doc = \GatherGrove\Booking\Models\ClientDocument::find( $doc_id );
+		if ( null !== $doc ) {
+			\GatherGrove\Booking\Services\DocumentAccessLog::record( \GatherGrove\Booking\Services\DocumentAccessLog::ACTION_VIEW, $doc_id, (int) $doc->client_id, (string) $doc->original_name );
 		}
 
 		\GatherGrove\Booking\Services\DocumentService::stream( $doc_id );
@@ -823,6 +838,16 @@ final class Frontend {
 				continue;
 			}
 			$lines[] = "\t{$css_name}: {$value};";
+
+			// Also set the brand-font variable every tokens.css reads FIRST
+			// (`--gg-type-body: var(--gg-brand-font-body, …)`). A tokens.css
+			// printed after this block — core's, enqueued for Forms — redefines
+			// --gg-type-* at :root and used to put Montserrat back
+			// (breathingpresence.com, 2026-11-09); through this variable the
+			// studio's font wins whatever order the stylesheets print in.
+			if ( isset( self::BRAND_FONT_VARS[ $key ] ) ) {
+				$lines[] = "\t" . self::BRAND_FONT_VARS[ $key ] . ": {$value};";
+			}
 		}
 
 		if ( '' !== $on_primary ) {

@@ -49,6 +49,11 @@ final class AltPayments {
 	 */
 	public const REMOTE_METHODS = [ self::VENMO, self::ZELLE, self::OTHER ];
 
+	/** Rule 252: packs bought online — card only (default), held, or usable now. */
+	public const PACKS_OFF    = 'off';
+	public const PACKS_HELD   = 'held';
+	public const PACKS_USABLE = 'usable';
+
 	/** Longest payment note, all in (spec §4.1). */
 	public const NOTE_MAX = 60;
 
@@ -74,6 +79,23 @@ final class AltPayments {
 	 */
 	public static function enabled_methods(): array {
 		return array_values( array_filter( self::METHODS, [ self::class, 'is_enabled' ] ) );
+	}
+
+	/** Rule 252: how a pack paid another way waits for its money. */
+	public static function packs_mode(): string {
+		$mode = (string) SettingsManager::get( 'payments.alt_packs', self::PACKS_OFF );
+
+		return in_array( $mode, [ self::PACKS_HELD, self::PACKS_USABLE ], true ) ? $mode : self::PACKS_OFF;
+	}
+
+	/**
+	 * The ways a pack bought online may be paid besides a card ([] when the
+	 * studio keeps packs card-only or has no method turned on).
+	 *
+	 * @return string[]
+	 */
+	public static function pack_methods(): array {
+		return self::PACKS_OFF === self::packs_mode() ? [] : self::enabled_methods();
 	}
 
 	public static function any_enabled(): bool {

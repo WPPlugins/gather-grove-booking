@@ -248,6 +248,31 @@ final class DbTables {
 		return self::resolve( 'space_rentals' );
 	}
 
+	/**
+	 * Season registration fees (rule 239) — one row per client per season
+	 * they were active in: what the fee was agreed at, and whether it was
+	 * waived. Money paid is the ledger only (`registration_fee` rows).
+	 */
+	public static function season_fees(): string {
+		return self::resolve( 'season_fees' );
+	}
+
+	/**
+	 * Who opened, uploaded, re-dated or deleted a client document, and when
+	 * (rule 240) — a medical certificate is health data. Append-only.
+	 */
+	public static function document_access_log(): string {
+		return self::resolve( 'document_access_log' );
+	}
+
+	/**
+	 * Optional-consent answers (rule 247) — photo / video permission and the
+	 * like, per person. Append-only; the latest row is the current answer.
+	 */
+	public static function opt_consent_answers(): string {
+		return self::resolve( 'opt_consent_answers' );
+	}
+
 	public static function is_renamed(): bool {
 		return '1' === (string) get_option( self::RENAME_MIGRATION_FLAG, '' );
 	}
@@ -295,6 +320,9 @@ final class DbTables {
 			'refund_requests'    => self::refund_requests(),
 			'disputes'           => self::disputes(),
 			'space_rentals'      => self::space_rentals(),
+			'season_fees'        => self::season_fees(),
+			'document_access_log' => self::document_access_log(),
+			'opt_consent_answers' => self::opt_consent_answers(),
 		);
 	}
 

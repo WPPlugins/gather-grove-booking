@@ -629,7 +629,26 @@ final class PromoCodeService {
 			'enrollment_id'     => isset( $context['enrollment_id'] ) ? (int) $context['enrollment_id'] : null,
 		] );
 
+		self::announce_used( $promo_id, $context );
+
 		return true;
+	}
+
+	/**
+	 * A use of a code became real (apply(), or a held use paid). Course
+	 * gifts (rule 253) listen: their card is redeemed when its code is used.
+	 *
+	 * @param int                  $promo_id The promo code row ID.
+	 * @param array<string, mixed> $context  apply()'s context, when known.
+	 */
+	private static function announce_used( int $promo_id, array $context = [] ): void {
+		/**
+		 * A promo code was used (counted in uses_count).
+		 *
+		 * @param int   $promo_id The promo code id.
+		 * @param array $context  email, client_id, booking_id, client_package_id, enrollment_id.
+		 */
+		do_action( 'gather_grove_booking_promo_used', $promo_id, $context );
 	}
 
 	/**
@@ -679,6 +698,7 @@ final class PromoCodeService {
 			return false;
 		}
 		PromoCode::convert_hold( $promo_id );
+		self::announce_used( $promo_id );
 		return true;
 	}
 
@@ -695,6 +715,12 @@ final class PromoCodeService {
 			PromoCode::drop_hold( $promo_id );
 		} else {
 			PromoCode::decrement_uses( $promo_id );
+			/**
+			 * A counted use of a promo code was handed back.
+			 *
+			 * @param int $promo_id The promo code id.
+			 */
+			do_action( 'gather_grove_booking_promo_released', $promo_id );
 		}
 		return true;
 	}

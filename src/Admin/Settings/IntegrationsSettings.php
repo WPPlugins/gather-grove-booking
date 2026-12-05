@@ -5,7 +5,8 @@
  * Settings are stored under the 'gather_grove_integrations' option (an array),
  * which maps to SettingsManager keys: integrations.zoom_enabled,
  * integrations.zoom_account_id, integrations.zoom_client_id,
- * integrations.zoom_client_secret, integrations.zoom_default_host_email.
+ * integrations.zoom_client_secret, integrations.zoom_default_host_email,
+ * integrations.zoom_fetch_recordings.
  *
  * Zoom uses a per-studio Server-to-Server OAuth app: the studio creates the
  * app in its own Zoom Marketplace account (no app review needed) and pastes
@@ -86,6 +87,14 @@ final class IntegrationsSettings {
 			'zoom_client_secret',
 			esc_html__( 'Zoom Client Secret', 'gather-grove-booking' ),
 			[ $this, 'render_client_secret_field' ],
+			self::PAGE_SLUG,
+			self::SECTION_ID
+		);
+
+		add_settings_field(
+			'zoom_fetch_recordings',
+			esc_html__( 'Cloud recordings', 'gather-grove-booking' ),
+			[ $this, 'render_fetch_recordings_field' ],
 			self::PAGE_SLUG,
 			self::SECTION_ID
 		);
@@ -186,6 +195,34 @@ final class IntegrationsSettings {
 	}
 
 	/**
+	 * Renders the cloud-recordings checkbox (off by default).
+	 */
+	public function render_fetch_recordings_field(): void {
+		$options = $this->get_options();
+		$on      = ! empty( $options['zoom_fetch_recordings'] );
+
+		printf(
+			'<label><input type="hidden" name="%1$s" value="0" />
+			<input type="checkbox" id="gg_zoom_fetch_recordings" name="%1$s" value="1"%2$s /> %3$s</label>',
+			esc_attr( self::OPTION_NAME . '[zoom_fetch_recordings]' ),
+			checked( $on, true, false ),
+			esc_html__( 'Add the Zoom cloud recording to the session after it ends.', 'gather-grove-booking' )
+		);
+
+		echo '<p class="description">'
+			. wp_kses(
+				sprintf(
+					/* translators: %1$s, %2$s: Zoom OAuth scope names */
+					__( 'For sessions whose meeting Booking created and the host recorded to the cloud. The recording link appears in a linked live course lesson, for the people your recording settings allow, and never replaces a link you added yourself. Booking checks for a day after the session, because Zoom takes a while to process recordings. Needs the %1$s scope on your Zoom app (on newer apps, %2$s).', 'gather-grove-booking' ),
+					'<code>recording:read:admin</code>',
+					'<code>cloud_recording:read:list_recording_files:admin</code>'
+				),
+				[ 'code' => [] ]
+			)
+			. '</p>';
+	}
+
+	/**
 	 * Renders the Zoom Account ID text input.
 	 */
 	public function render_account_id_field(): void {
@@ -220,17 +257,20 @@ final class IntegrationsSettings {
 	/**
 	 * Renders the Zoom Client Secret password input.
 	 *
-	 * Uses type="password" so the value is masked in the browser, matching
-	 * the Stripe secret-key posture in PaymentSettings.
+	 * Matches the Stripe secret-key posture in PaymentSettings (audit B17):
+	 * value="" always, with a placeholder saying a secret is on file. The
+	 * sanitiser keeps the stored secret when the field comes back empty, so
+	 * it never has to round-trip through the DOM. Before 1.272.1 the saved
+	 * secret was printed into the field's value, readable in page source.
 	 */
 	public function render_client_secret_field(): void {
 		$options = $this->get_options();
 		$saved   = ! empty( $options['zoom_client_secret'] );
 
 		printf(
-			'<input type="password" id="gg_zoom_client_secret" name="%s" value="%s" class="regular-text" autocomplete="new-password" />',
+			'<input type="password" id="gg_zoom_client_secret" name="%s" value="" placeholder="%s" class="regular-text" autocomplete="new-password" />',
 			esc_attr( self::OPTION_NAME . '[zoom_client_secret]' ),
-			esc_attr( $saved ? $options['zoom_client_secret'] : '' )
+			esc_attr( $saved ? __( '•••••••• saved — enter a new secret to replace it', 'gather-grove-booking' ) : '' )
 		);
 
 		echo '<p class="description">'
@@ -285,6 +325,7 @@ final class IntegrationsSettings {
 				? sanitize_text_field( $input['zoom_client_secret'] )
 				: ( $existing['zoom_client_secret'] ?? '' ),
 			'zoom_default_host_email' => sanitize_email( $input['zoom_default_host_email'] ?? '' ),
+			'zoom_fetch_recordings'   => ! empty( $input['zoom_fetch_recordings'] ) ? 1 : 0,
 		];
 	}
 

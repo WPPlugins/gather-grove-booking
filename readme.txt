@@ -4,7 +4,7 @@ Tags: class booking, yoga, pilates, studio, appointments
 Requires at least: 6.9
 Tested up to: 7.1
 Requires PHP: 8.2
-Stable tag: 1.269.1
+Stable tag: 1.295.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -150,6 +150,180 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 
 == Changelog ==
 
+= 1.295.1 =
+* Fixed: when a course checkout turns someone away, the page now says why. A signed-out buyer is asked to log in (with a link that brings them back), and a signed-in buyer is told an approved application is needed. Before, the page just reloaded.
+* Fixed: a package that includes no course no longer ends with "Your course is ready." It says "Thank you! Your payment went through."
+* Fixed: the emails for a course given as a gift now say it is a gift, not a "free course".
+
+= 1.295.0 =
+
+= 1.294.0 =
+* New: Zoom cloud recordings can reach the course lesson on their own. Turn on Cloud recordings under Settings → Integrations → Zoom Meetings, and after a session whose meeting Booking created, the recording link (with its passcode) is added to the session once Zoom has processed it, so members who missed the class can watch it from the linked live lesson. A recording link you added yourself is never replaced. Your Zoom app needs the recording:read:admin scope.
+
+= 1.293.0 =
+* Fixed: buying a membership no longer ends with "Your credits are ready". It says you're in once the first payment clears, or that the payment is processing while it is still pending.
+
+= 1.292.0 =
+* New: let clients pay for a class pack in person, by Venmo, Zelle or your own Other method (for example a bank transfer) instead of by card. Choose under Settings, Payments, Other ways to pay, Class packs whether the pack waits until you mark it paid or can be used right away. Off unless you turn it on.
+
+= 1.291.0 =
+* New: under Settings, Notifications, "Which emails are sent", turn individual booking emails off and send a hidden copy of any of them to your own addresses. Sign-in, password, invoice, gift card and invitation emails always go out.
+
+= 1.290.0 =
+* New: a monthly or two-date pack shows its dates on the client's record and in their account, and staff can change a sold pack's dates from the client's Packages tab.
+
+= 1.289.0 =
+* New: a pack can last the calendar month or between two dates instead of a number of days. Such a pack books only classes that take place inside its dates. Bought after a day you choose, a monthly pack is for next month.
+* New: at the Front Desk, staff can set the dates of a pack they sell.
+
+= 1.288.0 =
+* New: make your site members only. Under Settings, General, "Who Can See the Site", choose "Signed-in people only": visitors are asked to sign in first and then return to the page they wanted. Links from your emails (unsubscribe, invoices, manage my booking, invites) always keep working, and you can list pages that stay open to everyone.
+
+= 1.287.0 =
+* New: a custom client field can be a column in the Clients list and can be searched. Tick "Clients list" and "Searchable" next to the field under Settings, General, Custom Client Fields, for example for a membership card number. The Front Desk, Book a Client and Enrollments find clients by it too.
+* New: the Clients CSV export includes your custom client fields.
+* Fixed: adding a custom client field right after removing one could overwrite another field's settings.
+
+= 1.286.4 =
+* Fixed: declining a booking that was paid by card now removes that payment from your revenue reports, and the refund is listed.
+* Fixed: declining a booking paid partly with studio credit and partly by card now refunds the card part as well as the credit.
+* Fixed: the monthly statement no longer subtracts a refund twice.
+* Fixed: after a part refund, cancelling the booking (or cancelling the class) now returns the rest of the payment. The Front Desk can also refund the rest.
+* Fixed: when an appointment's deposit was paid by card and the balance at the desk, cancelling it no longer marks the whole booking refunded. Staff are told to hand the desk payment back and can record it.
+* Fixed: cancelling a course that was paid in cash, by check, on a terminal or by transfer no longer records a card refund. Staff are told the money still needs to be handed back.
+* Fixed: at the Front Desk, pressing Book a second time after a lost connection no longer refunds the card payment for the booking the first press made.
+* Fixed: when a card payment is returned as studio credit, a later cancellation still returns the studio credit the client originally spent.
+
+= 1.286.3 =
+* Fixed: an internal upgrade step that was only meant for early beta sites no longer runs on other sites.
+
+= 1.286.2 =
+* Fixed: saving a client's profile in the admin no longer wipes their date of birth behind the scenes. That had stopped some children from showing up when a parent booked or bought a membership for them. Dates already affected are restored by this update.
+* Fixed: editing a session (its note, room or capacity) no longer removes the substitute teaching it.
+
+= 1.286.1 =
+* Fixed: someone who was once booked as a named guest and later made their own account is no longer placed in the household of the person who booked them. Accounts already affected are corrected by this update.
+* Fixed: a client who has brought a named guest can now be linked or invited into a household.
+* Fixed: adding a household member with the same name as a past guest now adds them.
+
+= 1.286.0 =
+* Fixed: every-other-week classes no longer skip a week over New Year. They used to jump from 28 December to 18 January and then run a week late.
+* New: dates already on your calendar are caught up for you. A class nobody is booked on moves to the right weeks automatically. For a class with bookings, you choose under Gather Grove whether to move the dates (everyone booked is emailed) or keep them.
+* Fixed: a morning class or one-off workshop now appears on its start date for studios in time zones ahead of UTC (Europe, Asia, Australia, New Zealand).
+* Changed: an every-other-week class now starts the week of its start date.
+
+= 1.285.1 =
+* Fixed: a client who holds a session credit and books a class by card is no longer charged as well. The credit pays, the card is not charged, and a promo code is not used up.
+* Fixed: one session credit no longer makes a booking of several seats free. The seats are paid for as chosen and the credit is kept.
+* Fixed: a purchase that needs the bank's extra security check (3-D Secure) now completes after the buyer passes it, instead of being refused.
+
+= 1.285.0 =
+* New: services and appointments can use a sliding scale, like classes. Clients choose what to pay within your range. You set the range for the service's default length, and other lengths scale by their price. Promo codes apply to the amount they choose, and staff can settle a pay-at-the-door appointment for any amount in the range.
+* Fixed: a sliding-scale class or service listed at $0 is no longer booked as free when the client chooses to pay.
+
+= 1.284.0 =
+* New: when you approve an application, the approval email's button now signs the applicant in and takes them to pay, even if they applied without an account. The link works once, for 14 days, and never signs anyone into an admin or staff account.
+* Changed: for a membership or package, that button goes to its application page when you've set one (for example a retreat sold on its own page), instead of always the Memberships page.
+
+= 1.283.1 =
+* Fixed: the Request Membership pop-up looks tidy on phones. Every field is full width with space between the fields, and "Already have an account? Sign in" is a plain link instead of a big button.
+
+= 1.283.0 =
+* New: someone who isn't signed in can request a membership that needs approval with just their name and email. An account is made for them behind the scenes, and the approval email includes a link to set their password so they can sign in and pay. If the email already has an account, the request is filed under it and the account isn't changed.
+
+= 1.282.0 =
+* Security: buying a package that includes a course from the shop now asks the same questions as the course's own checkout (application, prerequisites, waiver). Before, the shop could skip them.
+* Security: claiming a free course never signs in a staff or administrator account from an emailed link.
+* Security: a guest course checkout records a waiver only for a new account, not for an existing person whose email was typed in.
+* Security: looking up gift codes on the course checkout page is limited to 10 tries in 10 minutes.
+
+= 1.281.1 =
+* Added: the roster email instructors get before class now shows who has not given a permission, such as photos and video.
+* Added: a help page, Photo and video permissions, explaining how to set permissions up and where answers show.
+
+= 1.281.0 =
+* Added: My Account now has a Permissions tab. Parents can change an answer for themselves or each child, or withdraw a permission they gave, and see who answered and when.
+* Added: staff can record a permission answer given on paper, from the client's record.
+* Added: rosters (Front Desk, attendance, the instructor's roster) and the Front Desk card show who has not given a permission, so nobody gets photographed by mistake.
+* Added: Gather Grove → Permissions report lists who authorized, who did not, and who has not answered.
+
+= 1.280.0 =
+* Added: optional permissions, such as photos and video. Create them under Gather Grove → Permissions. Parents answer Authorize or Do not authorize for each child when they buy a membership or book a class, or leave it for later. A permission never stops anyone booking, and a blank answer never counts as a yes.
+* Added: a Permissions card on each client's record shows every answer with who gave it, when and where, plus the history.
+
+= 1.279.0 =
+* Added: a course purchase now emails the buyer. "You're in: {course}" has a Go to your course button and says how it was paid (card, studio credit, a payment plan, or free with a code). For a course it replaces the general "Purchase confirmed" receipt, so buyers get one email, not two.
+* Added: the studio hears about every course enrollment. "New enrollment: {name} in {course}" goes to the admin alert recipients set under Settings → Notifications, with how it was paid and a link to the client.
+* Unchanged: a guest who claims a free course still gets just the one confirm-your-email message, and course access that staff grant by hand sends nothing.
+
+= 1.278.5 =
+* Fixed: a course bought with a card is granted once, even when the payment confirmation and the buyer's return to your site arrive at the same moment.
+* Fixed: a card that needs an extra bank check (3D Secure) now finishes paying for gift cards and for buy-a-pack-and-book in one go.
+* Fixed: a course package checks every course it unlocks before checkout, not only the one in the link.
+* Fixed: a household's waiver link stops working once the person it was given to is removed from the household.
+* Changed: email sign-in links are for members only. Staff accounts, and accounts with two-step sign-in turned on, sign in with their password.
+
+= 1.278.4 =
+* Fix: on sites built with Elementor, the row of section links (Schedule, Community, Classroom) now shows at the top of the member pages Gather Grove created, such as My Account and Schedule.
+
+= 1.278.3 =
+* Fix: the thank-you message after a course checkout (and the "nothing was charged" message after a cancelled one) now shows on pages built with Elementor and on the course page itself. The message explaining why a promo code was refused shows there too.
+
+= 1.278.2 =
+* Fix: on pages built without Elementor (the appointment shortcode or block, and the class Book pop-up from the schedule and sessions shortcodes), a waiver made in Gather Grove Forms now opens styled, the signature pad works and Submit goes through.
+* Fix: with Gather Grove Forms active but no forms made yet, the Intake Form and Application Form fields now say so and link to Forms → Add New, instead of saying Forms is not active.
+* Fix: the fonts set in Settings → Brand no longer fall back to Montserrat on pages with a Gather Grove form.
+* Fix: a cancellation returned as studio credit now shows "Returned as studio credit" on the booking page, instead of "Refunded" next to a card payment.
+
+= 1.278.1 =
+* Fix: after paying for a course, buyers now see a thank-you with a link to start the course. Buyers without an account are told to check their email for the link that sets their password. A cancelled checkout says nothing was charged.
+
+= 1.278.0 =
+* Added: sale prices. Give a package or course a sale price, with optional start and end dates. Shoppers see the regular price crossed out next to the sale price, checkout charges the sale price, and it goes back to normal by itself when the sale ends. Show it anywhere with [gather_grove_package_price id="123"].
+
+= 1.277.0 =
+* Added: online course checkout now asks for your studio waiver before payment. Buyers tick "I have read and agree" on the checkout page, whether they pay by card, studio credit, a payment plan or a free code. Anyone who already signed isn't asked again.
+* Added: people who bought a course before this see a "please sign our waiver" note on My Account until they do, and Booking → Waivers lists course buyers who haven't signed.
+
+= 1.276.1 =
+* Fix: a paid course no longer tells search engines it is free. Its course price is published instead of an empty drop-in price.
+* Fix: classes without a featured image now give search engines a picture: the class flyer or gallery image, else your site's default share image, logo or icon.
+* Fix: private classes no longer appear in Elementor Loop Grid and Posts listings, such as a /classes/ archive page.
+
+= 1.276.0 =
+* Added: two-factor login on your site's own sign-in forms. With Wordfence two-factor login turned on, the login form, the login pop-up and the [gather_grove_login] shortcode now ask for the code from the authenticator app after the password, instead of saying the password is wrong. Each form also links to the standard WordPress login page.
+
+= 1.275.1 =
+* Fix: the pre-class roster email now names every attendee. Children and anyone else without their own email address showed as "(name not provided)".
+
+= 1.275.0 =
+* Added: monthly statements. On My Account → Bookings, clients pick a month (and, in a family account, which child) and get a statement to print or save as a PDF: every class booked that month with its date, the pack or membership used and whether they attended, the payments and refunds made, and totals. Made for reimbursement programs that ask for proof of attendance and receipts. Staff can open the same statement from the client's Bookings tab.
+* Changed: check-ins now record which staff member made them. Classes marked attended automatically after they end show as "Attended (not checked in by staff)" on statements.
+
+= 1.274.0 =
+
+= 1.273.0 =
+* Fix: in an ongoing group billed on a set day, a class on the billing date now counts toward the new month, not the one ending, so first-month prices and month-by-month bookings line up with the calendar.
+* New: "Sessions included per period" on a membership. Set it to 4 and someone joining with 3 classes left in the month pays 3/4 of the fee, while 4 or more pay the full fee.
+
+= 1.272.1 =
+* Fix: the account page's Join Online button now stays on an online class or appointment until it ends, marked "Happening now", so someone running late can still get in. It used to disappear at the start time.
+* Security: the Zoom Client Secret is no longer printed back into the Integrations settings page (it was masked on screen but readable in the page source). Leave the field blank to keep the saved secret.
+
+= 1.272.0 =
+* New: documents that expire, such as a medical certificate. Give an uploaded document an expiry date on the client's Documents tab. The client record and the Front Desk card show whether it's still valid, expires soon or has expired, and clients see a reminder on their account page. The newest date on file counts.
+* New: reminder emails before a dated document expires and just after (on by default, once each).
+* New: the client's Documents tab shows who opened, uploaded, re-dated or deleted each file, and when.
+* New: custom client fields can be a Date.
+
+= 1.271.0 =
+
+= 1.270.0 =
+* Clients see what they still owe on a pack on their account page, and can pay all or part of it there by card with Pay balance. Your desk can take the rest in person; both reduce the same balance.
+
+= 1.269.2 =
+* Fixed: payments taken at the front desk or the door now read in your site's language with the method's name, for example "Paid at the desk (Card terminal)" (in Italian, "Pagato alla Reception (POS)"), instead of English with an internal code like "card_terminal". Payments recorded before this update read the new way too.
+
 = 1.269.1 =
 * Fixed: an ongoing-group membership that charges the first period at sign-up and prorates it now measures the share against the sessions in a whole period. Someone joining with 2 of the month's 5 sessions left pays 2/5 of the fee, not the whole fee.
 * Fixed: when someone picks a first session after the next due day, they now pay today for the period that session falls in (prorated if the membership prorates) and are next charged when that period ends. Before, nothing was charged today and the full fee was taken on the earlier due day. With SEPA Direct Debit that €0 sign-up never set up the mandate, so the renewal could not be collected and the membership ended.
@@ -193,152 +367,6 @@ Google privacy policy: https://policies.google.com/privacy — Mozilla privacy p
 
 = 1.262.1 =
 * Fixed: free build packaging (no user-facing change).
-
-= 1.262.0 =
-* Added: a client who already holds a membership can buy the same one for someone in their household with "Buy for a Household Member".
-* Added: on a members-only class, the booking form greys out anyone in the household who doesn't hold the membership, with a "Get a membership" link. The same link appears if a booking is refused because a membership is needed.
-* Fixed: "Buy for Someone Else" on a pack or membership you already own opens as a gift again, with the gift box ticked and locked.
-
-= 1.261.0 =
-* Added: Bookings can be filtered by class date (from / to, both days included, in your site's time zone).
-* Added: Bookings can be filtered by one or more packages, for example everyone on a program's memberships and class packs.
-* Added: Export CSV on the Bookings screen downloads every booking that matches your filters, with one row per person attending (each seat of a group booking gets its own row).
-* Changed: the Bookings date filter is now labelled "Date booked" so it is not confused with the class date.
-* Changed: Bookings Export CSV uses the filters currently set in the toolbar, even if you have not clicked Filter yet.
-* Fixed: Clients Export CSV downloads a clean spreadsheet again. Before, the file could end up mixed into the admin page instead of downloading.
-
-= 1.260.2 =
-* Fixed: membership and package cards no longer all say "Sliding scale". Only sliding-scale packages show the label and note again.
-
-= 1.260.1 =
-* Fixed: a sliding-scale membership that allows $0 and has a maximum no longer runs off its card. The price now reads "$0 – $1,000" instead of a full sentence.
-* Fixed: sliding-scale prices on cards, calendars, schedules and the course panel show the short range ("$10 – $30", "$10+", "Up to $30"), and a long price wraps inside the card.
-
-= 1.260.0 =
-* Changed: promo codes now work on sliding-scale courses. They take their discount off the amount the person chose, the same as on a drop-in class.
-* Changed: on a sliding-scale class, staff can take any amount inside your range. This covers the Front Desk, Book a Client and walk-ins, and applies to cash, card, credit and invoices. Each screen starts from the suggested amount and shows the range. To take less than your minimum, use Comp or Mark as paid.
-* Changed: when settling a pay-at-the-door booking on a sliding scale, staff can enter the amount they actually collected.
-* Changed: search engines now see a sliding-scale class's range rather than its drop-in price, and promotions built from the class show "Sliding scale · $10.00 – $30.00".
-
-= 1.259.0 =
-* New: a sliding-scale class can set a **Suggested amount** — filled in on the booking form and the course enrollment form for people to start from — and a **Note for bookers** shown under the amount. Leave Suggested blank to keep suggesting the drop-in (or course) price; leave the Note blank for the default wording.
-* New: booking several seats on a sliding scale shows the total as you go — "$15.00 × 3 seats = $45.00".
-* Changed: a booking made without changing the amount is charged the Suggested amount, never less than your minimum or more than your maximum.
-
-= 1.258.0 =
-* Changed: "pay what you want" is now called a **sliding scale** everywhere — in the class editor, on the booking form and in its messages. Nothing about how it works changes.
-* Changed: a sliding-scale class shows its range wherever its price appears — "$10.00 – $30.00" on the schedule, calendar and session lists, and "Sliding scale · $10.00 – $30.00" on class cards and the class page — instead of "From $10.00". A class with no minimum reads "Up to $30.00", and one that allows $0 says "Free, or pay what you can".
-* Fixed: a sliding-scale class with no drop-in price showed no price at all on its class page.
-* Changed: the sliding-scale settings moved from Booking Rules to the Pricing section, right under Drop-in Price, and stay there for courses too (where they apply to the Course Price).
-* Fixed: on a free class, the waiver step no longer says "Payment comes after", and the seats help no longer mentions package credits or refunds that don't apply.
-
-= 1.257.1 =
-* Fixed: a site running Booking alongside other Gather Grove plugins could stop with a "critical error" on every page when Booking carried the newest shared core. Includes Gather Grove core 0.89.0, which prevents it.
-
-= 1.257.0 =
-
-= 1.256.1 =
-* Fixed: the free version is packaged without the membership-invoice code it doesn't use. No change to how Booking works.
-
-= 1.256.0 =
-* Changed: includes Gather Grove core 0.88.0. Every marketing email carries your studio's postal address (set it under Settings → Email delivery → Marketing email details), email always goes out from your verified sending address, and Tools → Export / Erase Personal Data now covers all of Gather Grove.
-* Fixed: marketing emails (news and offers, birthday, win-back and the rest) are no longer sent without your studio's postal address, which the law requires in every marketing email. Until you add it under Settings → Email delivery → Marketing email details, they are held back and the message log says why. Booking confirmations, reminders and receipts are never affected.
-* New: a notice on Booking's screens tells you when marketing emails are switched on but your postal address is missing, with a link to add it. System Status shows it too.
-* New: WordPress's Export Personal Data and Erase Personal Data tools (Tools menu) now include everything Booking keeps about a client: their profile, bookings and appointments, memberships and packs, payments and invoices, waivers, documents, studio notes and the emails sent to them — including bookings made under an old email address. Erasing keeps your financial records (amounts and dates) but removes the person's name, contact details, notes and documents, and clears their name and email in Stripe. Booking does not cancel an active membership for you; the erase screen tells you if one is still billing.
-
-= 1.255.0 =
-* Changed: includes Gather Grove core 0.86.0. After a site moves to a new address, a "This site moved" checklist shows what was updated and what still needs you, and email delivery reports follow the site. Someone who unsubscribed now confirms by email before they get news and offers again.
-* New: when your site moves to a new address (a new host, or a switch to https or www) and you confirm "This is the live site now", Booking points your Stripe connection at the new address by itself, so payments, renewals and refunds keep showing up on your site. The connection at the old address is switched off in Stripe (not deleted), and anything else on your Stripe account is left alone. The "This site moved" notice tells you whether it worked, with a link to fix it if not.
-* New: after a move, the same notice reminds you that instructors who added their class calendar to Google Calendar, Apple Calendar or Outlook need to add it again with their new link (shown on their instructor page).
-* Changed: when someone who unsubscribed turns "email me news" back on in their account, they now get one email asking them to confirm, and news starts only after they click it. Until then their account says "Check your email to confirm" instead of showing them as subscribed.
-* Changed: when someone unsubscribes using a link sent to an email address that also belongs to a member's account (for example a child booked under a parent's email), that account is unsubscribed from marketing email too. Confirmations, reminders and receipts still go.
-
-= 1.254.0 =
-* Fixed: when someone unsubscribes from a Pulse email, marks one as spam, or turns marketing email back on, their client record in Booking now shows the same choice straight away, and your email-list exports follow it.
-* Fixed: someone who unsubscribed keeps being left out of marketing email after their account is deleted — including if they sign up again later with the same email address. Confirmations, reminders and receipts still go.
-* Fixed: a guest who unsubscribes from one of your emails is left out of marketing from every Gather Grove plugin, not only Booking. If they later create an account, it starts unsubscribed.
-* Fixed: an email address that permanently bounced, or that marked your email as spam, no longer gets Booking's marketing emails (birthday greeting, win-back and the rest).
-* Changed: an automation skipped for these reasons says so in the message log: "This address can't get marketing email (unsubscribed, reported as spam or bounced)".
-
-= 1.253.1 =
-* Fixed: on classic themes such as Twenty Twenty-One, Front Desk buttons, payment choices and the client card, and the booking buttons, account tabs and gift card amounts, keep their own colours instead of the theme's dark button style.
-* Fixed: the waiver step in the booking popup and the "10 left" on your class packs now appear in your site language.
-* Fixed: when the phone number is required, its label no longer says "(optional)" in Italian.
-* Fixed: the class card list shows three cards on a desktop, two on a tablet and one on a phone; the package shop fits three packages on a laptop-width row.
-* Fixed: a class pack past its expiry date shows under "Expired packages" in the member's account instead of as active.
-* Fixed: Front Desk and the instructor dashboard list everyone in a past class, with their check-in, after bookings are marked attended.
-* Changed: clearer wording — "Upcoming classes", "All classes", "All instructors", "Show all 9 upcoming classes", "1 / 16 booked" and "7 / 16 booked" in Italian, and the drop-in payment choice now reads "Pay for this class".
-* Fixed: Front Desk's date controls fit on a phone, it loads the week once when it opens, and "Last 90 days" on the client card no longer lists future purchases.
-
-= 1.253.0 =
-* New: Booking works without Elementor — every client page is also a shortcode, for WPBakery, Gutenberg, Divi and classic themes. Elementor is now optional, and Create studio pages builds ordinary shortcode pages when it is not active.
-* New: Italian translation.
-* New: prices and dates follow your site language. An Italian site now shows "22,00 €" and "martedì 20 ottobre"; English sites look exactly as before.
-* Changed: Booking's date and time format follow your WordPress date and time format unless you set Booking's own under Settings → General.
-* Fixed: the schedule calendar and Front Desk calendar show your site language and start the week on your "Week Starts On" day.
-* Fixed: Booking's default words (instructor, class, studio) and the default email templates now appear in your site language. Your own wording is never changed.
-
-= 1.252.0 =
-* New: before you delete a client, Booking tells you what deleting will end, such as a membership that is still charging or studio credit on their record. WordPress's own delete screen shows the same list.
-* Fixed: a deleted client's choice not to get marketing email or texts now stays on their client record.
-* Fixed: when someone signs up with the email of a client you deleted, they get a new client record. Before, they silently took over the old one, with its notes, credit and household.
-
-= 1.251.0 =
-* Fixed: a gift card refunded in Stripe now loses its value. A full refund voids an unredeemed card and a partial refund lowers its balance. If the card was already added to someone's studio credit, Booking takes back the credit they still have, never below zero, and tells you if they had already spent some of it.
-* Fixed: Void & refund on a gift card now takes the refund off your revenue reports, once. A lost chargeback on a gift card voids it the same way.
-
-= 1.250.0 =
-* New: chargebacks. When a client disputes a payment with their bank, you get an email and a notice with who it was, what it was for, how much, their reason and the date to respond by, with a link straight to the dispute in Stripe. Their booking, pack or membership carries on while you wait.
-* New: a chargeback now comes off your revenue when Stripe takes the money, with Stripe's dispute fee as its own line, so Reports match your Stripe payout. If you win, the money comes back on its own line.
-* New: if you lose a chargeback for a class pack, the pack ends as it would after a full refund, and a drop-in booking shows as refunded. The money is never taken off twice.
-* Upgrade note: if you connected your Stripe webhook before this version, click Connect Webhook Automatically once on Settings, Payments. Booking reminds you until you do.
-
-= 1.249.0 =
-* Fixed: a full refund of a pack from the Refund button now ends the pack and any online course access it gave straight away — before, a card refund waited for Stripe to report back, so on a site whose Stripe connection had a problem a refunded client kept their courses.
-* Fixed: a refund made in the Stripe Dashboard — of a pack or of a membership payment — now shows on the client's purchases and comes off your revenue reports. A full refund of a pack from the Dashboard also ends the pack and gives back any studio credit spent on it.
-* Changed: when a refund ends a pack, the classes the client had booked with it are cancelled, and they get an email for each.
-
-= 1.248.2 =
-* Fixed: fully refunding a pack paid in cash, by check or as a comp — or expiring a pack — now also ends the online course access it gave.
-* Fixed: a partial refund made in Stripe no longer ends all the course access a pack gave. Only a full refund does.
-* Fixed: when a course paid with two cards is refunded and the second card can't be refunded, the first refund is now recorded, and you're shown how much is still to refund. Click Refund again to finish it.
-
-= 1.248.1 =
-* Fixed: a problem in the 1.248.0 free version that could stop the plugin when a member's email address was changed.
-
-= 1.248.0 =
-* Fixed: when a client's email is changed (at Front Desk, in wp-admin, or by any Gather Grove plugin), their bookings and waitlist places, pending household invitations and pending free course claims now follow to the new address.
-* Fixed: a promo code limited per client no longer starts over when a client changes their email address.
-* Fixed: after a staff member changes a client's email, the new address shows as unverified until the client signs in, resets their password or clicks a verification link.
-* Fixed: one client's unsubscribe could switch off marketing email for a different client account with the same address on record. Each account's choice now stays its own, and an unsubscribe from a guest's email still stops marketing email to that address.
-
-= 1.247.1 =
-* Fixed: deleting a client could move another client's bookings onto the deleted person's name and email. Deleting a client now keeps their bookings, purchases and payments under their name and touches no one else's. A client whose membership is still charging their card can't be deleted until it's cancelled.
-* Fixed: class bookings were charged in US dollars even when the studio's currency was set to something else.
-* Fixed: Factory Reset (and deleting data on uninstall) removed other Gather Grove plugins' settings — email delivery, brand, Forms payment keys, Notion — and the Gather Grove roles, while leaving Booking's own records behind. It now removes all of Booking's data and nothing that other Gather Grove plugins still use.
-* Fixed: a date of birth entered in My Account or the client profile now also counts for household rules (who is a minor, when billing moves to the member at 18), and a correction on the household screen now reaches birthday emails. Existing records are brought into line once on update.
-* Fixed: seeding the sample studio could take over a real account that happened to use a demo login name. It now only reuses accounts it created. With Demo Mode off, the demo login gets a random password instead of "demo".
-
-= 1.247.0 =
-* New: another client's record with the same email now counts as "already in use" when an email is changed, even if that person has no login yet.
-* Developers: carries gather-grove-core 0.79.0 (GatherGrove\Core\Identity\EmailChange and the gather_grove/member/email_changed event). Booking answers core's staff-account, address-in-use, studio-name and email-style questions (Services\MemberEmailBridge).
-
-= 1.246.2 =
-
-= 1.246.1 =
-
-= 1.246.0 =
-* Fixed: in Demo Mode, Front Desk no longer charges a real card for a demo class, and real and sample clients are kept out of each other's classes.
-
-= 1.245.1 =
-* Fixed: client emails (confirmations, reminders, cancellations, waitlist and course emails) now show the time zone with the class time, e.g. "12:00 PM MDT", so people joining a virtual class from elsewhere read the right time.
-
-= 1.245.0 =
-* New: a Front Desk staff role. People with it can run the desk without WordPress admin, and land on the Front Desk page when they log in. Give it to someone on Gather Grove → Team (or Users → Gather Grove Team on a Booking-only site).
-* New: card terminal and bank transfer are recorded as their own payment methods in Reports.
-
-= 1.244.1 =
-* Fixed: a class booked from the admin and paid at the desk (cash, check or Mark as paid), or extra seats added the same way, now counts in Reports revenue and in the "collected by method" breakdown. Before, that money was marked paid on the booking but never reached Reports.
 
 Older releases are listed in changelog.txt, included with the plugin and viewable at https://plugins.svn.wordpress.org/gather-grove-booking/trunk/changelog.txt
 

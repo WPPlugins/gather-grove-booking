@@ -116,18 +116,32 @@ final class ShellStrip {
 	 */
 	private bool $rendered = false;
 
+	/**
+	 * `the_content` priority of the auto-injected strip.
+	 *
+	 * 🐛 It was 5, and that lost the strip on exactly the pages it is for:
+	 * with Elementor active the starter importer builds the member pages as
+	 * Elementor builder pages, and `Frontend::apply_builder_in_content()` (9)
+	 * replaces their content with the builder output, so the strip went with
+	 * it (and `$rendered` was already set, so it never came back). 20 is
+	 * after Elementor (9), the Courses player (10), `wpautop` (10) and the
+	 * shortcode pass (11), and the same slot as the course-checkout notices
+	 * (`CourseCheckout::NOTICE_PRIORITY`, 1.278.3). Prepending still puts the
+	 * strip at the top of the page.
+	 */
+	public const CONTENT_PRIORITY = 20;
+
 	public function register_hooks(): void {
 		add_shortcode( self::SHORTCODE, [ $this, 'render_shortcode' ] );
-		add_filter( 'the_content', [ $this, 'maybe_prepend' ], 5 );
+		add_filter( 'the_content', [ $this, 'maybe_prepend' ], self::CONTENT_PRIORITY );
 		add_action( 'wp_enqueue_scripts', [ $this, 'maybe_enqueue_styles' ] );
 	}
 
 	/**
 	 * Prepend the strip on a GG-built member page.
 	 *
-	 * Priority 5 — ahead of the shortcode pass and of anything that wraps the
-	 * content, so the strip lands at the top of the page rather than inside
-	 * whatever another filter has since wrapped around it.
+	 * At {@see self::CONTENT_PRIORITY}, after anything that replaces the
+	 * content, so a page builder can't discard it.
 	 *
 	 * @param string $content
 	 */
@@ -136,8 +150,13 @@ final class ShellStrip {
 
 		// `is_main_query` + `in_the_loop` matter here and NOT in the enqueue
 		// below: `the_content` also runs for posts inside loops and widgets,
-		// and a navigation strip inside a card is nonsense.
-		if ( $this->rendered || ! in_the_loop() || ! is_main_query() || ! $this->is_member_page() ) {
+		// and a navigation strip inside a card is nonsense. Those two alone
+		// don't catch a widget on a builder page (a Posts / Loop Grid runs
+		// `the_content` for its own posts while the main loop is open), so the
+		// post being rendered must also be the page being viewed. Otherwise the
+		// card took the strip and `$rendered` kept it off the page itself.
+		if ( $this->rendered || ! in_the_loop() || ! is_main_query() || ! $this->is_member_page()
+			|| (int) get_the_ID() !== (int) get_queried_object_id() ) {
 			return $content;
 		}
 

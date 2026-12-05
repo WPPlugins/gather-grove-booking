@@ -28,6 +28,7 @@ use GatherGrove\Booking\Admin\Ui;
 use GatherGrove\Booking\Models\WaiverReminder;
 use GatherGrove\Booking\Notifications\WaiverReminderEmail;
 use GatherGrove\Booking\Services\WaiverComplianceService;
+use GatherGrove\Booking\Services\WaiverService;
 use GatherGrove\Booking\Utilities\Csv;
 use GatherGrove\Booking\Utilities\DateTimeHelper;
 use GatherGrove\Booking\Utilities\Logger;
@@ -300,6 +301,8 @@ final class WaiversPage {
 		echo '</form>';
 		Ui::card_close();
 
+		$this->render_course_holders_owing( $waiver_id );
+
 		$this->render_manual_sign_modal();
 
 		Ui::page_close();
@@ -320,6 +323,45 @@ final class WaiversPage {
 	 *
 	 * @param array<string, mixed> $item Compliance row.
 	 */
+	/**
+	 * Course buyers who hold a course but never signed this studio-wide
+	 * waiver (rule 245). The roster above lists people with bookings; a
+	 * course-only buyer has none, so without this they were invisible here.
+	 * They are also asked on My Account until they sign.
+	 */
+	private function render_course_holders_owing( int $waiver_id ): void {
+		if ( ! WaiverService::is_studio_wide( $waiver_id ) ) {
+			return;
+		}
+
+		$owing = array_values( array_filter(
+			\GatherGrove\Booking\Payments\CourseCheckoutWaiver::course_holders_owing(),
+			static fn( object $h ): bool => ! WaiverService::has_valid_signature( $h->client_id, $waiver_id )
+		) );
+
+		Ui::card_open(
+			__( 'Course buyers who haven\'t signed', 'gather-grove-booking' ),
+			__( 'People with access to a course who have not signed this waiver. Course checkout asks for it before payment; these bought before that, or somewhere it isn\'t asked (like a front-desk sale). They see a reminder on My Account until they sign.', 'gather-grove-booking' ),
+			'',
+			'gg-booking-card--table'
+		);
+
+		Ui::table_open( [ __( 'Client', 'gather-grove-booking' ), __( 'Email', 'gather-grove-booking' ), __( 'Course package', 'gather-grove-booking' ), __( 'Bought', 'gather-grove-booking' ) ] );
+		if ( [] === $owing ) {
+			Ui::empty_row( __( 'Every course buyer has signed.', 'gather-grove-booking' ), 4 );
+		}
+		foreach ( $owing as $holder ) {
+			echo '<tr>';
+			echo '<td>' . esc_html( '' !== $holder->name ? $holder->name : __( '(no name)', 'gather-grove-booking' ) ) . '</td>';
+			echo '<td>' . esc_html( $holder->email ) . '</td>';
+			echo '<td>' . esc_html( (string) get_the_title( $holder->package_id ) ) . '</td>';
+			echo '<td>' . esc_html( '' !== $holder->purchased_at ? DateTimeHelper::wp_format( DateTimeHelper::utc_to_local( $holder->purchased_at, DateTimeHelper::get_site_timezone() ), DateTimeHelper::date_format() ) : '' ) . '</td>';
+			echo '</tr>';
+		}
+		Ui::table_close();
+		Ui::card_close();
+	}
+
 	private function render_row( array $item ): void {
 		$client_id = (int) $item['client_id'];
 		$name      = (string) $item['name'];

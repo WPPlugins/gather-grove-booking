@@ -150,6 +150,7 @@ final class ClientDashboardRenderer {
 			'gift_card'     => __( 'Gift Card', 'gather-grove-booking' ),
 			'waivers'       => __( 'Waivers', 'gather-grove-booking' ),
 			'documents'     => __( 'Documents', 'gather-grove-booking' ),
+			'permissions'   => __( 'Permissions', 'gather-grove-booking' ),
 		];
 	}
 
@@ -198,7 +199,7 @@ final class ClientDashboardRenderer {
 			$render = $entry['render'] ?? null;
 			// Reserve Booking's own panel slugs so a sibling can't shadow them.
 			if ( '' === $id || '' === $label || ! is_callable( $render )
-				|| in_array( $id, [ 'bookings', 'profile', 'notifications', 'waivers', 'documents' ], true ) ) {
+				|| in_array( $id, [ 'bookings', 'profile', 'notifications', 'waivers', 'documents', 'permissions' ], true ) ) {
 				continue;
 			}
 			$tabs[] = [
@@ -504,6 +505,41 @@ final class ClientDashboardRenderer {
 
 		echo '</ul>';
 		$this->panel_close( $as_fold );
+	}
+
+	/**
+	 * My Account → Permissions (rule 247): an empty mount that
+	 * gg-booking-opt-consents.js fills from `GET /opt-consents/mine` — you and
+	 * each household member, every permission with Authorize / Do not
+	 * authorize (and Withdraw on a yes), and the who + when history.
+	 */
+	private function render_permissions_panel(): void {
+		if ( wp_script_is( 'gather-grove-opt-consents', 'registered' ) ) {
+			wp_enqueue_script( 'gather-grove-opt-consents' );
+		}
+		$this->panel_open( 'gg-booking-panel-permissions', false, '', 'gg-booking-opt-consents-account' );
+		echo '<h3 class="gg-booking-dashboard__section-title">' . esc_html__( 'Permissions', 'gather-grove-booking' ) . '</h3>';
+		echo '<p class="gg-booking-modal-hint">' . esc_html__( 'Optional permissions the studio asks for, such as photos and video. You can change or withdraw an answer at any time. Nothing here affects your bookings.', 'gather-grove-booking' ) . '</p>';
+		$attrs = [
+			'data-gg-opt-consents-account' => '1',
+			'data-rest-url'                => esc_url_raw( rest_url( 'gather-grove/v1/opt-consents/' ) ),
+			'data-rest-nonce'              => Nonce::for_output(),
+			'data-authorize'               => __( 'Authorize', 'gather-grove-booking' ),
+			'data-decline'                 => __( 'Do not authorize', 'gather-grove-booking' ),
+			'data-withdraw'                => __( 'Withdraw permission', 'gather-grove-booking' ),
+			'data-history'                 => __( 'History', 'gather-grove-booking' ),
+			/* translators: 1: answer, e.g. "Authorized"; 2: when; 3: who */
+			'data-answered'                => __( '%1$s on %2$s by %3$s', 'gather-grove-booking' ),
+			'data-saved'                   => __( 'Saved.', 'gather-grove-booking' ),
+			'data-error'                   => __( 'Could not save. Please try again.', 'gather-grove-booking' ),
+			'data-loading'                 => __( 'Loading…', 'gather-grove-booking' ),
+		];
+		echo '<div class="gg-booking-opt-consents-account__list"';
+		foreach ( $attrs as $name => $value ) {
+			echo ' ' . esc_attr( $name ) . '="' . esc_attr( $value ) . '"';
+		}
+		echo '></div>';
+		$this->panel_close( false );
 	}
 
 	private function panel_open( string $id, bool $as_fold, string $fold_label, string $extra_class = '' ): void {
@@ -1266,6 +1302,10 @@ final class ClientDashboardRenderer {
 		global $wpdb;
 		$scope = $this->household_scope( $client_id );
 
+		// A session stays here until it ENDS, not until it starts (1.272.1):
+		// a member running late to an online class still needs its Join
+		// Online button. The past section starts where this one stops.
+
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
 				"SELECT b.*, s.start_datetime, s.end_datetime, s.virtual_url, s.location_id, s.service_id, s.class_id AS session_class_id,
@@ -1281,7 +1321,7 @@ final class ClientDashboardRenderer {
 				LEFT JOIN {$wpdb->posts} lp ON s.location_id = lp.ID
 				WHERE FIND_IN_SET( b.client_id, %s )
 				AND b.status = %s
-				AND s.start_datetime > %s
+				AND s.end_datetime > %s
 				ORDER BY s.start_datetime ASC
 				LIMIT %d",
 				DbTables::bookings(),
@@ -1366,7 +1406,7 @@ final class ClientDashboardRenderer {
 				INNER JOIN %i mc ON mc.id = b.client_id
 				LEFT JOIN %i a ON a.booking_id = b.id
 				WHERE FIND_IN_SET( b.client_id, %s )
-				AND s.start_datetime < %s
+				AND s.end_datetime <= %s
 				ORDER BY s.start_datetime DESC
 				LIMIT %d",
 				DbTables::bookings(),
@@ -1399,6 +1439,62 @@ final class ClientDashboardRenderer {
 			$this->render_past_card( $row, $client_id );
 		}
 
+		echo '</section>';
+	}
+
+	/**
+	 * "Download statement" (rule 243): pick the person and the month, and a
+	 * print-ready statement of their classes and payments opens in a new tab
+	 * (StatementController). One person per statement, so a family picks
+	 * the child. Silent when nobody in the household has booked anything.
+	 */
+	private function render_statement_section( int $client_id ): void {
+		global $wpdb;
+
+		$ids    = array_values( array_filter( array_map( 'absint', ClientService::manageable_client_ids( $client_id ) ) ) );
+		$ids    = empty( $ids ) ? [ $client_id ] : $ids;
+		$months = \GatherGrove\Booking\Services\MonthlyStatement::available_months( $ids );
+		if ( empty( $months ) ) {
+			return;
+		}
+
+		$people = $wpdb->get_results( $wpdb->prepare(
+			'SELECT id, name FROM %i WHERE FIND_IN_SET( id, %s ) ORDER BY ( id = %d ) DESC, name ASC',
+			DbTables::clients(),
+			implode( ',', $ids ),
+			$client_id
+		) );
+
+		$target   = \GatherGrove\Booking\REST\Controllers\StatementController::form_target();
+		$keys     = array_keys( $months );
+		$selected = $keys[1] ?? $keys[0]; // Last month: the one a funder asks for.
+
+		echo '<section class="gg-booking-dashboard__section gg-booking-dashboard__statement">';
+		echo '<h3 class="gg-booking-dashboard__section-title">' . esc_html__( 'Monthly statement', 'gather-grove-booking' ) . '</h3>';
+		echo '<p class="gg-booking-dashboard__hint">' . esc_html__( 'A statement of the classes booked and attended in a month, with the payments made. Save it as a PDF for a reimbursement program or your records.', 'gather-grove-booking' ) . '</p>';
+		echo '<form class="gg-booking-dashboard__statement-form" method="get" target="_blank" action="' . esc_url( $target['action'] ) . '">';
+		foreach ( $target['hidden'] as $name => $value ) {
+			echo '<input type="hidden" name="' . esc_attr( $name ) . '" value="' . esc_attr( $value ) . '">';
+		}
+
+		if ( count( (array) $people ) > 1 ) {
+			echo '<label>' . esc_html__( 'For', 'gather-grove-booking' ) . ' <select name="client">';
+			foreach ( (array) $people as $person ) {
+				echo '<option value="' . esc_attr( (string) (int) $person->id ) . '">' . esc_html( (string) $person->name ) . '</option>';
+			}
+			echo '</select></label> ';
+		} else {
+			echo '<input type="hidden" name="client" value="' . esc_attr( (string) $client_id ) . '">';
+		}
+
+		echo '<label>' . esc_html__( 'Month', 'gather-grove-booking' ) . ' <select name="month">';
+		foreach ( $months as $key => $label ) {
+			echo '<option value="' . esc_attr( $key ) . '"' . selected( $key, $selected, false ) . '>' . esc_html( $label ) . '</option>';
+		}
+		echo '</select></label> ';
+
+		echo '<button type="submit" class="gg-booking-btn gg-booking-btn--secondary gg-booking-btn--sm">' . esc_html__( 'Download statement', 'gather-grove-booking' ) . '</button>';
+		echo '</form>';
 		echo '</section>';
 	}
 
@@ -1545,6 +1641,10 @@ final class ClientDashboardRenderer {
 		echo '<section class="gg-booking-dashboard__section">';
 		echo '<h3 class="gg-booking-dashboard__section-title">' . esc_html__( 'Active Packages', 'gather-grove-booking' ) . '</h3>';
 
+		// Rule 252: packs bought online and paid another way, still waiting
+		// for the money (held until the studio records it).
+		$this->render_awaiting_packs( $client_id );
+
 		if ( empty( $rows ) ) {
 			echo '<p class="gg-booking-dashboard__empty">' . esc_html__( 'You have no active packages.', 'gather-grove-booking' ) . '</p>';
 			echo '</section>';
@@ -1565,6 +1665,42 @@ final class ClientDashboardRenderer {
 
 		echo '</section>';
 		$this->render_expired_packs( $expired, $client_id );
+	}
+
+	/**
+	 * Rule 252: "Waiting for your payment" lines for held packs.
+	 *
+	 * @param int $client_id The viewer's gg_clients.id.
+	 */
+	private function render_awaiting_packs( int $client_id ): void {
+		global $wpdb;
+
+		$scope = $this->household_scope( $client_id );
+
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT cp.id, cp.amount_due, cp.currency, p.post_title AS package_name
+				FROM %i cp
+				LEFT JOIN {$wpdb->posts} p ON cp.package_id = p.ID
+				WHERE FIND_IN_SET( cp.client_id, %s )
+				AND cp.status = %s
+				ORDER BY cp.purchased_at DESC",
+				DbTables::client_packages(),
+				$scope,
+				'awaiting_payment'
+			)
+		);
+
+		foreach ( is_array( $rows ) ? $rows : [] as $row ) {
+			echo '<p class="gg-booking-notice gg-booking-notice--warning">' . esc_html(
+				sprintf(
+					/* translators: 1: pack name, 2: amount owing */
+					__( '%1$s is waiting for your payment of %2$s. It becomes active as soon as the studio has it.', 'gather-grove-booking' ),
+					(string) ( $row->package_name ?? '' ),
+					CurrencyHelper::format( (float) $row->amount_due, (string) ( $row->currency ?? 'USD' ) )
+				)
+			) . '</p>';
+		}
 	}
 
 	/**
@@ -1685,7 +1821,13 @@ final class ClientDashboardRenderer {
 
 		$this->render_included_items( (int) $row->package_id );
 
-		if ( ! empty( $row->expires_at ) ) {
+		// Rule 250: a pack valid for set dates says which classes it covers.
+		$window_line = '';
+		
+
+		if ( '' !== $window_line ) {
+			echo '<br /><span>' . esc_html( $window_line ) . '</span>';
+		} elseif ( ! empty( $row->expires_at ) ) {
 			try {
 				$expires = DateTimeHelper::to_local( DateTimeHelper::from_db( (string) $row->expires_at ), DateTimeHelper::get_site_timezone() );
 				echo '<br /><span>' . esc_html(
@@ -1772,7 +1914,12 @@ final class ClientDashboardRenderer {
 				);
 			}
 
-			if ( ! empty( $row->expires_at ) ) {
+			$window_line = '';
+			
+
+			if ( '' !== $window_line ) {
+				$parts[] = $window_line;
+			} elseif ( ! empty( $row->expires_at ) ) {
 				try {
 					$expires = DateTimeHelper::to_local( DateTimeHelper::from_db( (string) $row->expires_at ), $timezone );
 					$parts[] = sprintf(
@@ -1819,7 +1966,8 @@ final class ClientDashboardRenderer {
 				INNER JOIN %i mc ON mc.id = cp.client_id
 				LEFT JOIN {$wpdb->posts} p ON cp.package_id = p.ID
 				WHERE FIND_IN_SET( cp.client_id, %s )
-				AND cp.plan_status IN ( 'active', 'past_due', 'defaulted', 'completed' )
+				AND ( cp.plan_status IN ( 'active', 'past_due', 'defaulted', 'completed' )
+				      OR ( cp.plan_status = 'none' AND cp.amount_due IS NOT NULL AND cp.status NOT IN ( 'refunded', 'cancelled' ) ) )
 				ORDER BY cp.purchased_at DESC",
 				DbTables::client_packages(),
 				DbTables::clients(),
@@ -1839,6 +1987,11 @@ final class ClientDashboardRenderer {
 		foreach ( $rows as $row ) {
 			$plan = $this->plan_summary( $row );
 			if ( null !== $plan && 'active' === (string) $row->status && [] === self::split_expired_packs( [ $row ] )[1] ) {
+				continue;
+			}
+			// A pack sold part-paid at the desk (rule 238) stays here — used
+			// up or expired — only while something is still owing on it.
+			if ( 'none' === (string) $row->plan_status && ( null === $plan || (float) ( $plan['remaining'] ?? 0 ) <= 0 ) ) {
 				continue;
 			}
 			$cards[] = [ $row, $plan ];
@@ -1934,6 +2087,60 @@ final class ClientDashboardRenderer {
 			);
 		}
 		echo '</dl>';
+
+		// A pack sold part-paid at the desk (rule 238): pay the rest here.
+		$pay_url = '';
+		
+		if ( '' !== $pay_url ) {
+			printf(
+				'<a class="gg-booking-btn gg-booking-btn--primary gg-booking-plan-summary__pay" href="%s">%s</a>',
+				esc_url( $pay_url ),
+				esc_html__( 'Pay balance', 'gather-grove-booking' )
+			);
+		}
+	}
+
+	/**
+	 * The client's (and their household's) medical certificate, when it is
+	 * about to run out, has run out, or the studio needs one and has none
+	 * (rule 240). Silent while it is valid.
+	 */
+	private function render_document_expiry_notice( int $client_id ): void {
+		if ( $client_id <= 0 ) {
+			return;
+		}
+		$ids = array_values( array_filter( array_map( 'absint', explode( ',', $this->household_scope( $client_id ) ) ) ) );
+		foreach ( $ids as $id ) {
+			$status = \GatherGrove\Booking\Services\ExpiringDocuments::status_for_client( $id );
+			$text   = null === $status ? null : \GatherGrove\Booking\Services\ExpiringDocuments::client_text( $status );
+			if ( null === $text ) {
+				continue;
+			}
+			if ( $id !== $client_id ) {
+				/* translators: %s: household member's name */
+				$text .= ' (' . sprintf( __( 'for %s', 'gather-grove-booking' ), ClientService::display_name( $id ) ) . ')';
+			}
+			echo '<div class="gg-booking-season-fee gg-booking-document-expiry">';
+			echo '<p class="gg-booking-season-fee__text">' . esc_html( $text ) . '</p>';
+			echo '</div>';
+		}
+	}
+
+	/**
+	 * Asks a course holder who never signed the studio waiver to sign it
+	 * (rule 245) — people who bought before the course checkout asked for it,
+	 * or through a rail that does not (a desk sale). Silent once signed.
+	 */
+	private function render_course_waiver_notice( int $client_id, bool $waivers_tab ): void {
+		if ( ! \GatherGrove\Booking\Payments\CourseCheckoutWaiver::owes_for_course( $client_id ) ) {
+			return;
+		}
+		echo '<div class="gg-booking-season-fee gg-booking-course-waiver" role="status">';
+		echo '<p class="gg-booking-season-fee__text">' . esc_html__( 'Please read and sign our waiver for your course.', 'gather-grove-booking' );
+		if ( $waivers_tab ) {
+			echo ' <a href="#waivers">' . esc_html__( 'Sign the waiver', 'gather-grove-booking' ) . '</a>';
+		}
+		echo '</p></div>';
 	}
 
 	/**
@@ -3175,6 +3382,15 @@ final class ClientDashboardRenderer {
 			echo '<a class="gg-booking-btn gg-booking-btn--secondary" target="_blank" rel="noopener" href="' . esc_url( (string) $row->virtual_url ) . '">' . esc_html__( 'Join Online', 'gather-grove-booking' ) . '</a> ';
 		}
 
+		// Already started (still listed until it ends, so late joiners keep
+		// Join Online): calendar, reschedule, add-seats and cancel no longer apply.
+		if ( (string) $row->start_datetime <= current_time( 'mysql', true ) ) {
+			echo '<span class="gg-booking-dashboard__in-progress">' . esc_html__( 'Happening now', 'gather-grove-booking' ) . '</span>';
+			echo '</div>';
+			echo '</div>';
+			return;
+		}
+
 		if ( '' !== $gc_start ) {
 			$gcal_url = \GatherGrove\Booking\Services\Calendar\CalendarLinks::google_url(
 				(string) $row->class_name,
@@ -3422,6 +3638,9 @@ final class ClientDashboardRenderer {
 			? $this->get_active_waivers()
 			: [];
 		$show_waivers_tab = ! empty( $active_waivers ) && $this->household_has_relevant_waiver( $gg_client_id );
+		// Optional permissions (rule 247): see, change or withdraw answers for
+		// yourself and your household. Only when the studio asks any.
+		$show_permissions_tab = $gg_client_id > 0 && [] !== \GatherGrove\Booking\Services\OptionalConsents::active();
 
 		/**
 		 * Documents earns its own tab once a household has enough of them.
@@ -3492,7 +3711,7 @@ final class ClientDashboardRenderer {
 		// Library. A pure hook seam: Booking renders whatever a sibling appends,
 		// resolving nothing member-specific (the callback owns its own identity).
 		$external_tabs       = $this->get_external_tabs();
-		$has_tabs            = $show_profile || $show_notif_prefs || $show_waivers_tab || $show_documents_tab || $show_household_tab || $show_gift_card_tab || ! empty( $external_tabs );
+		$has_tabs            = $show_profile || $show_notif_prefs || $show_waivers_tab || $show_documents_tab || $show_household_tab || $show_gift_card_tab || $show_permissions_tab || ! empty( $external_tabs );
 
 		// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- seam builds an escaped <div …> open tag.
 		echo wp_kses( $this->gg_widget_wrapper_open(
@@ -3535,6 +3754,11 @@ final class ClientDashboardRenderer {
 				// 27 — directly after Waivers (25). Both are paperwork the
 				// studio holds about you, and they are looked for together.
 				$tab_defs[] = [ 'id' => 'documents', 'label' => self::tab_label( $settings, 'documents' ), 'order' => 27 ];
+			}
+			if ( $show_permissions_tab ) {
+				// 26 — between Waivers (25) and Documents (27): what the
+				// studio may do, beside what you signed.
+				$tab_defs[] = [ 'id' => 'permissions', 'label' => self::tab_label( $settings, 'permissions' ), 'order' => 26 ];
 			}
 			if ( $show_gift_card_tab ) {
 				$tab_defs[] = [ 'id' => 'gift-card', 'label' => self::tab_label( $settings, 'gift_card' ), 'order' => 22 ];
@@ -3582,6 +3806,15 @@ final class ClientDashboardRenderer {
 			echo '</div>';
 		}
 
+		// This season's registration fee, while it is unpaid (rule 239).
+		
+
+		// A medical certificate running out or gone (rule 240).
+		$this->render_document_expiry_notice( $gg_client_id );
+
+		// A course bought without the studio waiver (rule 245).
+		$this->render_course_waiver_notice( $gg_client_id, $show_waivers_tab );
+
 		if ( 'yes' === ( $settings['show_upcoming'] ?? '' ) ) {
 			$this->render_upcoming_section( $gg_client_id, (int) ( $settings['upcoming_limit'] ?? 5 ), (string) ( $settings['empty_upcoming_text'] ?? '' ) );
 		}
@@ -3589,6 +3822,10 @@ final class ClientDashboardRenderer {
 		if ( 'yes' === ( $settings['show_past'] ?? '' ) ) {
 			$this->render_past_section( $gg_client_id, (int) ( $settings['past_limit'] ?? 10 ), (string) ( $settings['empty_past_text'] ?? '' ) );
 		}
+
+		// Monthly statement for reimbursement (rule 243). Silent until the
+		// household has booked something.
+		$this->render_statement_section( $gg_client_id );
 
 		if ( 'yes' === ( $settings['show_packages'] ?? '' ) ) {
 			$this->render_packages_section( $gg_client_id );
@@ -3633,6 +3870,10 @@ final class ClientDashboardRenderer {
 
 		if ( $show_documents_tab ) {
 			$this->render_documents_panel( $gg_client_id, false );
+		}
+
+		if ( $show_permissions_tab ) {
+			$this->render_permissions_panel();
 		}
 
 		if ( $show_gift_card_tab ) {

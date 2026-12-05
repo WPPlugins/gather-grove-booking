@@ -168,9 +168,10 @@ final class AttendanceService {
 					[
 						'status'        => 'attended',
 						'checked_in_at' => $now,
+						'checked_in_by' => get_current_user_id(), // Who checked them in (rule 243).
 					],
 					[ 'id' => $existing ],
-					[ '%s', '%s' ],
+					[ '%s', '%s', '%d' ],
 					[ '%d' ]
 				);
 			} else {
@@ -182,8 +183,9 @@ final class AttendanceService {
 						'client_id'     => $booking->client_id ? absint( $booking->client_id ) : null,
 						'status'        => 'attended',
 						'checked_in_at' => $now,
+						'checked_in_by' => get_current_user_id(), // Who checked them in (rule 243).
 					],
-					[ '%d', '%d', '%d', '%s', '%s' ]
+					[ '%d', '%d', '%d', '%s', '%s', '%d' ]
 				);
 			}
 
@@ -242,6 +244,9 @@ final class AttendanceService {
 			if ( null !== $checked_in_at ) {
 				$data['checked_in_at'] = $checked_in_at;
 				$format[]              = '%s';
+				// Who checked them in (rule 243): 0 = no one signed in.
+				$data['checked_in_by'] = get_current_user_id();
+				$format[]              = '%d';
 			}
 			$wpdb->update( $attendance_t, $data, [ 'id' => absint( $existing_id ) ], $format, [ '%d' ] );
 			$attendance_id = absint( $existing_id );
@@ -254,8 +259,9 @@ final class AttendanceService {
 					'client_id'     => $booking->client_id ? absint( $booking->client_id ) : null,
 					'status'        => $status,
 					'checked_in_at' => $checked_in_at,
+					'checked_in_by' => null !== $checked_in_at ? get_current_user_id() : null,
 				],
-				[ '%d', '%d', '%d', '%s', '%s' ]
+				[ '%d', '%d', '%d', '%s', '%s', '%d' ]
 			);
 			$attendance_id = (int) $wpdb->insert_id;
 		}

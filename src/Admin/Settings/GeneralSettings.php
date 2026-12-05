@@ -279,6 +279,14 @@ final class GeneralSettings {
 		);
 
 		add_settings_field(
+			'site_access',
+			esc_html__( 'Who Can See the Site', 'gather-grove-booking' ),
+			[ $this, 'render_site_access_field' ],
+			self::PAGE_SLUG,
+			self::SECTION_ID
+		);
+
+		add_settings_field(
 			'memberships_page_url',
 			esc_html__( 'Memberships Page URL', 'gather-grove-booking' ),
 			[ $this, 'render_memberships_page_url_field' ],
@@ -1058,6 +1066,33 @@ final class GeneralSettings {
 	}
 
 	/**
+	 * Members-only site mode (rule 249): who can see the site, and the pages
+	 * that stay open to everyone.
+	 */
+	public function render_site_access_field(): void {
+		$options = $this->get_options();
+		$value   = \GatherGrove\Booking\Frontend\MembersOnlySite::MEMBERS === ( $options['site_access'] ?? '' )
+			? \GatherGrove\Booking\Frontend\MembersOnlySite::MEMBERS
+			: \GatherGrove\Booking\Frontend\MembersOnlySite::EVERYONE;
+
+		echo '<select id="gg_site_access" name="' . esc_attr( self::OPTION_NAME . '[site_access]' ) . '">';
+		echo '<option value="everyone"' . selected( $value, 'everyone', false ) . '>' . esc_html__( 'Everyone', 'gather-grove-booking' ) . '</option>';
+		echo '<option value="members"' . selected( $value, 'members', false ) . '>' . esc_html__( 'Signed-in people only', 'gather-grove-booking' ) . '</option>';
+		echo '</select>';
+
+		echo '<p class="description">' . esc_html__( 'With "Signed-in people only", anyone who is not signed in is sent to your Login Page (above), or the WordPress login when none is set, and comes back to the page they wanted after signing in. Always open: the Login, Registration and Password Reset pages above, your privacy policy page, and links from emails (unsubscribe, invoices, manage-my-booking links, waitlist offers, invites). Admins and staff are not affected once signed in.', 'gather-grove-booking' ) . '</p>';
+
+		printf(
+			'<p><label for="gg_site_access_open_pages"><strong>%s</strong></label></p><textarea id="gg_site_access_open_pages" name="%s" rows="4" class="large-text code" placeholder="%s">%s</textarea>',
+			esc_html__( 'Pages anyone can see', 'gather-grove-booking' ),
+			esc_attr( self::OPTION_NAME . '[site_access_open_pages]' ),
+			esc_attr( home_url( '/contact/' ) ),
+			esc_textarea( (string) ( $options['site_access_open_pages'] ?? '' ) )
+		);
+		echo '<p class="description">' . esc_html__( 'One page link per line, for pages a visitor should see before signing in (a home page, prices, contact). Only used with "Signed-in people only". Put "/" on a line to keep the home page open.', 'gather-grove-booking' ) . '</p>';
+	}
+
+	/**
 	 * Instructor Dashboard Page URL field.
 	 */
 	public function render_instructor_dashboard_page_url_field(): void {
@@ -1468,6 +1503,15 @@ final class GeneralSettings {
 			'magic_login'              => in_array( (string) ( $input['magic_login'] ?? 'members' ), [ 'members', 'anyone', 'off' ], true )
 				? (string) ( $input['magic_login'] ?? 'members' )
 				: 'members',
+			// Members-only site mode (rule 249).
+			'site_access'              => \GatherGrove\Booking\Frontend\MembersOnlySite::MEMBERS === ( $input['site_access'] ?? '' )
+				? \GatherGrove\Booking\Frontend\MembersOnlySite::MEMBERS
+				: \GatherGrove\Booking\Frontend\MembersOnlySite::EVERYONE,
+			'site_access_open_pages'   => implode( "\n", array_filter( array_map(
+				// Kept as typed (a link or a path); only its path is compared.
+				static fn( string $line ): string => sanitize_text_field( trim( $line ) ),
+				preg_split( '/\R/', (string) ( $input['site_access_open_pages'] ?? '' ) ) ?: []
+			) ) ),
 			'memberships_page_url'     => esc_url_raw( $input['memberships_page_url'] ?? '' ),
 			'services_page_url'        => esc_url_raw( $input['services_page_url'] ?? '' ),
 			// Home page URL is written by the (opt-in) starter-page importer and
@@ -1581,7 +1625,7 @@ final class GeneralSettings {
 			return [];
 		}
 
-		$allowed_types = [ 'text', 'textarea', 'select', 'checkbox', 'number' ];
+		$allowed_types = [ 'text', 'textarea', 'select', 'checkbox', 'number', 'date' ];
 		$out           = [];
 		$seen_slugs    = [];
 
@@ -1621,10 +1665,14 @@ final class GeneralSettings {
 			}
 
 			$out[] = [
-				'label'   => $label,
-				'slug'    => $slug,
-				'type'    => $type,
-				'options' => $options,
+				'label'        => $label,
+				'slug'         => $slug,
+				'type'         => $type,
+				'options'      => $options,
+				// 1.287.0 (rule 248): a Clients list column + Front Desk
+				// picker line, and part of every client search.
+				'show_in_list' => ! empty( $row['show_in_list'] ),
+				'searchable'   => ! empty( $row['searchable'] ) && 'checkbox' !== $type,
 			];
 
 			if ( count( $out ) >= 10 ) {
@@ -1698,7 +1746,7 @@ final class GeneralSettings {
 	 * Section intro for Custom Client Fields (v0.7.68 / rule 133).
 	 */
 	public function render_custom_fields_intro(): void {
-		echo '<p>' . esc_html__( "Define extra fields to capture on every client record — shoe size, allergies, household role, anything that doesn't fit the built-in profile. Fields show up on the Add Client modal and the client detail Profile tab in wp-admin. Hard-capped at 10 fields. Renaming a field's label is fine; changing its slug after data has been collected will hide the existing values (they stay in the database, they just won't render against the new slug).", 'gather-grove-booking' ) . '</p>';
+		echo '<p>' . esc_html__( "Define extra fields to capture on every client record — shoe size, allergies, household role, anything that doesn't fit the built-in profile. Fields show up on the Add Client modal and the client detail Profile tab in wp-admin. Tick “Clients list” to show a field as a column in the Clients list and under the name in the Front Desk client picker (up to 3), and “Searchable” to find clients by it, for example a membership card number. Hard-capped at 10 fields. Renaming a field's label is fine; changing its slug after data has been collected will hide the existing values (they stay in the database, they just won't render against the new slug).", 'gather-grove-booking' ) . '</p>';
 	}
 
 	/**
@@ -1720,6 +1768,7 @@ final class GeneralSettings {
 			'select'   => __( 'Dropdown', 'gather-grove-booking' ),
 			'checkbox' => __( 'Yes / No', 'gather-grove-booking' ),
 			'number'   => __( 'Number', 'gather-grove-booking' ),
+			'date'     => __( 'Date', 'gather-grove-booking' ),
 		];
 		?>
 		<table class="widefat gg-booking-custom-fields-table" id="gg-booking-custom-fields-table">
@@ -1729,6 +1778,8 @@ final class GeneralSettings {
 					<th class="gg-booking-cf-col-slug"><?php esc_html_e( 'Slug', 'gather-grove-booking' ); ?></th>
 					<th class="gg-booking-cf-col-type"><?php esc_html_e( 'Type', 'gather-grove-booking' ); ?></th>
 					<th class="gg-booking-cf-col-options"><?php esc_html_e( 'Options (dropdown only)', 'gather-grove-booking' ); ?></th>
+					<th class="gg-booking-cf-col-list"><?php esc_html_e( 'Clients list', 'gather-grove-booking' ); ?></th>
+					<th class="gg-booking-cf-col-search"><?php esc_html_e( 'Searchable', 'gather-grove-booking' ); ?></th>
 					<th class="gg-booking-cf-col-actions"></th>
 				</tr>
 			</thead>
@@ -1779,6 +1830,23 @@ final class GeneralSettings {
 							<?php disabled( 'select' !== $type ); ?> />
 					</td>
 					<td>
+						<label>
+							<input type="checkbox" value="1"
+								name="<?php echo esc_attr( $base ); ?>[<?php echo (int) $i; ?>][show_in_list]"
+								<?php checked( ! empty( $field['show_in_list'] ) ); ?> />
+							<span class="screen-reader-text"><?php esc_html_e( 'Show in the Clients list', 'gather-grove-booking' ); ?></span>
+						</label>
+					</td>
+					<td>
+						<label>
+							<input type="checkbox" value="1" class="gg-booking-cf-input-searchable"
+								name="<?php echo esc_attr( $base ); ?>[<?php echo (int) $i; ?>][searchable]"
+								<?php checked( ! empty( $field['searchable'] ) ); ?>
+								<?php disabled( 'checkbox' === $type ); ?> />
+							<span class="screen-reader-text"><?php esc_html_e( 'Find clients by this field', 'gather-grove-booking' ); ?></span>
+						</label>
+					</td>
+					<td>
 						<button type="button" class="button-link gg-booking-cf-remove" aria-label="<?php esc_attr_e( 'Remove field', 'gather-grove-booking' ); ?>">
 							<span class="dashicons dashicons-trash" aria-hidden="true"></span>
 						</button>
@@ -1788,7 +1856,7 @@ final class GeneralSettings {
 			</tbody>
 			<tfoot>
 				<tr>
-					<td colspan="5">
+					<td colspan="7">
 						<button type="button" class="button" id="gg-booking-cf-add-row">
 							<?php esc_html_e( '+ Add Field', 'gather-grove-booking' ); ?>
 						</button>
@@ -1811,6 +1879,8 @@ final class GeneralSettings {
 			</select>
 		</td>
 		<td><input type="text" name="<?php echo esc_attr( $base ); ?>[__INDEX__][options]" class="regular-text gg-booking-cf-input-options" placeholder="<?php esc_attr_e( 'comma, separated', 'gather-grove-booking' ); ?>" disabled /></td>
+		<td><label><input type="checkbox" value="1" name="<?php echo esc_attr( $base ); ?>[__INDEX__][show_in_list]" /><span class="screen-reader-text"><?php esc_html_e( 'Show in the Clients list', 'gather-grove-booking' ); ?></span></label></td>
+		<td><label><input type="checkbox" value="1" class="gg-booking-cf-input-searchable" name="<?php echo esc_attr( $base ); ?>[__INDEX__][searchable]" /><span class="screen-reader-text"><?php esc_html_e( 'Find clients by this field', 'gather-grove-booking' ); ?></span></label></td>
 		<td><button type="button" class="button-link gg-booking-cf-remove" aria-label="<?php esc_attr_e( 'Remove field', 'gather-grove-booking' ); ?>"><span class="dashicons dashicons-trash" aria-hidden="true"></span></button></td>
 	</tr>
 </template>
@@ -1827,10 +1897,12 @@ final class GeneralSettings {
 	var rowTpl    = document.getElementById( 'gg-booking-cf-row-tpl' );
 	var MAX_ROWS  = 10;
 
+	// ⚠ A running counter, not the row count: after a remove, the count
+	// names an index a remaining row still uses, and the new row's inputs
+	// overwrote it on save. Server-side sanitize makes the list dense.
+	var indexSeq = tbody.querySelectorAll( '.gg-booking-cf-row' ).length;
 	function nextIndex() {
-		// Use the count of current rows — server-side sanitize normalizes
-		// the keys to a dense list regardless of what we POST.
-		return tbody.querySelectorAll( '.gg-booking-cf-row' ).length;
+		return indexSeq++;
 	}
 
 	function rowCount() {
@@ -1842,6 +1914,12 @@ final class GeneralSettings {
 		var optsInput  = row.querySelector( '.gg-booking-cf-input-options' );
 		if ( ! typeSelect || ! optsInput ) { return; }
 		optsInput.disabled = ( 'select' !== typeSelect.value );
+		// A Yes / No value is '1' / '0': searching it would match every "1".
+		var searchBox = row.querySelector( '.gg-booking-cf-input-searchable' );
+		if ( searchBox ) {
+			searchBox.disabled = ( 'checkbox' === typeSelect.value );
+			if ( searchBox.disabled ) { searchBox.checked = false; }
+		}
 	}
 
 	function bindRow( row ) {

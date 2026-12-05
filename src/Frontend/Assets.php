@@ -151,6 +151,18 @@ final class Assets {
 			true
 		);
 
+		// Optional permissions fieldset (rule 247): window.GGOptionalConsents,
+		// shared by the class booking form and the Package Shop's membership
+		// checkout. Config-free like the waiver step: callers pass restUrl +
+		// nonce, the markup carries its own translated strings.
+		wp_register_script(
+			'gather-grove-opt-consents',
+			GATHER_GROVE_PLUGIN_URL . 'assets/js/gg-booking-opt-consents.js',
+			[],
+			GATHER_GROVE_VERSION,
+			true
+		);
+
 		// Late-cancel "what happens to the money?" prompt (rule 187) — the
 		// instructor dashboard roster declares it; the admin registers its own.
 		wp_register_script(
@@ -175,7 +187,7 @@ final class Assets {
 		wp_register_script(
 			'gather-grove-booking-core',
 			GATHER_GROVE_PLUGIN_URL . 'assets/js/gather-grove-booking-core.js',
-			[ Nonce::HANDLE, 'gather-grove-modal', 'gather-grove-waiver-form', self::MONEY_SCRIPT ],
+			[ Nonce::HANDLE, 'gather-grove-modal', 'gather-grove-waiver-form', 'gather-grove-opt-consents', self::MONEY_SCRIPT ],
 			GATHER_GROVE_VERSION,
 			true
 		);
@@ -276,6 +288,9 @@ final class Assets {
 					'loginTitle'   => __( 'Log In', 'gather-grove-booking' ),
 					'close'        => __( 'Close', 'gather-grove-booking' ),
 					'phoneRequired' => __( 'Please enter a phone number.', 'gather-grove-booking' ),
+					// Two-factor code step (rule 244).
+					'twoFactorLabel'    => __( 'Authentication code', 'gather-grove-booking' ),
+					'twoFactorFallback' => __( 'Trouble with the code? Use the standard login page.', 'gather-grove-booking' ),
 				],
 			]
 		);
@@ -612,6 +627,9 @@ final class Assets {
 						(string) SettingsManager::get( 'general.password_reset_page_url', '' ) ?: wp_lostpassword_url()
 					),
 					'genericError'     => __( 'Login failed. Please check your details and try again.', 'gather-grove-booking' ),
+					// Two-factor code step (rule 244).
+					'twoFactorLabel'    => __( 'Authentication code', 'gather-grove-booking' ),
+					'twoFactorFallback' => __( 'Trouble with the code? Use the standard login page.', 'gather-grove-booking' ),
 					'networkError'     => __( 'Network error. Please check your connection and try again.', 'gather-grove-booking' ),
 					// In-modal register state (rule 148). registerEnabled turns
 					// the "Sign up" toggle + register panel on; toggle texts
@@ -668,6 +686,11 @@ final class Assets {
 			'restUrl'              => esc_url_raw( rest_url( 'gather-grove/booking/v1/' ) ),
 			'nonce'                => Nonce::for_output(),
 			'isLoggedIn'           => is_user_logged_in(),
+			// 1.283.0 — the signed-out membership request form: whether it
+			// asks for a phone, and the signed render stamp its spam check
+			// reads (SubmissionStamp; safe behind a page cache).
+			'requestPhoneRequired' => \GatherGrove\Booking\Services\ClientService::phone_required(),
+			'guestStamp'           => is_user_logged_in() ? '' : \GatherGrove\Booking\Utilities\SubmissionStamp::issue(),
 			'myAccountUrl'         => esc_url( (string) SettingsManager::get( 'general.my_account_page_url', '' ) ),
 			// Currency symbol for the few places JS formats money itself (the
 			// billing-cadence choices, 1.76.0). Every server-rendered amount
@@ -834,6 +857,8 @@ final class Assets {
 				'promoTotal'               => _x( 'total', 'promo discount in all, e.g. "−$15.00 total"', 'gather-grove-booking' ),
 				'promoInvalid'             => __( 'Invalid promo code.', 'gather-grove-booking' ),
 				'promoApplyError'          => __( 'Could not apply code. Please try again.', 'gather-grove-booking' ),
+				// Sliding-scale service (1.285.0): the amount changed under an applied code.
+				'promoAmountChanged'       => __( 'The amount changed — apply your code again.', 'gather-grove-booking' ),
 				'enterPromo'               => __( 'Enter a promo code.', 'gather-grove-booking' ),
 				'checkingEmail'            => __( 'Checking…', 'gather-grove-booking' ),
 				'newClientNote'            => __( 'New client — account will be created automatically', 'gather-grove-booking' ),
@@ -883,6 +908,8 @@ final class Assets {
 				'paymentInterrupted'       => __( 'Payment confirmation was interrupted. Please try again.', 'gather-grove-booking' ),
 				'completePurchase'         => __( 'Complete Purchase', 'gather-grove-booking' ),
 				'purchaseSuccess'          => __( 'Purchase successful! Your credits are ready.', 'gather-grove-booking' ),
+				'membershipSuccess'        => __( 'You\'re in! Your membership is set up.', 'gather-grove-booking' ),
+				'membershipProcessing'     => __( 'Thanks! Your payment is processing. Your membership starts as soon as it clears, and we\'ll email your receipt.', 'gather-grove-booking' ),
 				/* translators: %s: the recipient's name or email */
 				'purchasedFor'             => __( 'Package purchased for %s! They will receive a welcome email shortly.', 'gather-grove-booking' ),
 				'recipientFallback'        => __( 'the recipient', 'gather-grove-booking' ),
@@ -906,6 +933,13 @@ final class Assets {
 				'membershipRequestPhone'   => __( 'Phone number', 'gather-grove-booking' ),
 				'membershipRequestSubmit'  => __( 'Submit request', 'gather-grove-booking' ),
 				'membershipRequestDone'    => __( 'Your request has been submitted.', 'gather-grove-booking' ),
+				// 1.283.0 — the same request, signed out (name + email).
+				'membershipRequestName'    => __( 'Your name', 'gather-grove-booking' ),
+				'membershipRequestEmail'   => __( 'Email', 'gather-grove-booking' ),
+				'membershipRequestSignIn'  => __( 'Already have an account? Sign in', 'gather-grove-booking' ),
+				'membershipRequestNeedName'  => __( 'Please enter your name.', 'gather-grove-booking' ),
+				'membershipRequestNeedEmail' => __( 'Please enter a valid email address.', 'gather-grove-booking' ),
+				'membershipRequestNeedPhone' => __( 'Please enter a phone number to continue.', 'gather-grove-booking' ),
 				'pwywBandHint'             => __( 'Sliding scale: ', 'gather-grove-booking' ),
 				'pwywAgreedHint'           => __( 'Leave blank to pay your agreed rate.', 'gather-grove-booking' ),
 				// Course enrollment + cancel (the enrollment IIFEs).
@@ -951,6 +985,11 @@ final class Assets {
 				'giftPurchased'            => __( 'Gift card purchased!', 'gather-grove-booking' ),
 				/* translators: %s: recipient email address */
 				'giftEmailedTo'            => __( 'We\'ve emailed the code to %s.', 'gather-grove-booking' ),
+				/* translators: 1: recipient email, 2: the date it will be sent */
+				'giftEmailedOn'            => __( 'We\'ll email it to %1$s on %2$s.', 'gather-grove-booking' ),
+				'courseGiftPurchased'      => __( 'Your gift is ready!', 'gather-grove-booking' ),
+				'courseGiftPrint'          => __( 'Print the gift certificate', 'gather-grove-booking' ),
+				'giftPrint'                => __( 'Print the gift card', 'gather-grove-booking' ),
 				/* translators: %s: the gift card code */
 				'giftEmailedYouCode'       => __( 'We\'ve emailed you the code: %s', 'gather-grove-booking' ),
 				'giftEmailedYou'           => __( 'We\'ve emailed you the code.', 'gather-grove-booking' ),

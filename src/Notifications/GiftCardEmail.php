@@ -36,6 +36,8 @@ final class GiftCardEmail extends EmailNotification {
 	private string $value_display       = '';
 	private string $gift_message        = '';
 	private string $card_uuid           = '';
+	private string $course_title        = '';
+	private string $course_url          = '';
 
 	public function __construct( private readonly int $card_id ) {
 		$this->load();
@@ -48,6 +50,17 @@ final class GiftCardEmail extends EmailNotification {
 	protected function get_subject(): string {
 		$studio = (string) SettingsManager::get( 'branding.studio_name', get_bloginfo( 'name' ) );
 		$stored = (string) SettingsManager::get( 'email.templates.gift_card.subject', '' );
+
+		// A course gift (rule 253) names the course; the studio's gift card
+		// subject is written for an amount, so it is not used here.
+		if ( '' !== $this->course_title ) {
+			return sprintf(
+				/* translators: 1: course name, 2: studio name */
+				__( 'A gift for you: %1$s — %2$s', 'gather-grove-booking' ),
+				$this->course_title,
+				$studio
+			);
+		}
 
 		if ( '' !== $stored ) {
 			return str_replace( '{studio_name}', $studio, $stored );
@@ -88,7 +101,10 @@ final class GiftCardEmail extends EmailNotification {
 				'print_url'      => '' !== $this->card_uuid
 					? \GatherGrove\Booking\REST\Controllers\GiftCardRedeemController::print_url( (object) [ 'uuid' => $this->card_uuid ] )
 					: '',
-				'cta_label'      => $this->template_cta_label_for( 'gift_card', __( 'Redeem Your Gift Card', 'gather-grove-booking' ), $tokens ),
+				'course_title'   => $this->course_title,
+				'cta_label'      => '' !== $this->course_title
+					? __( 'Start your course', 'gather-grove-booking' )
+					: $this->template_cta_label_for( 'gift_card', __( 'Redeem Your Gift Card', 'gather-grove-booking' ), $tokens ),
 				'heading'        => $this->template_heading_for( 'gift_card', '', $tokens ),
 				'signoff'        => $this->template_signoff_for( 'gift_card', '', $tokens ),
 			]
@@ -100,6 +116,13 @@ final class GiftCardEmail extends EmailNotification {
 	 * class booking, so it overrides the base booking-context fallback.
 	 */
 	protected function footer_line( string $studio_name ): string {
+		if ( '' !== $this->course_title ) {
+			return sprintf(
+				/* translators: %s: studio name */
+				__( 'You are receiving this email because someone gave you a course at %s.', 'gather-grove-booking' ),
+				$studio_name
+			);
+		}
 		return sprintf(
 			/* translators: %s: studio name */
 			__( 'You are receiving this email because someone sent you a gift card for %s.', 'gather-grove-booking' ),
@@ -132,6 +155,11 @@ final class GiftCardEmail extends EmailNotification {
 	 * happen post-backfill, rule 143).
 	 */
 	private function redeem_url(): string {
+		// A course gift opens at its course's checkout with the code filled
+		// in (rule 253) — the studio's gift card link is for credit.
+		if ( '' !== $this->course_url ) {
+			return $this->course_url;
+		}
 		if ( '' !== $this->card_uuid ) {
 			$default = add_query_arg(
 				'card',
@@ -160,6 +188,10 @@ final class GiftCardEmail extends EmailNotification {
 		$this->card_uuid     = (string) ( $card->uuid ?? '' );
 		$this->value_display = CurrencyHelper::format( (float) $card->initial_value, (string) $card->currency );
 		$this->gift_message  = (string) ( $card->gift_message ?? '' );
+		if ( GiftCard::is_course_gift( $card ) ) {
+			$this->course_title = \GatherGrove\Booking\Services\GiftCardService::course_gift_title( $card );
+			$this->course_url   = \GatherGrove\Booking\Services\GiftCardService::course_gift_url( $card );
+		}
 
 		// Recipient: explicit recipient_email, else the purchaser (self-purchase).
 		$recipient_email = (string) ( $card->recipient_email ?? '' );

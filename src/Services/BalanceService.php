@@ -261,6 +261,11 @@ final class BalanceService {
 	 * booking-time debit carries the booking id (BookingService step 7b);
 	 * every return below does too, so the figure falls to zero once returned.
 	 *
+	 * Card, invoice or desk money that came back AS credit (`source`
+	 * cancel_refund / desk_refund) also carries the booking id, but it is not
+	 * this credit being returned and is left out (audit 2026-11 R2-L7):
+	 * counting it made a later cancel keep the credit the client had spent.
+	 *
 	 * @return array<int, float> payer gg_clients.id => amount still spent (> 0 only).
 	 */
 	public static function spent_on_booking( int $booking_id ): array {
@@ -278,6 +283,7 @@ final class BalanceService {
 				 WHERE booking_id = %d
 				   AND type IN ( 'balance_debit', 'balance_credit' )
 				   AND status = 'completed'
+				   AND COALESCE( JSON_UNQUOTE( JSON_EXTRACT( meta, '$.source' ) ), '' ) NOT IN ( 'cancel_refund', 'desk_refund' )
 				 GROUP BY client_id",
 				DbTables::transactions(),
 				$booking_id
@@ -373,6 +379,7 @@ final class BalanceService {
 				 WHERE booking_id = %d
 				   AND type IN ( 'balance_debit', 'balance_credit' )
 				   AND status = 'completed'
+				   AND COALESCE( JSON_UNQUOTE( JSON_EXTRACT( meta, '$.source' ) ), '' ) NOT IN ( 'cancel_refund', 'desk_refund' )
 				 GROUP BY client_id",
 				DbTables::transactions(),
 				$booking_id

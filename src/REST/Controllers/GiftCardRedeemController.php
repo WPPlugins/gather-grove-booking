@@ -167,6 +167,13 @@ final class GiftCardRedeemController {
 		$redeem_url  = add_query_arg( 'card', rawurlencode( (string) $card->uuid ), rest_url( self::NAMESPACE . '/gift-cards/redeem-landing' ) );
 		$site_host   = (string) wp_parse_url( home_url( '/' ), PHP_URL_HOST );
 
+		// A course gift (rule 253) is a certificate for the course: its name
+		// and picture instead of an amount, and the QR opens the course
+		// checkout with the code (through the landing, which redirects).
+		$is_course    = GiftCard::is_course_gift( $card );
+		$course_title = $is_course ? GiftCardService::course_gift_title( $card ) : '';
+		$course_image = $is_course ? GiftCardService::course_gift_image( $card ) : '';
+
 		$from = '';
 		if ( ! empty( $card->purchaser_client_id ) ) {
 			$from = (string) $wpdb->get_var( $wpdb->prepare(
@@ -203,7 +210,7 @@ final class GiftCardRedeemController {
 	<meta charset="utf-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1">
 	<meta name="robots" content="noindex,nofollow">
-	<title><?php echo esc_html( sprintf( /* translators: %s: studio name */ __( 'Gift card — %s', 'gather-grove-booking' ), $studio_name ) ); ?></title>
+	<title><?php echo esc_html( $is_course ? sprintf( /* translators: 1: course name, 2: studio name */ __( 'Gift certificate: %1$s — %2$s', 'gather-grove-booking' ), $course_title, $studio_name ) : sprintf( /* translators: %s: studio name */ __( 'Gift card — %s', 'gather-grove-booking' ), $studio_name ) ); ?></title>
 	<style>
 		:root { --gg-accent: <?php echo esc_html( $accent ); ?>; --gg-ink: #26241f; --gg-muted: #6b6760; --gg-paper: #fffdf8; }
 		* { box-sizing: border-box; }
@@ -230,6 +237,8 @@ final class GiftCardRedeemController {
 		.gg-gift__how h2 { font-size: 15px; margin: 0 0 8px; }
 		.gg-gift__how ol { margin: 0; padding-left: 20px; }
 		.gg-gift__how li { margin-bottom: 4px; }
+		.gg-gift--course .gg-gift__value { font-size: 30px; line-height: 1.15; text-align: right; max-width: 60%; }
+		.gg-gift__image { display: block; width: 100%; max-height: 260px; object-fit: cover; }
 		@media (max-width: 560px) {
 			.gg-gift__body { grid-template-columns: 1fr; }
 			.gg-gift__value { font-size: 34px; }
@@ -245,13 +254,13 @@ final class GiftCardRedeemController {
 </head>
 <body>
 	<?php if ( GiftCard::STATUS_ACTIVE !== (string) $card->status ) : ?>
-		<p class="gg-print-note"><?php esc_html_e( 'This gift card has already been added to an account — there is nothing left to redeem.', 'gather-grove-booking' ); ?></p>
+		<p class="gg-print-note"><?php echo esc_html( $is_course ? __( 'This gift has already been used.', 'gather-grove-booking' ) : __( 'This gift card has already been added to an account — there is nothing left to redeem.', 'gather-grove-booking' ) ); ?></p>
 	<?php endif; ?>
 	<div class="gg-print-actions">
-		<button type="button" id="gg-print-btn"><?php esc_html_e( 'Print this gift card', 'gather-grove-booking' ); ?></button>
+		<button type="button" id="gg-print-btn"><?php echo esc_html( $is_course ? __( 'Print this gift certificate', 'gather-grove-booking' ) : __( 'Print this gift card', 'gather-grove-booking' ) ); ?></button>
 	</div>
 
-	<div class="gg-gift">
+	<div class="gg-gift<?php echo $is_course ? ' gg-gift--course' : ''; ?>">
 		<div class="gg-gift__band">
 			<div>
 				<?php if ( '' !== $logo_url ) : ?>
@@ -259,10 +268,13 @@ final class GiftCardRedeemController {
 				<?php else : ?>
 					<div class="gg-gift__studio"><?php echo esc_html( $studio_name ); ?></div>
 				<?php endif; ?>
-				<div class="gg-gift__label"><?php esc_html_e( 'Gift card', 'gather-grove-booking' ); ?></div>
+				<div class="gg-gift__label"><?php echo esc_html( $is_course ? __( 'Gift certificate', 'gather-grove-booking' ) : __( 'Gift card', 'gather-grove-booking' ) ); ?></div>
 			</div>
-			<div class="gg-gift__value"><?php echo esc_html( $value ); ?></div>
+			<div class="gg-gift__value"><?php echo esc_html( $is_course ? $course_title : $value ); ?></div>
 		</div>
+		<?php if ( '' !== $course_image ) : ?>
+			<img class="gg-gift__image" src="<?php echo esc_url( $course_image ); ?>" alt="">
+		<?php endif; ?>
 
 		<div class="gg-gift__body">
 			<div>
@@ -278,16 +290,37 @@ final class GiftCardRedeemController {
 					<p class="gg-gift__message">&ldquo;<?php echo esc_html( $message ); ?>&rdquo;</p>
 				<?php endif; ?>
 				<div class="gg-gift__code">
-					<small><?php esc_html_e( 'Gift card code', 'gather-grove-booking' ); ?></small>
+					<small><?php echo esc_html( $is_course ? __( 'Your code', 'gather-grove-booking' ) : __( 'Gift card code', 'gather-grove-booking' ) ); ?></small>
 					<strong><?php echo esc_html( (string) $card->code ); ?></strong>
 				</div>
 			</div>
 			<div class="gg-gift__qr">
 				<div id="gg-gift-qr" data-url="<?php echo esc_url( $redeem_url ); ?>"></div>
-				<?php esc_html_e( 'Scan to add it to your account', 'gather-grove-booking' ); ?>
+				<?php echo esc_html( $is_course ? __( 'Scan to start your course', 'gather-grove-booking' ) : __( 'Scan to add it to your account', 'gather-grove-booking' ) ); ?>
 			</div>
 		</div>
 
+		<?php if ( $is_course ) : ?>
+		<div class="gg-gift__how">
+			<h2><?php esc_html_e( 'How to start your course', 'gather-grove-booking' ); ?></h2>
+			<ol>
+				<li><?php esc_html_e( 'Scan the code above, or go to the course on our website and choose to sign up.', 'gather-grove-booking' ); ?></li>
+				<li><?php esc_html_e( 'Type your code into the "Gift card or promo code" box. The course is already paid for.', 'gather-grove-booking' ); ?></li>
+				<li>
+					<?php
+					echo esc_html(
+						sprintf(
+							/* translators: 1: the course name, 2: the studio's website address */
+							__( '%1$s is yours whenever you are ready to begin, at %2$s.', 'gather-grove-booking' ),
+							$course_title,
+							$site_host
+						)
+					);
+					?>
+				</li>
+			</ol>
+		</div>
+		<?php else : ?>
 		<div class="gg-gift__how">
 			<h2><?php esc_html_e( 'How to use your gift card', 'gather-grove-booking' ); ?></h2>
 			<ol>
@@ -306,6 +339,7 @@ final class GiftCardRedeemController {
 				</li>
 			</ol>
 		</div>
+		<?php endif; ?>
 	</div>
 
 	<?php wp_print_scripts( 'gather-grove-qrcode' ); ?>
@@ -409,6 +443,16 @@ final class GiftCardRedeemController {
 			$card = GiftCard::find_by_id( $id );
 		}
 
+		// A course gift (rule 253) is opened at its course's checkout, with
+		// the code filled in — it never becomes credit.
+		if ( GiftCard::is_course_gift( $card ) && GiftCard::STATUS_ACTIVE === (string) $card->status ) {
+			$url = GiftCardService::course_gift_url( $card );
+			if ( '' !== $url ) {
+				wp_safe_redirect( $url );
+				return 302;
+			}
+		}
+
 		return $this->render_redeem_landing( $card );
 	}
 
@@ -450,7 +494,11 @@ final class GiftCardRedeemController {
 		// single rule set rather than re-deriving here.
 		$state   = 'invalid';
 		$balance = 0.0;
-		if ( null !== $card ) {
+		if ( GiftCard::is_course_gift( $card ) ) {
+			// Reaching here means it is not openable (used, void, pending) or
+			// there is no course checkout to open it at.
+			$state = GiftCard::STATUS_REDEEMED === (string) $card->status ? 'redeemed' : 'invalid';
+		} elseif ( null !== $card ) {
 			$validation = GiftCardService::validate( (string) $card->code );
 			if ( is_wp_error( $validation ) ) {
 				// 'redeemed' / 'empty' read as "already redeemed"; everything

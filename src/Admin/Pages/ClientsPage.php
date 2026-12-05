@@ -28,6 +28,7 @@ use GatherGrove\Booking\Services\NotificationService;
 use GatherGrove\Booking\Services\OfflinePayment;
 use GatherGrove\Booking\Services\PackageService;
 use GatherGrove\Booking\Services\SessionCreditService;
+use GatherGrove\Booking\Services\TransactionService;
 use GatherGrove\Booking\Utilities\BookingAmountDisplay;
 use GatherGrove\Booking\Utilities\Csv;
 use GatherGrove\Booking\Utilities\CurrencyHelper;
@@ -49,6 +50,7 @@ final class ClientsPage {
 		add_action( 'wp_ajax_gather_grove_admin_save_client_notes', [ $this, 'ajax_save_client_notes' ] );
 		add_action( 'wp_ajax_gather_grove_refund_package_purchase',  [ $this, 'ajax_refund_package_purchase' ] );
 		add_action( 'wp_ajax_gather_grove_expire_client_package',    [ $this, 'ajax_expire_client_package' ] );
+		
 		add_action( 'wp_ajax_gather_grove_refund_membership_charge', [ $this, 'ajax_refund_membership_charge' ] );
 		add_action( 'wp_ajax_gather_grove_admin_add_client',         [ $this, 'ajax_add_client' ] );
 		add_action( 'wp_ajax_gather_grove_admin_delete_client',      [ $this, 'ajax_delete_client' ] );
@@ -140,9 +142,8 @@ final class ClientsPage {
 		$badges = self::sanitize_badges_from_post();
 		$badges_json = empty( $badges ) ? null : wp_json_encode( $badges );
 
-		global $wpdb;
-		$wpdb->update(
-			DbTables::clients(),
+		self::save_profile_row(
+			$user_id,
 			[
 				'phone'                   => $phone,
 				'birthday'                => $birthday ?: null,
@@ -161,15 +162,39 @@ final class ClientsPage {
 				'emergency_contact_phone' => $emergency_phone,
 				'custom_fields'           => $custom_fields_json,
 				'badges'                  => $badges_json,
-			],
-			[ 'user_id' => $user_id ],
-			[ '%s', '%s', '%d', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s' ],
-			[ '%d' ]
+			]
 		);
 
 		wp_send_json_success( [
 			'message' => __( 'Profile saved.', 'gather-grove-booking' ),
 		] );
+	}
+
+	/**
+	 * Writes the admin profile form's columns onto a client's row.
+	 *
+	 * 🚨 **The format of each value is decided by its column, never by its
+	 * position** (audit 2026-11 round two, R2-H2). This was a positional list
+	 * one entry short of the columns: `date_of_birth` was written with the
+	 * integer format meant for `birth_month`, so every admin profile save
+	 * turned a client's date of birth into 0000-00-00 while `birthday` (what
+	 * the screen shows) stayed right. Household and billing rules read
+	 * `date_of_birth`.
+	 *
+	 * @param int                  $user_id The client's WordPress user id.
+	 * @param array<string, mixed> $row     Column => value.
+	 * @return bool Whether the write went through.
+	 */
+	public static function save_profile_row( int $user_id, array $row ): bool {
+		global $wpdb;
+
+		$integer_columns = [ 'birth_month' ];
+		$formats         = [];
+		foreach ( array_keys( $row ) as $column ) {
+			$formats[] = in_array( $column, $integer_columns, true ) ? '%d' : '%s';
+		}
+
+		return false !== $wpdb->update( DbTables::clients(), $row, [ 'user_id' => $user_id ], $formats, [ '%d' ] );
 	}
 
 	/**
@@ -1004,13 +1029,13 @@ final class ClientsPage {
 
 		// The export form posts the list's search / filter as hidden fields.
 		// phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- nonce verified in maybe_stream_export(); sanitised key by key in filter_values().
-		[ $like, $has_package, $has_credit, $guests_only, $hide_staff, $missing_dob ] = $this->filter_values( wp_unslash( $_POST ) );
+		[ $like, $has_package, $has_credit, $guests_only, $hide_staff, $missing_dob, $owes_ids, $cf_ids ] = $this->filter_values( wp_unslash( $_POST ) );
 
 		// Same fixed WHERE/HAVING shape as query_clients().
 		$rows = $wpdb->get_results( $wpdb->prepare(
 			"SELECT u.ID, u.display_name, u.user_email,
 			        gc.phone, gc.is_guest, gc.studio_credit_balance,
-			        gc.internal_tags, gc.created_at,
+			        gc.internal_tags, gc.created_at, gc.custom_fields,
 			        COUNT( DISTINCT cp.id ) AS package_count,
 			        MAX( b.created_at )    AS last_booking
 			 FROM {$wpdb->users} u
@@ -1019,8 +1044,9 @@ final class ClientsPage {
 			   ON cp.client_id = gc.id AND cp.status IN ( 'active', 'pending' )
 			 LEFT JOIN %i b ON b.client_id = gc.id
 			 WHERE gc.id IS NOT NULL
-			   AND ( %s = '' OR ( u.display_name LIKE %s OR u.user_email LIKE %s ) )
+			   AND ( %s = '' OR ( u.display_name LIKE %s OR u.user_email LIKE %s OR FIND_IN_SET( gc.id, %s ) > 0 ) )
 			   AND ( %d = 0 OR gc.studio_credit_balance > 0 )
+			   AND ( %s = '' OR FIND_IN_SET( gc.id, %s ) > 0 )
 			   AND ( %d = 0 OR gc.is_guest = 1 )
 			   AND ( %d = 0 OR ( gc.household_parent_id IS NOT NULL AND ( gc.date_of_birth IS NULL OR gc.date_of_birth = '0000-00-00' ) AND gc.household_manager = 0 AND gc.household_supported = 0 AND ( gc.household_billed_separately IS NULL OR gc.household_billed_separately = 0 ) ) )
 			   AND ( %d = 0 OR u.ID NOT IN (
@@ -1035,8 +1061,9 @@ final class ClientsPage {
 				DbTables::clients(),
 				DbTables::client_packages(),
 				DbTables::bookings(),
-				$like, $like, $like,
+				$like, $like, $like, $cf_ids,
 				$has_credit,
+				$owes_ids, $owes_ids,
 				$guests_only,
 				$missing_dob,
 				$hide_staff, $wpdb->prefix . 'capabilities', '%"administrator"%', '%"gg_instructor"%',
@@ -1066,7 +1093,14 @@ final class ClientsPage {
 			_x( 'Joined', 'date the client signed up', 'gather-grove-booking' ),
 		];
 
-		$lines = static function () use ( $rows ): \Generator {
+		// 1.287.0 (rule 248): every custom field, after the fixed columns,
+		// so a membership card number leaves with the client list.
+		$cf_fields = \GatherGrove\Booking\Services\ClientCustomFields::schema();
+		foreach ( $cf_fields as $cf_field ) {
+			$header[] = (string) ( $cf_field['label'] ?? '' );
+		}
+
+		$lines = static function () use ( $rows, $cf_fields ): \Generator {
 			foreach ( $rows as $row ) {
 				$joined = '';
 				if ( ! empty( $row->created_at ) && '0000-00-00 00:00:00' !== $row->created_at ) {
@@ -1097,6 +1131,7 @@ final class ClientsPage {
 					(string) ( $row->studio_credit_balance ?? '0.00' ),
 					(string) ( $row->internal_tags ?? '' ),
 					$joined,
+					...array_values( \GatherGrove\Booking\Services\ClientCustomFields::display_values( $row->custom_fields ?? null, $cf_fields ) ),
 				];
 			}
 		};
@@ -1116,6 +1151,7 @@ final class ClientsPage {
 		'guests_only',
 		'hide_staff',
 		'missing_birthday',
+		'owes_money',
 	];
 
 	/** Rows per page on the list screen. */
@@ -1236,9 +1272,14 @@ final class ClientsPage {
 			// Household members whose missing birthday affects billing and
 			// booking (1.240.0) — the admin notice links here.
 			'missing_birthday' => __( 'Household: birthday missing', 'gather-grove-booking' ),
+			// Open balances (rule 238): packs sold part-paid at the desk.
+			'owes_money'       => __( 'Owes money', 'gather-grove-booking' ),
 		];
 
 		Ui::card_open( __( 'All clients', 'gather-grove-booking' ), '', $export_html, 'gg-booking-card--table' );
+
+		// 1.287.0 (rule 248): custom fields the studio shows as columns.
+		$list_fields = \GatherGrove\Booking\Services\ClientCustomFields::list_fields();
 
 		echo '<form id="gg-booking-clients-filter" method="get" action="' . esc_url( admin_url( 'admin.php' ) ) . '">';
 		echo '<input type="hidden" name="page" value="gg-booking-clients">';
@@ -1248,7 +1289,7 @@ final class ClientsPage {
 			'<label class="screen-reader-text" for="client-search-search-input">%s</label><input type="search" id="client-search-search-input" name="s" value="%s" placeholder="%s">',
 			esc_html__( 'Search Clients', 'gather-grove-booking' ),
 			esc_attr( $current_search ),
-			esc_attr__( 'Search by name or email', 'gather-grove-booking' )
+			esc_attr( self::search_placeholder() )
 		);
 		printf( '<label class="screen-reader-text" for="gg-booking-client-filter">%s</label><select name="client_filter" id="gg-booking-client-filter">', esc_html__( 'Filter clients', 'gather-grove-booking' ) );
 		foreach ( $filter_labels as $val => $label ) {
@@ -1275,6 +1316,10 @@ final class ClientsPage {
 				[ 'label' => __( 'Name', 'gather-grove-booking' ), 'sort' => 'display_name' ],
 				__( 'Email', 'gather-grove-booking' ),
 				__( 'Phone', 'gather-grove-booking' ),
+				...array_map(
+					static fn( array $f ): string => (string) ( $f['label'] ?? '' ),
+					$list_fields
+				),
 				[ 'label' => __( 'Bookings', 'gather-grove-booking' ), 'class' => 'gg-booking-table__num' ],
 				__( 'Last Booking', 'gather-grove-booking' ),
 				[ 'label' => __( 'Packages', 'gather-grove-booking' ), 'class' => 'gg-booking-table__num' ],
@@ -1287,7 +1332,7 @@ final class ClientsPage {
 		);
 
 		if ( empty( $items ) ) {
-			Ui::empty_row( __( 'No clients match this search or filter.', 'gather-grove-booking' ), 9 );
+			Ui::empty_row( __( 'No clients match this search or filter.', 'gather-grove-booking' ), 9 + count( $list_fields ) );
 		}
 
 		// One user-cache fill for the page — get_edit_user_link() per row
@@ -1310,6 +1355,9 @@ final class ClientsPage {
 			echo '</td>';
 
 			echo '<td>' . esc_html( (string) ( $item->phone ?? '' ) !== '' ? (string) $item->phone : '—' ) . '</td>';
+			foreach ( \GatherGrove\Booking\Services\ClientCustomFields::display_values( $item->custom_fields ?? null, $list_fields ) as $cf_value ) {
+				echo '<td>' . esc_html( '' !== $cf_value ? $cf_value : '—' ) . '</td>';
+			}
 			echo '<td class="gg-booking-table__num">' . esc_html( (string) absint( $item->total_bookings ) ) . '</td>';
 			echo '<td>' . esc_html( $this->format_list_date( (string) ( $item->last_booking ?? '' ), $date_format ) ) . '</td>';
 			echo '<td class="gg-booking-table__num">' . esc_html( (string) absint( $item->active_packages ) ) . '</td>';
@@ -1356,7 +1404,7 @@ final class ClientsPage {
 	private function query_clients( array $sort, int $per_page, int $offset ): array {
 		global $wpdb;
 
-		[ $like, $has_package, $has_credit, $guests_only, $hide_staff, $missing_dob ] = $this->filter_values();
+		[ $like, $has_package, $has_credit, $guests_only, $hide_staff, $missing_dob, $owes_ids, $cf_ids ] = $this->filter_values();
 
 		// Whitelisted ORDER BY, bound as %i.%i.
 		$orderby_map = [
@@ -1381,8 +1429,9 @@ final class ClientsPage {
 			   LEFT JOIN %i cp
 			     ON cp.client_id = gc.id AND cp.status = 'active'
 			   WHERE gc.id IS NOT NULL
-			     AND ( %s = '' OR ( u.display_name LIKE %s OR u.user_email LIKE %s ) )
+			     AND ( %s = '' OR ( u.display_name LIKE %s OR u.user_email LIKE %s OR FIND_IN_SET( gc.id, %s ) > 0 ) )
 			     AND ( %d = 0 OR gc.studio_credit_balance > 0 )
+			     AND ( %s = '' OR FIND_IN_SET( gc.id, %s ) > 0 )
 			     AND ( %d = 0 OR gc.is_guest = 1 )
 			     AND ( %d = 0 OR ( gc.household_parent_id IS NOT NULL AND ( gc.date_of_birth IS NULL OR gc.date_of_birth = '0000-00-00' ) AND gc.household_manager = 0 AND gc.household_supported = 0 AND ( gc.household_billed_separately IS NULL OR gc.household_billed_separately = 0 ) ) )
 			     AND ( %d = 0 OR u.ID NOT IN (
@@ -1397,8 +1446,9 @@ final class ClientsPage {
 				DbTables::clients(),
 				DbTables::bookings(),
 				DbTables::client_packages(),
-				$like, $like, $like,
+				$like, $like, $like, $cf_ids,
 				$has_credit,
+				$owes_ids, $owes_ids,
 				$guests_only,
 				$missing_dob,
 				$hide_staff, $cap_key, $admin_like, $instr_like,
@@ -1409,7 +1459,7 @@ final class ClientsPage {
 		if ( $desc ) {
 			$items = $wpdb->get_results( $wpdb->prepare(
 				"SELECT u.ID, u.display_name, u.user_email, u.user_registered,
-				        gc.phone, gc.studio_credit_balance, gc.is_guest, gc.email_verified,
+				        gc.phone, gc.studio_credit_balance, gc.is_guest, gc.email_verified, gc.custom_fields,
 				        COUNT( DISTINCT b.id )  AS total_bookings,
 				        MAX( b.created_at )     AS last_booking,
 				        COUNT( DISTINCT cp.id ) AS active_packages
@@ -1420,8 +1470,9 @@ final class ClientsPage {
 				 LEFT JOIN %i cp
 				   ON cp.client_id = gc.id AND cp.status = 'active'
 				 WHERE gc.id IS NOT NULL
-				   AND ( %s = '' OR ( u.display_name LIKE %s OR u.user_email LIKE %s ) )
+				   AND ( %s = '' OR ( u.display_name LIKE %s OR u.user_email LIKE %s OR FIND_IN_SET( gc.id, %s ) > 0 ) )
 				   AND ( %d = 0 OR gc.studio_credit_balance > 0 )
+				   AND ( %s = '' OR FIND_IN_SET( gc.id, %s ) > 0 )
 				   AND ( %d = 0 OR gc.is_guest = 1 )
 				   AND ( %d = 0 OR ( gc.household_parent_id IS NOT NULL AND ( gc.date_of_birth IS NULL OR gc.date_of_birth = '0000-00-00' ) AND gc.household_manager = 0 AND gc.household_supported = 0 AND ( gc.household_billed_separately IS NULL OR gc.household_billed_separately = 0 ) ) )
 				   AND ( %d = 0 OR u.ID NOT IN (
@@ -1437,8 +1488,9 @@ final class ClientsPage {
 					DbTables::clients(),
 					DbTables::bookings(),
 					DbTables::client_packages(),
-					$like, $like, $like,
+					$like, $like, $like, $cf_ids,
 					$has_credit,
+					$owes_ids, $owes_ids,
 					$guests_only,
 					$missing_dob,
 					$hide_staff, $cap_key, $admin_like, $instr_like,
@@ -1450,7 +1502,7 @@ final class ClientsPage {
 		} else {
 			$items = $wpdb->get_results( $wpdb->prepare(
 				"SELECT u.ID, u.display_name, u.user_email, u.user_registered,
-				        gc.phone, gc.studio_credit_balance, gc.is_guest, gc.email_verified,
+				        gc.phone, gc.studio_credit_balance, gc.is_guest, gc.email_verified, gc.custom_fields,
 				        COUNT( DISTINCT b.id )  AS total_bookings,
 				        MAX( b.created_at )     AS last_booking,
 				        COUNT( DISTINCT cp.id ) AS active_packages
@@ -1461,8 +1513,9 @@ final class ClientsPage {
 				 LEFT JOIN %i cp
 				   ON cp.client_id = gc.id AND cp.status = 'active'
 				 WHERE gc.id IS NOT NULL
-				   AND ( %s = '' OR ( u.display_name LIKE %s OR u.user_email LIKE %s ) )
+				   AND ( %s = '' OR ( u.display_name LIKE %s OR u.user_email LIKE %s OR FIND_IN_SET( gc.id, %s ) > 0 ) )
 				   AND ( %d = 0 OR gc.studio_credit_balance > 0 )
+				   AND ( %s = '' OR FIND_IN_SET( gc.id, %s ) > 0 )
 				   AND ( %d = 0 OR gc.is_guest = 1 )
 				   AND ( %d = 0 OR ( gc.household_parent_id IS NOT NULL AND ( gc.date_of_birth IS NULL OR gc.date_of_birth = '0000-00-00' ) AND gc.household_manager = 0 AND gc.household_supported = 0 AND ( gc.household_billed_separately IS NULL OR gc.household_billed_separately = 0 ) ) )
 				   AND ( %d = 0 OR u.ID NOT IN (
@@ -1478,8 +1531,9 @@ final class ClientsPage {
 					DbTables::clients(),
 					DbTables::bookings(),
 					DbTables::client_packages(),
-					$like, $like, $like,
+					$like, $like, $like, $cf_ids,
 					$has_credit,
+					$owes_ids, $owes_ids,
 					$guests_only,
 					$missing_dob,
 					$hide_staff, $cap_key, $admin_like, $instr_like,
@@ -1503,7 +1557,7 @@ final class ClientsPage {
 	 * four filter flags is 1 (none for "all"). Each flag disables its clause
 	 * when 0 via ( %d = 0 OR … ).
 	 *
-	 * @return array{0: string, 1: int, 2: int, 3: int, 4: int, 5: int} [ search LIKE, has_package, has_credit, guests_only, hide_staff, missing_birthday ]. `missing_birthday` matches `ClientService::household_members_needing_birthday()` (1.240.0).
+	 * @return array{0: string, 1: int, 2: int, 3: int, 4: int, 5: int, 6: string, 7: string} [ search LIKE, has_package, has_credit, guests_only, hide_staff, missing_birthday, owing client ids ('' = filter off), custom-field match ids ('' = none) ]. `missing_birthday` matches `ClientService::household_members_needing_birthday()` (1.240.0).
 	 */
 	private function filter_values( ?array $src = null ): array {
 		global $wpdb;
@@ -1529,7 +1583,38 @@ final class ClientsPage {
 			'guests_only' === $client_filter ? 1 : 0,
 			'hide_staff' === $client_filter ? 1 : 0,
 			'missing_birthday' === $client_filter ? 1 : 0,
+			'owes_money' === $client_filter ? self::owing_client_ids() : '',
+			// 1.287.0 (rule 248): clients whose searchable custom fields
+			// (a membership card number) match; '' matches nobody.
+			\GatherGrove\Booking\Services\ClientCustomFields::matching_client_ids( $search ),
 		];
+	}
+
+	/**
+	 * The "Owes money" filter (rule 238): the ids of every client with an
+	 * open balance or an unpaid season fee (rule 239), comma-separated for FIND_IN_SET; '0' when nobody owes
+	 * (matches no one), so the filter never falls back to "all".
+	 */
+	private static function search_placeholder(): string {
+		$labels = [];
+		foreach ( \GatherGrove\Booking\Services\ClientCustomFields::schema() as $field ) {
+			if ( ! empty( $field['searchable'] ) && 'checkbox' !== ( $field['type'] ?? '' ) ) {
+				$labels[] = mb_strtolower( (string) ( $field['label'] ?? '' ) );
+			}
+		}
+
+		if ( [] === $labels ) {
+			return __( 'Search by name or email', 'gather-grove-booking' );
+		}
+
+		/* translators: %s: the studio's own searchable fields, e.g. "membership card no." */
+		return sprintf( __( 'Search by name, email or %s', 'gather-grove-booking' ), implode( ', ', $labels ) );
+	}
+
+	private static function owing_client_ids(): string {
+		$ids = [];
+		
+		return [] === $ids ? '0' : implode( ',', array_keys( $ids ) );
 	}
 
 	/**
@@ -1556,6 +1641,62 @@ final class ClientsPage {
 		} else {
 			self::role_badge_for_user( absint( $item->ID ) );
 		}
+
+		// Open balance (rule 238): "€62 owing", so whoever sorts out an
+		// account sees it from the list.
+		$owing = self::owing_by_user()[ absint( $item->ID ) ] ?? null;
+		if ( null !== $owing ) {
+			Ui::badge(
+				sprintf(
+					/* translators: %s: amount still owing, formatted */
+					__( '%s owing', 'gather-grove-booking' ),
+					\GatherGrove\Booking\Utilities\CurrencyHelper::format( $owing['amount'], $owing['currency'] )
+				),
+				'warning'
+			);
+		}
+	}
+
+	/**
+	 * The medical certificate (or whatever dated document the studio keeps)
+	 * on the client record (rule 240): valid until, expiring, expired.
+	 */
+	private static function render_document_expiry_line( int $client_id ): void {
+		$status = \GatherGrove\Booking\Services\ExpiringDocuments::status_for_client( $client_id );
+		if ( null === $status ) {
+			return;
+		}
+		echo '<p class="gg-booking-client-identity__line" id="gg-booking-document-expiry-line">';
+		Ui::badge( \GatherGrove\Booking\Services\ExpiringDocuments::staff_text( $status ), self::document_badge_variant( $status['state'] ) );
+		echo '</p>';
+	}
+
+	/** Badge colour for a document state (rule 240). */
+	private static function document_badge_variant( string $state ): string {
+		switch ( $state ) {
+			case \GatherGrove\Booking\Services\ExpiringDocuments::STATE_VALID:
+				return 'success';
+			case \GatherGrove\Booking\Services\ExpiringDocuments::STATE_EXPIRING:
+				return 'warning';
+			default:
+				return 'expired';
+		}
+	}
+
+	/**
+	 * What each client with an open balance owes, keyed by WP user id — one
+	 * query per request, however many rows the list prints.
+	 *
+	 * @return array<int, array{amount: float, currency: string}>
+	 */
+	private static function owing_by_user(): array {
+		static $map = null;
+		if ( null !== $map ) {
+			return $map;
+		}
+		$map = [];
+		
+		return $map;
 	}
 
 	/**
@@ -1868,6 +2009,8 @@ final class ClientsPage {
 				// removed from the schema after assignment) are filtered
 				// out by render_assigned_badges itself.
 				self::render_assigned_badges( $client_record );
+				
+				self::render_document_expiry_line( $gg_client_id );
 				?>
 				<p class="gg-booking-client-identity__line">
 					<a href="<?php echo esc_url( 'mailto:' . $user->user_email ); ?>"><?php echo esc_html( $user->user_email ); ?></a>
@@ -2405,6 +2548,38 @@ final class ClientsPage {
 		wp_add_inline_script( 'gather-grove-admin', $inline_js );
 	}
 
+	/**
+	 * The client's monthly statement (rule 243): the same print-ready page
+	 * the client downloads from My Account, opened for staff in a new tab.
+	 * Silent when the client has never booked.
+	 */
+	private function render_statement_card( int $gg_client_id ): void {
+		$months = \GatherGrove\Booking\Services\MonthlyStatement::available_months( [ $gg_client_id ] );
+		if ( $gg_client_id <= 0 || empty( $months ) ) {
+			return;
+		}
+
+		$target   = \GatherGrove\Booking\REST\Controllers\StatementController::form_target();
+		$keys     = array_keys( $months );
+		$selected = $keys[1] ?? $keys[0];
+
+		Ui::card_open( __( 'Monthly statement', 'gather-grove-booking' ) );
+		Ui::muted( __( 'Classes booked and attended in a month, with the payments, ready to print or save as a PDF. The client can download the same statement from My Account.', 'gather-grove-booking' ) );
+		echo '<form method="get" target="_blank" action="' . esc_url( $target['action'] ) . '" class="gg-booking-statement-form">';
+		foreach ( $target['hidden'] as $name => $value ) {
+			echo '<input type="hidden" name="' . esc_attr( $name ) . '" value="' . esc_attr( $value ) . '">';
+		}
+		echo '<input type="hidden" name="client" value="' . esc_attr( (string) $gg_client_id ) . '">';
+		echo '<label>' . esc_html__( 'Month', 'gather-grove-booking' ) . ' <select name="month">';
+		foreach ( $months as $key => $label ) {
+			echo '<option value="' . esc_attr( $key ) . '"' . selected( $key, $selected, false ) . '>' . esc_html( $label ) . '</option>';
+		}
+		echo '</select></label> ';
+		echo '<button type="submit" class="button">' . esc_html__( 'Open statement', 'gather-grove-booking' ) . '</button>';
+		echo '</form>';
+		Ui::card_close();
+	}
+
 	private function render_tab_bookings(
 		int $user_id,
 		string $currency,
@@ -2453,6 +2628,8 @@ final class ClientsPage {
 
 		// One package lookup for the table (the Amount + Payment cells read it).
 		BookingAmountDisplay::prime_rows( (array) $bookings );
+
+		$this->render_statement_card( $gg_client_id );
 
 		Ui::card_open( __( 'Booking History', 'gather-grove-booking' ), '', $book_html, 'gg-booking-card--table' );
 
@@ -2612,13 +2789,22 @@ final class ClientsPage {
 			$pkg_status      = (string) ( $pkg->status ?? '' );
 			$pkg_type        = (string) ( $pkg->package_type ?? '' );
 
+			// Rule 250: a pack valid for set dates shows them, and staff can
+			// change them (not on a Stripe subscription, not once it ended).
+			$can_pkg_dates = false;
+			$pkg_days      = [ 'from' => '', 'to' => '' ];
+			
+			$dates_id = 'gg-booking-pack-dates-' . (int) $pkg->id;
+
 			$can_pkg_refund = in_array( $pkg->status ?? '', [ 'active', 'pending' ], true )
 				&& (float) ( $pkg->purchase_price ?? 0 ) > 0
 				&& 'free' !== ( $pkg->payment_status ?? '' );
 			// Not for a membership or plan billed through Stripe: Expire only
 			// closes the local row, so the card kept being charged (rule 204).
 			// Those are ended with Cancel on the Memberships tab.
-			$can_pkg_expire = in_array( $pkg->status ?? '', [ 'active', 'pending' ], true )
+			// Rule 252: a pack waiting for its payment can be closed too
+			// (the client never paid); it has granted nothing yet.
+			$can_pkg_expire = in_array( $pkg->status ?? '', [ 'active', 'pending', 'awaiting_payment' ], true )
 				&& '' === (string) ( $pkg->stripe_subscription_id ?? '' );
 			// Adjust button shows for capped packages (NULL sessions_remaining
 			// means unlimited — nothing to add to / subtract from). Active /
@@ -2696,6 +2882,13 @@ final class ClientsPage {
 					esc_html__( "Don't email the client", 'gather-grove-booking' )
 				);
 			}
+			if ( $can_pkg_dates ) {
+				$actions .= sprintf(
+					'<button type="button" class="button button-small gg-booking-pack-dates-btn" aria-expanded="false" aria-controls="%s">%s</button>',
+					esc_attr( $dates_id ),
+					esc_html__( 'Dates', 'gather-grove-booking' )
+				);
+			}
 			if ( '' === $actions ) {
 				$actions = '<span>—</span>';
 			}
@@ -2712,6 +2905,26 @@ final class ClientsPage {
 			// A pack on a payment plan (1.267.0, rule 234): its summary sits
 			// on an always-open row under it.
 			
+
+			if ( $can_pkg_dates ) {
+				printf(
+					'<tr id="%1$s" class="gg-booking-pack-dates-row" hidden><td colspan="9"><form class="gg-booking-pack-dates-form" data-client-package-id="%2$s" data-nonce="%3$s">'
+					. '<label>%4$s <input type="date" name="valid_from" value="%5$s"></label> '
+					. '<label>%6$s <input type="date" name="valid_to" value="%7$s"></label> '
+					. '<button type="submit" class="button button-small button-primary">%8$s</button> '
+					. '<span class="description">%9$s</span> <span class="gg-booking-pack-dates-feedback" role="status"></span>'
+					. '</form></td></tr>',
+					esc_attr( $dates_id ),
+					esc_attr( (string) $pkg->id ),
+					esc_attr( $pkg_action_nonce ),
+					esc_html__( 'For classes from', 'gather-grove-booking' ),
+					esc_attr( $pkg_days['from'] ),
+					esc_html__( 'to', 'gather-grove-booking' ),
+					esc_attr( $pkg_days['to'] ),
+					esc_html__( 'Save dates', 'gather-grove-booking' ),
+					esc_html__( 'The pack will book only classes held between these days (both included). Leave one blank to keep that side open.', 'gather-grove-booking' )
+				);
+			}
 
 			if ( $show_history ) {
 				printf( '<tr id="%s" class="gg-booking-pack-history-row" hidden><td colspan="9">', esc_attr( $history_id ) );
@@ -2955,7 +3168,7 @@ final class ClientsPage {
 			$txn_amount = (float) ( $txn->amount ?? 0 );
 			$txn_date   = wp_date( $date_format, strtotime( $txn->created_at ) );
 
-			$description = (string) ( $txn->description ?? '' );
+			$description = TransactionService::display_description( $txn_type, (string) ( $txn->description ?? '' ) );
 			if ( '' === $description ) {
 				if ( ! empty( $txn->class_name ) ) {
 					$description = (string) $txn->class_name;
@@ -3111,6 +3324,7 @@ final class ClientsPage {
 	/**
 	 * AJAX: mark a client package as expired immediately. No refund is issued.
 	 */
+
 	public function ajax_expire_client_package(): void {
 		check_ajax_referer( 'gather_grove_package_action', 'nonce' );
 
@@ -3490,6 +3704,9 @@ final class ClientsPage {
 						case 'number': ?>
 							<input type="number" id="<?php echo esc_attr( $id ); ?>" name="<?php echo esc_attr( $name ); ?>" value="<?php echo esc_attr( (string) $value ); ?>" class="regular-text gg-booking-cf-input" />
 							<?php break;
+						case 'date': ?>
+							<input type="date" id="<?php echo esc_attr( $id ); ?>" name="<?php echo esc_attr( $name ); ?>" value="<?php echo esc_attr( (string) $value ); ?>" class="gg-booking-cf-input" />
+							<?php break;
 						default: ?>
 							<input type="text" id="<?php echo esc_attr( $id ); ?>" name="<?php echo esc_attr( $name ); ?>" value="<?php echo esc_attr( (string) $value ); ?>" class="regular-text gg-booking-cf-input" />
 							<?php break;
@@ -3749,6 +3966,10 @@ final class ClientsPage {
 						$out[ $slug ] = is_numeric( $value ) ? (string) $value : '';
 					}
 					break;
+				case 'date':
+					// Stored `YYYY-MM-DD` (rule 240); anything else is blank.
+					$out[ $slug ] = \GatherGrove\Booking\Services\ExpiringDocuments::sanitize_date( $value ) ?? '';
+					break;
 				default:
 					$out[ $slug ] = sanitize_text_field( $value );
 					break;
@@ -3940,6 +4161,119 @@ final class ClientsPage {
 		Ui::card_close();
 	}
 
+	/**
+	 * Permissions (rule 247): each active optional permission with this
+	 * person's answer — authorized / not authorized / not answered — who gave
+	 * it and when, then the full history. Read-only in v1; "not answered" is
+	 * never a yes.
+	 */
+	private function render_opt_consents_card( int $client_id, string $date_format, string $tz ): void {
+		$statuses = \GatherGrove\Booking\Services\OptionalConsents::statuses_for( $client_id );
+		$history  = \GatherGrove\Booking\Services\OptionalConsents::history( $client_id, 50 );
+		$can_record = current_user_can( 'gg_manage_bookings' );
+		if ( [] === $statuses && [] === $history ) {
+			return;
+		}
+
+		$when = static function ( string $utc ) use ( $date_format, $tz ): string {
+			if ( '' === $utc ) {
+				return '—';
+			}
+			return DateTimeHelper::wp_format(
+				DateTimeHelper::to_local( DateTimeHelper::from_db( $utc ), $tz ),
+				$date_format . ' g:i a'
+			);
+		};
+		$variant = [
+			\GatherGrove\Booking\Services\OptionalConsents::AUTHORIZED => 'confirmed',
+			\GatherGrove\Booking\Services\OptionalConsents::DECLINED   => 'cancelled',
+			\GatherGrove\Booking\Services\OptionalConsents::WITHDRAWN  => 'cancelled',
+		];
+
+		Ui::card_open(
+			__( 'Permissions', 'gather-grove-booking' ),
+			__( 'Optional permissions such as photos and video. Only "Authorized" is a yes.', 'gather-grove-booking' ),
+			'',
+			'gg-booking-card--table gg-booking-documents-section gg-booking-opt-consents-card'
+		);
+
+		if ( [] === $statuses ) {
+			Ui::empty_state( __( 'No active permissions.', 'gather-grove-booking' ), '', '', '', true );
+		} else {
+			Ui::table_open(
+				[
+					__( 'Permission', 'gather-grove-booking' ),
+					__( 'Answer', 'gather-grove-booking' ),
+					__( 'Answered by', 'gather-grove-booking' ),
+					__( 'When', 'gather-grove-booking' ),
+					__( 'Where', 'gather-grove-booking' ),
+					$can_record ? __( 'Record an answer', 'gather-grove-booking' ) : '',
+				],
+				null,
+				'',
+				'gg-booking-opt-consents-table'
+			);
+			foreach ( $statuses as $row ) {
+				echo '<tr>';
+				echo '<td class="gg-booking-table__primary">' . esc_html( $row['title'] ) . '</td>';
+				echo '<td>';
+				Ui::badge( \GatherGrove\Booking\Services\OptionalConsents::status_label( $row['status'] ), $variant[ $row['status'] ] ?? 'neutral' );
+				echo '</td>';
+				echo '<td>' . esc_html( '' !== $row['answered_by'] ? $row['answered_by'] : '—' ) . '</td>';
+				echo '<td>' . esc_html( $when( $row['answered_at'] ) ) . '</td>';
+				echo '<td>' . esc_html( '' !== $row['source'] ? \GatherGrove\Booking\Services\OptionalConsents::source_label( $row['source'] ) : '—' ) . '</td>';
+				echo '<td>';
+				if ( $can_record ) {
+					// Staff record an answer given on paper or in person (rule
+					// 247): stored with the staff member's name, source "Staff".
+					printf(
+						'<span class="gg-booking-opt-consent-record" data-consent-id="%1$s" data-version="%2$s"><select class="gg-booking-opt-consent-record__answer" aria-label="%3$s">',
+						esc_attr( (string) $row['id'] ),
+						esc_attr( (string) $row['version'] ),
+						esc_attr( sprintf( /* translators: %s: permission title */ __( 'Answer for %s', 'gather-grove-booking' ), $row['title'] ) )
+					);
+					echo '<option value="authorized">' . esc_html__( 'Authorized', 'gather-grove-booking' ) . '</option>';
+					echo '<option value="declined">' . esc_html__( 'Not authorized', 'gather-grove-booking' ) . '</option>';
+					if ( \GatherGrove\Booking\Services\OptionalConsents::AUTHORIZED === $row['status'] ) {
+						echo '<option value="withdrawn">' . esc_html__( 'Withdrawn', 'gather-grove-booking' ) . '</option>';
+					}
+					echo '</select> <button type="button" class="button button-small gg-booking-opt-consent-record__save">' . esc_html__( 'Save', 'gather-grove-booking' ) . '</button></span>';
+				}
+				echo '</td>';
+				echo '</tr>';
+			}
+			Ui::table_close();
+		}
+
+		if ( count( $history ) > 0 ) {
+			echo '<details class="gg-booking-opt-consents-history"><summary>' . esc_html__( 'History', 'gather-grove-booking' ) . '</summary>';
+			Ui::table_open(
+				[
+					__( 'Permission', 'gather-grove-booking' ),
+					__( 'Version', 'gather-grove-booking' ),
+					__( 'Answer', 'gather-grove-booking' ),
+					__( 'Answered by', 'gather-grove-booking' ),
+					__( 'When', 'gather-grove-booking' ),
+					__( 'Where', 'gather-grove-booking' ),
+				]
+			);
+			foreach ( $history as $row ) {
+				echo '<tr>';
+				echo '<td>' . esc_html( $row['title'] ) . '</td>';
+				echo '<td>' . esc_html( $row['version'] ) . '</td>';
+				echo '<td>' . esc_html( \GatherGrove\Booking\Services\OptionalConsents::status_label( $row['answer'] ) ) . '</td>';
+				echo '<td>' . esc_html( '' !== $row['answered_by'] ? $row['answered_by'] : '—' ) . '</td>';
+				echo '<td>' . esc_html( $when( $row['created_at'] ) ) . '</td>';
+				echo '<td>' . esc_html( \GatherGrove\Booking\Services\OptionalConsents::source_label( $row['source'] ) ) . '</td>';
+				echo '</tr>';
+			}
+			Ui::table_close();
+			echo '</details>';
+		}
+
+		Ui::card_close();
+	}
+
 	private function render_tab_documents(
 		int $user_id,
 		$client_record,
@@ -4032,6 +4366,8 @@ final class ClientsPage {
 
 		Ui::card_close();
 
+		$this->render_opt_consents_card( $client_id, $date_format, $tz );
+
 		// ── Uploaded Files ──────────────────────────────────────────────
 		Ui::card_open( __( 'Files', 'gather-grove-booking' ), '', '', 'gg-booking-card--table gg-booking-documents-section' );
 		?>
@@ -4039,6 +4375,8 @@ final class ClientsPage {
 			<label class="screen-reader-text" for="gg-booking-doc-label"><?php esc_html_e( 'Label', 'gather-grove-booking' ); ?></label>
 			<input type="text" id="gg-booking-doc-label" class="regular-text" placeholder="<?php esc_attr_e( 'Label (e.g. Liability Waiver 2025)', 'gather-grove-booking' ); ?>">
 			<input type="file" id="gg-booking-doc-file" accept=".pdf,.jpg,.jpeg,.png,.gif,.webp,.doc,.docx,.txt">
+			<label for="gg-booking-doc-expires"><?php esc_html_e( 'Expires on', 'gather-grove-booking' ); ?></label>
+			<input type="date" id="gg-booking-doc-expires" title="<?php esc_attr_e( 'Optional. For a medical certificate or anything else that runs out: the client is flagged before and after this date.', 'gather-grove-booking' ); ?>">
 			<button type="button" class="button button-primary" id="gg-booking-upload-doc-btn">
 				<?php esc_html_e( 'Upload File', 'gather-grove-booking' ); ?>
 			</button>
@@ -4069,6 +4407,7 @@ final class ClientsPage {
 						<th scope="col"><?php esc_html_e( 'Size', 'gather-grove-booking' ); ?></th>
 						<th scope="col"><?php esc_html_e( 'Uploaded', 'gather-grove-booking' ); ?></th>
 						<th scope="col"><?php esc_html_e( 'By', 'gather-grove-booking' ); ?></th>
+						<th scope="col"><?php esc_html_e( 'Expires', 'gather-grove-booking' ); ?></th>
 						<th scope="col"><?php esc_html_e( 'Actions', 'gather-grove-booking' ); ?></th>
 					</tr>
 				</thead>
@@ -4092,6 +4431,14 @@ final class ClientsPage {
 					echo '<td>' . esc_html( $size_kb . ' KB' ) . '</td>';
 					echo '<td>' . esc_html( DateTimeHelper::wp_format( $uploaded_local, $date_format ) ) . '</td>';
 					echo '<td>' . esc_html( $doc->uploaded_by_name ?? '—' ) . '</td>';
+					// Rule 240: a blank date = never expires. Saved on change.
+					printf(
+						'<td><input type="date" class="gg-booking-doc-expiry" data-id="%s" value="%s" aria-label="%s"></td>',
+						esc_attr( (string) $doc->id ),
+						esc_attr( substr( (string) ( $doc->expires_on ?? '' ), 0, 10 ) ),
+						/* translators: %s: document label or filename */
+						esc_attr( sprintf( __( 'Expiry date for %s', 'gather-grove-booking' ), $doc->label ?: $doc->original_name ) )
+					);
 					echo '<td>';
 					Ui::row_actions( sprintf(
 						'<a href="%s" target="_blank">%s</a><a href="#" class="gg-booking-delete-doc gg-booking-action-link--danger" data-id="%s">%s</a>',
@@ -4108,6 +4455,39 @@ final class ClientsPage {
 			</table>
 		</div>
 		<?php
+		Ui::card_close();
+
+		// ── Access log (rule 240) ───────────────────────────────────────
+		// Who opened, uploaded, re-dated or deleted this client's files.
+		$log = \GatherGrove\Booking\Services\DocumentAccessLog::for_client( $client_id, 50 );
+		Ui::card_open( __( 'Who opened these files', 'gather-grove-booking' ), __( 'Every view, upload, expiry change and deletion, newest first (last 50).', 'gather-grove-booking' ), '', 'gg-booking-card--table gg-booking-documents-section' );
+		if ( empty( $log ) ) {
+			Ui::empty_state( __( 'Nothing recorded yet.', 'gather-grove-booking' ), '', '', '', true );
+		} else {
+			echo '<div class="gg-booking-table__scroll"><table class="gg-booking-table gg-booking-documents-log"><thead><tr>';
+			printf(
+				'<th scope="col">%s</th><th scope="col">%s</th><th scope="col">%s</th><th scope="col">%s</th>',
+				esc_html__( 'When', 'gather-grove-booking' ),
+				esc_html__( 'Who', 'gather-grove-booking' ),
+				esc_html__( 'What', 'gather-grove-booking' ),
+				esc_html__( 'File', 'gather-grove-booking' )
+			);
+			echo '</tr></thead><tbody>';
+			foreach ( $log as $entry ) {
+				$when = \GatherGrove\Booking\Utilities\DateTimeHelper::to_local(
+					\GatherGrove\Booking\Utilities\DateTimeHelper::from_db( (string) $entry->created_at ),
+					$tz
+				);
+				printf(
+					'<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>',
+					esc_html( DateTimeHelper::wp_format( $when, $date_format . ' ' . (string) get_option( 'time_format', 'H:i' ) ) ),
+					esc_html( (string) ( $entry->user_name ?? '' ) ?: '—' ),
+					esc_html( \GatherGrove\Booking\Services\DocumentAccessLog::label( (string) $entry->action ) ),
+					esc_html( (string) $entry->detail )
+				);
+			}
+			echo '</tbody></table></div>';
+		}
 		Ui::card_close();
 		?>
 

@@ -48,6 +48,15 @@ final class RateLimiter {
 	}
 
 	/**
+	 * Whether the caller's IP has already spent `$max` hits in `$bucket` —
+	 * WITHOUT recording one. For "count only the failures" guards: check
+	 * reached() first, and call exceeded() only when an attempt fails.
+	 */
+	public static function reached( string $bucket, int $max ): bool {
+		return (int) get_transient( self::key( $bucket ) ) >= $max;
+	}
+
+	/**
 	 * Clear the counter for a bucket + the current IP (e.g. after a successful,
 	 * legitimate action where future attempts should start fresh).
 	 */

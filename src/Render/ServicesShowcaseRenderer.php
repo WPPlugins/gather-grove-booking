@@ -147,9 +147,13 @@ final class ServicesShowcaseRenderer {
 			$meta[] = DurationFormatter::format( $duration );
 		}
 		if ( 'yes' === ( $settings['show_price'] ?? 'yes' ) ) {
-			$meta[] = $price > 0 ? CurrencyHelper::format( $price, $currency ) : esc_html__( 'Free', 'gather-grove-booking' );
+			// Sliding scale (rule 135, 1.285.0): the default length's range.
+			$band   = \GatherGrove\Booking\Utilities\ServicePrice::display( $service_id, $currency, true );
+			$meta[] = '' !== $band
+				? $band // Escaped once, on output, with the rest of the line.
+				: ( $price > 0 ? CurrencyHelper::format( $price, $currency ) : esc_html__( 'Free', 'gather-grove-booking' ) );
 		}
-		if ( 'yes' === ( $settings['show_deposit'] ?? 'yes' ) && $price > 0 ) {
+		if ( 'yes' === ( $settings['show_deposit'] ?? 'yes' ) && $price > 0 && ! \GatherGrove\Booking\Utilities\ServicePrice::is_sliding( $service_id ) ) {
 			$deposit = DepositCalculator::for_service( $service_id, $price );
 			if ( $deposit['has_deposit'] ) {
 				$meta[] = sprintf(

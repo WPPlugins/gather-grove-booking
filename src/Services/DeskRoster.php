@@ -122,11 +122,21 @@ final class DeskRoster {
 		// settled at any amount inside the band, so the desk shows the band
 		// and an amount (the recorded total) beside the settle buttons.
 		global $wpdb;
-		$sliding = ClassPrice::sliding(
-			(int) $wpdb->get_var( $wpdb->prepare( 'SELECT class_id FROM %i WHERE id = %d', DbTables::sessions(), $session_id ) )
-		);
+		$session = $wpdb->get_row( $wpdb->prepare( 'SELECT class_id, service_id, start_datetime, end_datetime FROM %i WHERE id = %d', DbTables::sessions(), $session_id ) );
+		if ( null !== $session && (int) ( $session->service_id ?? 0 ) > 0 ) {
+			// A sliding-scale appointment (1.285.0): the band for this
+			// session's length.
+			$minutes = (int) round( ( strtotime( (string) $session->end_datetime . ' UTC' ) - strtotime( (string) $session->start_datetime . ' UTC' ) ) / 60 );
+			$sliding = \GatherGrove\Booking\Utilities\ServicePrice::sliding( (int) $session->service_id, $minutes > 0 ? $minutes : null );
+		} else {
+			$sliding = ClassPrice::sliding( null !== $session ? (int) $session->class_id : 0 );
+		}
 
 		$owing_waiver = WaiverComplianceService::owing_client_ids(
+			array_map( static fn( object $r ): int => (int) ( $r->client_id ?? 0 ), $rows )
+		);
+		// Optional permissions that are not a yes (rule 247), one query.
+		$permissions = OptionalConsents::statuses_for_clients(
 			array_map( static fn( object $r ): int => (int) ( $r->client_id ?? 0 ), $rows )
 		);
 
@@ -158,6 +168,10 @@ final class DeskRoster {
 				'funding'      => $funding,
 				'owes'         => $owes,
 				'owes_waiver'  => isset( $owing_waiver[ (int) ( $row->client_id ?? 0 ) ] ),
+				'permissions'  => array_map(
+					static fn( array $l ): array => [ 'state' => $l['status'], 'text' => $l['label'] ],
+					OptionalConsents::not_yes_lines( $permissions[ (int) ( $row->client_id ?? 0 ) ] ?? [] )
+				),
 				// A desk note flags the row; the card shows it in full (DeskNotes).
 				'desk_note'    => trim( (string) ( $row->desk_notes ?? '' ) ),
 				// {band, floor, max, seats, total} on an owed pay-at-the-door

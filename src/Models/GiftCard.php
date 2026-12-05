@@ -202,7 +202,8 @@ final class GiftCard {
 	 * @param array $data Column values. Required: code, initial_value, balance.
 	 *                    Optional: status, currency, purchaser_client_id,
 	 *                    recipient_email, recipient_name, gift_message,
-	 *                    transaction_id, is_demo, expires_at.
+	 *                    transaction_id, is_demo, expires_at, package_id
+	 *                    (a course gift, rule 253), deliver_at.
 	 * @return int The new row ID (0 on failure).
 	 */
 	public static function create( array $data ): int {
@@ -229,6 +230,8 @@ final class GiftCard {
 				'gift_message'        => '%s',
 				'transaction_id'      => '%s',
 				'expires_at'          => '%s',
+				'package_id'          => '%d',
+				'deliver_at'          => '%s',
 			] as $key => $format
 		) {
 			if ( array_key_exists( $key, $data ) && '' !== (string) $data[ $key ] && null !== $data[ $key ] ) {
@@ -261,6 +264,8 @@ final class GiftCard {
 			'activated_at'        => '%s',
 			'redeemed_at'         => '%s',
 			'expires_at'          => '%s',
+			'promo_code_id'       => '%d',
+			'delivered_at'        => '%s',
 		];
 
 		$update  = [];
@@ -284,6 +289,27 @@ final class GiftCard {
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
 		return false !== $wpdb->update( DbTables::gift_cards(), $update, [ 'id' => $id ], $formats, [ '%d' ] );
+	}
+
+	/**
+	 * Whether a card is a COURSE GIFT (rule 253): tied to one package, it
+	 * unlocks that course through its linked promo code and is never studio
+	 * credit. Every stored-value path (redeem, credit, the code box's gift
+	 * branch) asks this first.
+	 */
+	public static function is_course_gift( ?object $card ): bool {
+		return null !== $card && (int) ( $card->package_id ?? 0 ) > 0;
+	}
+
+	/**
+	 * The card a typed code names, when it is a stored-value card (not a
+	 * course gift). The code box's "this is a gift card, add it to your
+	 * credit" branches use this, so a course gift's code falls through to
+	 * the promo code it really is.
+	 */
+	public static function find_stored_value_by_code( string $code ): ?object {
+		$card = self::find_by_code( $code );
+		return self::is_course_gift( $card ) ? null : $card;
 	}
 
 	/**

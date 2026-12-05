@@ -138,7 +138,7 @@ final class StalePendingReleaser {
 						'id'              => $pi_id,
 						'amount_received' => (int) ( $intent->amount_received ?? 0 ),
 						'currency'        => (string) ( $intent->currency ?? '' ),
-						'metadata'        => (array) ( $intent->metadata ?? [] ),
+						'metadata'        => PaymentIntentVerifier::metadata( $intent ),
 					],
 				] );
 				return self::SETTLED;

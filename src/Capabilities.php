@@ -171,6 +171,7 @@ final class Capabilities {
 		'ggrove_location'   => self::MANAGE_CATALOG,
 		'ggrove_room'       => self::MANAGE_CATALOG,
 		'ggrove_waiver'     => self::MANAGE_WAIVERS,
+		'ggrove_opt_consent' => self::MANAGE_WAIVERS,
 	);
 
 	/**

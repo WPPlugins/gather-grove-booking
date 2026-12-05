@@ -192,7 +192,18 @@ final class PromoController {
 		// A code that is a gift card is redeemed into the buyer's studio credit
 		// right here, and the checkout then spends that credit.
 		$gift_card = GiftCard::find_by_code( $code );
-		if ( null !== $gift_card ) {
+		if ( GiftCard::is_course_gift( $gift_card ) ) {
+			// A course gift (rule 253) is a promo code for its own course,
+			// never credit: check it as that code, or name its course.
+			if ( (int) $gift_card->package_id !== $package_id ) {
+				return new \WP_Error(
+					'invalid_promo',
+					GiftCardService::course_gift_message( $gift_card ),
+					[ 'status' => 422, 'course_url' => GiftCardService::course_gift_url( $gift_card ) ]
+				);
+			}
+			$code = (string) $gift_card->code;
+		} elseif ( null !== $gift_card ) {
 			return $this->redeem_gift_card_code( $code );
 		}
 

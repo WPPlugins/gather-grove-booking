@@ -76,9 +76,13 @@ final class FormsBridge {
 	/** @var string|null Test seam: overrides the detected Forms version. */
 	private static ?string $version_override = null;
 
-	/** Test seam. Null restores detection. */
+	/** @var bool Has enqueue_for_all_active() already run this request? */
+	private static bool $all_active_enqueued = false;
+
+	/** Test seam. Null restores detection. Also forgets the once-per-request enqueue. */
 	public static function set_version_for_testing( ?string $version ): void {
-		self::$version_override = $version;
+		self::$version_override    = $version;
+		self::$all_active_enqueued = false;
 	}
 
 	/** The active Forms version, or '' when Forms is not loaded. */
@@ -230,11 +234,10 @@ final class FormsBridge {
 	 * it is a no-op.
 	 */
 	public static function enqueue_for_all_active(): void {
-		static $done = false;
-		if ( $done || ! self::inline_supported() ) {
+		if ( self::$all_active_enqueued || ! self::inline_supported() ) {
 			return;
 		}
-		$done = true;
+		self::$all_active_enqueued = true;
 
 		$ids = get_posts(
 			[

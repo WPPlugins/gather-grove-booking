@@ -40,6 +40,7 @@ final class AutomationSwitch {
 	 */
 	private const TRANSACTIONAL = [
 		'waiver_reminder'           => [ 'general', 'waiver_auto_reminders', '1', '0' ],
+		'document_expiry_reminder'  => [ 'booking', 'document_expiry_reminders', '1', '0' ],
 		'email_verification'        => [ 'general', 'email_verification_enabled', '1', '0' ],
 		'monthly_instructor_report' => [ 'notifications', 'monthly_instructor_report', '1', '0' ],
 		// Account updates (rule 187): `notifications.{id}`.
@@ -76,6 +77,9 @@ final class AutomationSwitch {
 			$row['enabled'] = $on ? 1 : 0;
 			$option[ $id ]  = $row;
 			SettingsManager::replace_group( 'automations', $option );
+		} elseif ( ! isset( self::TRANSACTIONAL[ $id ] ) ) {
+			// Rule 251: the switch every other transactional email has.
+			\GatherGrove\Booking\Notifications\EmailControls::set_off( $id, ! $on );
 		} else {
 			[ $group, $field, $on_value, $off_value ] = self::TRANSACTIONAL[ $id ];
 			$option = get_option( 'gather_grove_' . $group, [] );

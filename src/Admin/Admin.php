@@ -25,6 +25,7 @@ use GatherGrove\Booking\Admin\Notices\ElementorRequiredNotice;
 use GatherGrove\Booking\Admin\Notices\EmailDeliverabilityNotice;
 use GatherGrove\Booking\Admin\Notices\PrefixRenameNotice;
 use GatherGrove\Booking\Admin\Notices\InstructorNoEmailNotice;
+use GatherGrove\Booking\Admin\Notices\BiweeklyCatchUpNotice;
 use GatherGrove\Booking\Admin\Notices\WaiverFormUnavailableNotice;
 use GatherGrove\Booking\Admin\Notices\HouseholdBirthdayNotice;
 use GatherGrove\Booking\Admin\Notices\DisputesNotice;
@@ -106,7 +107,7 @@ final class Admin {
 	// add_admin_body_class, gets the WP-chrome override sweep. Despite
 	// the historical name, this is now the canonical "is this a GG CPT
 	// screen" list — used by enqueue_assets() AND add_admin_body_class().
-	private const META_BOX_POST_TYPES = [ 'ggrove_class', 'ggrove_instructor', 'ggrove_location', 'ggrove_room', 'ggrove_service', 'ggrove_package', 'ggrove_waiver', 'ggrove_invoice' ];
+	private const META_BOX_POST_TYPES = [ 'ggrove_class', 'ggrove_instructor', 'ggrove_location', 'ggrove_room', 'ggrove_service', 'ggrove_package', 'ggrove_waiver', 'ggrove_invoice', 'ggrove_opt_consent' ];
 
 	/**
 	 * Registers all admin hooks.
@@ -212,6 +213,8 @@ final class Admin {
 		( new EmailDeliverabilityNotice() )->init();
 		( new PrefixRenameNotice() )->init();
 		( new InstructorNoEmailNotice() )->init();
+		// Every-other-week classes after New Year 2026/27 (audit 2026-11 H3).
+		( new BiweeklyCatchUpNotice() )->init();
 		( new WaiverFormUnavailableNotice() )->init();
 		( new HouseholdBirthdayNotice() )->init();
 		// Chargebacks open + the one-time "reconnect webhooks" (rule 214).
@@ -532,6 +535,29 @@ final class Admin {
 			'gg_manage_clients',
 			'gg-booking-waivers',
 			[ $this->waivers_page, 'render' ]
+		);
+
+		// Permissions — optional consents (rule 247): photo / video and the
+		// like. Beside Waivers because studios look for them there, but a
+		// separate CPT: a permission is never a booking gate.
+		add_submenu_page(
+			self::MENU_SLUG,
+			esc_html__( 'Permissions', 'gather-grove-booking' ),
+			esc_html__( 'Permissions', 'gather-grove-booking' ),
+			Capabilities::MANAGE_WAIVERS,
+			'edit.php?post_type=ggrove_opt_consent',
+			''
+		);
+
+		// Permissions report (rule 247): who said yes / no / nothing, per
+		// permission. gg_manage_clients, like Waiver Compliance.
+		add_submenu_page(
+			self::MENU_SLUG,
+			esc_html__( 'Permissions report', 'gather-grove-booking' ),
+			esc_html__( 'Permissions report', 'gather-grove-booking' ),
+			\GatherGrove\Booking\Admin\Pages\PermissionsReportPage::CAP_VIEW,
+			\GatherGrove\Booking\Admin\Pages\PermissionsReportPage::PAGE_SLUG,
+			[ new \GatherGrove\Booking\Admin\Pages\PermissionsReportPage(), 'render' ]
 		);
 
 		// ── Commerce ────────────────────────────────────────────────────────
@@ -1100,7 +1126,7 @@ final class Admin {
 		// Waivers + Rooms + Services CPTs use show_in_menu => false with a manual
 		// submenu entry, so WordPress cannot resolve the parent automatically.
 		if ( isset( $current_screen->post_type )
-			&& in_array( $current_screen->post_type, [ 'ggrove_waiver', 'ggrove_room', 'ggrove_service' ], true )
+			&& in_array( $current_screen->post_type, [ 'ggrove_waiver', 'ggrove_room', 'ggrove_service', 'ggrove_opt_consent' ], true )
 		) {
 			return self::MENU_SLUG;
 		}

@@ -381,6 +381,13 @@ final class TransactionService {
 		// so the `late_fee` ledger row is never revenue — no other row holds
 		// this money.
 		'late_fee_payment',
+		// Part of a pack's open balance paid online by the client (rule 238,
+		// OpenBalance::pay_online()). The desk's share of the same balance is
+		// an offline_payment; the sale's deposit is the purchase row.
+		'balance_payment',
+		// A season registration fee (rule 239, SeasonFee), taken at the desk
+		// or paid online — no other row holds this money.
+		'registration_fee',
 	];
 
 	/**
@@ -551,6 +558,52 @@ final class TransactionService {
 	}
 
 	/**
+	 * What a person reads for a ledger row's description.
+	 *
+	 * Offline payments store a fixed English string with the raw method slug
+	 * ("Paid at the desk (card_terminal)", PayAtDoor), so an Italian Front
+	 * Desk card read "Paid at the desk (card_terminal)" (Yoga Kinesi-k demo,
+	 * 2026-10-24). The stored string stays as it is, language-neutral and
+	 * the same for old rows; this renders it in the site language with the
+	 * method's own name. Any other description passes through unchanged.
+	 */
+	public static function display_description( string $type, string $description ): string {
+		// A season registration fee (rule 239): "Registration fee 2026/27 (cash)".
+		if ( 'registration_fee' === $type ) {
+			if ( ! preg_match( '/^Registration fee (\S+) \(([a-z0-9_]+)\)$/', $description, $m ) ) {
+				return $description;
+			}
+			$how = 'stripe' === $m[2] ? __( 'paid online', 'gather-grove-booking' ) : PayAtDoor::method_label( $m[2] );
+			/* translators: 1: the season, e.g. "2026/27"; 2: how it was paid, e.g. "Cash" or "paid online" */
+			return sprintf( __( 'Registration fee %1$s (%2$s)', 'gather-grove-booking' ), $m[1], $how );
+		}
+
+		if ( 'offline_payment' !== $type ) {
+			return $description;
+		}
+
+		if ( 'Deposit balance settled offline' === $description ) {
+			return __( 'Deposit balance settled offline', 'gather-grove-booking' );
+		}
+
+		if ( ! preg_match( '/^Paid (at the desk|at the door|off-platform) \(([a-z0-9_]+)\)$/', $description, $m ) ) {
+			return $description;
+		}
+
+		$method = PayAtDoor::method_label( $m[2] );
+		switch ( $m[1] ) {
+			case 'at the desk':
+				/* translators: %s: how the client paid, e.g. "Cash" or "Card terminal" */
+				return sprintf( __( 'Paid at the desk (%s)', 'gather-grove-booking' ), $method );
+			case 'at the door':
+				/* translators: %s: how the client paid, e.g. "Cash" or "Card terminal" */
+				return sprintf( __( 'Paid at the door (%s)', 'gather-grove-booking' ), $method );
+		}
+		/* translators: %s: how the client paid, e.g. "Venmo" or "Zelle" */
+		return sprintf( __( 'Paid off-platform (%s)', 'gather-grove-booking' ), $method );
+	}
+
+	/**
 	 * Every transaction type a studio can filter the Reports transaction log
 	 * by, with its label — the ONE list behind that filter. Every entry of
 	 * REVENUE_TYPES is here (RevenueTypeLabelsTest pins it), followed by the
@@ -574,6 +627,8 @@ final class TransactionService {
 			// booking#379) — revenue once that lands; labelled here first so
 			// the merge needs no second list.
 			'late_fee_payment'    => __( 'Late fee invoices paid', 'gather-grove-booking' ),
+			'balance_payment'     => __( 'Pack balances paid online', 'gather-grove-booking' ),
+			'registration_fee'    => __( 'Registration fees', 'gather-grove-booking' ),
 		];
 
 		// A revenue type added to REVENUE_TYPES without a label still shows,

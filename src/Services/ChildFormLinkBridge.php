@@ -257,9 +257,9 @@ final class ChildFormLinkBridge {
 	/**
 	 * Name / email / phone for one client row, or null.
 	 *
-	 * Separate from {@see find_client()}, which selects only what the token
-	 * needs — widening that would hand columns to a security path that has no
-	 * business reading them.
+	 * Separate from the token path ({@see ClientWaiverController::token_for_client()}),
+	 * which selects only what the token needs — widening that would hand
+	 * columns to a security path that has no business reading them.
 	 *
 	 * @param int $client_id The client row to read.
 	 */
@@ -313,8 +313,10 @@ final class ChildFormLinkBridge {
 	 * household member — the submit half re-verifies the token exactly as it
 	 * does for a link.
 	 *
-	 * 🚨 A permanent credential: callers must have already decided the
-	 * requester may hold it ({@see WaiverService::may_receive_form_link()}).
+	 * 🚨 A login-less credential that lasts until the client's household
+	 * changes (ClientWaiverController::token_for_client()): callers must have
+	 * already decided the requester may hold it
+	 * ({@see WaiverService::may_receive_form_link()}).
 	 *
 	 * @return array<string, int|string>
 	 */
@@ -323,14 +325,14 @@ final class ChildFormLinkBridge {
 			return [];
 		}
 
-		$client = self::find_client( $client_id );
-		if ( null === $client ) {
+		$token = ClientWaiverController::token_for_client( $client_id );
+		if ( '' === $token ) {
 			return [];
 		}
 
 		return [
-			self::PARAM_CLIENT => (int) $client->id,
-			self::PARAM_TOKEN  => ClientWaiverController::generate_token( (int) $client->id, (string) $client->created_at ),
+			self::PARAM_CLIENT => $client_id,
+			self::PARAM_TOKEN  => $token,
 		];
 	}
 
@@ -403,29 +405,5 @@ final class ChildFormLinkBridge {
 		unset( $context[ self::PARAM_CLIENT ] );
 
 		return $context;
-	}
-
-	/**
-	 * The client row, or null. Mirrors ClientWaiverController::find_client()
-	 * rather than reaching into it — that method is private, and duplicating
-	 * one prepared SELECT is cheaper than widening another class's surface.
-	 */
-	private static function find_client( int $client_id ): ?object {
-		global $wpdb;
-
-		if ( $client_id <= 0 ) {
-			return null;
-		}
-
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.NotPrepared -- Table from DbTables; id parameterized.
-		$row = $wpdb->get_row(
-			$wpdb->prepare(
-				'SELECT id, uuid, created_at FROM %i WHERE id = %d',
-				DbTables::clients(),
-				$client_id
-			)
-		);
-
-		return $row instanceof \stdClass ? $row : null;
 	}
 }

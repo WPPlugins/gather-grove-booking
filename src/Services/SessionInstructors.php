@@ -42,6 +42,54 @@ final class SessionInstructors {
 	// ---------------------------------------------------------------------
 
 	/**
+	 * Who actually teaches a session: the substitute when one is set
+	 * (rule 51), else the instructor of record.
+	 */
+	public static function effective_id( int $instructor_id, int $is_substitute, ?int $sub_instructor_id ): int {
+		return 1 === $is_substitute && (int) $sub_instructor_id > 0 ? (int) $sub_instructor_id : $instructor_id;
+	}
+
+	/**
+	 * The three instructor columns a session should hold after Edit Session.
+	 *
+	 * 🚨 **An edit that does not change the instructor changes nothing here**
+	 * (audit 2026-11 round two, R2-H1 / R2-M12). The form submits the person
+	 * teaching. When that is who already teaches, the stored columns are
+	 * returned as they are — so editing a note on a session with a substitute
+	 * no longer removes the substitute, and a session whose schedule block
+	 * has its own instructor is not turned into a "substitute" booking.
+	 *
+	 * Otherwise rule 51: someone other than the class's instructor is a
+	 * substitute, and `instructor_id` stays pinned to the class's instructor.
+	 *
+	 * @param int      $submitted           The instructor chosen in the form.
+	 * @param int      $class_instructor_id The class's own instructor (0 = none).
+	 * @param int      $current_id          Stored instructor of record.
+	 * @param int      $current_is_sub      Stored is_substitute.
+	 * @param int|null $current_sub_id      Stored sub_instructor_id.
+	 * @return array{instructor_id:int,is_substitute:int,sub_instructor_id:int|null}
+	 */
+	public static function columns_after_edit( int $submitted, int $class_instructor_id, int $current_id, int $current_is_sub, ?int $current_sub_id ): array {
+		if ( $submitted === self::effective_id( $current_id, $current_is_sub, $current_sub_id ) ) {
+			$keeps_sub = 1 === $current_is_sub && (int) $current_sub_id > 0;
+
+			return [
+				'instructor_id'     => $current_id,
+				'is_substitute'     => $keeps_sub ? 1 : 0,
+				'sub_instructor_id' => $keeps_sub ? (int) $current_sub_id : null,
+			];
+		}
+
+		$is_substitute = $submitted !== $class_instructor_id && $class_instructor_id > 0;
+
+		return [
+			'instructor_id'     => $is_substitute ? $class_instructor_id : $submitted,
+			'is_substitute'     => $is_substitute ? 1 : 0,
+			'sub_instructor_id' => $is_substitute ? $submitted : null,
+		];
+	}
+
+	/**
 	 * Ordered teaching team for a session: [lead, …co].
 	 *
 	 * The lead slot resolves the active substitute (rule 51). Co-instructors

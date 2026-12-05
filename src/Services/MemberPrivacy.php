@@ -278,6 +278,17 @@ final class MemberPrivacy {
 				] );
 			}
 
+			// Optional permissions (rule 247): every answer, with when.
+			$opt = $wpdb->get_results( $wpdb->prepare( "SELECT id, consent_id, version, answer, created_at FROM %i WHERE client_id IN ( " . implode( ',', array_fill( 0, count( $ids ), '%d' ) ) . " ) ORDER BY id", array_merge( [ DbTables::opt_consent_answers() ], $ids ) ) );
+			foreach ( (array) $opt as $o ) {
+				$items[] = self::item( 'gather-grove-booking-permissions', __( 'Permissions', 'gather-grove-booking' ), 'permission-' . $o->id, [
+					__( 'Permission', 'gather-grove-booking' ) => get_the_title( (int) $o->consent_id ),
+					__( 'Version', 'gather-grove-booking' )    => (string) $o->version,
+					__( 'Answer', 'gather-grove-booking' )     => OptionalConsents::status_label( (string) $o->answer ),
+					__( 'When', 'gather-grove-booking' )       => (string) $o->created_at,
+				] );
+			}
+
 			$docs = $wpdb->get_results( $wpdb->prepare( "SELECT id, original_name, label, uploaded_at FROM %i WHERE client_id IN ( " . implode( ',', array_fill( 0, count( $ids ), '%d' ) ) . " ) ORDER BY id", array_merge( [ DbTables::client_documents() ], $ids ) ) );
 			foreach ( (array) $docs as $d ) {
 				$items[] = self::item( 'gather-grove-booking-documents', __( 'Documents', 'gather-grove-booking' ), 'document-' . $d->id, [
@@ -428,11 +439,16 @@ final class MemberPrivacy {
 					++$removed;
 				}
 			}
+			// …and who opened them (rule 240): it names the files.
+			$removed += DocumentAccessLog::erase_for_clients( $ids );
 
 			// Delete: the waiver signatures' personal fields (who signed
 			// stays as "a client signed version N on date", for liability).
 			$removed += (int) $wpdb->query( $wpdb->prepare( "UPDATE %i SET ip_address = '', entry_uuid = NULL WHERE client_id IN ( " . implode( ',', array_fill( 0, count( $ids ), '%d' ) ) . " ) AND ( ip_address <> '' OR entry_uuid IS NOT NULL )", array_merge( [ DbTables::waiver_signatures() ], $ids ) ) );
 			$removed += (int) $wpdb->query( $wpdb->prepare( "DELETE FROM %i WHERE client_id IN ( " . implode( ',', array_fill( 0, count( $ids ), '%d' ) ) . " )", array_merge( [ DbTables::waiver_reminders() ], $ids ) ) );
+			// Optional permissions (rule 247): the answers are about the
+			// person, so they go with them.
+			$removed += (int) $wpdb->query( $wpdb->prepare( "DELETE FROM %i WHERE client_id IN ( " . implode( ',', array_fill( 0, count( $ids ), '%d' ) ) . " )", array_merge( [ DbTables::opt_consent_answers() ], $ids ) ) );
 
 			// Delete: waiver sign-ahead tokens (transients holding the client id).
 			foreach ( $ids as $client_id ) {

@@ -2523,6 +2523,8 @@ final class ScheduleRenderer {
 		// ElementorManager::enqueue_scripts(), so enqueuing here ships it too.
 		if ( 'modal' === ( $settings['book_button_behavior'] ?? 'modal' ) ) {
 			wp_enqueue_script( 'gather-grove-booking' );
+			// Form waivers in the popup (#308) need Forms' bundle on the page.
+			\GatherGrove\Booking\Services\FormsBridge::enqueue_for_all_active();
 		}
 
 		$per_page = max( 1, (int) ( $settings['classes_per_page'] ?? 10 ) );

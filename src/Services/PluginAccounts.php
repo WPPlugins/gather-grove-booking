@@ -3,6 +3,7 @@ declare( strict_types=1 );
 
 namespace GatherGrove\Booking\Services;
 
+use GatherGrove\Booking\Capabilities;
 use WP_User;
 
 defined( 'ABSPATH' ) || exit;
@@ -45,5 +46,44 @@ final class PluginAccounts {
 		// Belt and braces: a plugin role granted manage_options by another
 		// plugin is still a site manager.
 		return ! user_can( $user, 'manage_options' ) && ! user_can( $user, 'delete_users' );
+	}
+
+	/**
+	 * WordPress capabilities that make an account staff, on top of every
+	 * Gather Grove capability ({@see Capabilities::CAPS}).
+	 */
+	private const STAFF_WP_CAPS = [ 'manage_options', 'edit_posts', 'list_users' ];
+
+	/**
+	 * Whether this account belongs to staff: any Gather Grove role other than
+	 * Client, or any capability beyond what a client has. The one answer for
+	 * the Front Desk's "leave a colleague's account alone" (DeskClientEdit)
+	 * and for keeping magic-link sign-in to members (AuthController).
+	 */
+	public static function is_staff_account( WP_User $user ): bool {
+		if ( [] !== array_intersect( (array) $user->roles, array_diff( self::ROLES, [ 'gg_client' ] ) ) ) {
+			return true;
+		}
+		foreach ( array_merge( self::STAFF_WP_CAPS, Capabilities::CAPS ) as $cap ) {
+			if ( user_can( $user, $cap ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Whether a "you control this mailbox" proof must NOT sign this account in.
+	 *
+	 * Administrators, staff accounts and two-factor-protected accounts sign in
+	 * with their password (and code) only: a mailbox is one factor, and for
+	 * those accounts it is not enough. Used by every route that signs someone
+	 * in from an emailed link: magic links (1.278.5) and the free course
+	 * claim (security audit 2026-11-19, L-B1).
+	 */
+	public static function refuses_mailbox_sign_in( \WP_User $user ): bool {
+		return user_can( $user, 'manage_options' )
+			|| self::is_staff_account( $user )
+			|| TwoFactorLogin::protects( $user );
 	}
 }

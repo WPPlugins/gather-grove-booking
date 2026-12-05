@@ -146,9 +146,22 @@ final class ClientService {
 		// member's sealed row (member_deleted_at, rule 216): a new sign-up
 		// with that address may be someone else, and silently inheriting the
 		// old notes, credit and household is audit ID-8. It starts fresh.
+		//
+		// 🚨 NOT a `guest_attendee` row either (audit 2026-11 H4). That row is
+		// a BUYER's record of a guest they named on a group booking, parented
+		// to the buyer. Writing a login onto it put the new account inside
+		// the buyer's household, invisibly (household_members() hides guest
+		// rows): they could not add their own children or join their real
+		// household, and their billing mail went to the buyer. The account
+		// gets its own row, exactly as when the guest already had one.
 		$orphan_id = $wpdb->get_var(
 			$wpdb->prepare(
-				"SELECT id FROM %i WHERE user_id IS NULL AND member_deleted_at IS NULL AND email = %s LIMIT 1",
+				"SELECT id FROM %i
+				  WHERE user_id IS NULL
+				    AND member_deleted_at IS NULL
+				    AND email = %s
+				    AND ( source IS NULL OR source != 'guest_attendee' )
+				  LIMIT 1",
 				DbTables::clients(),
 				$user->user_email
 			)
@@ -242,7 +255,8 @@ final class ClientService {
 	}
 
 	/**
-	 * Searches gg_clients by name, email, or phone substring.
+	 * Searches gg_clients by name, email, phone, or a searchable custom field
+	 * (rule 248).
 	 *
 	 * The discovery read-seam for client lookup. Queries gg_clients directly so
 	 * **pure guest clients** — rows with no WP user account — are found, which a
@@ -255,8 +269,9 @@ final class ClientService {
 	 *                      returns an empty array.
 	 * @param int    $limit Maximum rows. Clamped to 1–100. Default 20.
 	 *
-	 * @return array<int, array{client_id:int, user_id:?int, name:string, email:string, phone:string}>
-	 *         Matches ordered by name then id. Distinct by client id (the
+	 * @return array<int, array{client_id:int, user_id:?int, name:string, email:string, phone:string, fields:string}>
+	 *         Matches ordered by name then id. `fields` is the client's
+	 *         Clients-list custom fields as one line ('' when none). Distinct by client id (the
 	 *         primary key), so never duplicated.
 	 */
 	public static function search( string $query, int $limit = 20 ): array {
@@ -269,15 +284,19 @@ final class ClientService {
 
 		$limit = max( 1, min( 100, $limit ) );
 		$like  = '%' . $wpdb->esc_like( $query ) . '%';
+		// 1.287.0 (rule 248): a studio's searchable custom fields (a
+		// membership card number) too; '' matches nobody.
+		$cf_ids = ClientCustomFields::matching_client_ids( $query );
 
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
-				"SELECT id, user_id, name, email, phone FROM %i WHERE name LIKE %s OR email LIKE %s OR phone LIKE %s" .
+				"SELECT id, user_id, name, email, phone, custom_fields FROM %i WHERE name LIKE %s OR email LIKE %s OR phone LIKE %s OR FIND_IN_SET( id, %s ) > 0" .
 				" ORDER BY name ASC, id ASC LIMIT %d",
 				DbTables::clients(),
 				$like,
 				$like,
 				$like,
+				$cf_ids,
 				$limit
 			)
 		);
@@ -294,6 +313,8 @@ final class ClientService {
 					'name'      => (string) $row->name,
 					'email'     => (string) $row->email,
 					'phone'     => (string) $row->phone,
+					// "Membership card no. 1234" — the list fields, for a picker.
+					'fields'    => ClientCustomFields::summary_line( $row->custom_fields ?? null ),
 				];
 			},
 			$rows
@@ -2282,14 +2303,9 @@ final class ClientService {
 		}
 
 		// Idempotency — survive double-submits.
-		$existing = $wpdb->get_var( $wpdb->prepare(
-			"SELECT id FROM %i WHERE household_parent_id = %d AND name = %s LIMIT 1",
-			DbTables::clients(),
-			$parent_client_id,
-			$name
-		) );
-		if ( $existing ) {
-			return (int) $existing;
+		$existing = self::existing_dependent_id( $parent_client_id, $name );
+		if ( $existing > 0 ) {
+			return $existing;
 		}
 
 		// user_id is intentionally omitted — the column is nullable and has no
@@ -2345,6 +2361,109 @@ final class ClientService {
 		] );
 
 		return $member_id;
+	}
+
+	/**
+	 * How many household members a client has. A named guest on a group
+	 * booking (`source = 'guest_attendee'`) is not one: having once brought a
+	 * friend must not make someone "a payer who manages a household" and so
+	 * unlinkable into their own family's (audit 2026-11).
+	 */
+	public static function household_member_count( int $parent_client_id ): int {
+		if ( $parent_client_id <= 0 ) {
+			return 0;
+		}
+
+		global $wpdb;
+
+		return (int) $wpdb->get_var( $wpdb->prepare(
+			"SELECT COUNT(*) FROM %i
+			  WHERE household_parent_id = %d
+			    AND ( source IS NULL OR source != 'guest_attendee' )",
+			DbTables::clients(),
+			$parent_client_id
+		) );
+	}
+
+	/**
+	 * The payer's existing household member of this name, or 0. Never a guest
+	 * row: a child added with the same name as a past guest used to "succeed"
+	 * by returning the hidden guest row, and nobody was added (audit 2026-11).
+	 */
+	public static function existing_dependent_id( int $parent_client_id, string $name ): int {
+		global $wpdb;
+
+		return (int) $wpdb->get_var( $wpdb->prepare(
+			"SELECT id FROM %i
+			  WHERE household_parent_id = %d
+			    AND name = %s
+			    AND ( source IS NULL OR source != 'guest_attendee' )
+			  LIMIT 1",
+			DbTables::clients(),
+			$parent_client_id,
+			$name
+		) );
+	}
+
+	/**
+	 * Restores a date of birth that an admin profile save zeroed (audit
+	 * 2026-11 round two, R2-H2): until 1.286.2 every save of the admin Clients
+	 * profile wrote `date_of_birth` as 0000-00-00 while `birthday` stayed
+	 * right. Both columns hold the same fact (rule 209), so the birthday is
+	 * copied back. Idempotent; run once by the Upgrader.
+	 *
+	 * @return int Rows repaired.
+	 */
+	public static function repair_zeroed_dates_of_birth(): int {
+		global $wpdb;
+
+		// CAST: comparing a DATE column with the literal '0000-00-00' is an
+		// error under NO_ZERO_DATE in strict mode; as text it is always legal.
+		$repaired = $wpdb->query( $wpdb->prepare(
+			"UPDATE %i
+			    SET date_of_birth = birthday
+			  WHERE birthday IS NOT NULL
+			    AND CAST( birthday AS CHAR ) <> '0000-00-00'
+			    AND ( date_of_birth IS NULL OR CAST( date_of_birth AS CHAR ) = '0000-00-00' )",
+			DbTables::clients()
+		) );
+
+		$repaired = false === $repaired ? 0 : (int) $repaired;
+
+		if ( $repaired > 0 ) {
+			Logger::info( 'ClientService: restored dates of birth zeroed by the admin profile save', [ 'rows' => $repaired ] );
+		}
+
+		return $repaired;
+	}
+
+	/**
+	 * Releases accounts that the reclaim bug left inside a buyer's household
+	 * (audit 2026-11 H4): a `guest_attendee` row that has a login is somebody's
+	 * account, so it leaves the buyer's household and becomes an ordinary
+	 * client row. The buyer's next booking for that guest makes a fresh guest
+	 * row. Idempotent; run once by the Upgrader.
+	 *
+	 * @return int Rows released.
+	 */
+	public static function release_claimed_guest_rows(): int {
+		global $wpdb;
+
+		$released = $wpdb->query( $wpdb->prepare(
+			"UPDATE %i
+			    SET household_parent_id = NULL, source = NULL
+			  WHERE source = 'guest_attendee'
+			    AND user_id IS NOT NULL",
+			DbTables::clients()
+		) );
+
+		$released = false === $released ? 0 : (int) $released;
+
+		if ( $released > 0 ) {
+			Logger::info( 'ClientService: released guest rows that had become accounts', [ 'rows' => $released ] );
+		}
+
+		return $released;
 	}
 
 	/**
@@ -2563,11 +2682,7 @@ final class ClientService {
 		}
 
 		// Target must not themselves own a household (no nesting / merging).
-		$owns = (int) $wpdb->get_var( $wpdb->prepare(
-			"SELECT COUNT(*) FROM %i WHERE household_parent_id = %d",
-			DbTables::clients(),
-			$target_id
-		) );
+		$owns = self::household_member_count( $target_id );
 		if ( $owns > 0 ) {
 			return new \WP_Error(
 				'gg_member_is_payer',
@@ -3536,11 +3651,7 @@ final class ClientService {
 					[ 'status' => 409 ]
 				);
 			}
-			$owns = (int) $wpdb->get_var( $wpdb->prepare(
-				"SELECT COUNT(*) FROM %i WHERE household_parent_id = %d",
-				DbTables::clients(),
-				$target_id
-			) );
+			$owns = self::household_member_count( $target_id );
 			if ( $owns > 0 ) {
 				return new \WP_Error(
 					'gg_member_is_payer',

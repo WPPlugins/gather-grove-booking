@@ -63,6 +63,9 @@ final class BookingSettings {
 			self::SECTION_ID
 		);
 
+		// Open balances (rule 238): packs sold part-paid at the desk.
+		
+
 		// Refund terms (rule 184). The 1.184.0 window + destination settings
 		// moved here unchanged (same keys), joined by the late-cancel fee.
 		add_settings_section(
@@ -611,8 +614,26 @@ final class BookingSettings {
 			$guest_waiver_mode = 'require';
 		}
 
+		// Unknown values fall back to `warn`: a typo must never start turning
+		// paying clients away.
+		$open_balance_policy = (string) ( $input['open_balance_policy'] ?? 'warn' );
+		if ( ! in_array( $open_balance_policy, [ 'warn', 'block_purchases', 'block_booking' ], true ) ) {
+			$open_balance_policy = 'warn';
+		}
+
+		
+		// stored `MM-DD`. Off and September 1 on the free build.
+		$season_fee = [ 'season_fee_enabled' => false, 'season_fee_amount' => '0.00', 'season_fee_start' => '09-01' ];
+		
+
+		
+		// back to `warn`, like the open-balance policy above.
+		$document_expiry = [ 'document_expiry_policy' => 'warn', 'document_expiry_warn_days' => 30, 'document_expiry_name' => '', 'document_expiry_reminders' => '1' ];
+		
+
 		return [
 			'guest_waiver_mode'            => $guest_waiver_mode,
+			'open_balance_policy'          => $open_balance_policy,
 			'cancellation_window_hours'    => absint( $input['cancellation_window_hours'] ?? 24 ),
 			'cancel_refund_to'             => \GatherGrove\Booking\Services\RefundTerms::normalize_refund_to( (string) ( $input['cancel_refund_to'] ?? 'credit' ) ),
 			// Rule 184: "nothing back" stores 0; a fee is 1–99 (anything else = 0).
@@ -629,7 +650,7 @@ final class BookingSettings {
 			'instructor_walk_in_mode'      => $walk_in_mode,
 			'application_fallback'         => $application_fallback,
 			'intake_fallback'              => $intake_fallback,
-		];
+		] + $season_fee + $document_expiry;
 	}
 
 	// ---------------------------------------------------------------------------

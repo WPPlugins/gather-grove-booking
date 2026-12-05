@@ -3765,7 +3765,7 @@
 			+ '</div>';
 	}
 
-	function postAuth( cfg, endpoint, payload, errorEl, submit, fallbackErr, networkErr, onSuccess ) {
+	function postAuth( cfg, endpoint, payload, errorEl, submit, fallbackErr, networkErr, onSuccess, onRefused ) {
 		if ( errorEl ) { errorEl.classList.remove( 'is-visible' ); errorEl.textContent = ''; }
 		if ( submit ) { submit.disabled = true; submit.classList.add( 'is-loading' ); }
 
@@ -3779,6 +3779,9 @@
 			.then( function ( res ) {
 				if ( res.status >= 200 && res.status < 300 && res.body && res.body.success ) {
 					onSuccess( res.body );
+					return;
+				}
+				if ( onRefused && onRefused( res.body || {} ) ) {
 					return;
 				}
 				showErr( errorEl, ( res.body && res.body.message ) || fallbackErr );
@@ -3800,17 +3803,36 @@
 			var loginSubmit = loginForm.querySelector( '.gg-booking-login-form__submit' );
 			loginForm.addEventListener( 'submit', function ( e ) {
 				e.preventDefault();
+				var payload = {
+					email:    ( loginForm.querySelector( '[name="email"]' )    || {} ).value || '',
+					password: ( loginForm.querySelector( '[name="password"]' ) || {} ).value || '',
+					remember: !! ( loginForm.querySelector( '[name="remember"]' ) || {} ).checked
+				};
+				// Second step of a two-factor sign-in (rule 244): once asked
+				// for, the code goes with the password on every retry.
+				var codeEl = loginForm.querySelector( '[name="two_factor_code"]' );
+				if ( codeEl && '' !== codeEl.value.trim() ) {
+					payload.two_factor_code = codeEl.value.trim();
+				}
 				postAuth(
 					cfg, 'auth/login',
-					{
-						email:    ( loginForm.querySelector( '[name="email"]' )    || {} ).value || '',
-						password: ( loginForm.querySelector( '[name="password"]' ) || {} ).value || '',
-						remember: !! ( loginForm.querySelector( '[name="remember"]' ) || {} ).checked
-					},
+					payload,
 					loginErr, loginSubmit,
 					L.genericError || 'Login failed. Please try again.',
 					L.networkError || 'Network error. Please try again.',
-					onSuccess
+					onSuccess,
+					function ( body ) {
+						if ( 'gg_two_factor_required' !== body.code && 'gg_two_factor_invalid' !== body.code ) {
+							return false;
+						}
+						var field = showTwoFactorStep( loginForm, body, L );
+						if ( 'gg_two_factor_invalid' === body.code ) {
+							showErr( loginErr, body.message || '' );
+							field.value = '';
+						}
+						field.focus();
+						return true;
+					}
 				);
 			} );
 		}
@@ -3858,6 +3880,40 @@
 			if ( ! btn ) { return; }
 			showView( body, btn.getAttribute( 'data-auth-switch' ), L, R );
 		} );
+	}
+
+	// Reveal the two-factor code field above the submit button (once) and
+	// return the input (rule 244). The server's message is the hint; the
+	// link is wp-login.php, where the 2FA plugin's own prompt runs.
+	function showTwoFactorStep( form, body, L ) {
+		var wrap = form.querySelector( '.gg-booking-login-form__two-factor' );
+		if ( ! wrap ) {
+			wrap = document.createElement( 'div' );
+			wrap.className = 'gg-booking-login-form__two-factor';
+			wrap.innerHTML = '<label class="gg-booking-login-form__label" for="gg-login-two-factor">' + esc( L.twoFactorLabel || 'Authentication code' ) + '</label>'
+				+ '<input class="gg-booking-login-form__input" type="text" id="gg-login-two-factor" name="two_factor_code" autocomplete="one-time-code" required>'
+				+ '<span class="gg-booking-login-form__hint"></span>';
+			var submit = form.querySelector( '.gg-booking-login-form__submit' );
+			if ( submit ) {
+				submit.parentNode.insertBefore( wrap, submit );
+			} else {
+				form.appendChild( wrap );
+			}
+		}
+
+		wrap.querySelector( '.gg-booking-login-form__hint' ).textContent =
+			( 'gg_two_factor_required' === body.code && body.message ) ? body.message : '';
+
+		var loginUrl = body.data && body.data.login_url;
+		if ( loginUrl && ! wrap.querySelector( '.gg-booking-login-form__link' ) ) {
+			var link = document.createElement( 'a' );
+			link.className = 'gg-booking-login-form__link';
+			link.href = loginUrl;
+			link.textContent = L.twoFactorFallback || 'Trouble with the code? Use the standard login page.';
+			wrap.appendChild( link );
+		}
+
+		return wrap.querySelector( '[name="two_factor_code"]' );
 	}
 
 	function showView( body, view, L, R ) {

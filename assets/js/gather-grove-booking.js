@@ -25,6 +25,7 @@
 		return;
 	}
 	ns.packageShop = ns.packageShop || { stripe: null, elements: null, cardElement: null, promoId: 0, discount: 0 };
+
 	[
 		[ 'ggPackageStripe', 'stripe' ],
 		[ 'ggPackageElements', 'elements' ],
@@ -1091,6 +1092,9 @@
 		// Waiver FIRST (#313): details → waiver → payment → confirm.
 		initWaiverFirst( form );
 
+		// Optional permissions (rule 247), per person being booked.
+		initOptConsents( form );
+
 		// #314: a press on Confirm Booking holds any payment-options refresh
 		// the press itself triggered (the email field's blur) until it ends.
 		var confirmBtn = form.querySelector( '.gg-booking-booking-form__submit' );
@@ -1144,6 +1148,47 @@
 	 * gate passes without a 403. Nothing owed ⇒ no step; preflight failure ⇒
 	 * payment shown and the 403 → sign → replay path is the fallback.
 	 */
+	/**
+	 * Optional permissions (rule 247): one block per person the booking is
+	 * for, re-drawn when "Who is this for?" changes. Hidden for a gift (the
+	 * recipient answers for themselves). Never required — skipping sends
+	 * nothing, and the server records answers only after the booking.
+	 */
+	function initOptConsents( form ) {
+		var mount = form.querySelector( '[data-gg-opt-consents]' );
+		if ( ! mount || ! window.GGOptionalConsents ) {
+			return;
+		}
+
+		function sync() {
+			var gift = document.getElementById( 'gg-booking-for-someone' );
+			if ( gift && gift.checked ) {
+				window.GGOptionalConsents.clear( mount );
+				return;
+			}
+			var ms      = form.querySelector( '.gg-booking-member-selector' );
+			var checked = ms ? collectCheckedTargets( ms ) : [];
+			var targets = checked.map( function ( t ) {
+				return { clientId: t.id, name: t.name };
+			} );
+			window.GGOptionalConsents.render( mount, {
+				restUrl: getConfig( 'restUrl', '' ),
+				nonce:   getConfig( 'nonce', '' ),
+				targets: targets.length ? targets : [ { clientId: 0, name: '' } ]
+			} );
+		}
+
+		sync();
+		var ms = form.querySelector( '.gg-booking-member-selector' );
+		if ( ms ) {
+			ms.addEventListener( 'change', sync );
+		}
+		var gift = document.getElementById( 'gg-booking-for-someone' );
+		if ( gift ) {
+			gift.addEventListener( 'change', sync );
+		}
+	}
+
 	function initWaiverFirst( form ) {
 		if ( '1' !== form.getAttribute( 'data-gg-waiver-first' ) || ! window.GGWaiverFormStep || ! window.GGWaiverFormStep.gate ) {
 			return;
@@ -1962,6 +2007,16 @@
 			form.ggWaiverFirst.apply( formData );
 		}
 
+		// Optional permissions (rule 247) for the one person booked here; a
+		// multi-member booking picks each member's own in bookOneFresh().
+		var optMount = form.querySelector( '[data-gg-opt-consents]' );
+		if ( optMount && window.GGOptionalConsents && ! formData.for_someone ) {
+			var optAnswers = window.GGOptionalConsents.answersFor( optMount, parseInt( formData.book_for_client_id || 0, 10 ) || 0 );
+			if ( optAnswers.length ) {
+				formData.consent_answers = optAnswers;
+			}
+		}
+
 		var msSelector = form.querySelector( '.gg-booking-member-selector' );
 		var msTargets  = msSelector ? collectCheckedTargets( msSelector ) : [];
 		if ( msTargets.length >= 2 ) {
@@ -2207,6 +2262,15 @@
 				payload.waiver_entries = target.waiverEntries;
 			} else {
 				delete payload.waiver_entries;
+			}
+			// Rule 247: this member's own optional permissions, never shared.
+			var targetConsents = window.GGOptionalConsents
+				? window.GGOptionalConsents.answersFor( document.getElementById( 'gg-booking-opt-consents' ), target.id > 0 ? target.id : 0 )
+				: [];
+			if ( targetConsents.length ) {
+				payload.consent_answers = targetConsents;
+			} else {
+				delete payload.consent_answers;
 			}
 
 			function postIt() {
@@ -3705,16 +3769,19 @@
 		var title     = btn.dataset.title || '';
 		var i18n      = getConfig( 'i18n', {} );
 
-		// Memberships require an account. Chain login when available, else send
-		// them to the login page (rule 148).
-		if ( ! getConfig( 'isLoggedIn', false ) ) {
-			promptLogin();
+		if ( ! window.GGModal ) {
+			// No modal host: the old path, sign in first (rule 148).
+			if ( ! getConfig( 'isLoggedIn', false ) ) {
+				promptLogin();
+			}
 			return;
 		}
 
-		if ( ! window.GGModal ) {
-			return;
-		}
+		// 1.283.0 — signed out, the request asks for a name and email and the
+		// account is made behind the scenes. The pop-up used to show only the
+		// sign-in form, and a visitor who missed its small "Sign up" link
+		// could not ask at all. Signing in stays one tap away.
+		var signedOut = ! getConfig( 'isLoggedIn', false );
 
 		var wrap = document.createElement( 'div' );
 		wrap.className = 'gg-booking-membership-request';
@@ -3724,23 +3791,82 @@
 		intro.textContent = i18n.membershipRequestIntro || 'Request this membership. The studio will review it and email you — you won’t be charged until it’s approved.';
 		wrap.appendChild( intro );
 
-		var noteLabel = document.createElement( 'label' );
-		noteLabel.className = 'gg-booking-field-label';
-		noteLabel.textContent = i18n.membershipRequestNote || 'Anything you’d like the studio to know? (optional)';
-		var note = document.createElement( 'textarea' );
-		note.className = 'gg-booking-membership-request__note';
-		note.rows = 3;
-		noteLabel.appendChild( note );
-		wrap.appendChild( noteLabel );
+		// One labelled row per field, the shape every other GG modal form
+		// uses (.gg-booking-form-row: block label, 4px under it, 12px between
+		// rows; .gg-booking-input: full width). Labels used to wrap their
+		// inputs inline, so on a phone each label sat flush on the field above
+		// and every input took its own width.
+		var fieldSeq = 0;
+		function addField( labelText, control, modifier ) {
+			fieldSeq++;
+			var id  = 'gg-membership-request-' + modifier + '-' + packageId + '-' + fieldSeq;
+			var row = document.createElement( 'div' );
+			row.className = 'gg-booking-form-row gg-booking-membership-request__row';
+			var label = document.createElement( 'label' );
+			label.setAttribute( 'for', id );
+			label.textContent = labelText;
+			control.id = id;
+			control.className = 'gg-booking-input gg-booking-membership-request__' + modifier;
+			row.appendChild( label );
+			row.appendChild( control );
+			wrap.appendChild( row );
+			return control;
+		}
 
-		var phoneLabel = document.createElement( 'label' );
-		phoneLabel.className = 'gg-booking-field-label';
-		phoneLabel.textContent = i18n.membershipRequestPhone || 'Phone number';
+		var nameInput = null;
+		var emailInput = null;
+		var website = null;
+		if ( signedOut ) {
+			// A text link, not a <button>: themes restyle every button (caps,
+			// border, shadow) and this is a way out, not the main action.
+			var signInRow = document.createElement( 'p' );
+			signInRow.className = 'gg-booking-membership-request__signin-row';
+			var signIn = document.createElement( 'a' );
+			signIn.href = '#';
+			signIn.setAttribute( 'role', 'button' );
+			signIn.className = 'gg-booking-membership-request__signin';
+			signIn.textContent = i18n.membershipRequestSignIn || 'Already have an account? Sign in';
+			signIn.addEventListener( 'click', function ( event ) {
+				event.preventDefault();
+				if ( window.GGModal && window.GGModal.close ) {
+					window.GGModal.close();
+				}
+				promptLogin();
+			} );
+			signInRow.appendChild( signIn );
+			wrap.appendChild( signInRow );
+
+			nameInput = document.createElement( 'input' );
+			nameInput.type = 'text';
+			nameInput.autocomplete = 'name';
+			nameInput.required = true;
+			addField( i18n.membershipRequestName || 'Your name', nameInput, 'name' );
+
+			emailInput = document.createElement( 'input' );
+			emailInput.type = 'email';
+			emailInput.autocomplete = 'email';
+			emailInput.required = true;
+			addField( i18n.membershipRequestEmail || 'Email', emailInput, 'email' );
+
+			// Honeypot: hidden from people and screen readers, filled by bots.
+			website = document.createElement( 'input' );
+			website.type = 'text';
+			website.name = 'website';
+			website.tabIndex = -1;
+			website.autocomplete = 'off';
+			website.setAttribute( 'aria-hidden', 'true' );
+			website.style.cssText = 'position:absolute;left:-9999px;width:1px;height:1px;opacity:0;';
+			wrap.appendChild( website );
+		}
+
+		var note = document.createElement( 'textarea' );
+		note.rows = 3;
+		addField( i18n.membershipRequestNote || 'Anything you’d like the studio to know? (optional)', note, 'note' );
+
 		var phone = document.createElement( 'input' );
 		phone.type = 'tel';
-		phone.className = 'gg-booking-membership-request__phone';
-		phoneLabel.appendChild( phone );
-		wrap.appendChild( phoneLabel );
+		phone.autocomplete = 'tel';
+		addField( i18n.membershipRequestPhone || 'Phone number', phone, 'phone' );
 
 		var feedback = document.createElement( 'div' );
 		feedback.className = 'gg-booking-field-feedback';
@@ -3749,14 +3875,42 @@
 
 		var submit = document.createElement( 'button' );
 		submit.type = 'button';
-		submit.className = 'gg-booking-btn gg-booking-btn--primary';
+		submit.className = 'gg-booking-btn gg-booking-btn--primary gg-booking-btn--full';
 		submit.textContent = i18n.membershipRequestSubmit || 'Submit request';
 		wrap.appendChild( submit );
 
 		submit.addEventListener( 'click', function () {
-			submit.disabled = true;
 			feedback.textContent = '';
 			feedback.className = 'gg-booking-field-feedback';
+
+			if ( signedOut ) {
+				var problem = '';
+				if ( ! nameInput.value.trim() ) {
+					problem = i18n.membershipRequestNeedName || 'Please enter your name.';
+				} else if ( ! emailInput.value.trim() || ( emailInput.checkValidity && ! emailInput.checkValidity() ) ) {
+					problem = i18n.membershipRequestNeedEmail || 'Please enter a valid email address.';
+				} else if ( getConfig( 'requestPhoneRequired', false ) && ! phone.value.trim() ) {
+					problem = i18n.membershipRequestNeedPhone || 'Please enter a phone number to continue.';
+				}
+				if ( problem ) {
+					feedback.textContent = problem;
+					feedback.className = 'gg-booking-field-feedback gg-booking-field-feedback--error';
+					return;
+				}
+			}
+
+			submit.disabled = true;
+			var payload = {
+				package_id: parseInt( packageId, 10 ),
+				note: note.value || '',
+				guest_phone: phone.value || ''
+			};
+			if ( signedOut ) {
+				payload.name    = nameInput.value.trim();
+				payload.email   = emailInput.value.trim();
+				payload.website = website.value || '';
+				payload.ts      = getConfig( 'guestStamp', '' );
+			}
 
 			fetch(
 				getConfig( 'restUrl', '' ) + 'memberships/request',
@@ -3767,11 +3921,7 @@
 						'Content-Type': 'application/json',
 						'X-WP-Nonce': getConfig( 'nonce', '' )
 					},
-					body: JSON.stringify( {
-						package_id: parseInt( packageId, 10 ),
-						note: note.value || '',
-						guest_phone: phone.value || ''
-					} )
+					body: JSON.stringify( payload )
 				}
 			).then( parseResponse ).then( function ( result ) {
 				var status = ( result.body && result.body.status ) || '';
@@ -4213,6 +4363,25 @@
 	}
 
 	/** Escapes text for an innerHTML template (translated copy, a typed name). */
+	// Rule 252: paying a pack another way hides the card field.
+	function ggSyncPackPayWith() {
+		var chosen = document.querySelector( 'input[name="gg_pack_pay_with"]:checked' );
+		var other  = !! ( chosen && chosen.value );
+		var card   = document.getElementById( 'gg-booking-package-card-wrapper' );
+		var hint   = document.getElementById( 'gg-booking-package-pay-with-hint' );
+		if ( card ) {
+			card.style.display = other ? 'none' : '';
+		}
+		if ( hint ) {
+			hint.hidden = ! other;
+		}
+	}
+	document.addEventListener( 'change', function ( e ) {
+		if ( e.target && 'gg_pack_pay_with' === e.target.name ) {
+			ggSyncPackPayWith();
+		}
+	} );
+
 	function ggEscapeHtml( text ) {
 		return String( text ).replace( /[&<>"']/g, function ( ch ) {
 			return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ ch ];
@@ -4395,6 +4564,40 @@
 	 *
 	 * @param {HTMLElement} modal The purchase modal state holder.
 	 */
+	/**
+	 * Optional permissions in the membership checkout (rule 247): asked
+	 * for the person the membership is for (the chosen household member, or
+	 * the buyer). Not for packs, and not for a gift by email — that person
+	 * answers for themselves. Never required; the server records whatever
+	 * was picked after the subscription exists.
+	 *
+	 * @param {HTMLElement} modal The purchase modal state holder.
+	 */
+	function syncPackageOptConsents( modal ) {
+		var mount = document.getElementById( 'gg-booking-package-opt-consents' );
+		if ( ! mount || ! window.GGOptionalConsents ) {
+			return;
+		}
+		var gift = document.getElementById( 'gg-booking-for-someone-check' );
+		if ( 'membership' !== modal.dataset.packageType || ( gift && gift.checked ) ) {
+			window.GGOptionalConsents.clear( mount );
+			return;
+		}
+		var id   = parseInt( modal.dataset.memberClientId || '0', 10 ) || 0;
+		var name = '';
+		( modal.ggSubjects || [] ).forEach( function ( subject ) {
+			// The buyer's own membership needs no "For …" line.
+			if ( String( subject.id ) === String( id ) && 'self' !== subject.billing ) {
+				name = subject.name || '';
+			}
+		} );
+		window.GGOptionalConsents.render( mount, {
+			restUrl: window.gatherGroveBooking ? window.gatherGroveBooking.restUrl : '',
+			nonce:   window.gatherGroveBooking ? window.gatherGroveBooking.nonce : '',
+			targets: [ { clientId: id, name: name } ]
+		} );
+	}
+
 	function syncSubjectGiftToggle( modal ) {
 		var check         = document.getElementById( 'gg-booking-for-someone-check' );
 		var toggleWrapper = document.querySelector( '.gg-booking-for-someone-toggle' );
@@ -4629,6 +4832,17 @@
 				modal.dataset.packageId   = packageId;
 				modal.dataset.price       = price;
 				modal.dataset.packageType = this.dataset.type || 'class_pack';
+				// Rule 252: "How will you pay?" is for class packs only and
+				// starts on Card every time the modal opens.
+				var payWithBox = document.getElementById( 'gg-booking-package-pay-with' );
+				if ( payWithBox ) {
+					payWithBox.style.display = 'membership' === modal.dataset.packageType ? 'none' : '';
+					var cardChoice = payWithBox.querySelector( 'input[name="gg_pack_pay_with"][value=""]' );
+					if ( cardChoice ) {
+						cardChoice.checked = true;
+					}
+					ggSyncPackPayWith();
+				}
 				modal.dataset.forSomeone  = forSomeone ? '1' : '0';
 				// The owned card's "Buy for a Household Member" (1.262.0):
 				// the subjects are household members only, so the picker is
@@ -4681,6 +4895,8 @@
 					// Read by syncSubjectGiftToggle(): a household member's
 					// membership is theirs, never a gift.
 					modal.dataset.subjectBilling = kind;
+					modal.ggSubjects = subjects;
+					syncPackageOptConsents( modal );
 					if ( ! billingNote ) {
 						return;
 					}
@@ -5057,6 +5273,8 @@
 				var mGift = document.getElementById( 'gg-booking-package-purchase-modal' );
 				if ( mGift ) {
 					syncPackageCardVisibility( mGift );
+					// A gift's recipient answers their own permissions.
+					syncPackageOptConsents( mGift );
 				}
 				var recipientSection = document.getElementById( 'gg-booking-recipient-section' );
 				if ( recipientSection ) {
@@ -5266,9 +5484,15 @@
 					var creditPlan  = isForSomeone ? { use: false, covers: false } : syncPackageCredit( modal );
 					var creditCovers = creditPlan.covers && packageType !== 'membership';
 
+					// Rule 252: paying a class pack another way — no card at all.
+					var payWithPick   = document.querySelector( 'input[name="gg_pack_pay_with"]:checked' );
+					var payWithChoice = ( payWithPick && packageType !== 'membership' && ! isForSomeone && finalPrice > 0 ) ? payWithPick.value : '';
+
 					// Get Stripe payment method if final price > 0.
 					if ( wantsInvoice ) {
 						paymentMethodId = '';
+					} else if ( payWithChoice ) {
+						paymentMethodId = 'pay_later';
 					} else if ( creditCovers ) {
 						paymentMethodId = '';
 					} else if ( finalPrice > 0 ) {
@@ -5337,7 +5561,9 @@
 							package_id:        packageId,
 							payment_method_id: paymentMethodId
 						};
-						if ( creditPlan.use ) {
+						if ( payWithChoice ) {
+							body.pay_with = payWithChoice;
+						} else if ( creditPlan.use ) {
 							body.use_balance = true;
 						}
 						// Variable quantity (1.150.0): only ever set for a pack
@@ -5366,6 +5592,17 @@
 							// The session they chose to start at (1.266.0).
 							if ( modal.dataset.startSessionId ) {
 								body.start_session_id = parseInt( modal.dataset.startSessionId, 10 );
+							}
+							// Optional permissions picked for that person
+							// (rule 247). Skipped ones send nothing.
+							if ( 'membership' === packageType && window.GGOptionalConsents ) {
+								var optConsents = window.GGOptionalConsents.answersFor(
+									document.getElementById( 'gg-booking-package-opt-consents' ),
+									parseInt( modal.dataset.memberClientId || '0', 10 ) || 0
+								);
+								if ( optConsents.length ) {
+									body.consent_answers = optConsents;
+								}
 							}
 						}
 
@@ -5462,6 +5699,17 @@
 						return;
 					}
 
+					// A course package whose buyer still owes the studio waiver
+					// (security audit M1): the course checkout's review page asks
+					// for it. Nothing was charged; send them there.
+					if ( ! response.ok && data && data.code === 'gg_course_checkout_required' && data.data && data.data.checkout_url ) {
+						if ( errEl ) {
+							errEl.textContent = data.message || '';
+						}
+						window.location.href = data.data.checkout_url;
+						return;
+					}
+
 					// The code was refused (gg_promo_invalid) — on every package
 					// and membership rail, before anything was charged or a
 					// subscription started. Say so beside the code box and keep
@@ -5526,7 +5774,8 @@
 						data = await response.json();
 					}
 
-					var confirmed = false;
+					var confirmed       = false;
+					var confirmedStatus = '';
 					if ( data.status === 'requires_action' && data.client_secret && ! data.resubmit ) {
 						var confirmResult = await window.gatherGroveBooking.packageShop.stripe.confirmPayment( {
 							clientSecret: data.client_secret,
@@ -5537,7 +5786,8 @@
 							cancelBookingOnPaymentFailure( data.booking_id || null );
 							throw confirmResult.error;
 						}
-						confirmed = true;
+						confirmed       = true;
+						confirmedStatus = ( confirmResult.paymentIntent && confirmResult.paymentIntent.status ) || '';
 					}
 
 					// JS-state audit F3: a lapsed nonce (modal left open past the
@@ -5556,6 +5806,36 @@
 
 					var isSuccess = confirmed || [ 'success', 'active', 'incomplete', 'pending' ].indexOf( data.status ) !== -1;
 
+					// Rule 252: reserved / owing — show how to pay and stay put so
+					// the buyer can read it (no redirect).
+					if ( data && 'pay_later' === data.status ) {
+						var laterEl = document.getElementById( 'gg-booking-package-success' );
+						if ( laterEl ) {
+							var how   = data.instructions || {};
+							var parts = [ '<p>' + ggEscapeHtml( data.message || '' ) + '</p>' ];
+							if ( how.label ) {
+								parts.push( '<p><strong>' + ggEscapeHtml( how.label ) + '</strong>' + ( how.recipient ? ': ' + ggEscapeHtml( how.recipient ) : '' ) + '</p>' );
+							}
+							if ( how.instructions ) {
+								parts.push( '<p>' + ggEscapeHtml( how.instructions ) + '</p>' );
+							}
+							if ( how.note ) {
+								parts.push( '<p>' + ggEscapeHtml( how.note ) + '</p>' );
+							}
+							if ( how.link ) {
+								parts.push( '<p><a class="gg-booking-btn gg-booking-btn--secondary" target="_blank" rel="noopener" href="' + ggEscapeHtml( how.link ) + '">' + ggEscapeHtml( how.label || '' ) + '</a></p>' );
+							}
+							laterEl.innerHTML = parts.join( '' );
+							laterEl.style.display = 'block';
+						}
+						btn.style.display = 'none';
+						var laterDismiss = document.getElementById( 'gg-booking-package-dismiss' );
+						if ( laterDismiss ) {
+							laterDismiss.textContent = ggPackageI18n( 'close', 'Close' );
+						}
+						return;
+					}
+
 					if ( isSuccess ) {
 						var shopRedirectUrl = getConfig( 'myAccountUrl', '' ) || '';
 						var redirectHint    = shopRedirectUrl
@@ -5570,7 +5850,15 @@
 							successEl.innerHTML = '<p>' + ggEscapeHtml(
 								isForSomeone
 									? ggPackageI18n( 'purchasedFor', 'Package purchased for %s! They will receive a welcome email shortly.' ).replace( '%s', recipientLabel )
-									: ggPackageI18n( 'purchaseSuccess', 'Purchase successful! Your credits are ready.' )
+									: ( 'membership' === packageType
+										// "You're in" only once the first payment cleared: the
+										// server settled it 'active', or the on-page confirm
+										// came back 'succeeded'. A sub left pending (bank debit
+										// still processing, or Stripe not yet sure) says so.
+										? ( ( 'active' === data.status || 'succeeded' === confirmedStatus )
+											? ggPackageI18n( 'membershipSuccess', 'You\'re in! Your membership is set up.' )
+											: ggPackageI18n( 'membershipProcessing', 'Thanks! Your payment is processing. Your membership starts as soon as it clears, and we\'ll email your receipt.' ) )
+										: ggPackageI18n( 'purchaseSuccess', 'Purchase successful! Your credits are ready.' ) )
 							) + redirectHint + '</p>';
 							successEl.style.display = 'block';
 						}

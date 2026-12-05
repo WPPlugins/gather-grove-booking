@@ -225,7 +225,7 @@ final class ClassSchema {
 			$event['remainingAttendeeCapacity'] = max( 0, $capacity - $taken );
 		}
 
-		$offer = $this->offer( $class_id, $capacity > 0 && $taken >= $capacity );
+		$offer = $this->offer( $class_id, $capacity > 0 && $taken >= $capacity, false );
 		if ( [] !== $offer ) {
 			$event['offers'] = $offer;
 		}
@@ -285,7 +285,7 @@ final class ClassSchema {
 
 		$course['hasCourseInstance'] = [ $instance ];
 
-		$offer = $this->offer( $class_id, false );
+		$offer = $this->offer( $class_id, false, true );
 		if ( [] !== $offer ) {
 			$course['offers'] = $offer;
 		}
@@ -436,7 +436,11 @@ final class ClassSchema {
 	/**
 	 * @return array<string, mixed>
 	 */
-	private function offer( int $class_id, bool $sold_out ): array {
+	/**
+	 * @param bool $whole_course True for the Course node (one offer for the
+	 *                           whole run), false for one Event (a session).
+	 */
+	private function offer( int $class_id, bool $sold_out, bool $whole_course ): array {
 		$currency     = strtoupper( (string) SettingsManager::get( 'general.currency', 'USD' ) );
 		$availability = $sold_out ? 'https://schema.org/SoldOut' : 'https://schema.org/InStock';
 
@@ -463,8 +467,17 @@ final class ClassSchema {
 			return $offer;
 		}
 
-		$raw = get_post_meta( $class_id, 'gg_class_price_dropin', true );
-		if ( '' === $raw || null === $raw ) {
+		// 🐛 HVIA 2026-11-03: a $150 enrollment course published price 0.00,
+		// because only the drop-in price was read and an enrollment class
+		// stores "0.00" there. The price that buys in is the course price on
+		// an enrollment class (ClassPrice::amount()), except for one session's
+		// Event when the course also sells drop-ins.
+		$mode = (string) get_post_meta( $class_id, 'gg_class_mode', true );
+		$key  = 'enrollment' === $mode && ( $whole_course || ! ClassPrice::allows_dropin_alongside( $class_id ) )
+			? 'gg_class_course_price'
+			: 'gg_class_price_dropin';
+		$raw  = get_post_meta( $class_id, $key, true );
+		if ( '' === $raw || null === $raw || false === $raw ) {
 			return [];
 		}
 
@@ -489,10 +502,73 @@ final class ClassSchema {
 		return '' === $text ? '' : wp_html_excerpt( $text, 500, '…' );
 	}
 
+	/**
+	 * The class's own picture, else the site's.
+	 *
+	 * Google asks for `image` on an Event (Search Console "Missing field
+	 * image"; 28 HVIA classes had no featured image, 2026-11-03). In order:
+	 * featured image, flyer, first gallery image (rule 118's three slots),
+	 * the SEO plugin's default share image (Yoast, Rank Math), the site logo,
+	 * the site icon. Filter: `gather_grove_booking_schema_image`.
+	 */
 	private function image( int $class_id ): string {
-		$url = get_the_post_thumbnail_url( $class_id, 'large' );
+		$url = (string) get_the_post_thumbnail_url( $class_id, 'large' );
 
-		return is_string( $url ) ? $url : '';
+		if ( '' === $url ) {
+			$ids = array_merge(
+				[ (int) get_post_meta( $class_id, 'gg_class_flyer_id', true ) ],
+				array_map( 'intval', (array) get_post_meta( $class_id, 'gg_class_gallery_ids', true ) )
+			);
+			foreach ( $ids as $id ) {
+				if ( $id > 0 && wp_attachment_is_image( $id ) ) {
+					$url = (string) wp_get_attachment_image_url( $id, 'large' );
+					if ( '' !== $url ) {
+						break;
+					}
+				}
+			}
+		}
+
+		if ( '' === $url ) {
+			$url = $this->site_image();
+		}
+
+		/**
+		 * The image published in a class's Event / Course JSON-LD.
+		 *
+		 * @param string $url      '' publishes no image.
+		 * @param int    $class_id
+		 */
+		$url = (string) apply_filters( 'gather_grove_booking_schema_image', $url, $class_id );
+
+		return '' === $url ? '' : esc_url_raw( $url );
+	}
+
+	/** The site's default share image, else its logo, else its icon. */
+	private function site_image(): string {
+		if ( class_exists( 'WPSEO_Options' ) && is_callable( [ 'WPSEO_Options', 'get' ] ) ) {
+			$yoast = (string) \WPSEO_Options::get( 'og_default_image', '' );
+			if ( '' !== $yoast ) {
+				return $yoast;
+			}
+		}
+
+		if ( function_exists( 'rank_math' ) ) {
+			$titles = get_option( 'rank-math-options-titles' );
+			if ( is_array( $titles ) && ! empty( $titles['open_graph_image'] ) ) {
+				return (string) $titles['open_graph_image'];
+			}
+		}
+
+		$logo = (int) get_theme_mod( 'custom_logo' );
+		if ( $logo > 0 ) {
+			$url = (string) wp_get_attachment_image_url( $logo, 'full' );
+			if ( '' !== $url ) {
+				return $url;
+			}
+		}
+
+		return (string) get_site_icon_url( 512 );
 	}
 
 	private function workload( int $class_id, int $session_count ): string {

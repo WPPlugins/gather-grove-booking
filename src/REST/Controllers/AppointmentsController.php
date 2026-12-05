@@ -213,6 +213,13 @@ final class AppointmentsController {
 		}
 
 		$price       = \GatherGrove\Booking\Services\Slots\ServiceLengths::price( $service_id, absint( $request->get_param( 'duration_min' ) ) ?: null );
+		$sliding     = $this->sliding_amount( $request, $service_id, absint( $request->get_param( 'duration_min' ) ) ?: null );
+		if ( is_wp_error( $sliding ) ) {
+			return $sliding;
+		}
+		if ( null !== $sliding ) {
+			$price = $sliding;
+		}
 		$overdraft   = (bool) get_post_meta( $service_id, 'gg_service_allow_balance_overdraft', true );
 		$currency    = (string) SettingsManager::get( 'general.currency', 'USD' );
 		$member_name = $member_id > 0 ? ClientService::display_name( $member_id ) : '';
@@ -591,6 +598,18 @@ final class AppointmentsController {
 
 		$price    = \GatherGrove\Booking\Services\Slots\ServiceLengths::price( $service_id, $duration_arg );
 		$currency = (string) SettingsManager::get( 'general.currency', 'USD' );
+
+		// 1.285.0 — sliding scale (rule 135): the client's amount for this
+		// length, checked against the length's band, or its suggested amount.
+		// Before the promo, so a code discounts what they chose; before the
+		// deposit, so a deposit is a share of it.
+		$sliding = $this->sliding_amount( $request, $service_id, $duration_arg );
+		if ( is_wp_error( $sliding ) ) {
+			return $sliding;
+		}
+		if ( null !== $sliding ) {
+			$price = $sliding;
+		}
 
 		// Promo code (#181) — re-validated here against the service price.
 		// The buyer (for per-client / new-clients-only gates) is the actor:
@@ -1314,6 +1333,33 @@ final class AppointmentsController {
 			sprintf( /* translators: %s: the studio with its determiner (e.g. "the studio"), or its name alone when the studio is a name (e.g. "Alana") */ __( 'Your booking could not be completed and the automatic refund failed. Please contact %s to resolve this — your payment details have been logged.', 'gather-grove-booking' ), \GatherGrove\Booking\Utilities\LabelHelper::studio_ref( 'the' ) ),
 			[ 'status' => 500 ]
 		);
+	}
+
+	/**
+	 * The sliding-scale amount for this request (1.285.0, rule 135): the
+	 * client's `chosen_amount` when given and inside the length's band, the
+	 * length's suggested amount when not given, null when the service isn't on
+	 * a sliding scale (the caller keeps the length's price). A refused amount
+	 * answers 400 with the class rail's codes and wording.
+	 *
+	 * @return float|\WP_Error|null
+	 */
+	private function sliding_amount( \WP_REST_Request $request, int $service_id, ?int $minutes ) {
+		if ( ! \GatherGrove\Booking\Utilities\ServicePrice::is_sliding( $service_id ) ) {
+			return null;
+		}
+
+		$raw    = $request->get_param( 'chosen_amount' );
+		$chosen = ( null !== $raw && '' !== trim( (string) $raw ) && is_numeric( $raw ) ) ? (float) $raw : null;
+
+		if ( null !== $chosen ) {
+			$refusal = \GatherGrove\Booking\Utilities\ServicePrice::refusal( $service_id, $minutes, $chosen );
+			if ( null !== $refusal ) {
+				return new \WP_Error( $refusal['code'], $refusal['message'], [ 'status' => 400 ] );
+			}
+		}
+
+		return \GatherGrove\Booking\Utilities\ServicePrice::amount( $service_id, $minutes, $chosen );
 	}
 
 	/**

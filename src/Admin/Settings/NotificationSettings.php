@@ -28,6 +28,8 @@ final class NotificationSettings {
 
 	private const CHANNELS_SECTION_ID = 'gg_notifications_client_channels';
 
+	private const CONTROLS_SECTION_ID = 'gg_notifications_email_controls';
+
 	/**
 	 * Registers the admin_init hook. Called by Admin::boot_settings().
 	 */
@@ -170,7 +172,78 @@ final class NotificationSettings {
 			self::CHANNELS_SECTION_ID
 		);
 
+		// Rule 251: every transactional email on / off, plus copies.
+		add_settings_section(
+			self::CONTROLS_SECTION_ID,
+			esc_html__( 'Which emails are sent', 'gather-grove-booking' ),
+			[ $this, 'render_controls_section' ],
+			self::PAGE_SLUG
+		);
+
+		add_settings_field(
+			'email_controls',
+			esc_html__( 'Emails', 'gather-grove-booking' ),
+			[ $this, 'render_controls_field' ],
+			self::PAGE_SLUG,
+			self::CONTROLS_SECTION_ID
+		);
+
 		
+	}
+
+	public function render_controls_section(): void {
+		echo '<p>' . esc_html__( 'Untick an email to stop sending it. "Also send a copy to" sends a hidden copy (Bcc) to those addresses, for example the studio\'s own inbox. Emails without a box are always sent, because people need them to sign in, pay or accept an invitation, or because they have their own setting elsewhere. Reminders and follow-ups are switched on and off under Automations.', 'gather-grove-booking' ) . '</p>';
+	}
+
+	/**
+	 * Rule 251: one row per transactional email.
+	 */
+	public function render_controls_field(): void {
+		$controls = \GatherGrove\Booking\Notifications\EmailControls::all();
+		$base     = self::OPTION_NAME . '[email_controls]';
+
+		echo '<input type="hidden" name="' . esc_attr( self::OPTION_NAME . '[email_controls_present]' ) . '" value="1" />';
+		echo '<table class="widefat striped gg-booking-email-controls"><thead><tr>';
+		echo '<th scope="col">' . esc_html__( 'Email', 'gather-grove-booking' ) . '</th>';
+		echo '<th scope="col">' . esc_html__( 'Send it', 'gather-grove-booking' ) . '</th>';
+		echo '<th scope="col">' . esc_html__( 'Also send a copy to', 'gather-grove-booking' ) . '</th>';
+		echo '</tr></thead><tbody>';
+
+		foreach ( \GatherGrove\Booking\Automations\MessageHandshake::transactional() as $id => $label ) {
+			$id       = (string) $id;
+			$row      = is_array( $controls[ $id ] ?? null ) ? $controls[ $id ] : [];
+			$can_off  = \GatherGrove\Booking\Notifications\EmailControls::can_switch_off( $id );
+			$audience = 'staff' === \GatherGrove\Booking\Automations\MessageCatalog::audience( $id )
+				? __( 'to staff', 'gather-grove-booking' )
+				: __( 'to clients', 'gather-grove-booking' );
+
+			echo '<tr><td>' . esc_html( (string) $label ) . ' <span class="description">(' . esc_html( $audience ) . ')</span></td><td>';
+			if ( $can_off ) {
+				printf(
+					'<label><input type="checkbox" name="%1$s[%2$s][send]" value="1" %3$s /> <span class="screen-reader-text">%4$s</span></label>',
+					esc_attr( $base ),
+					esc_attr( $id ),
+					checked( empty( $row['off'] ), true, false ),
+					/* translators: %s: email name */
+					esc_html( sprintf( __( 'Send %s', 'gather-grove-booking' ), (string) $label ) )
+				);
+			} elseif ( \GatherGrove\Booking\Automations\MessageCatalog::is_transactional_toggle( $id ) ) {
+				echo '<span class="description">' . esc_html__( 'Its own setting', 'gather-grove-booking' ) . '</span>';
+				printf( '<input type="hidden" name="%1$s[%2$s][send]" value="1" />', esc_attr( $base ), esc_attr( $id ) );
+			} else {
+				echo '<span class="description">' . esc_html__( 'Always sent', 'gather-grove-booking' ) . '</span>';
+				printf( '<input type="hidden" name="%1$s[%2$s][send]" value="1" />', esc_attr( $base ), esc_attr( $id ) );
+			}
+			printf(
+				'</td><td><input type="text" class="regular-text" name="%1$s[%2$s][copy_to]" value="%3$s" placeholder="%4$s" /></td></tr>',
+				esc_attr( $base ),
+				esc_attr( $id ),
+				esc_attr( (string) ( $row['copy_to'] ?? '' ) ),
+				esc_attr__( 'office@example.com', 'gather-grove-booking' )
+			);
+		}
+
+		echo '</tbody></table>';
 	}
 
 	public function render_channels_section(): void {
@@ -470,6 +543,22 @@ final class NotificationSettings {
 		}
 		if ( null !== $channels_source ) {
 			$clean = array_merge( $clean, [ 'client_channels' => \GatherGrove\Booking\Services\ClientChannels::sanitize_studio( $channels_source ) ] );
+		}
+
+		// Email controls (rule 251): the form's table (the `_present`
+		// marker: an unticked box means off), or a programmatic save carrying
+		// the array; otherwise the stored map is kept.
+		$controls_source = null;
+		$controls_form   = ! empty( $input['email_controls_present'] );
+		if ( $controls_form ) {
+			$controls_source = $input['email_controls'] ?? [];
+		} elseif ( isset( $input['email_controls'] ) && is_array( $input['email_controls'] ) ) {
+			$controls_source = $input['email_controls'];
+		} elseif ( isset( $stored['email_controls'] ) && is_array( $stored['email_controls'] ) ) {
+			$controls_source = $stored['email_controls'];
+		}
+		if ( null !== $controls_source ) {
+			$clean = array_merge( $clean, [ 'email_controls' => \GatherGrove\Booking\Notifications\EmailControls::sanitize( $controls_source, $controls_form ) ] );
 		}
 
 		if ( array_key_exists( 'monthly_instructor_report_recipients', $input ) ) {

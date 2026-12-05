@@ -165,8 +165,10 @@ final class SessionCompletionJob {
 						'client_id'     => $client_id,
 						'status'        => 'attended',
 						'checked_in_at' => $now,
+						// 0 = recorded by this job, not a staff check-in (rule 243).
+						'checked_in_by' => 0,
 					],
-					[ '%d', '%d', '%d', '%s', '%s' ]
+					[ '%d', '%d', '%d', '%s', '%s', '%d' ]
 				);
 
 				$attendance_id = (int) $wpdb->insert_id;

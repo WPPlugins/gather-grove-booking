@@ -2331,6 +2331,12 @@ final class BookingFormRenderer {
 		// Forms classes — rule 152).
 		
 
+		// Optional permissions (rule 247): photo / video and the like, per
+		// person being booked. Never required; the JS fills it per the
+		// "Who is this for?" choice and the server records answers only after
+		// the booking is made.
+		\GatherGrove\Booking\Frontend\OptionalConsentFields::render( 'gg-booking-opt-consents' );
+
 		// Stripe card element container — always rendered when Stripe is
 		// configured; JS toggles visibility based on the selected payment method.
 		if ( '' !== $pub_key ) {

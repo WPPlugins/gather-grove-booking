@@ -985,6 +985,19 @@ final class Upgrader {
 			update_option( 'gather_grove_migration_space_rentals_v1', '1' );
 		}
 
+		// Rental agreement + time-band pricing (1.274.0, rule 242): the
+		// signature columns and the after-hours fee on gg_space_rentals.
+		// NULL / 0.00 on every existing row — nothing was ever signed and no
+		// fee was ever priced before this release.
+		if ( ! get_option( 'gather_grove_migration_space_rental_agreement_v1' ) ) {
+			// dbDelta adds the sign_token_hash KEY; the SHOW COLUMNS pass
+			// (rule 26) verifies every column landed.
+			Installer::install_tables();
+			if ( self::add_space_rental_agreement_columns() ) {
+				update_option( 'gather_grove_migration_space_rental_agreement_v1', '1' );
+			}
+		}
+
 		// Sessions the generator rolled forward for a demo class before
 		// 1.242.1 carry is_demo = 0 (rule 195). Re-flag that tail to match
 		// the class's own demo sessions. Never touches a live-flagged class
@@ -1017,6 +1030,24 @@ final class Upgrader {
 			}
 		}
 
+		// Dates of birth zeroed by the admin profile save (1.286.2, audit
+		// 2026-11 round two, R2-H2): `date_of_birth` was written with an
+		// integer format and became 0000-00-00 on every save. The save is
+		// fixed; this copies the birthday back once.
+		if ( ! get_option( 'gather_grove_migration_repair_zeroed_dob_v1' ) ) {
+			\GatherGrove\Booking\Services\ClientService::repair_zeroed_dates_of_birth();
+			update_option( 'gather_grove_migration_repair_zeroed_dob_v1', '1' );
+		}
+
+		// Guest rows that became accounts (1.286.1, audit 2026-11 H4): until
+		// now a named guest who later signed up had their login written onto
+		// the buyer's guest row, inside the buyer's household. Those accounts
+		// are released once; from this version the reclaim skips guest rows.
+		if ( ! get_option( 'gather_grove_migration_release_claimed_guests_v1' ) ) {
+			\GatherGrove\Booking\Services\ClientService::release_claimed_guest_rows();
+			update_option( 'gather_grove_migration_release_claimed_guests_v1', '1' );
+		}
+
 		// Member deletion (1.252.0, rule 216): a client row whose member was
 		// deleted is sealed — `member_deleted_at` set — so a later sign-up
 		// with the same email starts a fresh row instead of silently
@@ -1035,6 +1066,63 @@ final class Upgrader {
 		if ( ! get_option( 'gather_grove_migration_client_package_starts_on_v1' ) ) {
 			if ( self::add_client_package_starts_on_column() ) {
 				update_option( 'gather_grove_migration_client_package_starts_on_v1', '1' );
+			}
+		}
+
+		// Packs valid for a calendar month / fixed dates (1.289.0, rule 250):
+		// 1 = the pack covers classes held between starts_on and expires_at.
+		// 0 (every pack sold before this) = the old booking-time rule.
+		if ( ! get_option( 'gather_grove_migration_client_package_date_window_v1' ) ) {
+			if ( self::add_client_package_date_window_column() ) {
+				update_option( 'gather_grove_migration_client_package_date_window_v1', '1' );
+			}
+		}
+
+		// Open balances (1.270.0, rule 238): what a pack sold part-paid at the
+		// desk was agreed to cost. NULL = not a balance pack, which is every
+		// pack sold before this.
+		if ( ! get_option( 'gather_grove_migration_client_package_amount_due_v1' ) ) {
+			if ( self::add_client_package_amount_due_column() ) {
+				update_option( 'gather_grove_migration_client_package_amount_due_v1', '1' );
+			}
+		}
+
+		// Season registration fees (1.271.0, rule 239): gg_season_fees on
+		// existing installs. Nothing to backfill — SeasonFee::sync() writes
+		// the rows once the studio turns the fee on.
+		if ( ! get_option( 'gather_grove_migration_season_fees_v1' ) ) {
+			Installer::install_tables();
+			update_option( 'gather_grove_migration_season_fees_v1', '1' );
+		}
+
+		// Expiring client documents (1.272.0, rule 240): the date a stored
+		// document (a medical certificate) stops being valid. NULL = never
+		// expires, which is every document uploaded before this.
+		// …and the document access log (same release): created on existing
+		// installs, nothing to backfill.
+		if ( ! get_option( 'gather_grove_migration_document_access_log_v1' ) ) {
+			Installer::install_tables();
+			update_option( 'gather_grove_migration_document_access_log_v1', '1' );
+		}
+		if ( ! get_option( 'gather_grove_migration_client_document_expires_on_v1' ) ) {
+			if ( self::add_client_document_expires_on_column() ) {
+				update_option( 'gather_grove_migration_client_document_expires_on_v1', '1' );
+			}
+		}
+
+		// Optional consents (rule 247): the answers table. Created on
+		// existing installs; nothing to backfill.
+		if ( ! get_option( 'gather_grove_migration_opt_consent_answers_v1' ) ) {
+			Installer::install_tables();
+			update_option( 'gather_grove_migration_opt_consent_answers_v1', '1' );
+		}
+
+		// Course gifts (rule 253): a gift card tied to a package + its linked
+		// promo code, and a send date for the recipient email. NULL = a plain
+		// gift card sent at purchase, which is every card sold before this.
+		if ( ! get_option( 'gather_grove_migration_gift_card_course_cols_v1' ) ) {
+			if ( self::add_gift_card_course_columns() ) {
+				update_option( 'gather_grove_migration_gift_card_course_cols_v1', '1' );
 			}
 		}
 
@@ -2483,6 +2571,53 @@ final class Upgrader {
 		}
 
 		return true;
+	}
+
+	/** gg_space_rentals agreement + fee columns (1.274.0) — see SpaceRentals. */
+	private static function add_space_rental_agreement_columns(): bool {
+		return self::apply_column_migration( DbTables::space_rentals(), [
+			'after_hours_fee'   => 'DECIMAL(10,2) NOT NULL DEFAULT 0.00 AFTER `quoted_amount`',
+			'special_terms'     => 'TEXT NULL AFTER `closed_at`',
+			'agreement_html'    => 'LONGTEXT NULL AFTER `special_terms`',
+			'sign_token_hash'   => 'CHAR(64) NULL AFTER `agreement_html`',
+			'signed_name'       => 'VARCHAR(191) NULL AFTER `sign_token_hash`',
+			'signed_at'         => 'DATETIME NULL AFTER `signed_name`',
+			'signed_ip'         => 'VARCHAR(45) NULL AFTER `signed_at`',
+			'signed_user_agent' => 'VARCHAR(255) NULL AFTER `signed_ip`',
+		], 'Space rental agreement' );
+	}
+
+	/** gg_client_documents.expires_on (1.272.0) — see ExpiringDocuments. */
+	private static function add_client_document_expires_on_column(): bool {
+		return self::apply_column_migration( DbTables::client_documents(), [
+			'expires_on'      => 'DATE NULL AFTER `uploaded_at`',
+			// Which reminder went out for that date (expiring / expired).
+			'expiry_notified' => 'VARCHAR(10) NULL AFTER `expires_on`',
+		], 'Client document expiry' );
+	}
+
+	/** gg_gift_cards course-gift + send-date columns (rule 253) — see CourseGift. */
+	private static function add_gift_card_course_columns(): bool {
+		return self::apply_column_migration( DbTables::gift_cards(), [
+			'package_id'    => 'BIGINT UNSIGNED NULL AFTER `redeemed_at`',
+			'promo_code_id' => 'BIGINT UNSIGNED NULL AFTER `package_id`',
+			'deliver_at'    => 'DATETIME NULL AFTER `promo_code_id`',
+			'delivered_at'  => 'DATETIME NULL AFTER `deliver_at`',
+		], 'Gift card course gift' );
+	}
+
+	/** gg_client_packages.amount_due (1.270.0) — see OpenBalance. */
+	private static function add_client_package_amount_due_column(): bool {
+		return self::apply_column_migration( DbTables::client_packages(), [
+			'amount_due' => 'DECIMAL(10,2) NULL AFTER `purchase_price`',
+		], 'Open balance amount due' );
+	}
+
+	/** gg_client_packages.date_window (1.289.0) — see PackageDates. */
+	private static function add_client_package_date_window_column(): bool {
+		return self::apply_column_migration( DbTables::client_packages(), [
+			'date_window' => 'TINYINT(1) NOT NULL DEFAULT 0 AFTER `starts_on`',
+		], 'Pack date window' );
 	}
 
 	/** gg_client_packages.starts_on (1.266.0) — see OngoingMembership. */

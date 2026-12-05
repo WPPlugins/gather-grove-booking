@@ -130,7 +130,7 @@ final class GiftCardRefunds {
 	 * @param string $source     admin|webhook|dispute (for the log and the notice).
 	 * @param string $refund_key The refund's key (`re_…`, `du_…`) — the notice's dedupe.
 	 * @return array{action: string, taken: float, shortfall: float, client_id: int, balance: float}
-	 *         action: voided|reduced|clawed_back|none.
+	 *         action: voided|reduced|clawed_back|course_kept|none.
 	 */
 	public static function take_back( int $card_id, float $amount, bool $full, string $source = 'webhook', string $refund_key = '' ): array {
 		global $wpdb;
@@ -139,6 +139,15 @@ final class GiftCardRefunds {
 		$out    = [ 'action' => 'none', 'taken' => 0.0, 'shortfall' => 0.0, 'client_id' => 0, 'balance' => 0.0 ];
 		if ( $card_id <= 0 || $amount <= 0 ) {
 			return $out;
+		}
+
+		// A course gift (rule 253) is the course, not an amount: any refund
+		// before it is used voids it (its code stops working through the
+		// voided hook); once used, the enrollment stands and nothing is taken
+		// from credit the recipient never received.
+		$is_course_gift = GiftCard::is_course_gift( GiftCard::find_by_id( $card_id ) );
+		if ( $is_course_gift ) {
+			$full = true;
 		}
 
 		// Not yet redeemed: one conditional write takes the value off the
@@ -168,6 +177,17 @@ final class GiftCardRefunds {
 		if ( 1 === $claimed ) {
 			$out['action']  = GiftCard::STATUS_VOID === (string) $card->status ? 'voided' : 'reduced';
 			$out['balance'] = round( (float) $card->balance, 2 );
+		} elseif ( $is_course_gift && GiftCard::STATUS_REDEEMED === (string) $card->status ) {
+			// The recipient is already enrolled. Their access is the studio's
+			// call (end it from the client record if that is what they want).
+			Logger::warning( 'Course gift refunded after it was used — enrollment kept', [
+				'card_id' => $card_id,
+				'amount'  => $amount,
+				'source'  => $source,
+			] );
+			$out['action']    = 'course_kept';
+			$out['client_id'] = (int) ( $card->recipient_client_id ?? 0 );
+			return $out;
 		} elseif ( GiftCard::STATUS_REDEEMED === (string) $card->status ) {
 			// Redeemed: the value is studio credit now. Take back what is
 			// left, up to the refund. debit() refuses to overdraw, so a spend

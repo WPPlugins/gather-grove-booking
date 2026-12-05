@@ -156,6 +156,15 @@ final class PaymentSettings {
 			self::ALT_SECTION
 		);
 
+		// Rule 252: the same ways to pay for a class pack bought online.
+		add_settings_field(
+			'alt_packs',
+			esc_html__( 'Class packs', 'gather-grove-booking' ),
+			[ $this, 'render_alt_packs_field' ],
+			self::PAGE_SLUG,
+			self::ALT_SECTION
+		);
+
 		
 	}
 
@@ -557,6 +566,27 @@ final class PaymentSettings {
 			. '</p>';
 	}
 
+	/** Rule 252: whether a pack bought online can be paid these ways, and how it waits. */
+	public function render_alt_packs_field(): void {
+		$options = $this->get_options();
+		$value   = (string) ( $options['alt_packs'] ?? AltPayments::PACKS_OFF );
+		$choices = [
+			AltPayments::PACKS_OFF    => __( 'Card only (as before)', 'gather-grove-booking' ),
+			AltPayments::PACKS_HELD   => __( 'Also these ways: the pack waits until you mark it paid', 'gather-grove-booking' ),
+			AltPayments::PACKS_USABLE => __( 'Also these ways: the pack can be used right away, with the balance owing', 'gather-grove-booking' ),
+		];
+
+		printf( '<select name="%s">', esc_attr( self::OPTION_NAME . '[alt_packs]' ) );
+		foreach ( $choices as $key => $label ) {
+			printf( '<option value="%s"%s>%s</option>', esc_attr( $key ), selected( $value, $key, false ), esc_html( $label ) );
+		}
+		echo '</select>';
+
+		echo '<p class="description" style="max-width:680px;">'
+			. esc_html__( 'Lets people buying a class pack online choose one of the ways turned on above (in person, Venmo, Zelle or your Other option, for example a bank transfer) instead of a card. Either way the pack shows under Reports → Open balances until you record the payment. Memberships stay card or bank debit only.', 'gather-grove-booking' )
+			. '</p>';
+	}
+
 	public function render_alt_release_field(): void {
 		$options = $this->get_options();
 		$hours   = AltPayments::sanitize_release_hours( $options['alt_release_hours'] ?? AltPayments::DEFAULT_RELEASE_HOURS );
@@ -707,6 +737,10 @@ final class PaymentSettings {
 			'alt_release_enabled'    => ! empty( $input['alt_release_enabled'] ) ? '1' : '0',
 			// Blank or 0 → the 24-hour default (spec §6).
 			'alt_release_hours'      => AltPayments::sanitize_release_hours( $input['alt_release_hours'] ?? 0 ) ?: AltPayments::DEFAULT_RELEASE_HOURS,
+			// Rule 252: packs bought online may be paid these ways too.
+			'alt_packs'              => in_array( (string) ( $input['alt_packs'] ?? '' ), [ AltPayments::PACKS_HELD, AltPayments::PACKS_USABLE ], true )
+				? (string) $input['alt_packs']
+				: AltPayments::PACKS_OFF,
 		];
 	}
 
